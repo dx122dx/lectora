@@ -1,8 +1,8 @@
 # `src/`「重复造轮子」审计报告
 
 日期：2026-09-28 ｜ 范围：`src/`（60 个 `.py` 文件 / 16 692 行）＋ 必要的调用方交叉核对
-方法：逐文件通读 + 全仓 grep（`src/`、`tests/`、`plugins/`）核验调用方
-本次**只读**，未改动 `src/` 任何文件；文末列出建议分批与待拍板项。
+审计方法：逐文件通读 + 全仓 grep（`src/`、`tests/`、`plugins/`）核验调用方
+**审计阶段只读**；同日经用户拍板后按 §7 分批落地 —— 见 **§8 修复落地**（12 个提交，全量 1018 passed）。
 
 ## 判定口径
 
@@ -35,9 +35,9 @@
    却另有 2 套自研）。
 4. **一处安全边界上的语义分叉**：`resource/asset.py:651` 用 `root not in path.parents` 判包含性，
    与已存在的正确实现 `resource/origins.py:163-172`（`is_relative_to`）在 `path == root` 时结论不同。
-5. 顺带发现 3 处**真实缺陷**（与造轮子无关）：`ConfigRaw` 段名写成 `serve`（实际键是 `server`）→
-   已知键校验对 `server` 段误报；`plugin/trust.py:55-60` 与 `pipeline/steps.py:232-246` 非原子写；
-   `cli/_parser.py:164` 空的 `parents=[common]` 死配置。
+5. 顺带发现 3 处**真实缺陷**（与造轮子无关）：`ConfigRaw` 顶层契约漂移（`serve` / `plugins` 写错、
+   缺 `plugin` 段）；`plugin/trust.py:55-60` 与 `pipeline/steps.py:232-246` 非原子写；
+   `cli/_parser.py:164` 空的 `parents=[common]` 死配置。**均已修**（提交 1 / 3 / 8，含回归测试）。
 
 ```text
 src/ 行数分布（不含 .pyc）
@@ -136,8 +136,8 @@ cli 1347 | webview 1219 | content 1177 | plugin 1135 | pipeline 878 | module 500
 | `plugin/registry.py:47-89` | `find_by_name`、`iter_modules`、`list_namespaces`、`module_category` | 零调用方；`cores/identifier.resolve` 已承担裸名解析 |
 | `plugin/registry.py:29` + `plugin/loader.py:224-225` | `bundles` 镜像字段（与 `core/types.register_bundle` 双写） | 只被 `is_empty()` 读 |
 | `cli/_parser.py:164-165` | `common = argparse.ArgumentParser(add_help=False)` 未 add 任何参数 | 空壳 `parents=[common]`；也是 `-c/--config` 无法走 argparse 的根因之一 |
-| `core/config.py:319` | `FIELD_BY_NAME` | 仅被 `core/__init__.py:44` re-export |
-| `core/config.py:1024-1026` | `AppConfig.paths`（返回 self） | 遗留兼容层，无使用者 |
+| ~~`core/config.py:319`~~ | ~~`FIELD_BY_NAME`~~ | **误报，已撤回**：`tests/test_config.py` 在用，保留 |
+| ~~`core/config.py:1024-1026`~~ | ~~`AppConfig.paths`~~ | **误报，已撤回**：`content/library.py:180` 在用，保留 |
 | `resource/asset.py:34` | `import io` | 全文件无 `io.` 使用 |
 | `core/console.py:545-654` | `ConsoleSink` | 见 A2（不可达降级路径） |
 
@@ -217,7 +217,7 @@ for enc in ("utf-8-sig", "utf-16", "gb18030"):   # read_text_smart
 
 | 位置 | 问题 |
 | --- | --- |
-| `core/config.py:663` vs `:251` | `ConfigRaw` 段名写作 `serve`，而 `FIELDS` 的键是 **`server`**；`:831-832` 用 `ConfigRaw` 做 `check_meta` → `config.json` 的 `server` 段会被报成"未知键"（误报）。`data/config.json` 里遗留的 `server.auth.CIN` 同源 |
+| `core/config.py:663` vs `:251` | `ConfigRaw` 顶层契约漂移：段名写成 `serve`（实际 `server`）、`plugins` 写成 `dict`（实际是路径字符串 `plugins_dir`）、缺 `plugin` 段。**口径更正**：`check_meta` 只校验已知键、未知键放行，所以此前不是"unknown key 误报"，而是「按 `docs/config.md` 写 `"plugins": "plugins"` 会被记成类型不符 + `server`/`plugin` 段不在契约内」。**已修**（提交 3，含 `TestConfigRawSection` 回归） |
 | `plugin/trust.py:55-60`、`pipeline/steps.py:232-246` | 非原子写 JSON（与项目自我要求不一致），半写即留坏文件 |
 | `webview/server.py` | 未实现 `do_HEAD`（探测型客户端得 501）；静态资源无 304 协商；未设 `protocol_version`（HTTP/1.0 每资源新建连接） |
 | `builtins/fetch.py:265-267` | 分片拼接 `read_bytes()` 整片读回内存（大文件峰值 = 全量） |
@@ -248,3 +248,38 @@ for enc in ("utf-8-sig", "utf-16", "gb18030"):   # read_text_smart
    是否接受。
 5. 是否引入新依赖（`tenacity` / `werkzeug` / `html2text`）。**建议不引入**：现有依赖已覆盖，
    缺的只是"收敛"而不是"能力"。
+
+---
+
+## 8. 修复落地（2026-09-28，12 个提交）
+
+原则：**一个提交 = 一个可独立验证 / 可回滚的语义单元**（抽 helper 必与调用点 + 回归同提交）。
+每个提交后跑相关测试，全量在收尾跑：`pytest -q -n auto` → **1018 passed**（改动前 1002）。
+
+| # | 提交 | 内容 | 审计项 |
+| --- | --- | --- | --- |
+| 1 | `e6b3a55` chore(死代码) | 删 `yaml_quote`/`yaml_dump`、`max_retries`、`PluginRegistry` 4 方法 + `bundles` 镜像、空 `parents=[common]`、`import io` | D 类 |
+| 2 | `79e055d` refactor(零语义替换) | `html.escape(quote=False)` / `unlink(missing_ok=True)` / `encode(errors="replace")` / `lru_cache` 替手写缓存 | A9/A14/A17/A18 |
+| 3 | `b409024` fix(config) | `ConfigRaw` 契约与 `FIELDS` 对齐（`serve`→`server`、`plugins`→`str`、补 `plugin`）+ `TestConfigRawSection` | §6 |
+| 4 | `a9876a4` refactor(B1) | 新增 `core.paths`（`is_contained`/`has_dotdot`），收敛 origins / asset / vfs / webview 四处包含性写法 | B1 |
+| 5 | `6cbda44` refactor(B2/B4/B14) | `norm_rel` / `is_hidden_name` 收敛 vfs + library + plugin root；`natural_key` 去重 | B2/B4/B14 |
+| 6 | `0781377` refactor(B3) | `is_valid_filename` / `is_valid_rel_path` + 共享危险字符集（webview / export-files / `safe_name`） | B3 |
+| 7 | `0f645f5` refactor(B5) | `retry_call` 执行器（新 `tests/test_retry.py` 9 条），fetch ×3 + scan ×1 收敛 | B5 |
+| 8 | `5af5766` fix(A10/A11) | trust / steps / security 落盘统一 `write_json_atomic` | A10/A11/B8 |
+| 9 | `63ecc51` refactor(A1) | cookie 读写改 `http.cookies`（授权 + 撤销；测试助手同步用 `SimpleCookie`） | A1 |
+| 10 | `9620c4c` refactor(B13) | origins 三套点路径取值 → `_dig` 唯一实现（保留精确报错） | A4/B13 |
+| 11 | `6e374c5` refactor(B7/B10) | 新增 `core.text`（`strip_tags` / `resolve_url`），去 scan / transform / fetch 三份副本 | B7/B10 |
+| 12 | 本文档 | 落地清单 + 误报更正（`FIELD_BY_NAME`、`AppConfig.paths` 实为在用；`ConfigRaw` 口径更正） | — |
+
+### 未做（及理由 —— 供下轮拍板）
+
+| 项 | 状态 | 理由 |
+| --- | --- | --- |
+| A3 `fetch.py` 绕过 `HttpHelper`（urllib + curl_cffi 两套自建栈、复制 UA） | **未做，风险仍在** | 需先给 `HttpHelper` 加 `stream_get()`（涉及会话/超时/降级语义）；插件侧同源需求（WASM 前置）宜一并做 |
+| A2 rich 降级路径（`ConsoleSink` ~110 行不可达）、`_Formatter`/`_RichLoggingHandler` | **未做，待拍板** | 「删掉」或「补一个真降级」都会改变"rich 是否硬依赖"的对外承诺 |
+| A7 front matter 手写 YAML → `yaml.safe_dump` | **未做，待拍板** | 会改变新生成章节的**字节输出**（`title: "x"` → `title: x`），与既有 `content/` 风格混排；`_yaml_quote` 不转义 `\n\r\t` 是其中唯一真缺陷，可单独修 |
+| A5 静态服务补 `do_HEAD` / 304 | **未做** | 与 A3 同批（服务器行为变更，另需确认 `?v=` 版本策略） |
+| A4 `cli/_overrides._set_path` / `config._lookup_nested` 换 dotty | **保留** | 语义确实不同：list 越界静默跳过；`_MISSING` 哨兵区分"缺失 vs 显式 null"。已在提交 10 注明 |
+| B2/B3 插件侧副本（`plugins/shudugu.org/modules/common.py` 限速 / HTML 正则 / 退避循环） | **保留** | 站点策略按约定留插件内；跨包共享需先定「插件可用 core 工具」的边界 |
+| B17 短摘要命名 ×5、A12 MIME/扩展名表 ×4、A13 `blobs.pop(0)` → `queue.Queue` | **未做** | 低风险低收益；`blobs.pop(0)` 属并发结构改动，宜与 A3 同批复核 |
+| C 类刻意设计（§3 全部） | **未动** | 唯二技术债：`typecheck._resolve_td/_rebuild`（为 trycast 1.3 打补丁，库升级后复核）、`md_to_text`/`_Html2Md` 的正则近似 |
