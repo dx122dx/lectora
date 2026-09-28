@@ -2,7 +2,7 @@
 
 日期：2026-09-28 ｜ 范围：`src/`（60 个 `.py` 文件 / 16 692 行）＋ 必要的调用方交叉核对
 审计方法：逐文件通读 + 全仓 grep（`src/`、`tests/`、`plugins/`）核验调用方
-**审计阶段只读**；同日经用户拍板后按 §7 分批落地 —— 见 **§8 修复落地**（12 个提交，全量 1018 passed）。
+**审计阶段只读**；同日经用户拍板后按 §7 分批落地 —— 见 **§8 修复落地**（15 个提交，全量 1031 passed）。
 
 ## 判定口径
 
@@ -254,7 +254,7 @@ for enc in ("utf-8-sig", "utf-16", "gb18030"):   # read_text_smart
 ## 8. 修复落地（2026-09-28，12 个提交）
 
 原则：**一个提交 = 一个可独立验证 / 可回滚的语义单元**（抽 helper 必与调用点 + 回归同提交）。
-每个提交后跑相关测试，全量在收尾跑：`pytest -q -n auto` → **1018 passed**（改动前 1002）。
+每个提交后跑相关测试，全量在收尾跑：`pytest -q -n auto` → **1031 passed**（改动前 1002）。
 
 | # | 提交 | 内容 | 审计项 |
 | --- | --- | --- | --- |
@@ -269,7 +269,10 @@ for enc in ("utf-8-sig", "utf-16", "gb18030"):   # read_text_smart
 | 9 | `63ecc51` refactor(A1) | cookie 读写改 `http.cookies`（授权 + 撤销；测试助手同步用 `SimpleCookie`） | A1 |
 | 10 | `9620c4c` refactor(B13) | origins 三套点路径取值 → `_dig` 唯一实现（保留精确报错） | A4/B13 |
 | 11 | `6e374c5` refactor(B7/B10) | 新增 `core.text`（`strip_tags` / `resolve_url`），去 scan / transform / fetch 三份副本 | B7/B10 |
-| 12 | 本文档 | 落地清单 + 误报更正（`FIELD_BY_NAME`、`AppConfig.paths` 实为在用；`ConfigRaw` 口径更正） | — |
+| 12 | `9de63ba` docs(审计) | 落地清单 + 误报更正（`FIELD_BY_NAME`、`AppConfig.paths` 实为在用；`ConfigRaw` 口径更正） | — |
+| 13 | `dbcc115` refactor(A13) | `_fetch_api` 任务队列 `list.pop(0)`+锁 → `queue.Queue`（O(n²) → O(1)），补 4 条回归（此前零覆盖） | A13 |
+| 14 | `1f5e9ac` refactor(B17) | 新增 `core.text.short_digest`，收敛 asset / transform / export 四处 `sha256(...)[:N]`；新 `tests/test_core_text.py` | B17 |
+| 15 | 本文档 | 补 13/14 与 A12 结论 | — |
 
 ### 未做（及理由 —— 供下轮拍板）
 
@@ -281,5 +284,5 @@ for enc in ("utf-8-sig", "utf-16", "gb18030"):   # read_text_smart
 | A5 静态服务补 `do_HEAD` / 304 | **未做** | 与 A3 同批（服务器行为变更，另需确认 `?v=` 版本策略） |
 | A4 `cli/_overrides._set_path` / `config._lookup_nested` 换 dotty | **保留** | 语义确实不同：list 越界静默跳过；`_MISSING` 哨兵区分"缺失 vs 显式 null"。已在提交 10 注明 |
 | B2/B3 插件侧副本（`plugins/shudugu.org/modules/common.py` 限速 / HTML 正则 / 退避循环） | **保留** | 站点策略按约定留插件内；跨包共享需先定「插件可用 core 工具」的边界 |
-| B17 短摘要命名 ×5、A12 MIME/扩展名表 ×4、A13 `blobs.pop(0)` → `queue.Queue` | **未做** | 低风险低收益；`blobs.pop(0)` 属并发结构改动，宜与 A3 同批复核 |
+| A12 MIME / 扩展名表 ×4 | **保留（评估后不改）** | 三处语义各不相同：`asset._EXT_MAP` 是「扩展名归一」（不是 MIME）、`export.MIME` 是 epub 打包用的**受控子集**（`mimetypes` 在部分系统对 `webp` 等返回 `None`，会写出没有 media-type 的 epub 条目）、`server` 的 ctype 表必须带 `charset=utf-8`。硬并成 `mimetypes` 反而引入平台不确定性 |
 | C 类刻意设计（§3 全部） | **未动** | 唯二技术债：`typecheck._resolve_td/_rebuild`（为 trycast 1.3 打补丁，库升级后复核）、`md_to_text`/`_Html2Md` 的正则近似 |
