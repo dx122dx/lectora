@@ -1,11 +1,14 @@
 # -*- coding: utf-8 -*-
-"""``builtins.fetch``：tar 解包越界防护（评审 / 审计安全面）。"""
+"""``builtins.fetch``：tar 解包越界防护 + api 策略并发下载。"""
 from __future__ import annotations
 
 import io
 import tarfile
 from pathlib import Path
 
+import pytest
+
+from src.builtins import fetch as F
 from src.builtins.fetch import _extract
 
 
@@ -62,3 +65,81 @@ def test_extract_rejects_traversal_member(tmp_path: Path):
     assert not (tmp_path / "evil.md").exists()
     assert not (tmp_path.parent / "evil.md").exists()
     assert not (target / ".." / "evil2.md").exists()
+
+
+# --------------------------------------------------------------------------- #
+# _fetch_api（strategy=api：tree API 列文件 → 并发 raw 下载）
+# --------------------------------------------------------------------------- #
+
+class _ApiCtx:
+    """``_fetch_api`` 需要的 ctx 面（progress / log / http.get_bytes）。"""
+
+    class _Http:
+        def __init__(self, payloads: dict[str, bytes]) -> None:
+            self.payloads = payloads
+            self.calls: list[str] = []
+
+        def get_bytes(self, url: str, timeout: float = 30) -> bytes:
+            self.calls.append(url)
+            name = url.rsplit("/", 1)[-1]
+            if name not in self.payloads:
+                raise OSError(f"404 {url}")
+            return self.payloads[name]
+
+    def __init__(self, payloads: dict[str, bytes]) -> None:
+        self.http = self._Http(payloads)
+        self.msgs: list[str] = []
+        self.progresses: list = []
+
+    def log(self, msg: str) -> None:
+        self.msgs.append(msg)
+
+    def progress(self, p) -> None:
+        self.progresses.append(p)
+
+
+def _tree(*paths: str) -> list[dict]:
+    return [{"type": "blob", "path": p} for p in paths]
+
+
+def _patch_tree(monkeypatch, tree: list[dict]) -> None:
+    monkeypatch.setattr(F, "_fetch_tree", lambda repo, branch, ctx: tree)
+
+
+def test_fetch_api_downloads_matching_blobs(monkeypatch, tmp_path: Path):
+    # tree API 的 path 是**仓库根相对**路径（含 content/ 前缀）
+    _patch_tree(monkeypatch, _tree("content/a.md",
+                                   "content/sub/b.md",
+                                   "other/c.md"))        # 不在 content/ 下
+    ctx = _ApiCtx({"a.md": b"A", "b.md": b"B"})
+    target = tmp_path / "out"
+    n = F._fetch_api({"repo": "x/y", "branch": "main"}, "content", target,
+                     2, ctx)
+    assert n == 2
+    assert (target / "a.md").read_bytes() == b"A"
+    assert (target / "sub" / "b.md").read_bytes() == b"B"
+    assert not (target / "other").exists()
+    assert len(ctx.http.calls) == 2
+
+
+def test_fetch_api_partial_failure_ignored(monkeypatch, tmp_path: Path):
+    _patch_tree(monkeypatch, _tree("content/a.md", "content/bad.md"))
+    ctx = _ApiCtx({"a.md": b"A"})
+    n = F._fetch_api({"repo": "x/y", "branch": "main"}, "content",
+                     tmp_path / "out", 2, ctx)
+    assert n == 1
+    assert any("失败" in m for m in ctx.msgs)
+
+
+def test_fetch_api_all_failed_raises(monkeypatch, tmp_path: Path):
+    _patch_tree(monkeypatch, _tree("content/a.md"))
+    with pytest.raises(RuntimeError, match="全部失败"):
+        F._fetch_api({"repo": "x/y", "branch": "main"}, "content",
+                     tmp_path / "out", 1, _ApiCtx({}))
+
+
+def test_fetch_api_no_match_raises(monkeypatch, tmp_path: Path):
+    _patch_tree(monkeypatch, _tree("other/c.md"))
+    with pytest.raises(RuntimeError, match="未找到"):
+        F._fetch_api({"repo": "x/y", "branch": "main"}, "content",
+                     tmp_path / "out", 1, _ApiCtx({}))

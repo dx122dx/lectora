@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import queue
 import re
 import shutil
 import socket
@@ -355,14 +356,17 @@ def _fetch_api(params: dict, content_subdir: str, target: Path,
     ctx.log(f"查询 {repo}@{branch} 目录树 …")
     tree = _fetch_tree(repo, branch, ctx)
     prefix = content_subdir.rstrip("/") + "/"
-    blobs = [(e["path"], e["path"][len(prefix):])
-             for e in tree if e.get("type") == "blob"
-             and e.get("path", "").startswith(prefix)]
-    if not blobs:
+    # queue.Queue：原来是 list.pop(0) + 锁（O(n²)，且每取一项都要拿锁）
+    blobs: queue.Queue = queue.Queue()
+    for e in tree:
+        if (e.get("type") == "blob"
+                and e.get("path", "").startswith(prefix)):
+            blobs.put((e["path"], e["path"][len(prefix):]))
+    if blobs.empty():
         raise RuntimeError(f"未找到 {content_subdir}/ 内容")
-    ctx.log(f"命中 {len(blobs)} 个文件")
+    total = blobs.qsize()
+    ctx.log(f"命中 {total} 个文件")
     base = f"https://raw.githubusercontent.com/{repo}/{branch}/"
-    total = len(blobs)
     lock = threading.Lock()
     done = [0]
     errors: list[str] = []
@@ -370,10 +374,10 @@ def _fetch_api(params: dict, content_subdir: str, target: Path,
 
     def worker() -> None:
         while True:
-            with lock:
-                if not blobs:
-                    return
-                path, rel = blobs.pop(0)
+            try:
+                path, rel = blobs.get_nowait()
+            except queue.Empty:
+                return
             url = base + urllib.parse.quote(path, safe="/%")
             try:
                 data = ctx.http.get_bytes(url, timeout=30)
