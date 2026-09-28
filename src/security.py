@@ -779,19 +779,12 @@ class SecurityManager:
             # 快照与写盘同锁：否则并发 revoke / _register 会用旧快照覆盖
             # 新状态（撤销没落盘 → 重启后 token "复活"）。
             try:
-                self._persist_path.parent.mkdir(parents=True, exist_ok=True)
-                # 唯一临时名：固定 `.tmp` 会在并发下互相覆盖 → 写坏文件，
-                # 而 _load_persisted 遇 JSONDecodeError 会整体放弃。
-                tmp = self._persist_path.with_name(
-                    f".{self._persist_path.name}.{os.getpid()}"
-                    f".{threading.get_ident()}.tmp")
-                try:
-                    tmp.write_text(json.dumps(payload, ensure_ascii=False,
-                                              indent=2), encoding="utf-8")
-                    os.replace(tmp, self._persist_path)
-                finally:
-                    if tmp.exists():
-                        tmp.unlink()
+                # 原子写：唯一临时名 + os.replace（mkstemp）。固定 `.tmp`
+                # 会在并发下互相覆盖 → 写坏文件，而 _load_persisted 遇
+                # JSONDecodeError 会整体放弃。懒 import：core 不反向依赖
+                # security，security 才能在模块层自由引用 core。
+                from .core.config import write_json_atomic
+                write_json_atomic(self._persist_path, payload)
             except OSError as e:
                 # 不阻断签发，但必须可观测（否则"撤销成功"却在盘上）
                 import logging

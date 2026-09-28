@@ -53,11 +53,9 @@ def load_trusted(path: Path) -> dict:
 
 
 def save_trusted(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    """原子写（半写会留下坏 JSON，``load_trusted`` 会整体放弃该表）。"""
+    from ..core.config import write_json_atomic
+    write_json_atomic(path, data)
 
 
 def is_trusted(name: str, hash_: str, table: dict) -> bool:

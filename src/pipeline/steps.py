@@ -240,9 +240,9 @@ def write_pipeline_file(path: Path, steps: list,
     payload: Any = list(steps)
     if token:
         payload = {"steps": list(steps), "token": str(token)}
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2),
-                    encoding="utf-8")
+    # 原子写：半写的 pipeline 文件会让 load_pipeline_file 直接报错
+    from ..core.config import write_json_atomic
+    write_json_atomic(path, payload)
     return token
 
 
