@@ -32,8 +32,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import (TYPE_CHECKING, Any, NotRequired, Optional, TypedDict, cast)
 
-from dotty_dict import dotty
-
 from ..core.app_context import AppContext, AppContextError
 from ..core.console import get_logger
 from ..core.identifier import Identifier
@@ -245,11 +243,7 @@ def _read_json_field(path: Path, dot_path: tuple[str, ...]) -> Any:
     except json.JSONDecodeError as e:
         raise ResourceError(f"JSON 非法：{e}",
                             code=ERROR_CODE_MALFORMED) from e
-    try:
-        return dotty(data)[".".join(dot_path)]
-    except (KeyError, TypeError):
-        raise ResourceError(f"字段不存在：{'.'.join(dot_path)}",
-                            code=ERROR_CODE_NOT_FOUND) from None
+    return _dig(data, dot_path)
 
 
 def _parse_assets_path(path: str) -> AssetRef:
@@ -357,13 +351,7 @@ def _resolve_config(path: str, params: dict,
     if not dot_str:
         return JsonFile(cpath, data)
     parts = _split_dot(dot_str, what="'$' 后字段路径")
-    cur: Any = data
-    for i, p in enumerate(parts):
-        if not isinstance(cur, dict) or p not in cur:
-            raise ResourceError(f"字段不存在：{'.'.join(parts[:i + 1])}",
-                                code=ERROR_CODE_NOT_FOUND)
-        cur = cur[p]
-    return cur
+    return _dig(data, parts)
 
 
 # =========================================================================== #
@@ -371,6 +359,12 @@ def _resolve_config(path: str, params: dict,
 # =========================================================================== #
 
 def _dig(data: Any, parts: tuple[str, ...]) -> Any:
+    """点路径取值（``$a.b`` / ``@a.b`` 的**唯一**实现）。
+
+    报错精确到"最深的存在前缀"（``a.b`` 缺 b 时报 ``a.b``）—— 因此这里
+    不用 dotty（它的 KeyError 丢掉了前缀信息）。写值/存在性判断仍用
+    dotty（``json_file.py``、``config.py`` 的 ``-c`` 覆盖）。
+    """
     cur = data
     for i, p in enumerate(parts):
         if not isinstance(cur, dict) or p not in cur:
