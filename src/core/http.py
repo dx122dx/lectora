@@ -9,10 +9,12 @@
 """
 from __future__ import annotations
 
+import socket
 import threading
+import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Optional
+from typing import Any, Callable, Iterator, Optional
 
 _BROWSER_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -79,6 +81,72 @@ def _auto_headers(url: str) -> dict[str, str]:
         h["Upgrade-Insecure-Requests"] = "1"
 
     return h
+
+
+def _quiet_close(obj: Any) -> None:
+    try:
+        obj.close()
+    except Exception:                       # noqa: BLE001 - 关闭失败不掩盖主错
+        pass
+
+
+def transport_errors() -> tuple[type[BaseException], ...]:
+    """传输层「可重试」异常集合（urllib 与 curl 两套后端的并集）。
+
+    供调用方组装 ``core.retry.retry_call(..., retry_on=transport_errors())``：
+    两个后端的异常类型不同（``socket.timeout`` / ``URLError`` vs curl 的
+    ``RequestException``），但语义都是"这次传输失败，可重试"。
+    """
+    errs: tuple[type[BaseException], ...] = (
+        socket.timeout, urllib.error.URLError, ConnectionError, OSError)
+    try:
+        from curl_cffi.requests.exceptions import RequestException
+    except ImportError:                     # pragma: no cover - curl 缺失时
+        return errs
+    return errs + (RequestException,)
+
+
+class StreamResponse:
+    """流式响应：``status`` + ``headers``（小写键）+ ``chunks(size)``。
+
+    必须关闭（``with ctx.http.open_stream(url) as resp:``）；``chunks()``
+    只能迭代一次（后端的迭代器不可重放）。
+    """
+
+    __slots__ = ("status", "headers", "_closer", "_make", "_used")
+
+    def __init__(self, status: int, headers: dict[str, str],
+                 make_iter: Callable[[int], Iterator[bytes]],
+                 closer: Callable[[], None]) -> None:
+        self.status = status
+        self.headers = headers
+        self._make = make_iter
+        self._closer = closer
+        self._used = False
+
+    def header(self, name: str, default: str = "") -> str:
+        """响应头（大小写不敏感）。"""
+        return self.headers.get(name.lower(), default)
+
+    def chunks(self, size: int = 64 * 1024) -> Iterator[bytes]:
+        """逐块读响应体。
+
+        ``size`` 只是**建议值**：urllib 后端用 ``read1(size)`` 生效；curl
+        后端按 libcurl 的到达粒度产出（无法指定，也不影响进度上报频率）。
+        """
+        if self._used:
+            raise RuntimeError("StreamResponse.chunks() 只能迭代一次")
+        self._used = True
+        return self._make(size)
+
+    def close(self) -> None:
+        self._closer()
+
+    def __enter__(self) -> "StreamResponse":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
 
 
 class HttpHelper:
@@ -170,6 +238,46 @@ class HttpHelper:
     def get_text(self, url: str, timeout: int = 30,
                  headers: Optional[dict[str, str]] = None) -> str:
         return self.get_bytes(url, timeout, headers).decode("utf-8", errors="replace")
+
+    # ---- 流式请求 ---- #
+
+    def open_stream(self, url: str, timeout: float = 30,
+                    headers: Optional[dict[str, str]] = None,
+                    impersonate: str = "chrome") -> StreamResponse:
+        """流式 GET（**流式下载的唯一入口**；复用本线程 Session）。
+
+        - ``timeout`` 是**每次读 / 低速**语义：慢但持续的下载不会被掐断，
+          只在长时间无数据时失败（curl 侧映射为低速窗口；实测见
+          ``docs/src_reinvention_audit.md`` §8）
+        - 与 :meth:`get_bytes` 同一套请求头（UA + 按 host 自动头）
+        - TLS 栈级错误 → 关掉 curl，改用 urllib 分支
+        - 调用方负责消费与关闭：``with ... as resp: for b in resp.chunks():``
+        """
+        h = self._build_headers(url, headers)
+
+        session = self._get_session()
+        if session is not None:
+            try:
+                r = session.get(url, impersonate=impersonate, timeout=timeout,
+                                headers=h, stream=True)
+                r.raise_for_status()
+                return StreamResponse(
+                    int(r.status_code), _headers_to_lower_dict(r.headers),
+                    # 不给 chunk_size：curl 会忽略它并告警，按到达粒度产出即可
+                    lambda _size: r.iter_content(),
+                    lambda: _quiet_close(r))
+            except Exception as e:
+                if _is_tls_stack_error(e):
+                    self._disable_curl()
+                else:
+                    raise
+
+        req = urllib.request.Request(url, headers=h)
+        resp = urllib.request.urlopen(req, timeout=timeout)
+        reader = getattr(resp, "read1", None) or resp.read
+        return StreamResponse(int(getattr(resp, "status", 0) or 0),
+                              _headers_to_lower_dict(resp.headers),
+                              reader, lambda: _quiet_close(resp))
 
     # ---- 响应头探测 ---- #
 

@@ -9,19 +9,16 @@ import json
 import queue
 import re
 import shutil
-import socket
 import tarfile
 import tempfile
 import threading
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
-from typing import Optional
 
 from ..core import types as B
 from ..core.console import Progress, get_logger
+from ..core.http import transport_errors
 from ..core.retry import RetryPolicy, retry_call
 from ..core.text import resolve_url, strip_tags
 from ..core.types import Bundle
@@ -34,9 +31,6 @@ _log = get_logger("builtins.fetch")
 # get-repo
 # =========================================================================== #
 
-_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-       "AppleWebKit/537.36 (KHTML, like Gecko) "
-       "Chrome/120.0.0.0 Safari/537.36")
 _READ_TIMEOUT = 5.0
 _HANG_TIMEOUT = 30.0
 _MIN_PART = 4 * 1024 * 1024
@@ -69,8 +63,7 @@ def _download_single(url: str, dest: Path, ctx) -> None:
     retry_call(
         ctx.retry,
         lambda: _download_once(url, dest, ctx),
-        retry_on=(socket.timeout, urllib.error.URLError,
-                  ConnectionError, OSError),
+        retry_on=transport_errors(),
         # 半成品一律清掉（Ctrl-C 也走 on_error：retry_call 对非重试异常同样回调）
         on_error=lambda e: _unlink(dest),
         on_retry=lambda i, e, w: ctx.log(
@@ -79,59 +72,46 @@ def _download_single(url: str, dest: Path, ctx) -> None:
 
 
 def _download_once(url: str, dest: Path, ctx) -> None:
-    """单线程下载。
+    """单线程流式下载（经 ``ctx.http``：复用 Session 与统一请求头）。
 
     关键：
-        - 使用 ``_CHUNK = 32KB``，粒度细；
-        - 优先用 ``resp.read1`` —— 只要 socket 有数据就返回（最多 n 字节），
-          不等缓冲填满；慢速网络下也能按实际到达速率上报；
+        - ``_CHUNK = 32KB`` 粒度；慢速网络下按实际到达速率上报；
         - ``_TICK = 0.05`` 节流，上限 20fps，与 rich 刷新率对齐；
         - **首帧只在明确知道 total 时上报**：若 ``Content-Length`` 缺失
           （镜像 / chunked 编码），首帧 0/0 会被 rich_sink 判定为 count
-          模式并锁死 mode，导致后续"字节数"被当成"项数"显示。
+          模式并锁死 mode，导致后续"字节数"被当成"项数"显示；
+        - ``timeout=_HANG_TIMEOUT``：curl 侧是"低速窗口"、urllib 侧是每次读
+          超时 —— 都只惩罚"长时间无数据"，不掐断慢速但持续的下载
+          （实测见 docs/src_reinvention_audit.md §8）。
     """
     _log.debug("单线程 GET %s → %s", url, dest)
-    req = urllib.request.Request(url, headers={"User-Agent": _UA})
     last_tick = 0.0
     got = 0
     total = 0
-    hang: Optional[float] = None
 
-    with urllib.request.urlopen(req, timeout=_READ_TIMEOUT) as resp, \
-            open(dest, "wb") as fh:
-        total = int(resp.headers.get("Content-Length") or 0)
+    with ctx.http.open_stream(url, timeout=_HANG_TIMEOUT) as resp:
+        total = int(resp.header("content-length") or 0)
         _log.debug("单线程 %s（%s）",
                    "已开始" if total else "长度未知",
                    f"{total / 1048576:.1f} MB" if total else "—")
-
-        # 优先用 read1；Python <3.3 / 非 HTTPResponse 时回落到 read
-        reader = getattr(resp, "read1", None) or resp.read
 
         # ★ 只有 total 已知时才发首帧；total=0 时报 0/0 会锁死为 count 模式
         if total > 0:
             ctx.progress(Progress(phase="download",
                                   bytes_done=0, bytes_total=total))
 
-        while True:
-            try:
-                chunk = reader(_CHUNK)
-            except socket.timeout:
+        with open(dest, "wb") as fh:
+            for chunk in resp.chunks(_CHUNK):
+                if not chunk:
+                    continue
+                fh.write(chunk)
+                got += len(chunk)
                 now = time.monotonic()
-                if hang is None:
-                    hang = now
-                elif now - hang >= _HANG_TIMEOUT:
-                    raise socket.timeout("长时间无数据")
-                continue
-            if not chunk:
-                break
-            hang = None
-            fh.write(chunk)
-            got += len(chunk)
-            now = time.monotonic()
-            if now - last_tick >= _TICK:
-                ctx.progress(Progress(phase="download",
-                                      bytes_done=got, bytes_total=total))
-                last_tick = now
+                if now - last_tick >= _TICK:
+                    ctx.progress(Progress(phase="download",
+                                          bytes_done=got,
+                                          bytes_total=total))
+                    last_tick = now
 
     # 收尾：保证最后一帧是 done==total（若 total 为 0，则显示"已下载 X"）
     ctx.progress(Progress(phase="download",
@@ -182,16 +162,13 @@ def _multipart(url: str, dest: Path, size: int, workers: int, ctx) -> None:
             return
         _log.debug("分片 GET %s [%d-%d] → part_%03d", url, s, e, i)
         try:
-            from curl_cffi import requests as cr
-            h = {"Range": f"bytes={s}-{e}", "User-Agent": _UA}
-            r = cr.get(url, impersonate="chrome",
-                       timeout=_READ_TIMEOUT, headers=h, stream=True)
-            try:
-                r.raise_for_status()
+            h = {"Range": f"bytes={s}-{e}"}
+            with ctx.http.open_stream(url, timeout=_READ_TIMEOUT,
+                                      headers=h) as resp:
                 total_part = e - s + 1
                 got_part = 0
                 with open(parts[i], "wb") as fh:
-                    for piece in r.iter_content(_PART_CHUNK):
+                    for piece in resp.chunks(_PART_CHUNK):
                         if stop.is_set():
                             return
                         if not piece:
@@ -205,11 +182,6 @@ def _multipart(url: str, dest: Path, size: int, workers: int, ctx) -> None:
                         errors.append(
                             f"Part {i}: 长度不符 "
                             f"({got_part}/{total_part})")
-            finally:
-                try:
-                    r.close()
-                except Exception:
-                    pass
         except Exception as ex:
             _log.debug("分片 %d 失败: %s", i, ex, exc_info=True)
             with lock:
@@ -327,7 +299,8 @@ def _fetch_tree(repo: str, branch: str, ctx) -> list[dict]:
     q = urllib.parse.quote(branch, safe="")
     url = (f"https://api.github.com/repos/{repo}/git/trees/{q}?recursive=1")
     _log.debug("tree API %s", url)
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": _UA}
+    # UA 由 HttpHelper 统一附加（core.http._BROWSER_UA）
+    headers = {"Accept": "application/vnd.github+json"}
     text = retry_call(
         ctx.retry,
         lambda: ctx.http.get_text(url, timeout=60, headers=headers),

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import io
 import tarfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -143,3 +145,79 @@ def test_fetch_api_no_match_raises(monkeypatch, tmp_path: Path):
     with pytest.raises(RuntimeError, match="未找到"):
         F._fetch_api({"repo": "x/y", "branch": "main"}, "content",
                      tmp_path / "out", 1, _ApiCtx({}))
+
+
+# --------------------------------------------------------------------------- #
+# 流式下载：_download_once / _download_single（经 core.http.open_stream）
+# --------------------------------------------------------------------------- #
+
+BODY = b"hello-stream" * 100
+
+
+class _HttpCtx:
+    """``_download_*`` 需要的 ctx 面。"""
+
+    def __init__(self, retry=None) -> None:
+        from src.core.http import HttpHelper
+        from src.core.retry import RetryPolicy
+        self.http = HttpHelper()
+        self.retry = retry or RetryPolicy(max_times=1, delay=0.0)
+        self.msgs: list[str] = []
+        self.frames: list = []
+
+    def log(self, msg: str) -> None:
+        self.msgs.append(msg)
+
+    def progress(self, p) -> None:
+        self.frames.append(p)
+
+
+class _Files(BaseHTTPRequestHandler):
+    """``/file`` 正常；``/flaky`` 前两次 500、之后 200。"""
+
+    protocol_version = "HTTP/1.1"
+    hits = 0
+
+    def do_GET(self):                                       # noqa: N802
+        if self.path == "/flaky":
+            type(self).hits += 1
+            if type(self).hits <= 2:
+                self.send_response(500)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(BODY)))
+        self.end_headers()
+        self.wfile.write(BODY)
+
+    def log_message(self, *a):                              # noqa: D102
+        pass
+
+
+@pytest.fixture
+def file_server():
+    _Files.hits = 0
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _Files)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+
+
+def test_download_once_streams_to_disk(file_server, tmp_path: Path):
+    dest = tmp_path / "out.bin"
+    ctx = _HttpCtx()
+    F._download_once(f"{file_server}/file", dest, ctx)
+    assert dest.read_bytes() == BODY
+    assert ctx.frames[-1].bytes_done == len(BODY)
+    assert ctx.frames[-1].bytes_total == len(BODY)
+
+
+def test_download_single_retries_http_error(file_server, tmp_path: Path):
+    """500 也属"传输失败"：curl 侧的异常已并入 retry_on（transport_errors）。"""
+    from src.core.retry import RetryPolicy
+    dest = tmp_path / "out.bin"
+    ctx = _HttpCtx(retry=RetryPolicy(max_times=3, delay=0.0))
+    F._download_single(f"{file_server}/flaky", dest, ctx)
+    assert dest.read_bytes() == BODY
+    assert any("重试" in m for m in ctx.msgs)
