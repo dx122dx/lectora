@@ -7,6 +7,7 @@ import json
 import mimetypes
 import re
 import threading
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional, TypedDict
@@ -115,14 +116,37 @@ def _is_svg(name: str, ctype: str) -> bool:
 
 
 def _read_cookie(handler, name: str) -> str:
-    """从请求头的 Cookie 里取指定 key 的值；没有 → ""。"""
+    """从请求头的 Cookie 里取指定 key 的值；没有 → ""。
+
+    交给 ``http.cookies.SimpleCookie``：quoted-string / 转义 / 同名重复都
+    由标准库处理（旧实现按 ``;`` 手工切分 + ``startswith`` 前缀匹配）。
+    """
     raw = handler.headers.get("Cookie") or ""
-    head = name + "="
-    for part in raw.split(";"):
-        part = part.strip()
-        if part.startswith(head):
-            return part[len(head):]
-    return ""
+    if not raw:
+        return ""
+    jar = SimpleCookie()
+    try:
+        jar.load(raw)
+    except CookieError:
+        return ""
+    morsel = jar.get(name)
+    return morsel.value if morsel is not None else ""
+
+
+def _set_cookie_header(value: str, ttl: Optional[float] = None) -> str:
+    """构造 ``Set-Cookie`` 头（值经 SimpleCookie 转义：token 含 ``/`` 会加引号）。
+
+    ``ttl`` 秒 → ``Max-Age``；``None`` = 会话级 cookie。
+    """
+    jar = SimpleCookie()
+    jar[_COOKIE_NAME] = value
+    morsel = jar[_COOKIE_NAME]
+    morsel["path"] = "/"
+    morsel["httponly"] = True
+    morsel["samesite"] = "Lax"
+    if ttl is not None:
+        morsel["max-age"] = str(int(ttl))
+    return morsel.OutputString()
 
 
 # ``/api/auth/check`` 的探针 URI：必须落在**任何一次签发都必然包含**的
@@ -1139,10 +1163,7 @@ class ExportHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        cookie = f"{_COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Lax"
-        if ttl is not None:
-            cookie += f"; Max-Age={int(ttl)}"
-        self.send_header("Set-Cookie", cookie)
+        self.send_header("Set-Cookie", _set_cookie_header(str(token), ttl))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
@@ -1165,9 +1186,8 @@ class ExportHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Set-Cookie",
-                         f"{_COOKIE_NAME}=; Path=/; HttpOnly;"
-                         " SameSite=Lax; Max-Age=0")
+        # 置空 + Max-Age=0 = 删除该 cookie
+        self.send_header("Set-Cookie", _set_cookie_header("", 0))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)

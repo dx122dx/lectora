@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError
@@ -63,13 +64,15 @@ def _post_headers(srv, path: str, *, token: str = "",
 
 
 def _cookie_token(set_cookie: str) -> str:
-    """从 Set-Cookie 里取 ``lgqm_token`` 的值；没有 → ""。"""
-    head = "lgqm_token="
-    for part in (set_cookie or "").split(";"):
-        part = part.strip()
-        if part.startswith(head):
-            return part[len(head):]
-    return ""
+    """从 Set-Cookie 里取 ``lgqm_token`` 的值；没有 → ""。
+
+    用 ``http.cookies.SimpleCookie`` 解析（服务端已改用同一套标准库）：
+    值可能带引号（token 含 ``/``），取 ``morsel.value`` 即去引号后的原文。
+    """
+    jar = SimpleCookie()
+    jar.load(set_cookie or "")
+    morsel = jar.get("lgqm_token")
+    return morsel.value if morsel is not None else ""
 
 
 def _cfg_with_groups(tmp_path, groups, *, asking_code=None):
