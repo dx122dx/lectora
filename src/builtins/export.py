@@ -1,0 +1,905 @@
+# -*- coding: utf-8 -*-
+"""内置导出：docx-render / pdf-render / epub-render / txt-render。
+
+图片预热（K9+）：
+    1. 收集所有章节图片的候选 **http** URL（``asset_store.expand`` 展开
+       ``url-bases://assets/...`` → http 列表）
+    2. ``asset_store.submit(urls)`` —— 提交给常驻下载器，立即返回；
+       进度条显示为 ``image-cache · warm``
+    3. 逐章渲染；每章开始前 ``asset_store.wait(ch_urls)`` 阻塞
+    4. 收尾：报统计（INFO）；失败 URL 已在 ``_download`` 内 DEBUG 打印
+
+    ``asset_store.local(..., allow_download=True)`` 也走同一队列——即使
+    某个 URL 未被 submit 提前入队，渲染时的同步 local 也会触发下载
+    （阻塞该章）。
+
+``warm_images=False``：不 submit；``local(allow_download=False)`` 只查
+缓存；缺图渲染为 ``[图片：alt]`` / ``🖼 图片加载失败``。
+"""
+from __future__ import annotations
+
+import io
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict
+
+from ..core import types as B
+from ..core.console import Progress, get_logger
+from ..core.retry import RetryPolicy
+from ..core.types import Bundle, Chapter, ExportItem
+from ..module.module import Module, ModuleManifest
+
+if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
+    from ..security import TokenLike
+
+
+class VolumeGroup(TypedDict, total=False):
+    """``_group_by_volume`` 返回的分卷组（封闭键，供目录/卷导出）。"""
+    key: str
+    chain: list[Any]
+    chapters: list[Any]
+    volume_node: dict
+    volume_rel: str
+    emit_volume: bool
+    volume_body: str
+
+_log = get_logger("builtins.export")
+
+# =========================================================================== #
+# 通用
+# =========================================================================== #
+
+def _find_volume_node(chain: list) -> dict:
+    for c in reversed(chain):
+        if c.get("is_volume"):
+            return c
+    return {}
+
+
+def _header_label(chain, sep: str = " · ") -> str:
+    sub = list(chain[1:]) if len(chain) > 1 else []
+    while sub and not sub[-1].get("is_volume"):
+        sub.pop()
+    titles = [str(c.get("title", "") or c.get("name", "")) for c in sub]
+    return sep.join(t for t in titles if t)
+
+
+def _group_by_volume(lib, chapters: list[Chapter],
+                     targets: list) -> list[dict]:
+    dir_rels = {str(t.get("path", "")).strip("/")
+                for t in (targets or [])
+                if isinstance(t, dict) and t.get("kind") == "dir"}
+
+    groups: list[dict] = []
+    for ch in chapters:
+        chain = lib.dir_chain(ch.rel)
+        vol_node = _find_volume_node(chain)
+        vol_rel = str(vol_node.get("path", "") or "").strip("/")
+
+        if groups and groups[-1]["volume_rel"] == vol_rel:
+            groups[-1]["chapters"].append(ch)
+            continue
+
+        groups.append({
+            "key": vol_rel,
+            "chain": chain,
+            "chapters": [ch],
+            "volume_node": vol_node,
+            "volume_rel": vol_rel,
+            "emit_volume": bool(vol_rel and vol_rel in dir_rels),
+        })
+
+    for g in groups:
+        g["volume_body"] = ""
+        if g["emit_volume"] and g["volume_rel"]:
+            vol_ch = lib.vfs.read(g["volume_rel"], load=False)
+            if vol_ch is not None and vol_ch.body.strip():
+                g["volume_body"] = vol_ch.body
+    return groups
+
+
+def _emit(ctx, done: int, total: int, current: str = "") -> None:
+    if ctx is None:
+        return
+    try:
+        ctx.progress(Progress(phase="render", done=done,
+                              total=total, current=current))
+    except Exception:
+        pass
+
+
+def _warm_opts(opts: dict) -> bool:
+    return bool(opts.get("warm_images", True))
+
+
+# --------------------------------------------------------------------------- #
+# 图片 http URL 收集 + 逐章等待
+# --------------------------------------------------------------------------- #
+
+def _lib():
+    """当前进程环境里的 Library（core 层 AppContext）。
+
+    模块不持有 lib —— 环境由 AppContext 提供（internal 层不碰 ctx）。
+    """
+    from ..core.app_context import AppContext
+    return AppContext.current().lib
+
+
+def _tok(ctx) -> Optional["TokenLike"]:
+    """本次导出的**调用者 token**（谁调用就用谁的）。"""
+    return getattr(ctx, "access_token", None) or None
+
+
+def _body_image_urls(lib, body: str, rel: str,
+                     token: Optional["TokenLike"] = None) -> list:
+    """收集一段 body 中引用的**候选 http URL**（用于预热）。"""
+    from ..resource.render import split_image_line
+    urls: list = []
+    n_img = 0
+    for line in (body or "").splitlines():
+        s = line.strip()
+        if not s or len(s) > 500:
+            continue
+        _, imgs = split_image_line(line)
+        for _alt, src in imgs:
+            n_img += 1
+            urls.extend(lib.asset_store.expand(src, token))
+    if n_img:
+        _log.debug("  _body_image_urls rel=%r img=%d urls=%d",
+                   rel, n_img, len(urls))
+    return urls
+
+
+def _all_image_urls(lib, groups: list[dict],
+                    token: Optional["TokenLike"] = None) -> list:
+    urls: list = []
+    for g in groups:
+        if g.get("emit_volume") and g.get("volume_body"):
+            urls.extend(_body_image_urls(
+                lib, g["volume_body"], g.get("volume_rel") or "", token))
+        for ch in g["chapters"]:
+            urls.extend(_body_image_urls(lib, ch.body, ch.rel, token))
+    return urls
+
+
+def _warm_submit(lib, groups: list[dict], opts: dict,
+                 token: Optional["TokenLike"] = None) -> int:
+    """提交候选 http URL 给 AssetStore；返回实际入队数。
+
+    - ``-1`` 表示未启用预热（``warm_images=False``）
+    - ``0``  表示启用但无 URL 可提交（或全部已缓存）
+    """
+    if not _warm_opts(opts):
+        return -1
+    urls = _all_image_urls(lib, groups, token)
+    if not urls:
+        return 0
+    n = lib.asset_store.submit(urls)
+    _log.debug("_warm_submit: 候选 %d → 入队 %d", len(urls), n)
+    return n
+
+
+def _warm_report(ctx, lib, before_failed: int, n_submitted: int) -> None:
+    """统计一行 INFO；失败 URL 具体信息由 ``_download`` 在 DEBUG 打。"""
+    after_failed = lib.asset_store.failed_count
+    delta = after_failed - before_failed
+    if ctx is None:
+        return
+    ctx.log(f"图片缓存：新增提交 {n_submitted} 张，失败 {delta}")
+
+
+def _wait_chapter(lib, body: str, rel: str,
+                  token: Optional["TokenLike"] = None) -> None:
+    """等该段 body 引用的所有图完成（成功/失败都算完成）。"""
+    urls = _body_image_urls(lib, body, rel, token)
+    if urls:
+        _log.debug("  wait_chapter rel=%r urls=%d", rel, len(set(urls)))
+        lib.asset_store.wait(urls)
+
+
+# =========================================================================== #
+# txt-render
+# =========================================================================== #
+
+def _txt_body(lib, groups: list[dict], opts: dict, ctx=None) -> str:
+    from ..content.frontmatter import md_to_text
+    parts: list[str] = []
+    total = sum(len(g["chapters"]) for g in groups)
+    done = 0
+    _emit(ctx, 0, total)
+    for g in groups:
+        if g.get("emit_volume"):
+            vol_node = g.get("volume_node") or {}
+            title = vol_node.get("title") or ""
+            if title:
+                parts.extend(["", title, "=" * 30])
+            if g.get("volume_body"):
+                parts.append(md_to_text(g["volume_body"]))
+                parts.append("")
+        for ch in g["chapters"]:
+            parts.append(f"[{ch.rel.rsplit('/', 1)[-1]}] {ch.display_title}")
+            parts.append("-" * 24)
+            parts.append(md_to_text(ch.raw))
+            parts.append("")
+            done += 1
+            _emit(ctx, done, total, ch.rel)
+    return "\n".join(parts).strip("\n") + "\n"
+
+
+def _run_txt_render(bundle, ctx):
+    if bundle is None or not isinstance(bundle.data, list):
+        raise RuntimeError("txt-render 需要 chapters bundle")
+    chapters: list[Chapter] = bundle.data
+    targets = (bundle.meta or {}).get("targets") or []
+    groups = _group_by_volume(_lib(), chapters, targets)
+    enc = str(ctx.params.get("encoding") or "utf-8")
+    body = _txt_body(_lib(), groups, ctx.params, ctx)
+    fname = f"{ctx.out_name}.txt"
+
+    def write(target: Path) -> None:
+        target.write_text(body, encoding=enc)
+
+    return Bundle(data=[ExportItem(filename=fname, write=write)],
+                  meta={"kind": B.BUILTIN_EXPORTABLE})
+
+
+TXT_RENDER = Module(
+    manifest=ModuleManifest(
+        name="txt-render",
+        io={B.BUILTIN_CHAPTERS: B.BUILTIN_EXPORTABLE},
+        description="渲染为 .txt 内容（延迟写盘）",
+        user_params=["encoding"],
+        params_schema={"properties": {"encoding": {"type": "string"}}},
+        retry=RetryPolicy(max_times=1, delay=0.0),
+    ),
+    run=_run_txt_render,
+)
+
+
+# =========================================================================== #
+# docx-render
+# =========================================================================== #
+
+_PAGE_SIZES = {"A4": (210, 297), "A5": (148, 210),
+               "B5": (176, 250), "16K": (185, 260)}
+
+
+def _set_east_asian_font(element: Any, font: str) -> None:
+    from docx.oxml.ns import qn
+    rPr = element.get_or_add_rPr()
+    rFonts = rPr.find(qn("w:rFonts"))
+    if rFonts is None:
+        rFonts = rPr.makeelement(qn("w:rFonts"), {})
+        rPr.insert(0, rFonts)
+    rFonts.set(qn("w:eastAsia"), font)
+
+
+def _run_font(run: Any, font: str, size: Any = None) -> None:
+    from docx.shared import Pt
+    run.font.name = font
+    if size is not None:
+        run.font.size = Pt(size)
+    _set_east_asian_font(run._element, font)
+
+
+def _set_columns(section: Any, n: int) -> None:
+    from docx.oxml.ns import qn
+    sectPr = section._sectPr
+    cols = sectPr.xpath("./w:cols")[0]
+    cols.set(qn("w:num"), str(n))
+    if n > 1:
+        cols.set(qn("w:space"), "425")
+
+
+def _docx_header_text(section: Any, text: str) -> None:
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Pt, RGBColor
+    section.header.is_linked_to_previous = False
+    p = section.header.paragraphs[0]
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.text = ""
+    run = p.add_run(text)
+    run.font.size = Pt(9)
+    run.font.color.rgb = RGBColor(0x88, 0x88, 0x88)
+
+
+def _add_page_numbers(doc: Any) -> None:
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml.ns import qn
+    for section in doc.sections:
+        footer = section.footer
+        footer.is_linked_to_previous = False
+        p = footer.paragraphs[0]
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        run = p.add_run()
+        fld = run._r
+        fld.append(fld.makeelement(qn("w:fldChar"),
+                                   {qn("w:fldCharType"): "begin"}))
+        instr = fld.makeelement(qn("w:instrText"),
+                                {qn("xml:space"): "preserve"})
+        instr.text = " PAGE "
+        fld.append(instr)
+        fld.append(fld.makeelement(qn("w:fldChar"),
+                                   {qn("w:fldCharType"): "end"}))
+
+
+def _docx_blocks(doc: Any, body: str, rel: str, font: str, size: float,
+                 lh: float, lib,
+                 token: Optional["TokenLike"] = None) -> None:
+    """把 body（Markdown）逐行写入 docx。
+
+    ``token`` = 本次导出的调用者身份（图片走 ``asset_store.local`` 时鉴权）。
+    假定：本段引用图片**已就绪**（由 ``_wait_chapter`` 保证）。
+    """
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Cm, Pt, RGBColor
+
+    from ..resource.render import split_image_line
+
+    # 题注用比例（避免 size 小时出负数 → Pt() 无符号溢出）
+    caption_size = max(size * 0.75, 1.0)
+
+    for line in (body or "").splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        text_part, imgs = split_image_line(line)
+        if not imgs:
+            p = doc.add_paragraph()
+            p.paragraph_format.line_spacing = lh
+            r = p.add_run(s)
+            _run_font(r, font)
+            continue
+        if text_part:
+            p = doc.add_paragraph()
+            p.paragraph_format.line_spacing = lh
+            r = p.add_run(text_part)
+            _run_font(r, font)
+        for alt, src in imgs:
+            asset = lib.asset_store.local(src, token,
+                                          allow_download=False)
+            p = doc.add_paragraph()
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            if asset is not None and asset.exists():
+                try:
+                    r = p.add_run()
+                    r.add_picture(io.BytesIO(asset.read_bytes()),
+                                  width=Cm(12))
+                except Exception:
+                    r = p.add_run(f"[图片：{alt}]")
+                    r.font.color.rgb = RGBColor(0x88, 0x88, 0x88)
+            else:
+                _log.debug("  img missing src=%r", src)
+                r = p.add_run(f"[图片：{alt}]")
+                r.font.color.rgb = RGBColor(0x88, 0x88, 0x88)
+            cap = doc.add_paragraph()
+            cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            r = cap.add_run(alt)
+            r.font.size = Pt(caption_size)
+            r.font.color.rgb = RGBColor(0x88, 0x88, 0x88)
+
+
+def _write_docx(lib, groups: list[dict], opts: dict, target: Path,
+                ctx=None) -> None:
+    from typing import cast
+
+    from docx import Document
+    from docx.enum.section import WD_SECTION
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Mm, Pt
+
+    before_failed = lib.asset_store.failed_count
+    n_submitted = _warm_submit(lib, groups, opts, _tok(ctx))
+
+    try:
+        font = str(opts.get("font", "宋体 (SimSun)"))
+        size = float(opts.get("size_pt", 12))
+        lh = float(opts.get("line_height", 1.5))
+        page = str(opts.get("page_size", "A4")).upper()
+        mt = float(opts.get("margin_top_cm", 2.5))
+        mb = float(opts.get("margin_bottom_cm", 2.5))
+        ml = float(opts.get("margin_left_cm", 3.0))
+        mr = float(opts.get("margin_right_cm", 2.5))
+        show_header = bool(opts.get("header", True))
+        page_numbers = bool(opts.get("page_numbers", True))
+        columns = int(opts.get("columns", 1) or 1)
+        w, h = _PAGE_SIZES.get(page, _PAGE_SIZES["A4"])
+
+        doc = Document()
+        style = cast(Any, doc.styles["Normal"])
+        style.font.name = font
+        style.font.size = Pt(size)
+        _set_east_asian_font(style.element, font)
+        pf = style.paragraph_format
+        pf.line_spacing = lh
+        pf.space_after = Pt(6)
+
+        total_ch = sum(len(g["chapters"]) for g in groups)
+        done_ch = 0
+        _emit(ctx, 0, total_ch)
+
+        for gi, g in enumerate(groups):
+            if gi > 0:
+                doc.add_section(WD_SECTION.NEW_PAGE)
+            sec = doc.sections[-1]
+            sec.page_width, sec.page_height = Mm(w), Mm(h)
+            sec.top_margin, sec.bottom_margin = Mm(mt * 10), Mm(mb * 10)
+            sec.left_margin, sec.right_margin = Mm(ml * 10), Mm(mr * 10)
+            _set_columns(sec, columns)
+            if show_header:
+                _docx_header_text(sec, _header_label(g["chain"]))
+
+            if g.get("emit_volume"):
+                vol_node = g.get("volume_node") or {}
+                dir_title = vol_node.get("title") or ""
+                if dir_title:
+                    p = doc.add_paragraph()
+                    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    p.paragraph_format.space_before = Pt(18)
+                    p.paragraph_format.space_after = Pt(14)
+                    r = p.add_run(dir_title)
+                    r.bold = True
+                    _run_font(r, font, size + 8)
+                if g.get("volume_body"):
+                    vol_rel = g.get("volume_rel") or ""
+                    _wait_chapter(lib, g["volume_body"], vol_rel, _tok(ctx))
+                    _docx_blocks(doc, g["volume_body"], vol_rel,
+                                 font, size, lh, lib, _tok(ctx))
+
+            for ch in g["chapters"]:
+                _wait_chapter(lib, ch.body, ch.rel, _tok(ctx))
+                p = doc.add_paragraph()
+                p.paragraph_format.space_before = Pt(14)
+                p.paragraph_format.space_after = Pt(6)
+                name = ch.rel.rsplit("/", 1)[-1] if ch.rel else ""
+                r = p.add_run(f"〔{name}〕 {ch.display_title}")
+                r.bold = True
+                _run_font(r, font, size + 1)
+                _docx_blocks(doc, ch.body, ch.rel, font, size, lh, lib,
+                             _tok(ctx))
+                done_ch += 1
+                _emit(ctx, done_ch, total_ch, ch.rel)
+
+        if page_numbers:
+            _add_page_numbers(doc)
+        _emit(ctx, total_ch, total_ch)
+        doc.save(str(target))
+    finally:
+        if n_submitted >= 0:
+            _warm_report(ctx, lib, before_failed, n_submitted)
+
+
+def _run_docx_render(bundle, ctx):
+    if bundle is None or not isinstance(bundle.data, list):
+        raise RuntimeError("docx-render 需要 chapters bundle")
+    chapters: list[Chapter] = bundle.data
+    targets = (bundle.meta or {}).get("targets") or []
+    groups = _group_by_volume(_lib(), chapters, targets)
+    opts = dict(ctx.params)
+    fname = f"{ctx.out_name}.docx"
+
+    def write(target: Path) -> None:
+        _write_docx(_lib(), groups, opts, target, ctx=ctx)
+
+    return Bundle(data=[ExportItem(filename=fname, write=write)],
+                  meta={"kind": B.BUILTIN_EXPORTABLE})
+
+
+DOCX_RENDER = Module(
+    manifest=ModuleManifest(
+        name="docx-render",
+        io={B.BUILTIN_CHAPTERS: B.BUILTIN_EXPORTABLE},
+        description="渲染 .docx（延迟写盘）",
+        user_params=["font", "size_pt", "line_height", "columns",
+                     "page_size", "margin_top_cm", "margin_bottom_cm",
+                     "margin_left_cm", "margin_right_cm",
+                     "header", "page_numbers",
+                     "warm_images"],
+        params_schema={"properties": {
+            "font": {"type": "string"},
+            "size_pt": {"type": "number"},
+            "line_height": {"type": "number"},
+            "columns": {"type": "integer"},
+            "page_size": {"type": "string"},
+            "margin_top_cm": {"type": "number"},
+            "margin_bottom_cm": {"type": "number"},
+            "margin_left_cm": {"type": "number"},
+            "margin_right_cm": {"type": "number"},
+            "header": {"type": "boolean"},
+            "page_numbers": {"type": "boolean"},
+            "warm_images": {"type": "boolean"}
+        }},
+        retry=RetryPolicy(max_times=1, delay=0.0),
+    ),
+    run=_run_docx_render,
+)
+
+
+# =========================================================================== #
+# pdf-render
+# =========================================================================== #
+
+_PAGE_SIZES_MM = {"A4": (210, 297), "A5": (148, 210),
+                  "B5": (176, 250), "16K": (185, 260)}
+
+_FONT_CANDIDATES = {
+    "宋体/明体 (AR PL UMing)": [
+        ("AR PL UMing", "/usr/share/fonts/truetype/arphic/uming.ttc"),
+        ("SimSun", "C:/Windows/Fonts/simsun.ttc"),
+    ],
+    "黑体 (Droid Sans Fallback)": [
+        ("Droid Sans Fallback",
+         "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf"),
+        ("Microsoft YaHei", "C:/Windows/Fonts/msyh.ttc"),
+    ],
+    "楷体 (AR PL UKai)": [
+        ("AR PL UKai", "/usr/share/fonts/truetype/arphic/ukai.ttc"),
+        ("KaiTi", "C:/Windows/Fonts/simkai.ttf"),
+    ],
+    "内置宋体 (CID STSong-Light)": [("STSong-Light", "")],
+    "内置黑体 (CID HeiseiKakuGo-W5)": [("HeiseiKakuGo-W5", "")],
+}
+
+
+def _esc(s: str) -> str:
+    return (str(s).replace("&", "&amp;")
+            .replace("<", "&lt;").replace(">", "&gt;"))
+
+
+def _resolve_pdf_font(font_key: str):
+    key = (font_key or "").strip()
+    if key.lower().endswith((".ttf", ".ttc", ".otf")):
+        p = Path(key).expanduser()
+        if not p.is_file():
+            raise FileNotFoundError(f"字体文件不存在: {p}")
+        return p.stem.replace(" ", ""), str(p)
+    for family, path in _FONT_CANDIDATES.get(key, []):
+        if path and Path(path).is_file():
+            return family, path
+    lower = key.lower()
+    for cands in _FONT_CANDIDATES.values():
+        for family, path in cands:
+            if not path:
+                continue
+            if (family.lower() in lower or lower in family.lower()) \
+                    and Path(path).is_file():
+                return family, path
+    return "sans-serif", ""
+
+
+def _css_for_pdf(opts: dict, font_family: str, font_path: str) -> str:
+    size = float(opts.get("size_pt", 12))
+    lh = float(opts.get("line_height", 1.5))
+    page = str(opts.get("page_size", "A4")).upper()
+    mt = float(opts.get("margin_top_cm", 2.5))
+    mb = float(opts.get("margin_bottom_cm", 2.5))
+    ml = float(opts.get("margin_left_cm", 3.0))
+    mr = float(opts.get("margin_right_cm", 2.5))
+    show_header = bool(opts.get("header", True))
+    page_numbers = bool(opts.get("page_numbers", True))
+    w_mm, h_mm = _PAGE_SIZES_MM.get(page, _PAGE_SIZES_MM["A4"])
+    font_face = ""
+    if font_path:
+        css_path = font_path.replace("\\", "/")
+        font_face = (f'@font-face{{font-family:"{font_family}";'
+                     f'src:url("file:///{css_path}");}}')
+    header_block = ("@top-center{content:string(header-text);"
+                    "font-size:9pt;color:#888;}" if show_header else "")
+    footer_block = ("@bottom-center{content:counter(page);"
+                    "font-size:8pt;color:#999;}" if page_numbers else "")
+    return f"""
+    {font_face}
+    @page {{ size: {w_mm}mm {h_mm}mm;
+             margin: {mt}cm {mr}cm {mb}cm {ml}cm;
+             {header_block} {footer_block} }}
+    body {{ font-family: "{font_family}", sans-serif;
+            font-size: {size}pt; line-height: {lh}; color:#111; margin:0; }}
+    h1.volume {{ string-set: header-text ""; font-size: {size + 8}pt;
+                 text-align:center; margin:18pt 0 14pt; break-before: page; }}
+    h2.chapter {{ font-size: {size + 1}pt; margin:14pt 0 6pt;
+                  break-after: avoid; }}
+    .page-header-source {{ string-set: header-text content();
+                           height:0; overflow:hidden; display:block; }}
+    p {{ margin:0 0 .9em; text-indent:2em; }}
+    img {{ max-width:100%; height:auto; display:block; margin:.4em auto; }}
+    """
+
+
+def _write_pdf(lib, groups: list[dict], opts: dict, target: Path,
+               ctx=None) -> None:
+    from weasyprint import CSS as WeasyCSS
+    from weasyprint import HTML as WeasyHTML
+    from weasyprint.text.fonts import FontConfiguration
+
+    from ..resource.render import render_markdown
+
+    before_failed = lib.asset_store.failed_count
+    n_submitted = _warm_submit(lib, groups, opts, _tok(ctx))
+    warm_images = _warm_opts(opts)
+
+    try:
+        font_key = str(opts.get("font", "宋体/明体 (AR PL UMing)"))
+        font_family, font_path = _resolve_pdf_font(font_key)
+
+        total_ch = sum(len(g["chapters"]) for g in groups)
+        done_ch = 0
+        _emit(ctx, 0, total_ch)
+
+        html_parts: list[str] = []
+        for g in groups:
+            header_text = _header_label(g["chain"])
+            if header_text:
+                html_parts.append(
+                    f'<span class="page-header-source">'
+                    f'{_esc(header_text)}</span>')
+
+            if g.get("emit_volume"):
+                vol_node = g.get("volume_node") or {}
+                dir_title = vol_node.get("title") or ""
+                if dir_title:
+                    html_parts.append(
+                        f'<h1 class="volume">{_esc(dir_title)}</h1>')
+                if g.get("volume_body"):
+                    vol_rel = g.get("volume_rel") or ""
+                    _wait_chapter(lib, g["volume_body"], vol_rel, _tok(ctx))
+                    html_parts.append(
+                        render_markdown(g["volume_body"], lib.asset_store,
+                                        _tok(ctx), vol_rel,
+                                        allow_download=warm_images))
+
+            for ch in g["chapters"]:
+                _wait_chapter(lib, ch.body, ch.rel, _tok(ctx))
+                name = ch.rel.rsplit("/", 1)[-1] if ch.rel else ""
+                title = f"〔{name}〕 {ch.display_title}"
+                html_parts.append(f'<h2 class="chapter">{_esc(title)}</h2>')
+                html_parts.append(
+                    render_markdown(ch.body, lib.asset_store,
+                                    _tok(ctx), ch.rel,
+                                    allow_download=warm_images))
+                done_ch += 1
+                _emit(ctx, done_ch, total_ch, ch.rel)
+
+        # render 已输出 file:// 绝对 URL，weasyprint 直接读
+        html_doc = ('<!DOCTYPE html><html lang="zh-CN"><head>'
+                    '<meta charset="utf-8"/></head><body>'
+                    + "".join(html_parts) + '</body></html>')
+        project_root = lib.content_dir.parent
+        css = _css_for_pdf(opts, font_family, font_path)
+        fc = FontConfiguration()
+        WeasyHTML(string=html_doc, base_url=str(project_root)).write_pdf(
+            str(target),
+            stylesheets=[WeasyCSS(string=css, font_config=fc)],
+            font_config=fc,
+        )
+        _emit(ctx, total_ch, total_ch)
+    finally:
+        if n_submitted >= 0:
+            _warm_report(ctx, lib, before_failed, n_submitted)
+
+
+def _run_pdf_render(bundle, ctx):
+    if bundle is None or not isinstance(bundle.data, list):
+        raise RuntimeError("pdf-render 需要 chapters bundle")
+    chapters: list[Chapter] = bundle.data
+    targets = (bundle.meta or {}).get("targets") or []
+    groups = _group_by_volume(_lib(), chapters, targets)
+    opts = dict(ctx.params)
+    fname = f"{ctx.out_name}.pdf"
+
+    def write(target: Path) -> None:
+        _write_pdf(_lib(), groups, opts, target, ctx=ctx)
+
+    return Bundle(data=[ExportItem(filename=fname, write=write)],
+                  meta={"kind": B.BUILTIN_EXPORTABLE})
+
+
+PDF_RENDER = Module(
+    manifest=ModuleManifest(
+        name="pdf-render",
+        io={B.BUILTIN_CHAPTERS: B.BUILTIN_EXPORTABLE},
+        description="渲染 .pdf（延迟写盘）",
+        user_params=["font", "size_pt", "line_height", "page_size",
+                     "margin_top_cm", "margin_bottom_cm",
+                     "margin_left_cm", "margin_right_cm",
+                     "header", "page_numbers",
+                     "warm_images"],
+        params_schema={"properties": {
+            "font": {"type": "string"},
+            "size_pt": {"type": "number"},
+            "line_height": {"type": "number"},
+            "page_size": {"type": "string"},
+            "warm_images": {"type": "boolean"},
+        }},
+        retry=RetryPolicy(max_times=1, delay=0.0),
+    ),
+    run=_run_pdf_render,
+)
+
+
+# =========================================================================== #
+# epub-render
+# =========================================================================== #
+
+def _write_epub(lib, groups: list[dict], opts: dict, target: Path,
+                ctx=None) -> None:
+    import hashlib
+    import html as _html
+    import re
+    import uuid as _uuid
+
+    from ebooklib import epub
+
+    from ..resource.render import render_markdown
+
+    def _file_url_to_path(url: str) -> Optional[Path]:
+        """``file:///abs/path`` → ``Path``；非 file:// → ``None``。"""
+        from urllib.parse import urlparse
+        from urllib.request import url2pathname
+        if not url.startswith("file://"):
+            return None
+        try:
+            p = urlparse(url)
+        except ValueError:
+            return None
+        return Path(url2pathname(p.path))
+
+    IMG_DIR = "images"
+    CSS = ("body{margin:1.5em 1em;line-height:1.7;}"
+           "h1.volume{font-size:1.6em;text-align:center;margin:1.2em 0 .8em;}"
+           "h2{font-size:1.15em;margin:1.2em 0 .5em;color:#333;}"
+           "img{max-width:100%;height:auto;margin:.4em 0;}"
+           "p{margin:.5em 0;text-align:justify;}")
+    MIME = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+            "gif": "image/gif", "webp": "image/webp", "svg": "image/svg+xml",
+            "bmp": "image/bmp", "ico": "image/x-icon"}
+
+    before_failed = lib.asset_store.failed_count
+    n_submitted = _warm_submit(lib, groups, opts, _tok(ctx))
+    warm_images = _warm_opts(opts)
+
+    try:
+        root_idx = lib.content_dir / "_index.md"
+        root_meta = {}
+        try:
+            from ..content.frontmatter import parse_front_matter
+            if root_idx.is_file():
+                root_meta = parse_front_matter(
+                    root_idx.read_text(encoding="utf-8", errors="replace"))
+        except Exception:
+            root_meta = {}
+        book_title = str(root_meta.get("title", "") or "电子书")
+
+        book = epub.EpubBook()
+        book.set_identifier("urn:uuid:" + str(_uuid.uuid4()))
+        book.set_title(book_title)
+        book.set_language("zh")
+        book.add_author("临高启明本地阅读器")
+
+        images: dict = {}
+        chapters_out: list = []
+        idx = 0
+        total = sum(len(g["chapters"]) for g in groups)
+        _emit(ctx, 0, total)
+        done = 0
+
+        def rewrite_images(html_text: str) -> str:
+            """``<img src="file:///...">`` → 抽取本地文件写进 EPUB。
+
+            通过 ``AssetStore`` 反查 ``file://`` 对应的 Asset（用 src 直接
+            调 local——file:// 已在 ``AssetStore.local`` 里被忽略，此处只
+            做 URL 解析 + 字节读取）。
+            """
+            def repl(m):
+                tag = m.group(0)
+                sm = re.search(r'src="([^"]+)"', tag)
+                if not sm:
+                    return tag
+                src = _html.unescape(sm.group(1))
+                path = _file_url_to_path(src)
+                if path is None or not path.is_file():
+                    return tag
+                ext = path.suffix.lower()
+                name = "i_" + hashlib.sha256(
+                    src.encode("utf-8")).hexdigest()[:12] + ext
+                images.setdefault(name, path)
+                return tag.replace(sm.group(1), f"{IMG_DIR}/{name}")
+            return re.sub(r"<img[^>]*>", repl, html_text)
+
+        for g in groups:
+            if g.get("emit_volume") and g.get("volume_body"):
+                vol_node = g.get("volume_node") or {}
+                vol_rel = g.get("volume_rel") or ""
+                vol_title = vol_node.get("title") or "前言"
+                _wait_chapter(lib, g["volume_body"], vol_rel, _tok(ctx))
+                vol_html = render_markdown(g["volume_body"], lib.asset_store,
+                                           _tok(ctx), vol_rel,
+                                           allow_download=warm_images)
+                vol_html = rewrite_images(vol_html)
+                vol_content = ('<section class="volume">\n'
+                               + f'<h1>{_esc(vol_title)}</h1>\n'
+                               + vol_html + '\n</section>')
+                e = epub.EpubHtml(
+                    title=vol_title,
+                    file_name=f"volume_{idx:04d}.xhtml", lang="zh")
+                e.content = vol_content
+                chapters_out.append(e)
+                idx += 1
+
+            for ch in g["chapters"]:
+                ch.parse()
+                _wait_chapter(lib, ch.body, ch.rel, _tok(ctx))
+                html = render_markdown(ch.body, lib.asset_store,
+                                       _tok(ctx), ch.rel,
+                                       allow_download=warm_images)
+                html = rewrite_images(html)
+                ch_title = (f"〔{ch.rel.rsplit('/', 1)[-1] if ch.rel else ''}〕 "
+                            f"{ch.display_title}")
+                content = ('<section class="chapter">\n'
+                           + f'<h2>{_esc(ch_title)}</h2>\n'
+                           + html + '\n</section>')
+                e = epub.EpubHtml(title=ch_title,
+                                  file_name=f"part_{idx:04d}.xhtml",
+                                  lang="zh")
+                e.content = content
+                chapters_out.append(e)
+                idx += 1
+                done += 1
+                _emit(ctx, done, total, ch.rel)
+
+        for e in chapters_out:
+            book.add_item(e)
+        for name, f in images.items():
+            try:
+                data = f.read_bytes()
+            except OSError:
+                continue
+            ext = Path(name).suffix.lower().lstrip(".")
+            book.add_item(epub.EpubItem(
+                uid=f"img_{name}", file_name=f"{IMG_DIR}/{name}",
+                media_type=MIME.get(ext, "application/octet-stream"),
+                content=data))
+        book.add_item(epub.EpubItem(
+            uid="style_nav", file_name="style/nav.css",
+            media_type="text/css", content=CSS))
+        book.toc = list(chapters_out)
+        book.add_item(epub.EpubNcx())
+        book.add_item(epub.EpubNav())
+        book.spine = ["nav"] + chapters_out
+        epub.write_epub(str(target), book, {})
+        _emit(ctx, total, total)
+    finally:
+        if n_submitted >= 0:
+            _warm_report(ctx, lib, before_failed, n_submitted)
+
+
+def _run_epub_render(bundle, ctx):
+    if bundle is None or not isinstance(bundle.data, list):
+        raise RuntimeError("epub-render 需要 chapters bundle")
+    chapters: list[Chapter] = bundle.data
+    targets = (bundle.meta or {}).get("targets") or []
+    groups = _group_by_volume(_lib(), chapters, targets)
+    opts = dict(ctx.params)
+    fname = f"{ctx.out_name}.epub"
+
+    def write(target: Path) -> None:
+        _write_epub(_lib(), groups, opts, target, ctx=ctx)
+
+    return Bundle(data=[ExportItem(filename=fname, write=write)],
+                  meta={"kind": B.BUILTIN_EXPORTABLE})
+
+
+EPUB_RENDER = Module(
+    manifest=ModuleManifest(
+        name="epub-render",
+        io={B.BUILTIN_CHAPTERS: B.BUILTIN_EXPORTABLE},
+        description="渲染 .epub（延迟写盘）",
+        user_params=["warm_images"],
+        params_schema={"properties": {
+            "warm_images": {"type": "boolean"},
+        }},
+        retry=RetryPolicy(max_times=1, delay=0.0),
+    ),
+    run=_run_epub_render,
+)
+
+
+__all__ = ["DOCX_RENDER", "PDF_RENDER", "EPUB_RENDER", "TXT_RENDER"]

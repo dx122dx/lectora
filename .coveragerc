@@ -1,0 +1,11 @@
+[run]
+parallel = true
+branch = true
+source =
+    src
+    plugins
+
+[paths]
+source =
+    src
+    plugins

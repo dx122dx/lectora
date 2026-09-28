@@ -1,0 +1,452 @@
+# -*- coding: utf-8 -*-
+"""核心契约与类型注册表。
+
+合并原 ``contracts`` + ``bundles``——都是"数据契约 + 类型登记"。
+
+- ``Bundle`` / ``BundleGroup``：pipeline 数据载体
+- ``Chapter`` / ``Node`` / ``ExportItem``：内容模型
+- ``PlaceholderRunner``：VFS 检测到 pipeline 字段时调用的执行器协议
+- ``BundleManifest`` / ``register`` / ``validate``：bundle kind 注册表
+
+**Bundle kind 注册表**：
+
+    builtin:update-request   source pipeline 起点哨兵
+    builtin:paths            URL / 路径列表
+    builtin:directories      受管临时目录（data: Path）
+    builtin:chapters         统一章节组（data: list[Chapter]）
+    builtin:exportable       待写产物（data: list[ExportItem]）
+    builtin:done             pipeline 终点哨兵
+
+约定：
+    - 所有 io 声明里的 kind 均为 qualified（``ns:kind``）
+    - 模块注册时裸 kind 会被 ``ModuleManifest.bind_namespace`` 补全
+    - 未注册的 kind 视为"无 schema"，校验跳过（非强制）
+"""
+from __future__ import annotations
+
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, NotRequired, Optional, Protocol, TypedDict
+
+from .console import get_logger
+from .frontmatter import parse_front_matter, strip_front_matter
+from .identifier import BUILTIN_NAMESPACE, Identifier, IdentifierError, resolve
+
+_log = get_logger("core.types")
+
+
+# =========================================================================== #
+# Bundle
+# =========================================================================== #
+
+@dataclass
+class Bundle:
+    """pipeline 数据载体。
+
+    ``data`` 承载载荷：
+        - ``directories`` kind：受管临时目录（``Path``）
+        - ``paths`` / ``chapters`` / ``exportable``：list
+        - ``update-request`` / ``done``：None
+
+    生命周期：``cleanup()`` 由 ``source.updater.run_steps`` 在"上一步产出被
+    新 Bundle 取代"时调用（见 ``_dispose_prev``）。
+    """
+
+    data: Any = None
+    # 开放形态：见 :class:`BundleMeta`（已知键契约，未知键保留）
+    meta: dict[str, Any] = field(default_factory=dict)
+
+    def cleanup(self) -> None:
+        """删除 ``data`` 指向的临时目录（仅当它是存在的目录）。
+
+        幂等：重复调用安全；非目录 data（list / None 等）不动。
+        """
+        if isinstance(self.data, Path):
+            try:
+                if self.data.exists() and self.data.is_dir():
+                    shutil.rmtree(self.data, ignore_errors=True)
+            except OSError:
+                pass
+            self.data = None
+
+
+BundleGroup = list[Bundle]
+
+
+# =========================================================================== #
+# 开放形态契约（TypedDict 仅作文档 + 已知键校验，字段仍存 dict[str, Any]）
+# =========================================================================== #
+#
+# ``Bundle.meta`` / ``Chapter.meta`` / ``Node.meta`` 是**开放形态**：源码 /
+# 插件 / 内容会写入任意键（如 ``filled`` / ``toc`` / ``missing`` / 自定义 front
+# matter 字段）。若把它们标成 TypedDict，typeguard 会拒绝未知键（见
+# :mod:`src.typecheck` 说明）。故字段保持 ``dict[str, Any]``，下面这些
+# TypedDict 只作为契约，用 :func:`src.typecheck.is_meta` 做「已知键宽容」校验。
+
+class ExportTarget(TypedDict, total=False):
+    """导出目标（来自目录树勾选 / pipeline 产出）。"""
+
+    path: str                       # 相对库根的内容路径
+    kind: str                       # "dir" | "md"
+    title: str
+    rel: str
+
+
+class BundleMeta(TypedDict, total=False):
+    """``Bundle.meta`` 的已知键契约。
+
+    携带跨步骤传递的元信息：kind（哨兵标识）、计数、来源信息、占位符
+    pipeline 的 ``targets`` 等。未知键保留。
+    """
+
+    kind: str
+    n_md: int
+    n_html: int
+    n_chapters: int
+    n_parts: int
+    url: str
+    title: str
+    wiki_base: str
+    errors: list[str]
+    pipeline_rel: str
+    targets: list[ExportTarget]
+    files: list[str]
+
+
+# =========================================================================== #
+# Chapter（统一表示）
+# =========================================================================== #
+
+@dataclass
+class Chapter:
+    """章节。
+
+    两种构造方式：
+
+    - VFS / source / export 从原始文本构造：
+      ``Chapter.from_raw(rel, raw, is_volume=...)``
+    - 手工构造（罕见）：直接给 ``meta`` / ``body`` / ``is_volume``
+    """
+
+    rel: str
+    # 开放形态：见 :class:`FrontMatter`（已知键契约，未知键保留）
+    meta: dict[str, Any] = field(default_factory=dict)
+    body: str = ""
+    is_volume: bool = False
+
+    raw: str = ""
+
+    title: str = ""
+    author: str = ""
+    _parsed: bool = False
+
+    @classmethod
+    def from_raw(cls, rel: str, raw: str, *,
+                 is_volume: bool = False) -> "Chapter":
+        ch = cls(rel=rel, raw=raw, is_volume=is_volume)
+        ch.parse()
+        return ch
+
+    def parse(self) -> "Chapter":
+        """从 raw 解析 meta / body / title / author（幂等）。"""
+        if self._parsed:
+            return self
+        if not self.raw:
+            self._parsed = True
+            return self
+        self.meta = parse_front_matter(self.raw)
+        self.body = strip_front_matter(self.raw)
+        fallback = (self.rel.rsplit("/", 1)[-1] if self.rel else "根目录")
+        self.title = str(self.meta.get("title") or fallback)
+        self.author = str(self.meta.get("author") or "")
+        self._parsed = True
+        return self
+
+    def to_raw(self) -> str:
+        """还原为 markdown 文本。有 raw 时原样返回；否则从 meta + body 拼。"""
+        if self.raw:
+            return self.raw
+        if not self.meta:
+            return self.body
+        import yaml
+        fm = yaml.safe_dump(self.meta, allow_unicode=True, sort_keys=False,
+                            default_flow_style=False).rstrip("\n")
+        return f"---\n{fm}\n---\n\n{self.body}"
+
+    @property
+    def display_title(self) -> str:
+        if self.title:
+            return self.title
+        fb = (self.rel.rsplit("/", 1)[-1] if self.rel else "根目录")
+        return str(self.meta.get("title") or fb)
+
+    @property
+    def display_author(self) -> str:
+        return self.author or str(self.meta.get("author") or "")
+
+
+# =========================================================================== #
+# Node（VFS.list 的轻量返回）
+# =========================================================================== #
+
+@dataclass
+class Node:
+    """``VFS.list()`` 返回的子节点元信息摘要。"""
+
+    rel: str
+    name: str
+    title: str
+    kind: str                    # "chapter" | "volume"
+    # 开放形态：见 :class:`FrontMatter`（已知键契约，未知键保留）
+    meta: dict[str, Any] = field(default_factory=dict)
+    n: int = 0                   # volume 的后代章节数
+
+
+# =========================================================================== #
+# ExportItem（延迟渲染）
+# =========================================================================== #
+
+@dataclass
+class ExportItem:
+    """一个待写产物。
+
+    - ``filename``：目标文件名（含扩展名）
+    - ``write``：``write(target: Path) -> None``；真正落盘
+    """
+
+    filename: str
+    write: Callable[[Path], None]
+
+
+# =========================================================================== #
+# PlaceholderRunner
+# =========================================================================== #
+
+class PlaceholderRunner(Protocol):
+    """VFS 检测到章节的 front matter 含 ``pipeline`` 字段时回调。"""
+
+    def __call__(self, chapter: Chapter, work_dir: str) -> None: ...
+
+
+# =========================================================================== #
+# 六个系统哨兵 kind
+# =========================================================================== #
+
+BUILTIN_UPDATE_REQUEST = "builtin:update-request"
+BUILTIN_PATHS          = "builtin:paths"
+BUILTIN_DIRECTORIES    = "builtin:directories"
+BUILTIN_CHAPTERS       = "builtin:chapters"
+BUILTIN_EXPORTABLE     = "builtin:exportable"
+BUILTIN_DONE           = "builtin:done"
+
+SYSTEM_KINDS = (
+    BUILTIN_UPDATE_REQUEST, BUILTIN_PATHS, BUILTIN_DIRECTORIES,
+    BUILTIN_CHAPTERS, BUILTIN_EXPORTABLE, BUILTIN_DONE,
+)
+
+
+# =========================================================================== #
+# BundleManifest
+# =========================================================================== #
+
+@dataclass
+class BundleManifest:
+    kind: str
+    description: str = ""
+    meta_schema: Optional[dict[str, Any]] = None
+    validate: Optional[Callable[["Bundle"], list[str]]] = None
+    namespace: str = BUILTIN_NAMESPACE
+
+    @property
+    def identifier(self) -> Identifier:
+        return Identifier(self.namespace, self.kind)
+
+    @property
+    def qualified_name(self) -> str:
+        return f"{self.namespace}:{self.kind}"
+
+
+# =========================================================================== #
+# 注册表
+# =========================================================================== #
+
+_BUILTIN: dict[str, BundleManifest] = {}
+_PLUGIN: dict[str, dict[str, BundleManifest]] = {}
+
+
+def _tables() -> dict[str, dict[str, BundleManifest]]:
+    t: dict[str, dict[str, BundleManifest]] = {BUILTIN_NAMESPACE: _BUILTIN}
+    t.update(_PLUGIN)
+    return t
+
+
+def register(manifest: BundleManifest, *,
+             namespace: str = BUILTIN_NAMESPACE,
+             override: bool = False) -> None:
+    _log.debug("register kind=%s ns=%s override=%s",
+               manifest.kind, namespace, override)
+    if namespace == BUILTIN_NAMESPACE:
+        if manifest.kind in _BUILTIN and not override:
+            raise ValueError(f"内置 bundle kind 已存在: {manifest.kind}")
+        manifest.namespace = BUILTIN_NAMESPACE
+        _BUILTIN[manifest.kind] = manifest
+        return
+    if manifest.kind in _BUILTIN:
+        raise ValueError(
+            f"插件 bundle kind {manifest.kind!r} 与内置冲突；请换个名字")
+    manifest.namespace = namespace
+    _PLUGIN.setdefault(namespace, {})[manifest.kind] = manifest
+
+
+def get(kind: str) -> Optional[BundleManifest]:
+    try:
+        ident = Identifier.parse(kind)
+    except ValueError:
+        return None
+    try:
+        return resolve(ident, _tables())
+    except IdentifierError:
+        return None
+
+
+def validate(bundle: "Bundle", kind: Optional[str]) -> list[str]:
+    if not kind or bundle is None:
+        return []
+    m = get(kind)
+    if m is None or m.validate is None:
+        _log.debug("validate kind=%s → 无 schema，跳过", kind)
+        return []
+    try:
+        errs = list(m.validate(bundle)) or []
+        if errs:
+            _log.debug("validate kind=%s → %d 个错误: %s",
+                       kind, len(errs), errs)
+        return errs
+    except Exception as e:
+        _log.debug("validate kind=%s validator 异常: %s", kind, e,
+                   exc_info=True)
+        return [f"validator 异常: {type(e).__name__}: {e}"]
+
+
+def describe(kind: Optional[str]) -> str:
+    if not kind:
+        return "(无)"
+    m = get(kind)
+    if m is None:
+        return f"{kind}（未注册）"
+    return f"{m.qualified_name}  {m.description}".rstrip()
+
+
+def all_manifests() -> dict[str, BundleManifest]:
+    out: dict[str, BundleManifest] = {}
+    for k, m in _BUILTIN.items():
+        out[m.qualified_name] = m
+    for ns, table in _PLUGIN.items():
+        for k, m in table.items():
+            out[m.qualified_name] = m
+    return out
+
+
+def clear_plugins() -> None:
+    _PLUGIN.clear()
+
+
+# =========================================================================== #
+# 内置 kind 的 validator
+# =========================================================================== #
+
+def _v_update_request(b: "Bundle") -> list[str]:
+    errs: list[str] = []
+    if b.data is not None:
+        errs.append("update-request 的 data 必须为 None")
+    return errs
+
+
+def _v_paths(b: "Bundle") -> list[str]:
+    errs: list[str] = []
+    if not isinstance(b.data, list):
+        errs.append(f"paths 的 data 必须是 list，实际 {type(b.data).__name__}")
+    return errs
+
+
+def _v_directories(b: "Bundle") -> list[str]:
+    errs: list[str] = []
+    if not isinstance(b.data, Path):
+        errs.append("directories 必须有 data（临时目录 Path）")
+    elif not b.data.is_dir():
+        errs.append(f"directories 的 data 不是目录: {b.data}")
+    return errs
+
+
+def _v_chapters(b: "Bundle") -> list[str]:
+    errs: list[str] = []
+    if not isinstance(b.data, list):
+        errs.append(f"chapters 的 data 必须是 list，实际 {type(b.data).__name__}")
+    return errs
+
+
+def _v_exportable(b: "Bundle") -> list[str]:
+    errs: list[str] = []
+    if not isinstance(b.data, list):
+        errs.append(
+            f"exportable 的 data 必须是 list，实际 {type(b.data).__name__}")
+    return errs
+
+
+def _v_done(b: "Bundle") -> list[str]:
+    errs: list[str] = []
+    if b.data is not None:
+        errs.append("done 的 data 必须为 None")
+    return errs
+
+
+def _register_sentinels() -> None:
+    register(BundleManifest(
+        kind="update-request",
+        description="source pipeline 起点哨兵（无输入）",
+        validate=_v_update_request,
+    ))
+    register(BundleManifest(
+        kind="paths",
+        description="URL / 路径列表（data: list）",
+        validate=_v_paths,
+    ))
+    register(BundleManifest(
+        kind="directories",
+        description="受管临时目录（root: Path）",
+        validate=_v_directories,
+    ))
+    register(BundleManifest(
+        kind="chapters",
+        description="章节组（data: list[Chapter]）",
+        validate=_v_chapters,
+    ))
+    register(BundleManifest(
+        kind="exportable",
+        description="待写产物（data: list[ExportItem]）",
+        validate=_v_exportable,
+    ))
+    register(BundleManifest(
+        kind="done",
+        description="pipeline 终点哨兵（无输出）",
+        validate=_v_done,
+    ))
+
+
+_register_sentinels()
+
+
+__all__ = [
+    # 数据契约
+    "Bundle", "BundleGroup", "BundleMeta", "ExportTarget",
+    "Chapter", "Node", "ExportItem",
+    "PlaceholderRunner",
+    # bundle kind
+    "BundleManifest",
+    "register", "get", "validate", "describe", "all_manifests",
+    "clear_plugins",
+    "BUILTIN_UPDATE_REQUEST", "BUILTIN_PATHS", "BUILTIN_DIRECTORIES",
+    "BUILTIN_CHAPTERS", "BUILTIN_EXPORTABLE", "BUILTIN_DONE",
+    "SYSTEM_KINDS",
+]

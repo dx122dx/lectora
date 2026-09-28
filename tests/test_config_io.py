@@ -1,0 +1,278 @@
+# -*- coding: utf-8 -*-
+"""config_io：读写 / 合并 / 加载优先级。"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from src.core.config import (ConfigError, deep_merge, load_config, read_json,
+                             write_json_atomic)
+
+# --------------------------------------------------------------------------- #
+# deep_merge
+# --------------------------------------------------------------------------- #
+
+class TestDeepMerge:
+
+    def test_simple_override(self):
+        assert deep_merge({"a": 1}, {"a": 2}) == {"a": 2}
+
+    def test_add_new_key(self):
+        assert deep_merge({"a": 1}, {"b": 2}) == {"a": 1, "b": 2}
+
+    def test_nested_merge(self):
+        assert deep_merge(
+            {"a": {"x": 1}}, {"a": {"y": 2}},
+        ) == {"a": {"x": 1, "y": 2}}
+
+    def test_nested_override(self):
+        assert deep_merge(
+            {"a": {"x": 1}}, {"a": {"x": 2}},
+        ) == {"a": {"x": 2}}
+
+    def test_list_replaced(self):
+        assert deep_merge(
+            {"a": [1, 2]}, {"a": [3]},
+        ) == {"a": [3]}
+
+    def test_scalar_to_dict_replaced(self):
+        assert deep_merge(
+            {"a": "str"}, {"a": {"nested": True}},
+        ) == {"a": {"nested": True}}
+
+    def test_dict_to_scalar_replaced(self):
+        assert deep_merge(
+            {"a": {"x": 1}}, {"a": "str"},
+        ) == {"a": "str"}
+
+    def test_does_not_mutate_inputs(self):
+        base = {"a": {"x": 1}}
+        patch = {"a": {"y": 2}}
+        merged = deep_merge(base, patch)
+
+        # 输入未被污染
+        assert "y" not in base["a"]
+        assert "x" not in patch["a"]
+        # 结果包含两者
+        assert merged == {"a": {"x": 1, "y": 2}}
+
+    def test_empty_base(self):
+        assert deep_merge({}, {"a": 1}) == {"a": 1}
+
+    def test_empty_patch(self):
+        assert deep_merge({"a": 1}, {}) == {"a": 1}
+
+    def test_both_empty(self):
+        assert deep_merge({}, {}) == {}
+
+    def test_deep_nesting(self):
+        base = {"a": {"b": {"c": {"d": 1}}}}
+        patch = {"a": {"b": {"c": {"e": 2}}}}
+        assert deep_merge(base, patch) == {
+            "a": {"b": {"c": {"d": 1, "e": 2}}}
+        }
+
+
+# --------------------------------------------------------------------------- #
+# read_json
+# --------------------------------------------------------------------------- #
+
+class TestReadJson:
+
+    def test_basic(self, tmp_path: Path):
+        p = tmp_path / "x.json"
+        p.write_text('{"a": 1}', encoding="utf-8")
+        assert read_json(p) == {"a": 1}
+
+    def test_bom(self, tmp_path: Path):
+        p = tmp_path / "x.json"
+        p.write_bytes(b"\xef\xbb\xbf" + b'{"a": 1}')
+        assert read_json(p) == {"a": 1}
+
+    def test_empty_returns_empty_dict(self, tmp_path: Path):
+        p = tmp_path / "x.json"
+        p.write_bytes(b"")
+        assert read_json(p) == {}
+
+    def test_invalid_json_raises(self, tmp_path: Path):
+        p = tmp_path / "x.json"
+        p.write_text("{not json", encoding="utf-8")
+        with pytest.raises(ConfigError) as ei:
+            read_json(p)
+        assert "不是合法的 JSON" in str(ei.value)
+
+    def test_non_dict_top_raises(self, tmp_path: Path):
+        p = tmp_path / "x.json"
+        p.write_text("[1, 2]", encoding="utf-8")
+        with pytest.raises(ConfigError) as ei:
+            read_json(p)
+        assert "顶层必须是对象" in str(ei.value)
+
+    def test_missing_file_raises(self, tmp_path: Path):
+        p = tmp_path / "nope.json"
+        with pytest.raises(ConfigError):
+            read_json(p)
+
+    def test_error_carries_path(self, tmp_path: Path):
+        p = tmp_path / "x.json"
+        p.write_text("{bad", encoding="utf-8")
+        with pytest.raises(ConfigError) as ei:
+            read_json(p)
+        assert ei.value.path == p
+
+    def test_accepts_str_path(self, tmp_path: Path):
+        p = tmp_path / "x.json"
+        p.write_text('{"a": 1}', encoding="utf-8")
+        assert read_json(str(p)) == {"a": 1}
+
+
+# --------------------------------------------------------------------------- #
+# write_json_atomic
+# --------------------------------------------------------------------------- #
+
+class TestWriteJsonAtomic:
+
+    def test_roundtrip(self, tmp_path: Path):
+        p = tmp_path / "x.json"
+        data = {"a": 1, "nested": {"b": [1, 2]}, "unicode": "中文"}
+        write_json_atomic(p, data)
+        assert read_json(p) == data
+
+    def test_creates_parent_dirs(self, tmp_path: Path):
+        p = tmp_path / "sub" / "deep" / "x.json"
+        write_json_atomic(p, {"a": 1})
+        assert p.is_file()
+
+    def test_overwrite(self, tmp_path: Path):
+        p = tmp_path / "x.json"
+        p.write_text('{"old": true}', encoding="utf-8")
+        write_json_atomic(p, {"new": True})
+        assert read_json(p) == {"new": True}
+
+    def test_no_tmp_leftover(self, tmp_path: Path):
+        p = tmp_path / "x.json"
+        write_json_atomic(p, {"a": 1})
+        leftovers = [f for f in tmp_path.iterdir()
+                     if f.suffix == ".tmp"]
+        assert leftovers == []
+
+    def test_utf8_no_ensure_ascii(self, tmp_path: Path):
+        p = tmp_path / "x.json"
+        write_json_atomic(p, {"unicode": "中文"})
+        text = p.read_text(encoding="utf-8")
+        assert "中文" in text
+        assert "\\u" not in text
+
+    def test_indent_and_newline(self, tmp_path: Path):
+        p = tmp_path / "x.json"
+        write_json_atomic(p, {"a": 1})
+        text = p.read_text(encoding="utf-8")
+        # indent=2 → 有缩进
+        assert '\n  "a": 1' in text
+        # 结尾有换行
+        assert text.endswith("\n")
+
+    def test_accepts_str_path(self, tmp_path: Path):
+        p = tmp_path / "x.json"
+        write_json_atomic(str(p), {"a": 1})
+        assert read_json(p) == {"a": 1}
+
+
+# --------------------------------------------------------------------------- #
+# load_config
+# --------------------------------------------------------------------------- #
+
+class TestLoadConfig:
+
+    def test_nothing_returns_empty(self, tmp_path: Path):
+        assert load_config(data_dir=tmp_path) == {}
+
+    def test_no_data_dir_returns_empty(self):
+        assert load_config() == {}
+
+    def test_data_config_only(self, tmp_path: Path):
+        (tmp_path / "config.json").write_text(
+            '{"log": {"level": "DEBUG"}}', encoding="utf-8")
+        assert load_config(data_dir=tmp_path) == {
+            "log": {"level": "DEBUG"},
+        }
+
+    def test_config_file_replaces_data_config(self, tmp_path: Path):
+        (tmp_path / "config.json").write_text(
+            '{"log": {"level": "DEBUG"}}', encoding="utf-8")
+        cfg_file = tmp_path / "custom.json"
+        cfg_file.write_text(
+            '{"log": {"level": "WARNING"}}', encoding="utf-8")
+
+        result = load_config(
+            data_dir=tmp_path, config_file=cfg_file)
+        assert result == {"log": {"level": "WARNING"}}
+
+    def test_config_file_ignores_data_config_extra_keys(
+            self, tmp_path: Path):
+        # data/config.json 有额外 key；--config 存在时应被完全忽略
+        (tmp_path / "config.json").write_text(
+            '{"extra": "should-be-ignored"}', encoding="utf-8")
+        cfg_file = tmp_path / "custom.json"
+        cfg_file.write_text('{"a": 1}', encoding="utf-8")
+
+        result = load_config(
+            data_dir=tmp_path, config_file=cfg_file)
+        assert result == {"a": 1}
+        assert "extra" not in result
+
+    def test_config_file_only_no_data_dir(self, tmp_path: Path):
+        cfg_file = tmp_path / "custom.json"
+        cfg_file.write_text('{"a": 1}', encoding="utf-8")
+        assert load_config(config_file=cfg_file) == {"a": 1}
+
+    def test_cli_overrides_data_config(self, tmp_path: Path):
+        (tmp_path / "config.json").write_text(
+            '{"log": {"level": "DEBUG"}}', encoding="utf-8")
+
+        result = load_config(
+            data_dir=tmp_path,
+            cli_overrides={"log.level": "ERROR"},
+        )
+        assert result == {"log": {"level": "ERROR"}}
+
+    def test_cli_overrides_adds_nested(self, tmp_path: Path):
+        result = load_config(
+            data_dir=tmp_path,
+            cli_overrides={"plugin.trusted": "true"},
+        )
+        assert result == {"plugin": {"trusted": "true"}}
+
+    def test_cli_overrides_wins_over_config_file(self, tmp_path: Path):
+        cfg_file = tmp_path / "custom.json"
+        cfg_file.write_text(
+            '{"log": {"level": "DEBUG"}}', encoding="utf-8")
+
+        result = load_config(
+            config_file=cfg_file,
+            cli_overrides={"log.level": "ERROR"},
+        )
+        assert result == {"log": {"level": "ERROR"}}
+
+    def test_cli_overrides_returns_plain_dict(self, tmp_path: Path):
+        result = load_config(
+            data_dir=tmp_path,
+            cli_overrides={"a.b.c": "1"},
+        )
+        # dotty 包装不应泄漏到调用方
+        assert type(result) is dict
+        assert type(result["a"]) is dict
+        assert type(result["a"]["b"]) is dict
+        assert result == {"a": {"b": {"c": "1"}}}
+
+    def test_cli_overrides_empty_dict_no_effect(self, tmp_path: Path):
+        (tmp_path / "config.json").write_text(
+            '{"a": 1}', encoding="utf-8")
+        result = load_config(data_dir=tmp_path, cli_overrides={})
+        assert result == {"a": 1}
+
+    def test_config_file_missing_raises(self, tmp_path: Path):
+        cfg_file = tmp_path / "nope.json"
+        with pytest.raises(ConfigError):
+            load_config(config_file=cfg_file)

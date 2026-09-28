@@ -1,0 +1,52 @@
+[
+  {
+    "name": "shudugu-605",
+    "description": "速读谷：明朝败家子",
+    "path": "Shudugu/605/",
+    "parallel": false,
+    "pipeline": [
+      {
+        "module": "shudugu.org:get-book",
+        "params": {
+          "book_id": "605",
+          "min_interval": 2.0,
+          "jitter": 0.6
+        }
+      },
+      {
+        "module": "shudugu.org:get-txt",
+        "params": {
+          "html_fallback": true
+        }
+      },
+      "shudugu.org:split-txt",
+      "shudugu.org:fill-chapters",
+      "builtin:update-library"
+    ]
+  },
+  {
+    "name": "shudugu-497",
+    "description": "速读谷：希灵帝国",
+    "path": "Shudugu/497/",
+    "parallel": false,
+    "pipeline": [
+      {
+        "module": "shudugu.org:get-book",
+        "params": {
+          "book_id": "497",
+          "min_interval": 2.0,
+          "jitter": 0.6
+        }
+      },
+      {
+        "module": "shudugu.org:get-txt",
+        "params": {
+          "html_fallback": true
+        }
+      },
+      "shudugu.org:split-txt",
+      "shudugu.org:fill-chapters",
+      "builtin:update-library"
+    ]
+  }
+]

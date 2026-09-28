@@ -1,0 +1,171 @@
+# -*- coding: utf-8 -*-
+"""CLI 冒烟测试：以子进程方式跑 ``main.py``，检查退出码与关键输出。
+
+每个子进程显式走 ``coverage run --parallel-mode``，让 pytest-cov 在
+session 末尾自动 combine 父子数据（需要 .coveragerc / pyproject.toml
+里 ``parallel = true`` + ``branch = true``）。
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+_PY = sys.executable
+_TIMEOUT = 60
+
+_COV_ARGS = ["-m", "coverage", "run", "--parallel-mode",
+             "--source=src,plugins"]
+
+
+def _run(*args: str, timeout: int = _TIMEOUT) -> subprocess.CompletedProcess:
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "utf-8"      # rich 输出含 ▸ 等非 GBK 字符
+    return subprocess.run(
+        [_PY, *_COV_ARGS, "main.py", *args],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+    )
+
+
+# --------------------------------------------------------------------------- #
+# help
+# --------------------------------------------------------------------------- #
+
+class TestHelp:
+    def test_help(self):
+        r = _run("--help")
+        assert r.returncode == 0
+        for kw in ("update", "export", "browse", "plugins", "list", "read"):
+            assert kw in r.stdout, f"{kw!r} 未出现在 --help"
+
+    def test_no_args_exits_nonzero(self):
+        r = _run()
+        assert r.returncode != 0
+
+
+# --------------------------------------------------------------------------- #
+# list
+# --------------------------------------------------------------------------- #
+
+class TestList:
+    def test_list_root(self):
+        r = _run("list")
+        assert r.returncode == 0
+        assert r.stdout.strip() != ""
+
+    def test_list_subdir(self):
+        r = _run("list", "Halu")
+        assert r.returncode == 0
+
+    def test_list_missing_dir(self):
+        # 不存在的目录 → 空输出，但**不**崩
+        r = _run("list", "no/such/path")
+        assert r.returncode == 0
+
+
+# --------------------------------------------------------------------------- #
+# read
+# --------------------------------------------------------------------------- #
+
+class TestRead:
+    def test_read_missing(self):
+        r = _run("read", "no/such/chapter")
+        assert r.returncode != 0
+
+    def test_read_no_args(self):
+        r = _run("read")
+        assert r.returncode != 0
+
+
+# --------------------------------------------------------------------------- #
+# plugins
+# --------------------------------------------------------------------------- #
+
+class TestPlugins:
+    def test_plugins(self):
+        r = _run("plugins")
+        assert r.returncode == 0
+
+    def test_plugins_check(self):
+        r = _run("plugins", "--check")
+        # 0（全 OK）或 1（依赖缺失）
+        assert r.returncode in (0, 1)
+
+
+# --------------------------------------------------------------------------- #
+# 配置覆盖
+# --------------------------------------------------------------------------- #
+
+class TestConfigOverride:
+    def test_log_level_override(self):
+        r = _run("list", "-clog.level=WARNING")
+        assert r.returncode == 0
+
+    def test_unknown_key_exits_nonzero(self):
+        r = _run("list", "-cno.such.key=1")
+        assert r.returncode != 0
+
+    def test_no_plugins_flag(self):
+        r = _run("--no-plugins", "list")
+        assert r.returncode == 0
+
+    def test_config_missing_file(self):
+        r = _run("list", "--config", "no-such.json")
+        assert r.returncode != 0
+
+
+# --------------------------------------------------------------------------- #
+# override
+# --------------------------------------------------------------------------- #
+
+class TestOverride:
+    def test_bad_syntax(self):
+        # 没有 : 或 $ 分隔符 → argparse type 报错
+        r = _run("update", "--override", "bad=value",
+                 "-cplugin.enabled=false")
+        assert r.returncode != 0
+
+    def test_unknown_source(self):
+        r = _run("update", "no-such-source",
+                 "-cplugin.enabled=false")
+        assert r.returncode != 0
+
+
+# --------------------------------------------------------------------------- #
+# 子命令 --help
+# --------------------------------------------------------------------------- #
+
+class TestSubcommandHelp:
+    def test_update_help(self):
+        r = _run("update", "--help")
+        assert r.returncode == 0
+        assert "--override" in r.stdout
+
+    def test_export_help(self):
+        r = _run("export", "--help")
+        assert r.returncode == 0
+        assert "--format" in r.stdout
+        assert "--override" in r.stdout
+
+    def test_browse_help(self):
+        r = _run("browse", "--help")
+        assert r.returncode == 0
+        assert "--port" in r.stdout
+
+    def test_plugins_help(self):
+        r = _run("plugins", "--help")
+        assert r.returncode == 0
+        assert "--check" in r.stdout
+
+    def test_read_help(self):
+        r = _run("read", "--help")
+        assert r.returncode == 0
+        assert "--raw" in r.stdout

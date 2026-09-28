@@ -1,0 +1,14 @@
+# env
+.venv/
+
+# cache
+.pytest_cache/
+__pycache__/
+/.coverage
+/.coverage.*
+
+# runtime data
+/assets/
+/content/
+/exports/
+/data/

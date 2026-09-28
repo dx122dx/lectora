@@ -1,0 +1,570 @@
+# -*- coding: utf-8 -*-
+"""``get-txt`` / ``split-txt``：整本 TXT 分包的下载与切章。
+
+切章策略（2026-09-24 拍板）：**书籍页目录是唯一权威**，TXT 只提供正文。
+做法是拿目录里的标题当「扫描指针」去走文本：
+
+    - 标题必须按目录顺序逐个出现；
+    - 少一个、多一个、顺序错位 → 报错中止（宁可不全，不要错版）；
+    - 下载失败的分包覆盖的章节留空 body，交给 ``fill-chapters`` 用 HTML 兜底。
+
+中转缓存（``get-txt`` 写、``split-txt`` 读）：
+
+    <cache>/meta.json       书籍信息 + 分包下载 / 缺失情况（含身份指纹）
+    <cache>/part-0001.txt   分包正文（按 p 命名）
+
+复用缓存**必须有凭据**：分包序号 ``p`` 不足以标识内容（站点重新分包 /
+章节范围变化后同序号的分包内容完全不同）。每次复用都要与上次落盘的
+``identity``（URL + 标签 + 章节范围）和 ``bytes`` 交叉校验，三者一致才算
+命中（审计 §3.6）。
+
+``<cache>`` 是**本源私有的 assets 区**（URI：``get|open://assets/sources/
+<ns>:<name>/cache/``），**跨多次 update 留存** —— 中断或限速失败后再跑一次，
+已下好的分包直接复用，只补缺包；``force: true`` 强制全量重下。
+
+所有缓存读写都经 ``ctx.uri``（用本插件自己的 token）：插件不拼 assets 路径、
+不写 content/，也没有指向任意目录的 ``cache_dir`` 逃生口。``split-txt`` 消费的
+是 get-txt 交出的**临时目录**（硬链接到缓存文件），管线 dispose 它不影响缓存。
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import tempfile
+import time
+from pathlib import Path
+from typing import Optional
+
+from src.core import types as B
+from src.core.retry import RetryPolicy
+from src.core.types import Bundle, Chapter
+from src.module.context import ModuleContext
+from src.module.module import Module, ModuleManifest
+
+from .book import BOOK_KIND, parse_part_range
+from .common import (DEFAULT_JITTER, DEFAULT_MIN_INTERVAL,
+                     DEFAULT_READ_TIMEOUT, FetchError, clean_text,
+                     decode_bytes, progress_bytes, stream_to_file,
+                     strip_edges)
+
+_META_NAME = "meta.json"
+_PART_NAME = "part-%04d.txt"
+_TICK_SEC = 0.05
+
+# 无来源信息时的兜底缓存区（测试 / 手工调用；与每源 token 的
+# ``open://assets/cache/**`` 授权对齐）
+_FALLBACK_CACHE = "assets/cache/shudugu"
+
+
+# --------------------------------------------------------------------------- #
+# 缓存区（URI）：布局归 core —— 这里只给 assets 语义路径，不碰文件系统
+# --------------------------------------------------------------------------- #
+
+def cache_prefix(ctx: ModuleContext) -> str:
+    """本源中转缓存目录（assets 语义路径，不含 runner）。
+
+    有来源信息 → **本源私有区** ``assets/sources/<ns>:<name>/cache``
+    （``<ns>:<name>`` 即每源 token 的授权范围，如
+    ``assets/sources/shudugu.org:shudugu-605/cache``）；无来源信息（测试 /
+    手工调用）→ 退回共享 ``assets/cache/shudugu``。
+    """
+    name = (ctx.source_name or "").strip()
+    if not name:
+        return _FALLBACK_CACHE
+    ns = (ctx.source_ns or "builtin").strip() or "builtin"
+    return f"assets/sources/{ns}:{name}/cache"
+
+
+def cache_uri(ctx: ModuleContext, filename: str) -> str:
+    """缓存区里某个文件的 assets 语义路径（配合 runner 使用）。"""
+    return f"{cache_prefix(ctx)}/{filename}"
+
+
+def part_identity(part: dict) -> str:
+    """分包的身份指纹：URL + 标签 + 章节范围。
+
+    缓存键不能只看序号 ``p`` —— 站点重新分包后，同序号的分包内容会完全
+    不同（审计 §3.6）。指纹与上次的 meta 记录不一致 → 视为未命中。
+    """
+    rng = part.get("range")
+    rng_txt = f"{rng[0]}-{rng[1]}" if rng else "-"
+    return f"{part.get('url') or ''}|{part.get('label') or ''}|{rng_txt}"
+
+
+def _read_prev_meta(ctx: ModuleContext, cache: str) -> dict[int, dict]:
+    """读上一次落盘的 meta（按 ``p`` 索引）；没有 / 读不出 → ``{}``。
+
+    没有凭据的缓存文件不会被直接复用（宁可重下，不要用陈旧内容）。
+    """
+    resp = ctx.uri.send("get", f"{cache}/{_META_NAME}")
+    if not resp.ok:
+        return {}
+    try:
+        with resp.data as f:
+            raw = json.loads(f.read().decode("utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return {}
+    out: dict[int, dict] = {}
+    for rec in (raw.get("downloaded") or []) if isinstance(raw, dict) else []:
+        if not isinstance(rec, dict) or rec.get("p") is None:
+            continue
+        try:
+            out[int(rec["p"])] = rec
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def _probe(ctx: ModuleContext, uri: str) -> Optional[int]:
+    """探测缓存命中：``get://`` 打得开且非空 → 字节数，否则 ``None``。
+
+    半截文件（0 字节）不算命中 —— 与旧实现的 ``st_size > 0`` 同口径。
+    """
+    resp = ctx.uri.send("get", uri)
+    if not resp.ok:
+        return None
+    try:
+        with resp.data as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+    except (OSError, ValueError):
+        return None
+    return size if size > 0 else None
+
+
+def _truncate(ctx: ModuleContext, uri: str) -> None:
+    """把缓存文件截断成 0 字节（URI 层没有删除语义）。
+
+    0 字节按「未缓存」处理，效果等价于删掉半成品；尽力而为，不抛错。
+    """
+    try:
+        resp = ctx.uri.send("open", uri, mode="wb")
+        if resp.ok:
+            resp.data.close()
+    except Exception:                                # noqa: BLE001
+        pass
+
+
+def _write_text(ctx: ModuleContext, uri: str, text: str) -> None:
+    """把文本写进缓存文件（``open://…?mode=wb``）。"""
+    resp = ctx.uri.send("open", uri, mode="wb")
+    if not resp.ok:
+        raise RuntimeError(f"缓存不可写（{uri}）：{resp.data['message']}")
+    with resp.data as f:
+        f.write(text.encode("utf-8"))
+
+
+def _handoff(ctx: ModuleContext, uri: str, dest: Path) -> None:
+    """把缓存文件交接进临时目录：优先硬链接（同盘零拷贝），失败退回拷贝。
+
+    源路径取自 URI 句柄的 ``f.name``（归一绝对路径；插件不拼 assets 布局）。
+    """
+    resp = ctx.uri.send("get", uri)
+    if not resp.ok:
+        raise RuntimeError(f"缓存读取失败（{uri}）：{resp.data['message']}")
+    with resp.data as f:
+        src = Path(f.name)
+        try:
+            os.link(src, dest)
+            return
+        except OSError:
+            pass
+        with open(dest, "wb") as out:
+            shutil.copyfileobj(f, out)
+
+
+# --------------------------------------------------------------------------- #
+# 分包范围 / 切章（纯函数，便于离线单测）
+# --------------------------------------------------------------------------- #
+
+def resolve_part_ranges(parts: list[dict], toc_len: int
+                        ) -> tuple[list[dict], bool]:
+    """给每个分包补 ``range``（1 起、含端点），返回 ``(新列表, 全部已知)``。
+
+    单包且标签无范围信息时，就是整本；多包却认不出范围 → ``False``（调用方
+    退化为「按整体对齐」处理）。
+    """
+    out: list[dict] = []
+    for p in parts:
+        item = dict(p)
+        r = parse_part_range(str(item.get("label") or ""))
+        if r is None and len(parts) == 1:
+            r = (1, toc_len)
+        if r is not None:
+            start, end = r
+            start = max(1, start)
+            end = min(end, toc_len)
+            r = (start, end) if end >= start else None
+        item["range"] = r
+        out.append(item)
+    known = all(x["range"] is not None for x in out)
+    for item in out:
+        if item["range"] is None:
+            item["range"] = (1, toc_len)
+    return out, known
+
+
+def covered_indices(downloaded: list[dict], toc_len: int,
+                    all_known: bool) -> list[int]:
+    """已下载分包覆盖了哪些 toc 下标（0 起）。
+
+    范围未知时无法定位缺失 → 退化为「全部视为已覆盖」，这样至少能把整本
+    对齐校验跑完（真缺包时由 ``split-txt`` 报错位）。
+    """
+    if not all_known:
+        return list(range(toc_len))
+    idx: set[int] = set()
+    for d in downloaded:
+        start, end = d["range"]
+        idx.update(range(start - 1, min(end, toc_len)))
+    return sorted(i for i in idx if 0 <= i < toc_len)
+
+
+class TitleSplitter:
+    """按目录标题扫描正文的**流式**切分器（不持有全文）。
+
+    ``feed(chunk)`` 可任意切块（含把一行切成两半、CRLF 跨块）；
+    ``finish()`` 返回 ``{toc 下标: 原始行列表}``。语义与旧的一次性
+    ``split_lines(text, ...)`` 完全一致，但峰值内存从「全文 + 全文行表」
+    降到「单包 + 当前章缓冲」（审计 §3.7）。
+    """
+
+    def __init__(self, titles: list[str], covered: list[int]) -> None:
+        self._wanted = [clean_text(titles[i]) for i in covered]
+        self._covered = list(covered)
+        self._pos = 0
+        self._cur: Optional[int] = None
+        self._buf: list[str] = []
+        self._found: dict[int, list[str]] = {}
+        self._partial = ""          # 尚未成行的尾巴
+        self._cr_pending = False    # 尾巴以 CR 结尾，等下一块判定 CRLF
+
+    def feed(self, chunk: str) -> None:
+        if not chunk:
+            return
+        data = self._partial + chunk
+        self._partial = ""
+        if self._cr_pending:
+            if data.startswith("\n"):       # 上一块的 CR 属于 CRLF → 吞掉 LF
+                data = data[1:]
+            self._cr_pending = False
+        if data.endswith("\r"):
+            # CR 先当行结束符；若是 CRLF，下一块的 LF 会被上面吞掉
+            self._cr_pending = True
+            data = data[:-1] + "\n"
+        data = data.replace("\r\n", "\n").replace("\r", "\n")
+        lines = data.split("\n")
+        self._partial = lines[-1]
+        for line in lines[:-1]:
+            self._line(line)
+
+    def finish(self) -> dict[int, list[str]]:
+        if self._partial:
+            self._line(self._partial)
+            self._partial = ""
+        if self._cur is not None:
+            self._found[self._cur] = self._buf
+            self._cur = None
+            self._buf = []
+        return self._found
+
+    def _line(self, raw: str) -> None:
+        line = clean_text(raw)
+        if self._cur is None:
+            if (line and self._pos < len(self._wanted)
+                    and line == self._wanted[self._pos]):
+                self._cur = self._covered[self._pos]
+                self._pos += 1
+                self._buf = []
+            return
+        if (line and self._pos < len(self._wanted)
+                and line == self._wanted[self._pos]):
+            self._found[self._cur] = self._buf
+            self._cur = self._covered[self._pos]
+            self._pos += 1
+            self._buf = []
+        else:
+            self._buf.append(raw)
+
+
+def split_lines(text: str, titles: list[str], covered: list[int]
+                ) -> dict[int, list[str]]:
+    """用目录标题当指针扫描正文，返回 ``{toc 下标: 原始行列表}``。
+
+    薄包装（保持旧签名）：新代码用 :class:`TitleSplitter` 逐块喂入。
+    """
+    sp = TitleSplitter(titles, covered)
+    sp.feed(text)
+    return sp.finish()
+
+
+def lines_to_body(buf: list[str]) -> str:
+    """原始行 → markdown 正文（去全角缩进，非空行各成一段）。"""
+    paras = [strip_edges(x) for x in buf]
+    paras = [x for x in paras if x]
+    return "\n\n".join(paras)
+
+
+def _yaml_quote(s: str) -> str:
+    return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def build_chapter(rel: str, title: str, author: str, body: str) -> Chapter:
+    lines = ["---", f"title: {_yaml_quote(title)}"]
+    if author:
+        lines.append(f"author: {_yaml_quote(author)}")
+    lines.append("---")
+    lines.append("")
+    raw = "\n".join(lines) + "\n" + (body or "").rstrip("\n") + "\n"
+    return Chapter.from_raw(rel, raw)
+
+
+# --------------------------------------------------------------------------- #
+# get-txt
+# --------------------------------------------------------------------------- #
+
+def _run_get_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
+    if bundle is None or not isinstance(bundle.data, dict):
+        raise RuntimeError("get-txt 需要 book bundle（data 为 dict）")
+    book = bundle.data
+    params = ctx.params
+    base = str(book.get("base_url") or "").rstrip("/")
+    book_url = str(book.get("book_url") or "")
+    toc = list(book.get("toc") or [])
+    parts = list(book.get("parts") or [])
+    if not toc:
+        raise RuntimeError("get-txt 需要目录（toc 为空）")
+    if not parts:
+        raise RuntimeError("get-txt 需要 TXT 分包列表（parts 为空）")
+
+    min_interval = float(params.get("min_interval") or DEFAULT_MIN_INTERVAL)
+    jitter = float(params.get("jitter") or DEFAULT_JITTER)
+    read_timeout = float(params.get("read_timeout") or DEFAULT_READ_TIMEOUT)
+    html_fallback = bool(params.get("html_fallback", True))
+    force_all = bool(params.get("force", False))
+    policy = ctx.retry
+
+    parts, all_known = resolve_part_ranges(parts, len(toc))
+    total = len(parts)
+
+    # 本源中转缓存区（URI）：跨多次 `update` 复用，失败的分包下次只补缺包、
+    # 不重下整本。读写全走 ctx.uri（本插件自己的 token）—— 不碰 content/。
+    cache = cache_prefix(ctx)
+
+    downloaded: list[dict] = []
+    missing: list[dict] = []
+
+    # 上一次落盘的凭据（按 p 索引）；force / 无 meta → 不复用
+    prev = {} if force_all else _read_prev_meta(ctx, cache)
+
+    last_emit = [0.0]
+    for i, part in enumerate(parts, 1):
+        fname = _PART_NAME % int(part.get("p") or i)
+        uri = f"{cache}/{fname}"
+        label = str(part.get("label") or "")
+        identity = part_identity(part)
+
+        # 已缓存且凭据一致 → 直接复用，省下一次限速下载
+        size = None if force_all else _probe(ctx, uri)
+        if size is not None:
+            rec = prev.get(int(part.get("p") or i))
+            if rec is None:
+                ctx.log(f"  分包 {i} 缓存缺少凭据，重下")
+            elif rec.get("identity") != identity:
+                ctx.log(f"  分包 {i} 分包定义已变化，重下")
+            elif int(rec.get("bytes") or -1) != size:
+                ctx.log(f"  分包 {i} 缓存大小与记录不符，重下")
+            else:
+                item = dict(part)
+                item["file"] = fname
+                item["bytes"] = size
+                item["identity"] = identity
+                downloaded.append(item)
+                progress_bytes(ctx.progress, i, total, size, label)
+                ctx.log(f"  分包 {i} 已缓存，跳过（{size / 1048576:.1f} MB）")
+                continue
+
+        def _on_progress(got: int, _i: int = i, _label: str = label):
+            now = time.monotonic()
+            if now - last_emit[0] < _TICK_SEC:
+                return
+            last_emit[0] = now
+            progress_bytes(ctx.progress, _i - 1, total, got, _label)
+
+        ctx.log(f"下载分包 {i}/{total}：{label}")
+        try:
+            resp = ctx.uri.send("open", uri, mode="wb")
+            if not resp.ok:
+                raise RuntimeError(
+                    f"缓存不可写（{uri}）：{resp.data['message']}")
+            # 直接流式写进 URI 句柄：不落本地中转文件，缓存只在 assets 区
+            with resp.data as fh:
+                got = stream_to_file(
+                    base + part["url"], fh, policy=policy,
+                    referer=book_url or (base + "/"),
+                    min_interval=min_interval, jitter=jitter,
+                    read_timeout=read_timeout, on_bytes=_on_progress)
+        except FetchError as e:
+            _truncate(ctx, uri)
+            if not html_fallback:
+                raise
+            missing.append(part)
+            ctx.log(f"⚠ 分包 {i} 下载失败，稍后用单页回退：{e}")
+            continue
+        except BaseException:        # 含 KeyboardInterrupt：半成品一律作废
+            _truncate(ctx, uri)
+            raise
+        item = dict(part)
+        item["file"] = fname
+        item["bytes"] = got
+        item["identity"] = identity
+        downloaded.append(item)
+        progress_bytes(ctx.progress, i, total, got, label)
+        ctx.log(f"  分包 {i} 完成（{got / 1048576:.1f} MB）")
+
+    if not downloaded:
+        raise RuntimeError("没有任何分包下载成功，放弃")
+
+    meta = {
+        "book": {k: v for k, v in book.items() if k != "parts"},
+        "parts": parts,
+        "downloaded": downloaded,
+        "missing": missing,
+        "all_ranges_known": all_known,
+        "covered": covered_indices(downloaded, len(toc), all_known),
+    }
+    _write_text(ctx, f"{cache}/{_META_NAME}",
+                json.dumps(meta, ensure_ascii=False))
+
+    # 缓存不能当 Bundle.data 返回：管线会在下一步成功后 dispose 掉它，
+    # 断点续传就废了。这里交出一个临时目录（硬链接到缓存文件，零拷贝、同盘
+    # inode 共享），供 split-txt 读取；管线 dispose 的是临时目录，缓存毫发无损。
+    handoff = Path(tempfile.mkdtemp(prefix="sdg_txt_"))
+    for fn in [_META_NAME] + [d["file"] for d in downloaded]:
+        _handoff(ctx, f"{cache}/{fn}", handoff / fn)
+
+    return Bundle(data=handoff,
+                  meta={"kind": B.BUILTIN_DIRECTORIES,
+                        "n_parts": len(downloaded),
+                        "n_missing": len(missing),
+                        "cache": cache})
+
+
+GET_TXT = Module(
+    manifest=ModuleManifest(
+        name="get-txt",
+        io={BOOK_KIND: B.BUILTIN_DIRECTORIES},
+        description="逐包流式下载整本 TXT 到本源私有缓存区（assets 区，经 URI；串行 + 节流，支持缺包复用）",
+        params_schema={
+            "properties": {
+                "html_fallback": {"type": "boolean"},
+                "force":         {"type": "boolean"},
+                "min_interval":  {"type": "number"},
+                "jitter":        {"type": "number"},
+                "read_timeout":  {"type": "number"},
+                "retry":         {"type": "object"},
+            },
+        },
+        user_params=["html_fallback", "force"],
+        supports_parallel=False,
+        retry=RetryPolicy(max_times=3, delay=5.0),
+        # 本模块经 ctx.uri 做的事：读写本源缓存区（``{ns}`` / ``{name}`` 由
+        # 执行时的源信息替换；占位符 pipeline 按它派生最小权限 token）。
+        uri_permissions=(
+            "get://assets/sources/{ns}:{name}/**",
+            "open://assets/sources/{ns}:{name}/**",
+        ),
+    ),
+    run=_run_get_txt,
+)
+
+
+# --------------------------------------------------------------------------- #
+# split-txt
+# --------------------------------------------------------------------------- #
+
+def _run_split_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
+    if bundle is None or not isinstance(bundle.data, Path):
+        raise RuntimeError("split-txt 需要 directories bundle（data 为 Path）")
+    root: Path = bundle.data
+    meta_path = root / _META_NAME
+    if not meta_path.is_file():
+        raise RuntimeError(f"split-txt 缺少 {_META_NAME}")
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    book = meta["book"]
+    toc = list(book.get("toc") or [])
+    downloaded = list(meta.get("downloaded") or [])
+    covered = list(meta.get("covered") or [])
+    author = str(book.get("author") or "")
+
+    titles = [str(x.get("title") or "") for x in toc]
+    # 逐包喂入流式切分器：不把整本拼成一个大字符串再 split（旧实现
+    # 峰值 ≈ 全文 ×3：chunks + join + 行表）—— 审计 §3.7。
+    splitter = TitleSplitter(titles, covered)
+    for d in sorted(downloaded, key=lambda x: int(x.get("p") or 0)):
+        f = root / str(d["file"])
+        if not f.is_file():
+            raise RuntimeError(f"分包文件缺失: {f}")
+        splitter.feed(decode_bytes(f.read_bytes()))
+
+    found = splitter.finish()
+    bodies: dict[int, str] = {}
+    for idx in covered:
+        buf = found.get(idx)
+        body = lines_to_body(buf or [])
+        if not body.strip():
+            raise RuntimeError(
+                f"TXT 与目录对齐失败：第 {idx + 1} 章"
+                f"（{titles[idx]}）在已下载分包里没有正文 —— 已中止，"
+                f"请检查分包是否完整")
+        bodies[idx] = body
+
+    chapters: list[Chapter] = []
+    missing: list[int] = []
+    for i, entry in enumerate(toc):
+        rel = f"{i + 1:04d}"
+        if i in bodies:
+            body = bodies[i]
+        else:
+            body = ""
+            missing.append(i)
+        chapters.append(build_chapter(rel, titles[i], author, body))
+
+    if missing:
+        ctx.log(f"⚠ {len(missing)} 章缺正文，稍后用单页回退补齐")
+    ctx.log(f"切出 {len(chapters)} 章")
+
+    return Bundle(data=chapters,
+                  meta={"kind": B.BUILTIN_CHAPTERS,
+                        "n_md": len(chapters),
+                        "toc": [{"title": t, "url": x.get("url") or ""}
+                                for t, x in zip(titles, toc)],
+                        "missing": missing,
+                        "base_url": str(book.get("base_url") or ""),
+                        "book_url": str(book.get("book_url") or ""),
+                        "author": author,
+                        "title": str(book.get("title") or "")})
+
+
+SPLIT_TXT = Module(
+    manifest=ModuleManifest(
+        name="split-txt",
+        io={B.BUILTIN_DIRECTORIES: B.BUILTIN_CHAPTERS},
+        description="按书籍页目录切分 TXT 为章节（错位即中止）",
+        params_schema={
+            "properties": {
+                "retry": {"type": "object"},
+            },
+        },
+        supports_parallel=False,
+        retry=RetryPolicy(max_times=1, delay=0.0),
+    ),
+    run=_run_split_txt,
+)
+
+
+__all__ = ["GET_TXT", "SPLIT_TXT", "TitleSplitter",
+           "resolve_part_ranges", "covered_indices", "split_lines",
+           "lines_to_body", "build_chapter",
+           "part_identity", "cache_prefix", "cache_uri"]

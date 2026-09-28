@@ -1,0 +1,93 @@
+# -*- coding: utf-8 -*-
+"""装配 Library：注入 placeholder 执行器，并注入进程级 AppContext。
+
+``load_lib`` 是 CLI 各命令唯一的 Library 出口，因此这里也是 **AppContext
+的注入点**（core 层环境一次性装好，之后 origin / runner 经
+``AppContext.current()`` 取环境）。AppContext 只装环境与启动级 ROOT token；
+请求级身份（token）沿调用链显式传递。
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+from ..content.library import Library
+from ..core.app_context import AppContext, install_app_context
+from ..core.config import AppConfig
+from ..core.console import ConsoleSink, get_logger, get_rich_hub
+from ..module.registry import get_module
+from ..pipeline import load_pipeline_file, run_subpipeline
+from ..security import (DEFAULT_TOKEN_PREFIX, TokenKind, TokenLike,
+                        get_default_security)
+
+# CLI 进程（应用自身）的权限：读内容 / 读资源 / 展开 base / 查配置 / 视图。
+# 写路径（open:// json://）不在这里发：更新源与占位符流水线各自按最小权限
+# 从 ROOT 派生自己的 token（见 pipeline/source.py 与 derive_pipeline_token）。
+_APP_PERMISSIONS = (
+    "get://assets/**",
+    "get://content/**",
+    "url-bases://assets/**",
+    "library://content/**",
+    "get://config/**",
+)
+
+_app_token: Optional[TokenLike] = None
+
+
+def app_runtime_token() -> TokenLike:
+    """CLI 进程的**应用身份**：由 ``AppContext.root_token`` 派生一次 runtime token。
+
+    身份沿调用链显式传递（``Library.get_md`` / ``export`` —— 谁调用就用谁
+    的）。同一个 SecurityManager 下只派生一次，之后复用；SecurityManager
+    被重置（测试）后缓存随之失效，重新派生。
+    """
+    global _app_token
+    sec = get_default_security()
+    if _app_token is not None and sec.lookup(_app_token) is not None:
+        return _app_token
+    root = AppContext.current().root_token
+    if root is None:
+        raise RuntimeError("AppContext 未携带 ROOT token（load_lib 未执行？）")
+    _app_token = sec.derive(root, _APP_PERMISSIONS, kind=TokenKind.RUNTIME,
+                            prefix=DEFAULT_TOKEN_PREFIX, note="cli")
+    return _app_token
+
+
+def load_lib(config: AppConfig) -> Library:
+    """装配 Library：注入 placeholder 执行器（携带插件 registry）。"""
+    registry = config.plugin_registry
+
+    def _placeholder_runner(chapter, work_dir: str) -> None:
+        log = get_logger("placeholder")
+        hub = get_rich_hub()
+        if hub is not None:
+            hub.start_task(work_dir)
+            sink = hub.make_sink(work_dir)
+        else:
+            sink = ConsoleSink(prefix=f"[{work_dir}] ")
+
+        try:
+            pf = load_pipeline_file(chapter, config.data_dir)
+            log.debug("占位符加载 rel=%s pipeline=%s token=%s",
+                      work_dir, pf.steps, bool(pf.token))
+            run_subpipeline(
+                pf.steps, work_dir, config.vfs,
+                sink=sink,
+                lock_dir=config.lock_dir,
+                registry=registry,
+                token=pf.token,
+            )
+            log.debug("占位符加载完成 rel=%s", work_dir)
+        except Exception as e:
+            log.error("占位符加载失败 rel=%s: %s", work_dir, e, exc_info=True)
+            if hub is not None:
+                hub.set_error(work_dir, f"{type(e).__name__}: {e}")
+            raise
+
+    lib = Library(config,
+                  plugin_resolver=get_module,
+                  placeholder_runner=_placeholder_runner)
+    install_app_context(AppContext.from_config(config, lib))
+    return lib
+
+
+__all__ = ["load_lib", "app_runtime_token"]

@@ -1,0 +1,386 @@
+# -*- coding: utf-8 -*-
+"""``Library`` 单元测试：目录视图 / 搜索 / 导航 / collect。
+
+不依赖网络、不依赖 webview——用 tmp content/ 直接构造。
+"""
+from __future__ import annotations
+
+import pytest
+
+from src.content.library import Library
+from src.core.config import AppConfig
+
+
+@pytest.fixture
+def content_root(tmp_path):
+    """最小 content/ 结构：
+
+        content/
+          _index.md           （title=根）
+          Halu/
+            _index.md         （title=Halu）
+            0001/
+              _index.md       （title=第一卷）
+              0001.md         （title=第一章, author=张三）
+              0002.md         （title=第二章）
+            0002/
+              _index.md       （title=第二卷）
+              0001.md         （title=第三章）
+    """
+    c = tmp_path / "content"
+    c.mkdir()
+
+    (c / "_index.md").write_text(
+        "---\ntitle: 根\ntype: volume\n---\n", encoding="utf-8")
+
+    halu = c / "Halu"
+    halu.mkdir()
+    (halu / "_index.md").write_text(
+        "---\ntitle: Halu\ntype: volume\n---\n", encoding="utf-8")
+
+    v1 = halu / "0001"
+    v1.mkdir()
+    (v1 / "_index.md").write_text(
+        "---\ntitle: 第一卷\ntype: volume\n---\n", encoding="utf-8")
+    (v1 / "0001.md").write_text(
+        "---\ntitle: 第一章\nauthor: 张三\n---\n正文一\n",
+        encoding="utf-8")
+    (v1 / "0002.md").write_text(
+        "---\ntitle: 第二章\n---\n正文二\n", encoding="utf-8")
+
+    v2 = halu / "0002"
+    v2.mkdir()
+    (v2 / "_index.md").write_text(
+        "---\ntitle: 第二卷\ntype: volume\n---\n", encoding="utf-8")
+    (v2 / "0001.md").write_text(
+        "---\ntitle: 第三章\n---\n正文三\n", encoding="utf-8")
+
+    return c
+
+
+@pytest.fixture
+def lib(tmp_path, content_root):
+    config = AppConfig(root=tmp_path)
+    return Library(config)
+
+
+class TestRootNode:
+    def test_title(self, lib):
+        assert lib.root_node()["title"] == "根"
+
+    def test_kind(self, lib):
+        assert lib.root_node()["kind"] == "dir"
+
+
+class TestChildren:
+    def test_root_has_one_dir(self, lib):
+        r = lib.children("")
+        assert r["total"] == 1
+        assert r["children"][0]["kind"] == "dir"
+        assert r["children"][0]["name"] == "Halu"
+
+    def test_volume_title(self, lib):
+        r = lib.children("Halu")
+        assert r["total"] == 2
+        titles = [c["title"] for c in r["children"]]
+        assert titles == ["第一卷", "第二卷"]
+
+    def test_chapters(self, lib):
+        r = lib.children("Halu/0001")
+        assert r["total"] == 2
+        assert [c["name"] for c in r["children"]] == ["0001", "0002"]
+
+    def test_missing_dir(self, lib):
+        r = lib.children("no/such/path")
+        assert r["total"] == 0
+        assert r["children"] == []
+
+
+class TestIterChildren:
+    """惰性流：total 廉价计数 + 逐条产出（与 ``children`` 同构）。"""
+
+    def test_total_and_items(self, lib):
+        stream = lib.iter_children("Halu")
+        assert stream.total == 2
+        assert [c["name"] for c in stream.items] == ["0001", "0002"]
+
+    def test_matches_children(self, lib):
+        assert list(lib.iter_children("Halu").items) == \
+            lib.children("Halu")["children"]
+
+    def test_offset_resume(self, lib):
+        stream = lib.iter_children("Halu", offset=1, limit=1)
+        assert stream.total == 2                 # total 仍是全量
+        assert [c["name"] for c in stream.items] == ["0002"]
+
+    def test_missing_dir(self, lib):
+        stream = lib.iter_children("no/such/path")
+        assert stream.total == 0
+        assert list(stream.items) == []
+
+    def test_items_are_lazy(self, lib):
+        assert not isinstance(lib.iter_children("Halu").items, list)
+
+
+class TestDirChain:
+    def test_root(self, lib):
+        chain = lib.dir_chain("")
+        assert len(chain) == 1
+        assert chain[0]["name"] == ""
+        assert chain[0]["title"] == "根"
+
+    def test_nested(self, lib):
+        chain = lib.dir_chain("Halu/0001/0001")
+        names = [c["name"] for c in chain]
+        assert names == ["", "Halu", "0001", "0001"]
+        assert chain[1]["title"] == "Halu"
+        assert chain[2]["title"] == "第一卷"
+        assert chain[3]["title"] == "第一章"
+
+    def test_last_is_chapter(self, lib):
+        chain = lib.dir_chain("Halu/0001/0001")
+        assert chain[-1]["is_volume"] is False
+
+    def test_last_is_volume(self, lib):
+        chain = lib.dir_chain("Halu/0001")
+        assert chain[-1]["is_volume"] is True
+
+
+class TestGetMd:
+    def test_basic(self, lib):
+        c = lib.get_md("Halu/0001/0001")
+        assert c is not None
+        assert c["title"] == "第一章"
+        assert c["meta"]["author"] == "张三"
+        assert "正文一" in c["body"]
+
+    def test_html_stream(self, lib):
+        c = lib.get_md("Halu/0001/0001")
+        assert "html" in c
+        assert "<p>正文一</p>" in c["html"]
+
+    def test_missing(self, lib):
+        assert lib.get_md("no/such") is None
+
+    def test_volume(self, lib):
+        c = lib.get_md("Halu/0001")
+        assert c["is_dir"] is True
+        assert c["title"] == "第一卷"
+
+    def test_cache(self, lib):
+        c1 = lib.get_md("Halu/0001/0001")
+        c2 = lib.get_md("Halu/0001/0001")
+        assert c1 is c2
+
+
+class TestSearch:
+    def test_hit(self, lib):
+        r = lib.search("章")
+        assert r["total"] == 3
+
+    def test_path_hit(self, lib):
+        r = lib.search("halu/0001/0002")
+        assert r["total"] >= 1
+
+    def test_empty_query(self, lib):
+        assert lib.search("")["total"] == 0
+
+    def test_no_match(self, lib):
+        assert lib.search("不存在")["total"] == 0
+
+    def test_tags_included(self, lib):
+        r = lib.search("章")
+        for item in r["items"]:
+            assert "tags" in item["meta"]
+
+
+class TestIterSearch:
+    """搜索流：total 为命中总数，items 逐条产出（等价 ``search``）。"""
+
+    def test_hits(self, lib):
+        stream = lib.iter_search("章")
+        assert stream.total == 3
+        assert list(stream.items) == lib.search("章")["items"]
+
+    def test_empty_query(self, lib):
+        stream = lib.iter_search("")
+        assert stream.total == 0
+        assert list(stream.items) == []
+
+    def test_paging(self, lib):
+        stream = lib.iter_search("章", offset=1, limit=1)
+        assert stream.total == 3
+        assert [x["title"] for x in stream.items] == \
+            [x["title"] for x in lib.search("章", offset=1, limit=1)["items"]]
+
+
+class TestNav:
+    def test_middle(self, lib):
+        n = lib.nav("Halu/0001/0001")
+        assert n["index"] == 1
+        assert n["total"] == 2
+        assert n["prev"] is None
+        assert n["next"] == "Halu/0001/0002"
+
+    def test_last(self, lib):
+        n = lib.nav("Halu/0001/0002")
+        assert n["index"] == 2
+        assert n["prev"] == "Halu/0001/0001"
+        assert n["next"] is None
+
+    def test_single(self, lib):
+        n = lib.nav("Halu/0002/0001")
+        assert n["index"] == 1
+        assert n["total"] == 1
+        assert n["prev"] is None
+        assert n["next"] is None
+
+
+class TestCollect:
+    def test_dir(self, lib):
+        items = lib.collect([{"path": "Halu/0001", "kind": "dir"}])
+        paths = [it["path"] for it in items]
+        assert paths == ["Halu/0001/0001", "Halu/0001/0002"]
+
+    def test_whole_volume(self, lib):
+        items = lib.collect([{"path": "Halu", "kind": "dir"}])
+        paths = [it["path"] for it in items]
+        assert paths == [
+            "Halu/0001/0001", "Halu/0001/0002", "Halu/0002/0001",
+        ]
+
+    def test_single_md(self, lib):
+        items = lib.collect([{"path": "Halu/0001/0001", "kind": "md"}])
+        assert [it["path"] for it in items] == ["Halu/0001/0001"]
+
+    def test_dedup(self, lib):
+        items = lib.collect([
+            {"path": "Halu/0001", "kind": "dir"},
+            {"path": "Halu/0001/0001", "kind": "md"},
+        ])
+        paths = [it["path"] for it in items]
+        assert paths.count("Halu/0001/0001") == 1
+
+    def test_missing_skipped(self, lib):
+        items = lib.collect([{"path": "no/such", "kind": "md"}])
+        assert items == []
+
+
+class TestCountPaths:
+    def test_single(self, lib):
+        r = lib.count_paths(["Halu"])
+        assert r["Halu"] == 3
+
+    def test_root_counted(self, lib):
+        """空串 = 根目录：显式传入就要统计（与其它目录同一套语义）。"""
+        r = lib.count_paths(["", "Halu"])
+        assert r[""] == 3            # 整库章节数
+        assert r["Halu"] == 3
+        assert lib.count_paths([]) == {}
+
+
+class TestReadonlyToken:
+    """只读身份：Library **不持有身份**（环境归 AppContext，身份归调用链）。
+
+    原先 Library 在构造时自己 issue 一个 token 挂在 ``access_token`` 上，
+    等于把调用链级的东西塞进了进程级容器；现在由调用方自带 token，
+    只读能力体现在 token 的权限集（DEFAULT_PERMISSIONS）里。
+    """
+
+    def test_lib_has_no_identity(self, lib):
+        assert not hasattr(lib, "access_token")
+
+    def test_default_token_is_readonly(self, default_token):
+        from src.security import get_default_security
+        info = get_default_security().lookup(default_token)
+        assert info is not None
+        # 只读：不含任何写路径
+        assert not any(p.startswith(("open://", "json://", "read://"))
+                       for p in info.permissions)
+        assert "get://assets/**" in info.permissions
+        assert "get://content/**" in info.permissions
+        assert "url-bases://assets/**" in info.permissions
+
+    def test_can_read_assets(self, lib, app_env, patch_env, default_token):
+        """复现 userdata 日志里 export 失败的路径：环境由 AppContext 提供，
+        身份由调用方传入，必须放行。"""
+        app_env(assets=lib.config.assets_dir)
+        patch_env(lib=lib)
+        from pathlib import Path
+
+        from src.resource.uri import get_default_registry
+        p = lib.config.assets_dir / "cache" / "x.txt"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"hello")
+        r = get_default_registry().resolve(
+            "get://assets/cache/x.txt", token=default_token)
+        assert r.ok, r.data["message"]
+        # 文件类内容统一是 open 的 IO（绝对路径），由调用方负责关闭
+        assert r.kind == "open"
+        with r.data as f:
+            assert Path(f.name).is_absolute()
+            assert f.read() == b"hello"
+
+    def test_can_url_bases(self, lib, app_env, patch_env, default_token):
+        app_env(assets=lib.config.assets_dir)
+        patch_env(lib=lib)
+        import json
+
+        from src.resource.uri import get_default_registry
+        p = lib.config.assets_dir / "raw.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"bases": ["http://x"]}),
+                     encoding="utf-8")
+        r = get_default_registry().resolve(
+            "url-bases://assets/raw.json$bases?path=a.png",
+            token=default_token)
+        assert r.ok, r.data["message"]
+        assert r.data == ["http://x/a.png"]
+
+    def test_cannot_write_via_json(self, default_token):
+        from src.resource.uri import get_default_registry
+        r = get_default_registry().resolve("json://assets/x.json",
+                                           token=default_token)
+        assert not r.ok
+        assert r.data["code"] == "unauthorized"
+
+    def test_cannot_write_via_open(self, default_token):
+        from src.resource.uri import get_default_registry
+        r = get_default_registry().resolve(
+            "open://assets/x.txt?mode=w", token=default_token)
+        assert not r.ok
+        assert r.data["code"] == "unauthorized"
+
+    def test_cannot_reach_external(self, default_token):
+        from src.resource.uri import get_default_registry
+        r = get_default_registry().resolve(
+            "get://external/http%3A%2F%2Fexample.com%2F",
+            token=default_token)
+        assert not r.ok
+        assert r.data["code"] == "unauthorized"
+
+
+# --------------------------------------------------------------------------- #
+# collect：隐藏条目（审计 §2.3）
+# --------------------------------------------------------------------------- #
+
+class TestCollectHidden:
+    """导出 / 整库统计与列表同口径：`.` 前缀 = 不展示、不导出、不计入。"""
+
+    def _make_hidden(self, content_root):
+        d = content_root / ".cache"
+        d.mkdir(exist_ok=True)
+        (d / "stray.md").write_text(
+            "---\ntitle: 隐藏\n---\n不应出现\n", encoding="utf-8")
+
+    def test_hidden_dir_not_collected(self, lib, content_root):
+        self._make_hidden(content_root)
+        got = lib.collect([{"path": "", "kind": "dir"}])
+        paths = [x["path"] for x in got]
+        assert paths, "正常章节仍应被收集"
+        assert all(not p.startswith(".") for p in paths)
+        assert not any("stray" in p for p in paths)
+
+    def test_hidden_md_target_skipped(self, lib, content_root):
+        self._make_hidden(content_root)
+        assert lib.collect([{"path": ".cache/stray", "kind": "md"}]) == []

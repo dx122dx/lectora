@@ -1,0 +1,84 @@
+# -*- coding: utf-8 -*-
+"""CLI 主入口：剥离 -c / --config / --no-plugins，装配 AppConfig，分派命令。"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from typing import Optional
+
+from ..core.config import AppConfig
+from ..core.console import err_console, get_logger, setup_logging
+from ..security import configure_security_store
+from ._overrides import _extract_config_file, _extract_overrides
+from ._parser import PROJECT_ROOT, build_parser
+
+_log = get_logger("cli")
+
+
+def main(argv: Optional[list[str]] = None) -> None:
+    if argv is None:
+        argv = sys.argv[1:]
+
+    # 1) 剥离 -cKEY=VALUE（独立于 argparse）
+    overrides, argv = _extract_overrides(list(argv))
+
+    # 1.5) 剥离 --config FILE / --config=FILE
+    config_file, argv = _extract_config_file(argv)
+
+    # 1.6) 应急开关：--no-plugins 任意位置等价 -cplugin.enabled=false
+    if "--no-plugins" in argv:
+        argv = [a for a in argv if a != "--no-plugins"]
+        overrides["plugin.enabled"] = "false"
+
+    # 2) 解析命令行
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    args.config_overrides = overrides
+    args.config_file = config_file
+
+    # 3) 构造 AppConfig
+    try:
+        config = AppConfig.from_args(args, PROJECT_ROOT)
+    except ValueError as e:
+        err_console.print(f"[red]配置错误：{e}[/red]")
+        sys.exit(2)
+
+    # 3.5) 根据配置初始化日志
+    setup_logging(config.log_level, config.log_file, config.log_stream)
+    _log.debug("config: root=%s data=%s content=%s log_level=%r log_file=%r",
+               config.project_root, config.data_dir, config.content_dir,
+               config.log_level, config.log_file)
+
+    # 3.6) persistent token 落盘位置（data/lock/tokens.json）：
+    # 只有 persistent 类 token 会写入，runtime / ephemeral / ROOT 不落盘。
+    configure_security_store(config.lock_dir / "tokens.json")
+    _log.debug("security store: %s", config.lock_dir / "tokens.json")
+
+    # 4) 加载插件（可禁用；plugins 子命令只读诊断，不加载）
+    if config.plugin_enabled and args.cmd != "plugins":
+        try:
+            from ..plugin import load_plugins
+            config.plugin_registry = load_plugins(config)
+        except Exception as e:
+            err_console.print(
+                f"[red]插件加载失败：{type(e).__name__}: {e}[/red]")
+            sys.exit(2)
+
+    # 5) 执行命令
+    try:
+        args.func(args, config)
+    except KeyboardInterrupt:
+        err_console.print("\n[yellow]已中断。[/yellow]")
+        sys.exit(130)
+    except BrokenPipeError:
+        try:
+            sys.stdout.close()
+        except Exception:
+            pass
+        sys.exit(0)
+    except ValueError as e:
+        err_console.print(f"[red]配置错误：{e}[/red]")
+        sys.exit(2)
+
+
+__all__ = ["main"]

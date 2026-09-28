@@ -1,0 +1,108 @@
+# -*- coding: utf-8 -*-
+"""Identifier 解析与 resolve 语义。"""
+from __future__ import annotations
+
+import pytest
+
+from src.core.identifier import (BUILTIN_NAMESPACE, Identifier,
+                                 IdentifierError, resolve)
+
+# --------------------------------------------------------------------------- #
+# parse
+# --------------------------------------------------------------------------- #
+
+def test_parse_bare_name():
+    i = Identifier.parse("foo")
+    assert i.namespace == ""
+    assert i.name == "foo"
+    assert i.is_bare
+    assert not i.is_builtin
+
+
+def test_parse_qualified():
+    i = Identifier.parse("ns:foo")
+    assert i.namespace == "ns"
+    assert i.name == "foo"
+    assert not i.is_bare
+
+
+def test_parse_builtin_prefix():
+    i = Identifier.parse("builtin:foo")
+    assert i.is_builtin
+    assert i.namespace == BUILTIN_NAMESPACE
+
+
+def test_parse_strips_whitespace():
+    i = Identifier.parse("  ns : foo  ")
+    assert i.namespace == "ns"
+    assert i.name == "foo"
+
+
+def test_parse_empty_raises():
+    with pytest.raises(ValueError):
+        Identifier.parse("")
+    with pytest.raises(ValueError):
+        Identifier.parse("   ")
+
+
+def test_parse_bad_format_raises():
+    with pytest.raises(ValueError):
+        Identifier.parse(":foo")
+    with pytest.raises(ValueError):
+        Identifier.parse("ns:")
+    with pytest.raises(ValueError):
+        Identifier.parse(":")
+
+
+def test_qualified_property():
+    assert Identifier("ns", "x").qualified == "ns:x"
+    assert Identifier("", "x").qualified == ":x"
+
+
+def test_str_repr():
+    assert str(Identifier("ns", "x")) == "ns:x"
+    assert str(Identifier("", "x")) == "x"
+
+
+def test_identifier_hashable():
+    a = Identifier("ns", "x")
+    b = Identifier("ns", "x")
+    assert {a, b} == {a}
+
+
+# --------------------------------------------------------------------------- #
+# resolve
+# --------------------------------------------------------------------------- #
+
+def test_resolve_explicit():
+    tables = {"a": {"x": 1}, "b": {"y": 2}}
+    assert resolve("a:x", tables) == 1
+    assert resolve("b:y", tables) == 2
+
+
+def test_resolve_bare_prefers_builtin():
+    tables = {"builtin": {"x": 1}, "other": {"x": 2}}
+    assert resolve("x", tables) == 1
+
+
+def test_resolve_bare_unique_in_other_ns():
+    tables = {"builtin": {}, "other": {"x": 2}}
+    assert resolve("x", tables) == 2
+
+
+def test_resolve_bare_ambiguous_raises():
+    tables = {"a": {"x": 1}, "b": {"x": 2}}
+    with pytest.raises(IdentifierError):
+        resolve("x", tables)
+
+
+def test_resolve_missing_raises():
+    with pytest.raises(IdentifierError):
+        resolve("nope", {"builtin": {}})
+    with pytest.raises(IdentifierError):
+        resolve("ns:nope", {"ns": {}})
+
+
+def test_resolve_accepts_identifier_object():
+    tables = {"a": {"x": 1}}
+    assert resolve(Identifier("a", "x"), tables) == 1

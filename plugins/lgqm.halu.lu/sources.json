@@ -1,0 +1,49 @@
+[
+  {
+    "name": "lzjluzijie",
+    "description": "临高启明公开图书馆（正文 33 卷）",
+    "path": "Halu/",
+    "pipeline": [
+      {
+        "module": "builtin:get-repo",
+        "params": {
+          "strategy": "tarball",
+          "content_dir": "content",
+          "archive_url": "https://codeload.github.com/lzjluzijie/lgqm/tar.gz/refs/heads/main",
+          "mirror_url": "https://ghproxy.homeboyc.cn/https://codeload.github.com/lzjluzijie/lgqm/tar.gz/refs/heads/main"
+        }
+      },
+      {
+        "module": "lgqm.halu.lu:pick-content",
+        "params": {
+          "image_bases": [
+            "https://cdn.jsdelivr.net/gh/lzjluzijie/lgqm-tuku@main/",
+            "https://raw.githubusercontent.com/lzjluzijie/lgqm-tuku/main/"
+          ]
+        }
+      },
+      "builtin:update-library"
+    ]
+  },
+  {
+    "name": "sc",
+    "description": "北朝旧贴（SC 讨论区 5400+ 帖）",
+    "path": "SC/",
+    "pipeline": [
+      {
+        "module": "builtin:get-repo",
+        "params": {
+          "strategy": "api",
+          "repo": "lzjluzijie/beichao",
+          "branch": "main",
+          "content_dir": "content/beichao",
+          "max_workers": 16,
+          "archive_url": "https://codeload.github.com/lzjluzijie/beichao/tar.gz/refs/heads/main",
+          "retry": {"max_times": 5, "delay": 3.0}
+        }
+      },
+      "lgqm.halu.lu:pick-content",
+      "builtin:update-library"
+    ]
+  }
+]

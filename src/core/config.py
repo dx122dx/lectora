@@ -1,0 +1,1162 @@
+# -*- coding: utf-8 -*-
+"""全应用配置：字段元数据 + 装配 + 读写 + 数据源/导出格式模型。
+
+合并原 ``config`` + ``config_io``——配置的读写与装配从同一入口进出，
+拆两个文件只能带来循环 import。
+
+FIELDS 用**嵌套字典**表达层级（结构即层级）：
+    FIELDS = {"plugin": {"trusted": Field(...)}}
+
+每个叶子是一个 ``Field``，只描述该配置项的元数据（属性名 / 类型 /
+默认值…）。``ALL_FIELDS`` 是预计算的 ``((key_path, Field), ...)`` 扁平
+视图。
+
+特殊字段（引导）：
+    - ``root``：项目根目录；不在 FIELDS 里，单独引导
+    - ``data``：data 目录；同样单独引导（要在它确定后才能找到
+      ``data/config.json``）；只从 ``-c`` 覆盖与默认值取
+
+配置优先级（见 docs/config.md）：
+    -cKEY=VALUE  >  --config FILE  >  data/config.json  >  内置默认
+                     ↑ 存在时忽略 data/config.json
+
+目录（K3 后）：
+    data/config.json              默认配置
+    data/sources.json             数据源
+    data/exports.json             导出格式
+    data/lock/plugin-lock.json    插件信任
+    data/lock/pipeline-*.json     placeholder pipeline
+    assets/cache/images/          远程图片缓存
+    assets/local/                 content/ 内本地图的镜像
+"""
+from __future__ import annotations
+
+import copy
+import difflib
+import json
+import os
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, NotRequired, Optional, TypedDict
+
+from dotty_dict import dotty
+
+from .identifier import Identifier
+
+# =========================================================================== #
+# 错误类型
+# =========================================================================== #
+
+class ConfigError(Exception):
+    """配置文件存在但无法解析。"""
+
+    def __init__(self, message: str, *,
+                 path: Optional[Path] = None) -> None:
+        super().__init__(message)
+        self.path = path
+
+
+class SourceConfigError(ConfigError):
+    """sources.json 配置错误。"""
+
+
+class FormatConfigError(ConfigError):
+    """exportConfig.json 配置错误。"""
+
+
+# =========================================================================== #
+# Field
+# =========================================================================== #
+
+@dataclass(frozen=True)
+class Field:
+    """单个配置项的元数据。
+
+    不含 key 字段——key 由它在 FIELDS 里的位置（路径）决定。
+    """
+
+    name: str                      # Python 属性名，如 "plugin_trusted"
+    type: str                      # path / path_list / path_optional /
+                                   #   str / int / float / bool / json
+    default: Any = None
+    relative: bool = False         # path 类字段相对 project_root 解析
+    description: str = ""
+
+
+# =========================================================================== #
+# Web 权限组（server.auth.groups）
+# =========================================================================== #
+
+AUTH_GROUP_TYPES = ("required", "default", "optional")
+"""权限组的勾选语义：required 必选 / default 默认勾选 / optional 默认不勾。"""
+
+ASKING_CODE_MAX_LEN = 64
+"""人工核对码位数上限（``server.auth.asking-code.length``）。
+
+核对码要人工手敲比对，位数本就不可能很长；离谱的值还会让前端按位数分配
+内存（例如 1145141919810 会让 `new Uint8Array(n)` 直接抛 RangeError，
+表现为「授权面板打开但权限组空白」）。配置层直接拒绝，服务端与前端各自
+再兜一道。"""
+
+
+class AuthGroupSpec(TypedDict):
+    """单个权限组（``server.auth.groups.<组名>``）的已知键契约。
+
+    ``permission`` 是 gitignore 风格**通配符**模式列表（不是"前缀"）：
+    ``*`` 不跨 ``/``、``**`` 跨、``?`` 单字符；普通路径按目录语义命中其后代。
+    """
+    label: str
+    permission: list[str]
+    type: str
+
+
+# 内置默认组（config.json 未定义 server.auth.groups 时使用；定义了则整体覆盖）。
+DEFAULT_AUTH_GROUPS: dict[str, AuthGroupSpec] = {
+    # 基本管理组：查看 / 测试 / 撤销**自己**的 token（`@self` 模式天然锁死
+    # 到调用者自身，拿不到别人的 token）。required = 任何授权都包含。
+    "manage": {
+        "label": "授权管理",
+        "permission": ["get://security/tokens/*/@self"],
+        "type": "required",
+    },
+    "content": {
+        "label": "阅读正文与目录",
+        "permission": ["get://content/**", "library://content/**"],
+        "type": "default",
+    },
+    "assets": {
+        "label": "读取图片等资源（assets/）",
+        "permission": ["get://assets/**", "url-bases://assets/**"],
+        "type": "default",
+    },
+    "config": {
+        "label": "读取运行配置（导出格式等）",
+        "permission": ["get://config/**"],
+        "type": "default",
+    },
+    "load": {
+        "label": "查询占位符章节的加载状态",
+        "permission": ["get://task/item/load/**"],
+        "type": "default",
+    },
+    "export": {
+        "label": "创建并查询导出任务（会写 exports/）",
+        "permission": ["get://task/new/export/**",
+                       "get://task/item/export/**"],
+        "type": "default",
+    },
+}
+
+
+def normalize_auth_groups(raw: Any) -> dict[str, AuthGroupSpec]:
+    """校验并归一 ``server.auth.groups``；非法即 ``ValueError``（早失败）。
+
+    - 组名（键）即 id，保持配置顺序（dict 有序），前端按此顺序渲染；
+    - ``label`` 非空；``permission`` 是非空字符串数组（通配符原文保留）；
+    - ``type`` 必须是 required / default / optional 之一。
+    """
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError(
+            "server.auth.groups 必须是非空对象："
+            '{"<组名>": {"label": "...", "permission": ["..."], '
+            '"type": "required|default|optional"}}')
+    from ..typecheck import check_meta
+
+    out: dict[str, AuthGroupSpec] = {}
+    for gid, spec in raw.items():
+        where = f"server.auth.groups.{gid}"
+        if not isinstance(spec, dict):
+            raise ValueError(f"{where} 必须是对象")
+        check_meta(spec, AuthGroupSpec, where=where)
+        label = str(spec.get("label") or "").strip()
+        if not label:
+            raise ValueError(f"{where}.label 不能为空")
+        perms = spec.get("permission")
+        if (not isinstance(perms, list) or not perms
+                or not all(isinstance(p, str) and p.strip() for p in perms)):
+            raise ValueError(f"{where}.permission 必须是非空字符串数组")
+        gtype = str(spec.get("type") or "").strip()
+        if gtype not in AUTH_GROUP_TYPES:
+            raise ValueError(
+                f"{where}.type 必须是 {'/'.join(AUTH_GROUP_TYPES)} 之一")
+        out[str(gid)] = {
+            "label": label,
+            "permission": [p.strip() for p in perms],
+            "type": gtype,
+        }
+    return out
+
+
+# =========================================================================== #
+# FIELDS（嵌套结构）
+# =========================================================================== #
+
+FIELDS: dict[str, Any] = {
+    # -------- 路径 -------- #
+    "content": Field("content_dir", "path", "content",
+                     relative=True,
+                     description="章节库根目录（VFS 根）"),
+    "exports": Field("export_dir", "path", "exports",
+                     relative=True,
+                     description="导出文件输出目录"),
+    "assets": Field("assets_dir", "path", "assets",
+                    relative=True,
+                    description="资源缓存根目录"),
+    "sources": Field("sources_files", "path_list", ["data/sources.json"],
+                     relative=True,
+                     description="数据源配置文件（os.pathsep 分隔）"),
+    "export-config": Field("export_config_files", "path_list",
+                           ["data/exports.json"],
+                           relative=True,
+                           description="导出格式配置文件（os.pathsep 分隔）"),
+
+    # -------- 插件 -------- #
+    "plugins": Field("plugins_dir", "path", "plugins",
+                     relative=True,
+                     description="插件目录"),
+    "plugin": {
+        "enabled": Field("plugin_enabled", "bool", True,
+                         description="是否加载插件"),
+        "trusted": Field("plugin_trusted", "bool", False,
+                         description="跳过插件首次信任询问"
+                                     "（用于 CI / 可信环境）"),
+        "strict": Field("plugin_strict", "bool", False,
+                        description="插件加载失败是否终止"),
+    },
+
+    # -------- 日志 -------- #
+    "log": {
+        "level": Field("log_level", "str", "INFO",
+                       description="日志级别：DEBUG / INFO / WARNING / "
+                                   "ERROR / CRITICAL；"
+                                   "支持分模块 a=LVL,b=LVL"),
+        "file": Field("log_file", "path_optional", None,
+                      relative=True,
+                      description="额外写入的日志文件"
+                                  "（DEBUG 全量、含日期）；留空 = 不写"),
+        "stream": Field("log_stream", "str", "stdout",
+                        description="日志与进度条的输出流："
+                                    "stdout（默认，2> 重定向后仍可见）"
+                                    " / stderr"),
+    },
+
+    # -------- 网络 / 服务 -------- #
+    "wiki": {
+        "base": Field("wiki_base", "str",
+                      "https://lgqm.huijiwiki.com",
+                      description="章节外链重写使用的默认 wiki 域名"
+                                  "（按源覆盖）"),
+    },
+    "server": {
+        "host": Field("server_host", "str", "127.0.0.1",
+                      description="browse 服务默认监听地址"),
+        "port": Field("server_port", "int", 8000,
+                      description="browse 服务默认监听端口"),
+        # 网页授权（权限组 / cookie 有效期）
+        "auth": {
+            "cookie-days": Field(
+                "server_auth_cookie_days", "int", 30,
+                description="浏览器授权 cookie（及 browse token）的有效天数；"
+                            "0 = 会话级（关浏览器即失效）"),
+            "groups": Field(
+                "server_auth_groups", "json", DEFAULT_AUTH_GROUPS,
+                description="网页可申请的权限组：组名 → {label, permission[]"
+                            "（通配符）, type: required|default|optional}；"
+                            "配置后整体覆盖内置默认"),
+            "asking-code": {
+                "length": Field(
+                    "server_auth_asking_code_length", "int", 6,
+                    description="网页授权的人工核对码位数：0 = 不使用核对码"
+                                "（退回 y/N 确认），正数 = N 位数字；负数非法"),
+                "shown-in-console": Field(
+                    "server_auth_asking_code_shown_in_console", "bool", True,
+                    description="是否把核对码打印到服务端控制台"
+                                "（浏览器窗口始终显示核对码）"),
+            },
+        },
+    },
+
+    # -------- 导出 -------- #
+    "export": {
+        "warm-images": Field("export_warm_images", "bool", True,
+                             description="导出时预热图片"
+                                         "（下载到本地缓存）"),
+    },
+
+    # -------- 类型检查 -------- #
+    "type": {
+        "mode": Field("type_mode", "str", "productive",
+                      description="类型检查模式：trace（全量运行时检查 +"
+                                  " 记录并继续）/ debug（关键模块 + 即抛）"
+                                  " / productive（默认，仅外部边界校验）"
+                                  " / optimized（全部关闭）；"
+                                  "hook 安装早于配置装配，改模式请用"
+                                  " -ctype.mode= 或环境变量 READER_TYPE_MODE"),
+        "strict": Field("type_strict", "bool", False,
+                        description="外部边界校验失败是否抛错"
+                                    "（默认只告警记录，不中断）"),
+    },
+}
+
+# =========================================================================== #
+# 扁平视图
+# =========================================================================== #
+
+def _iter_all_fields(table: dict, prefix: tuple[str, ...] = ()):
+    for k, v in table.items():
+        if isinstance(v, dict):
+            yield from _iter_all_fields(v, prefix + (k,))
+        else:
+            yield prefix + (k,), v
+
+
+ALL_FIELDS: tuple[tuple[tuple[str, ...], Field], ...] = tuple(
+    _iter_all_fields(FIELDS)
+)
+
+FIELD_BY_PATH: dict[tuple[str, ...], Field] = dict(ALL_FIELDS)
+FIELD_BY_NAME: dict[str, Field] = {f.name: f for _, f in ALL_FIELDS}
+
+
+_MISSING = object()
+
+
+def _lookup_nested(data: dict, path: tuple[str, ...]) -> Any:
+    """按 path 从嵌套 dict 取值；缺失返回 ``_MISSING``。
+
+    与 ``data.get(k)`` 的区别：显式写入 ``None`` 也视为"命中"（返回 None）。
+    """
+    cur: Any = data
+    for seg in path:
+        if not isinstance(cur, dict) or seg not in cur:
+            return _MISSING
+        cur = cur[seg]
+    return cur
+
+
+def split_key(s: str) -> tuple[str, ...]:
+    """把 ``-c`` 的 key 字符串拆成 tuple；不拆 ``-``。
+
+    ``"plugin.trusted"``      → ``("plugin", "trusted")``
+    ``"export-config"``       → ``("export-config",)``
+    ``"export.warm-images"``  → ``("export", "warm-images")``
+    """
+    return tuple(p for p in str(s or "").split(".") if p)
+
+
+# =========================================================================== #
+# 值转换
+# =========================================================================== #
+
+def _to_path(raw: Any, root: Path, relative: bool) -> Path:
+    if isinstance(raw, Path):
+        p = raw
+    else:
+        s = str(raw or "").strip()
+        if not s:
+            raise ValueError("路径不能为空")
+        p = Path(s)
+    if not p.is_absolute() and relative:
+        p = root / p
+    return p.expanduser().resolve()
+
+
+def _to_path_list(raw: Any, root: Path, relative: bool) -> list[Path]:
+    if isinstance(raw, Path):
+        items: list[Any] = [raw]
+    elif isinstance(raw, str):
+        items = raw.split(os.pathsep)
+    elif isinstance(raw, (list, tuple)):
+        items = list(raw)
+    else:
+        raise ValueError(
+            f"path_list 需要字符串或列表，得到 {type(raw).__name__}")
+
+    out: list[Path] = []
+    for item in items:
+        s = str(item or "").strip()
+        if s:
+            out.append(_to_path(s, root, relative))
+    return out
+
+
+def _to_json(raw: Any) -> Any:
+    """json 类型字段：dict / list 深拷贝；字符串按 JSON 解析（兼容 -c 覆盖）。"""
+    if isinstance(raw, (dict, list)):
+        return copy.deepcopy(raw)
+    s = str(raw or "").strip()
+    if not s:
+        return {}
+    try:
+        return json.loads(s)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"需要 JSON 文本：{e.msg}") from e
+
+
+def _coerce(f: Field, raw: Any, root: Path) -> Any:
+    if f.type == "path":
+        return _to_path(raw, root, f.relative)
+    if f.type == "path_optional":
+        s = str(raw or "").strip()
+        if not s:
+            return None
+        return _to_path(raw, root, f.relative)
+    if f.type == "path_list":
+        return _to_path_list(raw, root, f.relative)
+    if f.type == "json":
+        return _to_json(raw)
+    if f.type == "int":
+        try:
+            return int(raw)
+        except (TypeError, ValueError) as e:
+            raise ValueError(f"需要整数，得到 {raw!r}") from e
+    if f.type == "float":
+        try:
+            return float(raw)
+        except (TypeError, ValueError) as e:
+            raise ValueError(f"需要数字，得到 {raw!r}") from e
+    if f.type == "bool":
+        if isinstance(raw, bool):
+            return raw
+        return str(raw).strip().lower() in ("1", "true", "yes", "on")
+    return str(raw) if raw is not None else ""
+
+
+# =========================================================================== #
+# JSON 读取
+# =========================================================================== #
+
+def read_json(path: str | Path) -> dict:
+    """读取 JSON 文件为 dict。
+
+    - 空文件 → ``{}``（宽容；用户可能刚创建了空文件）
+    - 顶层非 dict / 非法 JSON / 无法解码 / 读失败 → ``ConfigError``
+    - BOM 兼容（utf-8-sig）；非 UTF-8 尝试 gb18030
+    """
+    p = Path(path)
+
+    try:
+        data = p.read_bytes()
+    except OSError as e:
+        raise ConfigError(f"无法读取 {p}: {e}", path=p) from e
+
+    if not data:
+        return {}
+
+    text: Optional[str] = None
+    last_err: Optional[Exception] = None
+    for enc in ("utf-8-sig", "gb18030", "utf-16"):
+        try:
+            text = data.decode(enc)
+            break
+        except (UnicodeDecodeError, LookupError) as e:
+            last_err = e
+    if text is None:
+        raise ConfigError(
+            f"{p.name} 无法解码为文本"
+            f"（尝试过 utf-8-sig / gb18030 / utf-16）：{last_err}",
+            path=p,
+        )
+
+    try:
+        raw = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ConfigError(
+            f"{p.name} 不是合法的 JSON：{e.msg}"
+            f"（第 {e.lineno} 行第 {e.colno} 列）",
+            path=p,
+        ) from e
+
+    if not isinstance(raw, dict):
+        raise ConfigError(
+            f"{p.name} 顶层必须是对象，实际是 {type(raw).__name__}",
+            path=p,
+        )
+    return raw
+
+
+def write_json_atomic(path: str | Path, data: Any) -> None:
+    """原子写 JSON 文件。
+
+    步骤：同目录创建 ``.tmp`` → 写入 → ``os.replace`` 到目标。
+    失败时清理临时文件。同目录保证同盘（Windows ``os.replace`` 需同盘）。
+    """
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+
+    tmp_path: Optional[str] = None
+    try:
+        fd, tmp = tempfile.mkstemp(
+            prefix=p.name + ".",
+            suffix=".tmp",
+            dir=str(p.parent),
+        )
+        tmp_path = tmp
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        os.replace(tmp, p)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
+def deep_merge(base: dict, patch: dict) -> dict:
+    """递归合并两个 dict。
+
+    - dict + dict → 递归合并
+    - 其它情况   → patch 覆盖 base
+    - 不修改 base / patch
+    """
+    out = dict(base)
+    for k, v in patch.items():
+        cur = out.get(k)
+        if isinstance(cur, dict) and isinstance(v, dict):
+            out[k] = deep_merge(cur, v)
+        else:
+            out[k] = v
+    return out
+
+
+# =========================================================================== #
+# 通用解码 / 解析
+# =========================================================================== #
+
+def read_text_smart(name: str, data: bytes) -> str:
+    """把字节流解码为文本（utf-8-sig / utf-16 / gb18030 依次尝试）。"""
+    if not data:
+        return ""
+    last_err: Optional[Exception] = None
+    for enc in ("utf-8-sig", "utf-16", "gb18030"):
+        try:
+            return data.decode(enc)
+        except (UnicodeDecodeError, LookupError) as e:
+            last_err = e
+    raise ValueError(
+        f"{name} 无法解码为文本（尝试过 utf-8-sig / utf-16 / gb18030）："
+        f"{last_err}"
+    )
+
+
+def parse_json_list(name: str, text: str, *, kind: str,
+                    path: Optional[Path] = None,
+                    schema: Any = None) -> list[dict]:
+    try:
+        raw = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ConfigError(
+            f"{name} 不是合法的 JSON：{e.msg}"
+            f"（第 {e.lineno} 行第 {e.colno} 列）",
+            path=path,
+        ) from e
+
+    if not isinstance(raw, list):
+        raise ConfigError(
+            f"{name} 顶层必须是数组，实际是 {type(raw).__name__}", path=path)
+
+    from ..typecheck import check_meta
+
+    for i, item in enumerate(raw, start=1):
+        if not isinstance(item, dict):
+            raise ConfigError(
+                f"{name} 第 {i} 项必须是对象，实际是 {type(item).__name__}",
+                path=path,
+            )
+        if schema is not None:
+            check_meta(item, schema, where=f"{name}#{i}")
+        item_name = item.get("name")
+        if not item_name:
+            raise ConfigError(f"{name} 第 {i} 项缺少 name 字段", path=path)
+        if kind == "导出格式":
+            pipeline = item.get("pipeline")
+            if pipeline is not None and not isinstance(pipeline, list):
+                raise ConfigError(
+                    f"{name} 第 {i} 项（{item_name}）pipeline 必须是数组",
+                    path=path)
+    return raw
+
+
+def _read_text_smart(p: Path) -> str:
+    return read_text_smart(p.name, p.read_bytes())
+
+
+def _load_json_list(p: Path, *, kind: str,
+                    schema: Any = None) -> list[dict]:
+    try:
+        data = p.read_bytes()
+    except OSError as e:
+        raise ConfigError(f"无法读取 {p}: {e}", path=p) from e
+    try:
+        text = read_text_smart(p.name, data)
+    except ValueError as e:
+        raise ConfigError(f"{p.name} 无法解码为文本：{e}", path=p) from e
+    return parse_json_list(p.name, text, kind=kind, path=p, schema=schema)
+
+
+def _as_path_list(files) -> list[Path]:
+    if isinstance(files, (str, Path)):
+        return [Path(files)]
+    return [Path(f) for f in files]
+
+
+# =========================================================================== #
+# 外部 JSON 文档契约（TypedDict）
+# =========================================================================== #
+#
+# 这些文档来自 data/ 下的配置文件，可能携带未知键（plugin 扩展、未来字段），
+# 因此**不**用 trycast（拒绝未知键），而用 :func:`src.typecheck.check_meta`
+# 做「已知键宽容」校验。字段仍存 ``dict[str, Any]`` / ``list[dict]``，契约只
+# 作文档 + 已知键校验。
+
+class MethodSpec(TypedDict, total=False):
+    """sources.json 里 ``method`` 的已知键。"""
+
+    type: str
+    params: dict[str, Any]
+
+
+class PipelineStepDef(TypedDict, total=False):
+    """pipeline 单步（归一化后的形态：``{"module", "params"}``）。"""
+
+    module: str
+    params: dict[str, Any]
+
+
+# pipeline 单步的**原始形态**（归一化前）：模块名字符串，或任意 dict 步骤。
+# 边界校验发生在 ``normalize_pipeline`` 之前，故契约只要求「list[str | dict]」，
+# 真正的结构校验由归一化逻辑负责（非法步会抛 ConfigError）。
+PipelineStepRaw = str | dict[str, Any]
+
+
+class SourceItem(TypedDict):
+    """sources.json 的单条数据源。"""
+
+    name: str                                   # 必填
+    description: NotRequired[str]
+    path: NotRequired[str]
+    method: NotRequired[MethodSpec]
+    pipeline: NotRequired[list[PipelineStepRaw]]
+    parallel: NotRequired[bool]
+    default: NotRequired[bool]
+    namespace: NotRequired[str]
+
+
+class FormatItem(TypedDict):
+    """exports.json 的单条导出格式。"""
+
+    name: str                                   # 必填
+    description: NotRequired[str]
+    pipeline: NotRequired[list[PipelineStepRaw]]
+
+
+class ConfigRaw(TypedDict, total=False):
+    """data/config.json 顶层结构的已知键（其余键放行）。"""
+
+    plugins: dict[str, Any]
+    log: dict[str, Any]
+    wiki: dict[str, Any]
+    serve: dict[str, Any]
+    export: dict[str, Any]
+    type: dict[str, Any]
+
+
+# =========================================================================== #
+# 数据源模型
+# =========================================================================== #
+
+@dataclass
+class SourceInfo:
+    name: str
+    description: str = ""
+    path: str = "."
+    method: dict[str, object] = field(default_factory=dict)
+    pipeline: Optional[list] = None
+    parallel: Optional[bool] = None
+    default: bool = True
+    namespace: str = "builtin"
+
+    @property
+    def identifier(self) -> Identifier:
+        return Identifier(self.namespace, self.name)
+
+    @property
+    def qualified_name(self) -> str:
+        return self.identifier.qualified
+
+    @property
+    def type(self) -> str:
+        return str(self.method.get("type") or "")
+
+    @property
+    def params(self) -> dict[str, object]:
+        p = self.method.get("params")
+        if isinstance(p, dict):
+            return dict(p)
+        return {k: v for k, v in self.method.items() if k != "type"}
+
+    def local_root(self, content_dir: Path) -> Path:
+        if self.path in ("", "."):
+            return content_dir
+        return content_dir / self.path
+
+    def index_file(self, content_dir: Path) -> Path:
+        return self.local_root(content_dir) / "_index.md"
+
+
+def source_from_item(item: dict, *,
+                     namespace: str = "builtin") -> SourceInfo:
+    """把 sources.json 里的一项转成 ``SourceInfo``。
+
+    pipeline 里的 str 项在此归一化为 ``{"module": ..., "params": {}}``，
+    后续代码永远看到 dict。
+    """
+    from ..module.pipeline import normalize_pipeline
+
+    method_raw = item.get("method")
+    method: dict[str, object] = (
+        method_raw if isinstance(method_raw, dict) else {})
+
+    pipeline_raw = item.get("pipeline")
+    pipeline: Optional[list] = None
+    if isinstance(pipeline_raw, list):
+        pipeline = normalize_pipeline(pipeline_raw)
+
+    # 布尔解析与 _coerce 同口径：裸 bool("false") == True 会把开关反着开
+    def _as_bool(v: Any) -> bool:
+        return (v if isinstance(v, bool)
+                else str(v).strip().lower() in ("1", "true", "yes", "on"))
+
+    parallel: Optional[bool] = None
+    if "parallel" in item:
+        parallel = _as_bool(item.get("parallel"))
+
+    return SourceInfo(
+        name=str(item["name"]),
+        description=str(item.get("description", "")),
+        path=str(item.get("path", ".")),
+        method=method,
+        pipeline=pipeline,
+        parallel=parallel,
+        default=_as_bool(item.get("default", True)),
+        namespace=namespace,
+    )
+
+
+# =========================================================================== #
+# 加载器
+# =========================================================================== #
+
+def load_sources(sources_files) -> list[SourceInfo]:
+    out: list[SourceInfo] = []
+    for p in _as_path_list(sources_files):
+        if not p.is_file():
+            continue
+        try:
+            raw = _load_json_list(p, kind="数据源", schema=SourceItem)
+        except ConfigError as e:
+            raise SourceConfigError(str(e), path=p) from e
+        out.extend(source_from_item(item) for item in raw)
+    return out
+
+
+def load_formats(config_files) -> list[dict]:
+    """读导出格式；pipeline 归一化（str 项 → dict）。"""
+    from ..module.pipeline import normalize_pipeline
+
+    out: list[dict] = []
+    for p in _as_path_list(config_files):
+        if not p.is_file():
+            continue
+        try:
+            raw = _load_json_list(p, kind="导出格式", schema=FormatItem)
+        except ConfigError as e:
+            raise FormatConfigError(str(e), path=p) from e
+        for item in raw:
+            pl = item.get("pipeline")
+            if isinstance(pl, list):
+                item["pipeline"] = normalize_pipeline(pl)
+            out.append(item)
+    return out
+
+
+def find_format(formats: list[dict], fmt_name: str) -> Optional[dict]:
+    for f in formats:
+        if f.get("name") == fmt_name:
+            return f
+    return None
+
+
+# =========================================================================== #
+# 装配（原 config_io.py）
+# =========================================================================== #
+
+def load_config(
+    *,
+    cli_overrides: Optional[dict[str, str]] = None,
+    config_file: Optional[str | Path] = None,
+    data_dir: Optional[str | Path] = None,
+) -> dict:
+    """按优先级加载配置，返回合并后的普通 dict。
+
+    优先级（从低到高）：
+        1. ``data_dir/config.json``（仅当 ``config_file`` 未指定时）
+        2. ``config_file``（指定时完全替代 #1）
+        3. ``cli_overrides``（``-cKEY=VALUE`` 形式，字典键支持 ``.`` 嵌套）
+    """
+    merged: dict = {}
+
+    # 1) data/config.json（仅当未指定 --config 时）
+    if config_file is None and data_dir is not None:
+        default_cfg = Path(data_dir) / "config.json"
+        if default_cfg.is_file():
+            merged = deep_merge(merged, read_json(default_cfg))
+
+    # 2) --config FILE（覆盖默认）
+    if config_file is not None:
+        merged = deep_merge(merged, read_json(config_file))
+
+    # 3) -cKEY=VALUE（最高优先级；用 dotty 处理 . 嵌套）
+    if cli_overrides:
+        d = dotty(merged)
+        for k, v in cli_overrides.items():
+            d[k] = v
+        merged = d.to_dict()
+
+    # 外部文档边界校验（已知键宽容，未知键放行；失败只记录、不改数据）
+    from ..typecheck import check_meta
+    check_meta(merged, ConfigRaw, where="config.json")
+
+    return merged
+
+
+# =========================================================================== #
+# 特殊 key（引导）
+# =========================================================================== #
+
+_ROOT_KEY = "root"
+_DATA_KEY = "data"
+
+
+# =========================================================================== #
+# AppConfig
+# =========================================================================== #
+
+class AppConfig:
+    """全应用配置。
+
+    构造流程：
+        1. 确定 project_root（root）
+        2. 确定 data_dir（data）—— 需要它来定位 data/config.json
+        3. ``load_config``：从 data/config.json / --config 读，应用 -c 覆盖
+        4. 逐字段 setattr（跳过 root / data，已在 1/2 处理）
+    """
+
+    # 动态属性（由 __init__ 填入）
+    project_root: Path
+    data_dir: Path
+    content_dir: Path
+    export_dir: Path
+    assets_dir: Path
+    sources_files: list[Path]
+    export_config_files: list[Path]
+    plugins_dir: Path
+    plugin_enabled: bool
+    plugin_trusted: bool
+    plugin_strict: bool
+    log_level: str
+    log_file: Optional[Path]
+    log_stream: str
+    wiki_base: str
+    server_host: str
+    server_port: int
+    server_auth_cookie_days: int
+    server_auth_groups: dict
+    server_auth_asking_code_length: int
+    server_auth_asking_code_shown_in_console: bool
+    export_warm_images: bool
+    type_mode: str
+    type_strict: bool
+
+    def __init__(
+        self,
+        *,
+        root: str | Path | None = None,
+        overrides: Optional[dict[str, str]] = None,
+        raw: Optional[dict] = None,
+        config_file: str | Path | None = None,
+    ) -> None:
+        ov: dict[str, str] = dict(overrides or {})
+
+        # 校验 -c key（允许 root / data / FIELDS 里的任意 path）
+        all_keys = [".".join(p) for p, _ in ALL_FIELDS]
+        choices = all_keys + [_ROOT_KEY, _DATA_KEY]
+        for k in ov:
+            path = split_key(k)
+            if not path:
+                raise ValueError(
+                    f"空的 -c 键：{k!r}"
+                    f"（正确形式：-cKEY=VALUE）")
+            if len(path) == 1 and path[0] in (_ROOT_KEY, _DATA_KEY):
+                continue
+            if path not in FIELD_BY_PATH:
+                sugg = difflib.get_close_matches(
+                    k, choices, n=3, cutoff=0.5)
+                hint = (f"；是否想输入：{' 或 '.join(sugg)}"
+                        if sugg else "")
+                raise ValueError(
+                    f"未知的 -c 键：{k}{hint}\n"
+                    f"    可用：{', '.join(all_keys)}"
+                    f"、{_ROOT_KEY}、{_DATA_KEY}")
+
+        # ---- 1) root ----
+        self.project_root = self._resolve_root(ov, root)
+
+        # ---- 2) data（引导）----
+        self.data_dir = self._resolve_data_dir(ov)
+
+        # ---- 3) load_config ----
+        self._config_file: Optional[Path] = (
+            Path(config_file).expanduser().resolve()
+            if config_file is not None else None
+        )
+        if raw is None:
+            raw = load_config(
+                cli_overrides=ov,
+                config_file=self._config_file,
+                data_dir=self.data_dir,
+            )
+
+        # ---- 4) 逐字段 ----
+        for path, f in ALL_FIELDS:
+            value = _lookup_nested(raw, path)
+            if value is _MISSING:
+                value = f.default
+            try:
+                setattr(self, f.name,
+                        _coerce(f, value, self.project_root))
+            except ValueError as e:
+                dotted = ".".join(path)
+                raise ValueError(f"-c{dotted} 无效：{e}") from e
+
+        # ---- 4.2) Web 权限组 + cookie 有效期 + 核对码（早失败，错误带完整键名）----
+        self.server_auth_cookie_days = max(
+            0, int(self.server_auth_cookie_days))
+        self.server_auth_asking_code_length = int(
+            self.server_auth_asking_code_length)
+        if self.server_auth_asking_code_length < 0:
+            raise ValueError(
+                "server.auth.asking-code.length 不能为负："
+                "0 = 不使用核对码，正数 = 核对码位数")
+        if self.server_auth_asking_code_length > ASKING_CODE_MAX_LEN:
+            # 位数要人工手敲比对；离谱的值还会让前端按位数分配内存
+            # （曾把页面卡成「面板打开但空白」），因此在配置层就挡掉。
+            raise ValueError(
+                "server.auth.asking-code.length 过大（上限 "
+                f"{ASKING_CODE_MAX_LEN} 位）：核对码要人工手敲，"
+                "这个位数不切实际")
+        self.server_auth_asking_code_shown_in_console = bool(
+            self.server_auth_asking_code_shown_in_console)
+        self.server_auth_groups = normalize_auth_groups(self.server_auth_groups)
+
+        # ---- 4.5) 类型检查模式 ----
+        from ..typecheck import Mode, apply_config
+
+        try:
+            Mode.parse(self.type_mode)
+        except ValueError as e:
+            raise ValueError(f"-ctype.mode 无效：{e}") from e
+        apply_config(self.type_mode, self.type_strict)
+
+        # ---- 5) 缓存 ----
+        self._plugin_registry = None
+        self._sources: Optional[list[SourceInfo]] = None
+        self._sources_error: Optional[ConfigError] = None
+        self._formats: Optional[list[dict]] = None
+        self._formats_error: Optional[ConfigError] = None
+        self._vfs = None
+
+    # ------------------------------------------------------------------ #
+    # 引导辅助
+    # ------------------------------------------------------------------ #
+
+    def _resolve_root(self, ov: dict, root) -> Path:
+        if _ROOT_KEY in ov:
+            return _to_path(ov[_ROOT_KEY], Path.cwd(), False)
+        if root is not None:
+            return _to_path(root, Path.cwd(), False)
+        return Path.cwd().expanduser().resolve()
+
+    def _resolve_data_dir(self, ov: dict) -> Path:
+        """确定 data_dir 用于定位 data/config.json。
+
+        只接受 ``-cdata=...`` 覆盖与内置默认（**不**从 data/config.json
+        里读 data —— 那会形成引导循环）。
+        """
+        raw = ov.get(_DATA_KEY)
+        if raw is not None:
+            return _to_path(raw, self.project_root, True)
+        return (self.project_root / "data").resolve()
+
+    # ------------------------------------------------------------------ #
+    # 工厂
+    # ------------------------------------------------------------------ #
+
+    @classmethod
+    def from_root(cls, project_root: str | Path) -> "AppConfig":
+        return cls(root=project_root)
+
+    @classmethod
+    def from_args(cls, args, default_root: str | Path) -> "AppConfig":
+        overrides = getattr(args, "config_overrides", None) or {}
+        config_file = getattr(args, "config_file", None)
+        return cls(root=default_root, overrides=overrides,
+                   config_file=config_file)
+
+    # ------------------------------------------------------------------ #
+    # 向后兼容
+    # ------------------------------------------------------------------ #
+
+    @property
+    def paths(self) -> "AppConfig":
+        return self
+
+    @property
+    def img_cache_dir(self) -> Path:
+        """远程图片缓存根目录（K3 后）。"""
+        return self.assets_dir / "cache" / "images"
+
+    @property
+    def lock_dir(self) -> Path:
+        """data/lock/ 目录（K3 后）。"""
+        return self.data_dir / "lock"
+
+    @property
+    def config_file(self) -> Optional[Path]:
+        return self._config_file
+
+    def __repr__(self) -> str:
+        return f"AppConfig(root={self.project_root})"
+
+    # ------------------------------------------------------------------ #
+    # VFS
+    # ------------------------------------------------------------------ #
+
+    @property
+    def vfs(self):
+        if self._vfs is None:
+            from ..content.vfs import VFS
+            self._vfs = VFS(self.content_dir)
+        return self._vfs
+
+    # ------------------------------------------------------------------ #
+    # 插件注册表
+    # ------------------------------------------------------------------ #
+
+    @property
+    def plugin_registry(self):
+        return self._plugin_registry
+
+    @plugin_registry.setter
+    def plugin_registry(self, value) -> None:
+        self._plugin_registry = value
+        self._sources = None
+        self._sources_error = None
+        self._formats = None
+        self._formats_error = None
+
+    # ------------------------------------------------------------------ #
+    # sources
+    # ------------------------------------------------------------------ #
+
+    def sources(self) -> list[SourceInfo]:
+        if self._sources is None:
+            base: list[SourceInfo] = []
+            try:
+                base = load_sources(self.sources_files)
+                self._sources_error = None
+            except ConfigError as e:
+                self._sources_error = e
+            if self._plugin_registry is not None:
+                base = base + list(self._plugin_registry.sources)
+            self._sources = base
+        return self._sources
+
+    def sources_error(self) -> Optional[ConfigError]:
+        self.sources()
+        return self._sources_error
+
+    def require_sources(self) -> list[SourceInfo]:
+        err = self.sources_error()
+        if err is not None:
+            raise err
+        return self.sources()
+
+    # ------------------------------------------------------------------ #
+    # formats
+    # ------------------------------------------------------------------ #
+
+    def formats(self) -> list[dict]:
+        if self._formats is None:
+            base: list[dict] = []
+            try:
+                base = load_formats(self.export_config_files)
+                self._formats_error = None
+            except ConfigError as e:
+                self._formats_error = e
+            if self._plugin_registry is not None:
+                base = base + list(self._plugin_registry.formats)
+            self._formats = base
+        return self._formats
+
+    def formats_error(self) -> Optional[ConfigError]:
+        self.formats()
+        return self._formats_error
+
+    def require_formats(self) -> list[dict]:
+        err = self.formats_error()
+        if err is not None:
+            raise err
+        return self.formats()
+
+    def find_format(self, name: str) -> Optional[dict]:
+        return find_format(self.require_formats(), name)
+
+    # ------------------------------------------------------------------ #
+    # 重载
+    # ------------------------------------------------------------------ #
+
+    def reload(self) -> None:
+        self._sources = None
+        self._sources_error = None
+        self._formats = None
+        self._formats_error = None
+        self._vfs = None
+
+
+__all__ = [
+    # 错误
+    "ConfigError", "SourceConfigError", "FormatConfigError",
+    # 字段
+    "Field", "FIELDS", "ALL_FIELDS", "FIELD_BY_PATH", "FIELD_BY_NAME",
+    "split_key",
+    # 数据源 / 格式
+    "SourceInfo", "source_from_item",
+    "load_sources", "load_formats", "find_format",
+    # Web 权限组
+    "AuthGroupSpec", "AUTH_GROUP_TYPES", "DEFAULT_AUTH_GROUPS",
+    "normalize_auth_groups", "ASKING_CODE_MAX_LEN",
+    # 外部 JSON 文档契约
+    "ConfigRaw", "SourceItem", "MethodSpec",
+    "FormatItem", "PipelineStepDef",
+    # JSON 读写
+    "read_json", "write_json_atomic", "deep_merge", "load_config",
+    # 通用解码
+    "read_text_smart", "parse_json_list",
+    # 装配
+    "AppConfig",
+]

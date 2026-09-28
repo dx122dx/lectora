@@ -1,0 +1,796 @@
+# -*- coding: utf-8 -*-
+"""origin 解析：``<path> + ctx → 内容``。
+
+这里是**唯一**知道「URI 语义如何映射到真实资源」的地方：
+
+    assets/<...>               -> Path      （FS 布局由 AssetRef.locate 决定）
+    assets/<...>$a.b / @a.b    -> value     （已取好的字段值，不由 Runner 解释）
+    content/<rel>              -> Chapter   （dict；目录与章节同类型）
+    external/<url>             -> str
+    config/exports[$formats]   -> JsonFile | value
+    task/item/export/<tid>     -> JsonFile | value
+    task/item/export/<tid>/<f> -> Path      （来自 task data 的 files）
+    task/item/load/<key>       -> JsonFile | value
+    task/new/export/<fmt>      -> str       （origin 创建任务，返回其 URI）
+    security/tokens/<op>/...   -> TokenStr | dict | bool （token 管理；
+                                  derive / query / test / covers / revoke / @self）
+
+产出什么**不由 Runner 意志转移**：Runner 只能判断收到的内容是否合法。
+
+失败一律抛 ``ResourceError``（``ValueError`` 子类，携带语义码
+``ERROR_CODE_*``），由 ``UriRegistry.resolve`` 翻成携带 ``code`` 的
+error Response。裸 ``ValueError`` 会被归类为 ``not_found``。
+"""
+from __future__ import annotations
+
+import json
+import threading
+import time
+import urllib.parse
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from typing import (TYPE_CHECKING, Any, NotRequired, Optional, TypedDict, cast)
+
+from dotty_dict import dotty
+
+from ..core.app_context import AppContext, AppContextError
+from ..core.console import get_logger
+from ..core.identifier import Identifier
+from ..core.types import ExportTarget
+from ..json_file import JsonFile
+from .types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
+                    ERROR_CODE_MALFORMED, ERROR_CODE_NOT_FOUND,
+                    ERROR_CODE_UNAUTHENTICATED, ERROR_CODE_UNAUTHORIZED,
+                    ERROR_CODE_UNSUPPORTED, Chapter, ResourceError, Url)
+
+if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
+    from ..security import TokenLike, TokenStr
+
+_log = get_logger("resource.origins")
+
+__all__ = [
+    "AssetRef", "parse_resource", "ORIGIN_RESOLVERS", "register_origin",
+    "TASKS", "is_contained",
+]
+
+# 任务表：tid -> task dict。server 侧通过 ctx.tasks 拿到同一份。
+#
+# Issue 7：原先表无上限、无淘汰，导出线程的写与 URI 读也不同步。
+# 现在所有读写（含导出线程的回调写）都必须持 ``_TASKS_LOCK``；
+# 新增上限与完成态 TTL 淘汰（``_TASKS_FINISHED`` 单独记时间，
+# 不污染会被 JSON 序列化的 task 数据）。
+TASKS: dict[str, dict] = {}
+_TASKS_LOCK = threading.RLock()
+_TASKS_MAX = 200               # 表容量上限（超出且无已结束任务可回收 → busy）
+_TASKS_TTL = 30 * 60.0         # 已结束任务的保留时长（秒）
+_TASKS_FINISHED: dict[str, float] = {}
+_TASK_DONE_STATES = ("done", "error")
+
+# 导出线程所需的最小权限（由调用者 token 派生子 token 时收敛到这些通配符）
+_EXPORT_PERMISSIONS = (
+    "get://content/**",
+    "get://assets/**",
+    "url-bases://assets/**",
+    "get://config/**",
+)
+_EXPORT_TOKEN_TTL = 30 * 60.0    # 导出子 token 的绝对 TTL（秒）
+
+
+def _gc_tasks() -> None:
+    """任务表回收（**须在 ``_TASKS_LOCK`` 内调用**）。
+
+    两级策略：先淘汰结束超过 TTL 的；仍超限则按结束时刻从旧到新继续
+    回收（只回收已结束任务，运行中的任务永远不会被淘汰）。
+    """
+    now = time.monotonic()
+    expired = [tid for tid, at in _TASKS_FINISHED.items()
+               if now - at >= _TASKS_TTL]
+    for tid in expired:
+        TASKS.pop(tid, None)
+        _TASKS_FINISHED.pop(tid, None)
+
+    if len(TASKS) <= _TASKS_MAX:
+        return
+    for tid, _at in sorted(_TASKS_FINISHED.items(), key=lambda kv: kv[1]):
+        if len(TASKS) <= _TASKS_MAX:
+            break
+        TASKS.pop(tid, None)
+        _TASKS_FINISHED.pop(tid, None)
+
+
+# =========================================================================== #
+# assets：URI 语义 → FS 布局（唯一映射点）
+# =========================================================================== #
+
+@dataclass(frozen=True)
+class AssetRef:
+    """assets 资源的语义引用。
+
+    category -> 物理布局（``<assets_dir>/...``）：
+
+        sources -> ``local/sources/<ns>/<name>/<rel>``  （identifier = ns:name）
+        shared  -> ``shared/<name>/<rel>``              （identifier = ":name"）
+        cache   -> ``cache/<rel>``
+        local   -> ``local/<rel>``
+        raw     -> ``<rel>``                            （老 API 兼容）
+    """
+    category: str                       # sources / shared / cache / local / raw
+    identifier: Optional[Identifier]    # sources: ns:name；shared: :name
+    rel: str                            # 相对 category root 的路径
+    dot_path: tuple[str, ...] = ()
+
+    def _join(self, root: Path) -> Path:
+        """category + rel -> 拼接结果（**不含**任何包含性检查）。"""
+        if self.category == "sources":
+            ident = self.identifier
+            if ident is None:
+                raise ResourceError("sources 必须有 identifier",
+                                    code=ERROR_CODE_MALFORMED)
+            return (root / "local" / "sources"
+                    / ident.namespace / ident.name / self.rel)
+        if self.category == "shared":
+            ident = self.identifier
+            if ident is None:
+                raise ResourceError("shared 必须有 name",
+                                    code=ERROR_CODE_MALFORMED)
+            return root / "shared" / ident.name / self.rel
+        if self.category == "cache":
+            return root / "cache" / self.rel
+        if self.category == "local":
+            return root / "local" / self.rel
+        if self.category == "raw":
+            return root / self.rel
+        raise ResourceError(f"未知 category：{self.category}",
+                            code=ERROR_CODE_UNSUPPORTED)
+
+    def locate(self, assets_dir: Path) -> Path:
+        """URI 语义 -> FS 布局的唯一映射点（**带根目录约束**）。
+
+        返回值仍是各 category 的拼接结果（形态不变）；结果必须落在
+        ``assets_dir`` 内 —— ``..`` 与符号链接逃出根目录一律拒绝。
+        """
+        root = Path(assets_dir)
+        target = self._join(root)
+        if not is_contained(target, root):
+            raise ResourceError(
+                f"assets 路径越界：{target}",
+                code=ERROR_CODE_MALFORMED,
+                extra={"root": str(root)})
+        return target
+
+
+def is_contained(target: Path, root: Path) -> bool:
+    """``target`` 解析后必须落在 ``root`` 解析结果之内（含根自身）。
+
+    替代 ``str(p).startswith(str(root))`` 那类字符串前缀比较：``..``
+    与符号链接逃逸都会被拒（Issue 1 / Issue 3 的根治点）。
+    """
+    try:
+        return target.resolve().is_relative_to(root.resolve())
+    except (OSError, ValueError):
+        return False
+
+
+def _env() -> AppContext:
+    """当前进程环境（CLI 启动注入的 AppContext）。
+
+    环境缺失 → ``internal``：这是 core 层的装配错误，不是调用方参数错。
+    """
+    try:
+        return AppContext.current()
+    except AppContextError as e:
+        raise ResourceError(str(e), code=ERROR_CODE_INTERNAL) from e
+
+
+def _no_dotdot(rel: str) -> None:
+    """rel 不允许含 ``..`` 段（早失败，配合 :func:`is_contained` 兜底）。"""
+    if ".." in (rel or "").replace("\\", "/").split("/"):
+        raise ResourceError(f"assets 路径不允许 '..'：{rel!r}",
+                            code=ERROR_CODE_MALFORMED)
+
+
+def _split_dot(s: str, *, what: str) -> tuple[str, ...]:
+    parts = tuple(p for p in s.split(".") if p)
+    if not parts:
+        raise ResourceError(f"{what} 为空：{s!r}",
+                            code=ERROR_CODE_MALFORMED)
+    return parts
+
+
+def parse_resource(
+    path: str,
+    *,
+    default_file: str = "constants.json",
+) -> tuple[str, tuple[str, ...]]:
+    """解析资源路径为 ``(file_rel, dot_path)``（同旧语义）。"""
+    raw = (path or "").strip().lstrip("/")
+    if not raw:
+        return (default_file, ())
+    if raw.endswith("/"):
+        d = raw.rstrip("/")
+        return (f"{d}/{default_file}" if d else default_file, ())
+
+    segs = raw.split("/")
+    last = segs[-1]
+
+    if last.startswith("@"):
+        dot_str = last[1:]
+        if "$" in dot_str:
+            raise ResourceError(f"'@' 简写里不能再出现 '$'（path={path!r}）",
+                               code=ERROR_CODE_MALFORMED)
+        parts = _split_dot(dot_str, what="'@' 后字段路径")
+        dirs = segs[:-1]
+        file_rel = "/".join(dirs + [default_file]) if dirs else default_file
+        return (file_rel, parts)
+
+    if "@" in raw:
+        raise ResourceError(
+            f"'@' 只能出现在 path 开头或最后一段开头（path={path!r}）",
+            code=ERROR_CODE_MALFORMED)
+
+    if "$" in raw:
+        file_part, _, dot_str = raw.partition("$")
+        file_part = file_part.strip("/")
+        if not file_part:
+            raise ResourceError(f"'$' 前的文件路径为空（path={path!r}）",
+                               code=ERROR_CODE_MALFORMED)
+        parts = _split_dot(dot_str, what="'$' 后字段路径")
+        return (file_part, parts)
+
+    return (raw, ())
+
+
+def _read_json_field(path: Path, dot_path: tuple[str, ...]) -> Any:
+    """读 JSON 文件里的字段值（``$a.b`` / ``@a.b`` 的产出）。"""
+    if not path.is_file():
+        raise ResourceError(f"文件不存在：{path.name}",
+                            code=ERROR_CODE_NOT_FOUND)
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except OSError as e:
+        raise ResourceError(f"读取失败：{e}",
+                            code=ERROR_CODE_INTERNAL) from e
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as e:
+        raise ResourceError(f"JSON 非法：{e}",
+                            code=ERROR_CODE_MALFORMED) from e
+    try:
+        return dotty(data)[".".join(dot_path)]
+    except (KeyError, TypeError):
+        raise ResourceError(f"字段不存在：{'.'.join(dot_path)}",
+                            code=ERROR_CODE_NOT_FOUND) from None
+
+
+def _parse_assets_path(path: str) -> AssetRef:
+    raw = (path or "").strip().lstrip("/")
+    if not raw:
+        raise ResourceError("assets path 为空", code=ERROR_CODE_MALFORMED)
+
+    head, _, tail = raw.partition("/")
+    if head == "sources":
+        ident_str, _, rel_str = tail.partition("/")
+        if not ident_str or not rel_str:
+            raise ResourceError(f"sources 缺少 identifier/rel：{raw!r}",
+                                code=ERROR_CODE_MALFORMED)
+        ident = Identifier.parse(ident_str, default_namespace="builtin")
+        file_rel, dot_path = parse_resource(rel_str)
+        _no_dotdot(file_rel)
+        return AssetRef(category="sources", identifier=ident,
+                        rel=file_rel, dot_path=dot_path)
+
+    if head == "shared":
+        name, _, rel_str = tail.partition("/")
+        if not name:
+            raise ResourceError(f"shared 缺少 name：{raw!r}",
+                                code=ERROR_CODE_MALFORMED)
+        file_rel, dot_path = parse_resource(rel_str)
+        _no_dotdot(file_rel)
+        return AssetRef(category="shared",
+                        identifier=Identifier("", name),
+                        rel=file_rel, dot_path=dot_path)
+
+    if head in ("cache", "local"):
+        file_rel, dot_path = parse_resource(tail)
+        _no_dotdot(file_rel)
+        return AssetRef(category=head, identifier=None,
+                        rel=file_rel, dot_path=dot_path)
+
+    # 任意路径：category="raw"，rel=raw
+    file_rel, dot_path = parse_resource(raw)
+    _no_dotdot(file_rel)
+    return AssetRef(category="raw", identifier=None,
+                    rel=file_rel, dot_path=dot_path)
+
+
+def _resolve_assets(path: str, params: dict,
+                    token: "TokenLike | None" = None) -> Any:
+    """``assets/...`` -> ``Path``；带 ``$`` / ``@`` -> 字段值。"""
+    ref = _parse_assets_path(path)
+    assets_dir = _env().assets_dir
+    p = ref.locate(Path(assets_dir))
+    if ref.dot_path:
+        return _read_json_field(p, ref.dot_path)
+    return p
+
+
+# =========================================================================== #
+# content：Chapter（目录与章节同类型）
+# =========================================================================== #
+
+def _resolve_content(path: str, params: dict,
+                     token: "TokenLike | None" = None) -> Chapter:
+    rel = (path or "").strip("/")
+    lib = _env().lib
+    ch = lib.get_md(rel, token=token)
+    if ch is None:
+        raise ResourceError(f"章节不存在：{rel}",
+                            code=ERROR_CODE_NOT_FOUND)
+    return cast(Chapter, ch)
+
+
+# =========================================================================== #
+# external
+# =========================================================================== #
+
+def _resolve_external(path: str, params: dict,
+                      token: "TokenLike | None" = None) -> Url:
+    s = (path or "").strip().lstrip("/")
+    if not s:
+        raise ResourceError("external path 为空", code=ERROR_CODE_MALFORMED)
+    return Url(urllib.parse.unquote(s))
+
+
+# =========================================================================== #
+# config：配置内容（json）
+# =========================================================================== #
+
+def _config_data(name: str) -> tuple[dict, Path]:
+    cfg = _env().config
+    if cfg is None:
+        raise ResourceError("config 需要环境里的 config",
+                            code=ERROR_CODE_INTERNAL)
+    if name in ("exports", "export", "formats"):
+        files = list(getattr(cfg, "export_config_files", None) or [])
+        return ({"formats": cfg.require_formats()},
+                Path(files[0]) if files else Path("config/exports.json"))
+    raise ResourceError(f"未知 config：{name}", code=ERROR_CODE_NOT_FOUND)
+
+
+def _resolve_config(path: str, params: dict,
+                    token: "TokenLike | None" = None) -> Any:
+    raw = (path or "").strip().lstrip("/")
+    if not raw:
+        raise ResourceError("config path 为空", code=ERROR_CODE_MALFORMED)
+    main, _, dot_str = raw.partition("$")
+    data, cpath = _config_data(main.strip("/"))
+    if not dot_str:
+        return JsonFile(cpath, data)
+    parts = _split_dot(dot_str, what="'$' 后字段路径")
+    cur: Any = data
+    for i, p in enumerate(parts):
+        if not isinstance(cur, dict) or p not in cur:
+            raise ResourceError(f"字段不存在：{'.'.join(parts[:i + 1])}",
+                                code=ERROR_CODE_NOT_FOUND)
+        cur = cur[p]
+    return cur
+
+
+# =========================================================================== #
+# task：item -> JsonFile / value / Path；new -> 创建并返回 URI
+# =========================================================================== #
+
+def _dig(data: Any, parts: tuple[str, ...]) -> Any:
+    cur = data
+    for i, p in enumerate(parts):
+        if not isinstance(cur, dict) or p not in cur:
+            raise ResourceError(f"字段不存在：{'.'.join(parts[:i + 1])}",
+                                code=ERROR_CODE_NOT_FOUND)
+        cur = cur[p]
+    return cur
+
+
+def _task_file(tid: str) -> Path:
+    """任务数据的落盘位置（仅作 JsonFile 的 path；不实际写盘）。"""
+    return Path(_env().export_dir) / f"{tid}.json"
+
+
+class TaskData(TypedDict, total=False):
+    """任务数据 dict 的已知键契约（其余键放行）。"""
+    state: str
+    done: int
+    total: int
+    current: str
+    files: dict[str, Any]
+    error: str
+
+
+class TokenInfoView(TypedDict, total=False):
+    """``security/tokens/query`` 等返回的单条 token 视图（封闭键）。"""
+    kind: str
+    prefix: str                     # token 文本里的分区段（zone）
+    permissions: list[str]
+    note: str
+    issued_at: float
+    expires_at: float
+    parent: str
+
+
+def _task_item(segs: list[str], dot_path: tuple[str, ...],
+               params: dict) -> Any:
+    """item/<type>/<id>[/<fname>]：任务数据 -> JsonFile / value / Path。"""
+    if len(segs) < 2:
+        raise ResourceError("task/item 缺少 type 或 id",
+                            code=ERROR_CODE_MALFORMED)
+    ttype, tid = segs[0], segs[1]
+    rest = [s for s in segs[2:] if s]
+
+    if ttype == "load":
+        from ..core.console import get_rich_hub
+        hub = get_rich_hub()
+        st = hub.get_state(tid) if hub is not None else None
+        data = dict(st) if st else {"state": "idle"}
+        if dot_path:
+            return _dig(data, dot_path)
+        return JsonFile(_task_file(f"load-{tid}"), data)
+
+    if ttype != "export":
+        raise ResourceError(f"未知任务类型：{ttype}",
+                            code=ERROR_CODE_UNSUPPORTED)
+
+    # Issue 7：快照必须在锁内取（导出线程会并发改同一个 dict）
+    with _TASKS_LOCK:
+        task = TASKS.get(tid)
+        if task is None:
+            raise ResourceError(f"任务不存在：{tid}",
+                                code=ERROR_CODE_NOT_FOUND)
+        data = dict(task)
+
+    # 已知键宽容校验（未知键放行；失败只记录、不改数据）
+    from ..typecheck import check_meta
+    check_meta(data, TaskData, where=f"task/{tid}")
+
+    # 产物：从 task data 的 files（dict[str, str]）里取；这里包回 Path
+    if rest:
+        files = data.get("files") or {}
+        fname = "/".join(rest)
+        p = files.get(fname) if isinstance(files, dict) else None
+        if p is None:
+            raise ResourceError(f"任务 {tid} 没有产物：{fname}",
+                                code=ERROR_CODE_NOT_FOUND)
+        return Path(p)
+
+    if dot_path:
+        return _dig(data, dot_path)
+    return JsonFile(_task_file(tid), data)
+
+
+def _task_new(segs: list[str], params: dict,
+              token: "TokenLike | None" = None) -> str:
+    """new/export/<fmt>：origin 创建任务，返回该任务的 URI。
+
+    ``token`` = 创建者身份（导出线程用的子 token 由它派生）；缺省为空 →
+    派生结果为 ``None``（导出会以未授权失败，不越权）。
+    """
+    if not segs or segs[0] != "export":
+        raise ResourceError(f"不支持创建任务：{segs[0] if segs else '(空)'}",
+                            code=ERROR_CODE_UNSUPPORTED)
+    fmt = segs[1] if len(segs) > 1 else str(params.get("format") or "")
+    if not fmt:
+        raise ResourceError("缺少导出格式", code=ERROR_CODE_MALFORMED)
+
+    env = _env()
+    lib, export_dir = env.lib, env.export_dir
+
+    targets = params.get("targets") or []
+    if not isinstance(targets, list) or not targets:
+        raise ResourceError("缺少导出目标", code=ERROR_CODE_MALFORMED)
+
+    tid = uuid.uuid4().hex[:12]
+    task = {
+        "state": "running", "done": 0, "total": 1,
+        "current": "", "files": {}, "error": "",
+    }
+
+    # 入参 targets 已知键宽容校验（ExportTarget：path / kind）；失败只记录
+    from ..typecheck import check_meta
+    for t in targets:
+        if isinstance(t, dict):
+            check_meta(t, ExportTarget, where=f"task/new/{tid}/target")
+    with _TASKS_LOCK:
+        _gc_tasks()
+        # 全是运行中任务且已满 → 拒绝（不可淘汰别人的进行中任务）
+        if len(TASKS) >= _TASKS_MAX:
+            raise ResourceError("任务过多，请稍后再试",
+                                code=ERROR_CODE_BUSY)
+        TASKS[tid] = task
+
+    # 导出在**后台线程**里跑，创建者不在场 → 用调用者 token 派生一个
+    # 只够导出用的子 token（最小权限 + 随任务结束失效）。
+    _start_export(tid, task, lib, Path(export_dir), targets, fmt,
+                  params.get("options") or {},
+                  str(params.get("name") or ""),
+                  _derive_export_token(token, ttl=_EXPORT_TOKEN_TTL))
+    return Url(f"get://task/item/export/{tid}")
+
+
+def _derive_export_token(token: "TokenLike | None", *,
+                         ttl: float) -> "TokenLike | None":
+    """由调用者 token 派生导出线程用的子 token（EPHEMERAL + 最小权限）。
+
+    父未携带 / 未授权导出所需的任一权限 → ``None``（导出会以 401 失败，
+    不越权）。
+    """
+    if token is None:
+        return None
+    from ..security import TokenKind, get_default_security
+    sec = get_default_security()
+    grants = sec.granted_subset(token, _EXPORT_PERMISSIONS)
+    if not grants:
+        _log.warning("调用者 token 不具备导出所需权限，派生为空")
+        return None
+    return sec.derive(token, grants, kind=TokenKind.EPHEMERAL,
+                      prefix="export-tasks", ttl=ttl, note="export task")
+
+
+def _start_export(tid: str, task: dict, lib: Any, export_dir: Path,
+                  targets: list, fmt: str, options: dict,
+                  name: str, token: "TokenLike | None") -> None:
+    from ..core.console import ConsoleSink, Progress, get_rich_hub
+    from ..pipeline.export import export
+
+    hub = get_rich_hub()
+    hub_key = f"export-{tid}"
+    if hub is not None:
+        hub.start_task(hub_key)
+        sink = hub.make_sink(hub_key)
+    else:
+        sink = ConsoleSink(prefix="  ")
+
+    def _dual(p: Progress) -> None:
+        # sink 在锁外调用（进度渲染可能较慢，不该占着表锁）
+        sink(p)
+        if p.phase in ("info", "done"):
+            return
+        with _TASKS_LOCK:
+            task["done"] = p.done or p.bytes_done
+            task["total"] = p.total or p.bytes_total or 1
+            task["current"] = p.current or p.message or ""
+
+    def _finish(state: str, **fields: Any) -> None:
+        with _TASKS_LOCK:
+            task["state"] = state
+            task.update(fields)
+            _TASKS_FINISHED[tid] = time.monotonic()
+
+    def _run() -> None:
+        try:
+            files = export(lib, targets, fmt, options, export_dir,
+                           name=name, progress=_dual, token=token)
+            # 产物路径存**字符串**：``task/item`` 会把整个 task data 当
+            # ``JsonFile`` 序列化（Path 不是 JSON 类型，会 500）；下载分支
+            # （``task/item/export/<tid>/<f>``）再包回 Path。
+            _finish("done", files={f.name: str(f) for f in files})
+        except Exception as e:  # noqa: BLE001 任务线程：只记录到 task
+            _finish("error", error=str(e))
+            if hub is not None:
+                hub.set_error(hub_key, str(e))
+        finally:
+            try:
+                sink(Progress(phase="done"))
+            except Exception:
+                pass
+
+    threading.Thread(target=_run, daemon=True).start()
+
+
+def _resolve_task(path: str, params: dict,
+                  token: "TokenLike | None" = None) -> Any:
+    raw = (path or "").strip().lstrip("/")
+    if not raw:
+        raise ResourceError("task path 为空", code=ERROR_CODE_MALFORMED)
+    main, _, dot_str = raw.partition("$")
+    dot_path = _split_dot(dot_str, what="'$' 后字段路径") if dot_str else ()
+    segs = [s for s in main.split("/") if s]
+
+    head = segs[0]
+    if head == "new":
+        return _task_new(segs[1:], params, token)
+    if head == "item":
+        return _task_item(segs[1:], dot_path, params)
+    raise ResourceError(f"未知 task 路径：{path}",
+                        code=ERROR_CODE_UNSUPPORTED)
+
+
+# =========================================================================== #
+# security：token 管理（derive / query / test / revoke / @self）
+# =========================================================================== #
+
+def _security_manager() -> Any:
+    """当前 SecurityManager 单例（延迟 import 避免循环）。"""
+    from ..security import get_default_security
+    return get_default_security()
+
+
+def _sec_derive(rest: list[str], params: dict,
+                token: "TokenLike | None", sec: Any) -> TokenStr:
+    """``tokens/derive/<tokenKind>/<prefix>/?permissions=a,b[&ttl=...]``。
+
+    由**当前调用者**的 token 派生（唯一发放入口 ``SecurityManager.derive``）：
+    ``permissions`` 必须是调用者已授权的子集；``kind=root`` 禁止 —— ROOT 是
+    启动级凭证（``AppContext.root_token``），不可经 URI 复制。
+    """
+    from ..security import TokenKind, TokenStr
+
+    if not rest or rest[0] == "@self":
+        raise ResourceError("derive 需要 <tokenKind>/<prefix> 形态",
+                            code=ERROR_CODE_MALFORMED)
+    try:
+        kind = TokenKind(rest[0])
+    except ValueError:
+        raise ResourceError(f"未知 tokenKind：{rest[0]!r}",
+                            code=ERROR_CODE_MALFORMED) from None
+    if kind is TokenKind.ROOT:
+        raise ResourceError("root 是启动级凭证（AppContext.root_token），"
+                            "不可经 URI 派生",
+                            code=ERROR_CODE_UNSUPPORTED)
+
+    zone = urllib.parse.unquote("/".join(rest[1:])).strip("/")
+    if not zone:
+        raise ResourceError("缺少分区前缀 <prefix>",
+                            code=ERROR_CODE_MALFORMED)
+
+    perms_raw = str(params.get("permissions") or "")
+    permissions = [p.strip() for p in perms_raw.split(",") if p.strip()]
+    if not permissions:
+        raise ResourceError("缺少 permissions 参数（逗号分隔的通配符列表）",
+                            code=ERROR_CODE_MALFORMED)
+
+    ttl = None
+    ttl_raw = str(params.get("ttl") or "").strip()
+    if ttl_raw:
+        try:
+            ttl = float(ttl_raw)
+        except ValueError:
+            raise ResourceError(f"ttl 非法：{ttl_raw!r}",
+                                code=ERROR_CODE_MALFORMED) from None
+
+    if token is None or sec.lookup(token) is None:
+        raise ResourceError("缺少或未识别的调用者 token",
+                            code=ERROR_CODE_UNAUTHENTICATED)
+    try:
+        tok = sec.derive(token, permissions, kind=kind, prefix=zone, ttl=ttl)
+    except ValueError as e:
+        raise ResourceError(str(e),
+                            code=ERROR_CODE_UNAUTHORIZED) from e
+    return TokenStr(tok)                 # 出界（URI 响应）：token → 文本
+
+
+def _sec_query(target: "TokenLike", sec: Any) -> dict:
+    info = sec.lookup(target)
+    if info is None:
+        raise ResourceError("token 不存在", code=ERROR_CODE_NOT_FOUND)
+    return {
+        "kind": info.kind.value,
+        "prefix": info.prefix,
+        "permissions": list(info.permissions),
+        "note": info.note,
+        "issued_at": info.issued_at,
+        "expires_at": info.expires_at,
+        "parent": info.parent,
+    }
+
+
+def _resolve_security(path: str, params: dict,
+                      token: "TokenLike | None" = None) -> Any:
+    """``security/tokens/<op>/...``：URI 化的 token 管理。
+
+    URI 形态（统一 origin=security、runner=get，与 task 先例一致）：
+
+        tokens/derive/<tokenKind>/<prefix>/?permissions=a,b[&ttl=s]
+            派生：父 = 当前调用者 token；permissions 必须是其授权
+            子集；kind=root 禁止（ROOT 是启动级凭证，不可复制）。
+        tokens/query/<prefix>/<data>
+            返回该 token 的元数据（digest 口径之外的公开项）。
+        tokens/test/<prefix>/<data>/?uri=xxx
+            返回 bool：该 token 是否授权 uri。
+        tokens/covers/<prefix>/<data>/?permissions=a,b
+            返回 bool：该 token 是否**完整覆盖**这些权限模式（逐条都要
+            覆盖；保守判定，证明不了即 False）。供网页端「权限组可用性」
+            标记使用。
+        tokens/revoke/<prefix>/<data>
+            目标能解析成**已登记 token** → 只撤这一枚（正常传自身）；
+            解析不到 → 按**完整前缀（zone）**撤销该区**全部** token，
+            例如 ``tokens/revoke/browse`` 退掉整个 browse 区。
+            返回 bool（是否移除了 token）。鉴权同其它操作：URI 必须被
+            调用者的权限模式覆盖（``@self`` 只能撤自身，不会连带同区）。
+        tokens/<op>/@self
+            目标锁定为当前调用者自身的 token（避免把明文写进 URI）。
+
+    分区（防穿透性读取 / 测试 / 吊销）：操作 URI 里的
+    ``<prefix>/<data>`` 就是完整 token 字符串；授权按 URI 模式匹配
+    （gitignore 风格通配符），天然形成区域 —— 持
+    ``.../revoke/sources/ns/**`` 模式的 token 只能吊销 ``sources/ns`` 区的
+    token。``@self`` 同样受 ``.../<op>/@self`` 模式显式授权约束。
+    """
+    raw = (path or "").strip("/")
+    segs = [s for s in raw.split("/") if s]
+    if len(segs) < 2 or segs[0] != "tokens":
+        raise ResourceError(f"security 路径非法：{path!r}",
+                            code=ERROR_CODE_MALFORMED)
+    op = segs[1]
+    rest = segs[2:]
+    sec = _security_manager()
+
+    if op == "derive":
+        return _sec_derive(rest, params, token, sec)
+
+    if op == "revoke":
+        # 目标两义：**已登记 token** → 只撤这一枚；否则按**完整前缀**退区
+        # （``revoke/browse`` 退掉整个 browse 区）。鉴权仍在 ``resolve``：
+        # URI 必须被调用者的权限模式覆盖 —— ``@self`` 走"自身已登记"这一支，
+        # 只撤自己，**不会**连带同 prefix 的其它 token。
+        if rest == ["@self"]:
+            if token is None:
+                raise ResourceError("缺少调用者 token（@self）",
+                                    code=ERROR_CODE_UNAUTHENTICATED)
+            return sec.revoke(token)
+        target_text = urllib.parse.unquote("/".join(rest)).strip("/")
+        if not target_text:
+            raise ResourceError("缺少目标 token 或 prefix",
+                                code=ERROR_CODE_MALFORMED)
+        return sec.revoke(target_text)
+
+    if op in ("query", "test", "covers"):
+        if rest == ["@self"]:
+            if token is None:
+                raise ResourceError("缺少调用者 token（@self）",
+                                    code=ERROR_CODE_UNAUTHENTICATED)
+            target = token
+        else:
+            # URI path 是文本边界：裸文本 → TokenStr（非法 → 未携带）
+            from ..security import TokenStr
+            target = TokenStr.of(urllib.parse.unquote("/".join(rest)).strip("/"))
+        if target is None:
+            raise ResourceError("缺少目标 token",
+                                code=ERROR_CODE_MALFORMED)
+        if op == "query":
+            return _sec_query(target, sec)
+        if op == "test":
+            uri = str(params.get("uri") or "")
+            if not uri:
+                raise ResourceError("缺少 uri 参数",
+                                    code=ERROR_CODE_MALFORMED)
+            denial = sec.check(target, uri)
+            return denial is None
+        if op == "covers":
+            raw = str(params.get("permissions") or "")
+            wanted = [p.strip() for p in raw.split(",") if p.strip()]
+            if not wanted:
+                raise ResourceError(
+                    "缺少 permissions 参数（逗号分隔的通配符列表）",
+                    code=ERROR_CODE_MALFORMED)
+            return sec.covers(target, wanted)
+
+    raise ResourceError(f"未知 security 操作：{op}",
+                        code=ERROR_CODE_UNSUPPORTED)
+
+
+# =========================================================================== #
+# 注册表
+# =========================================================================== #
+
+ORIGIN_RESOLVERS: dict[str, Any] = {
+    "assets":   _resolve_assets,    # -> Path | value
+    "content":  _resolve_content,   # -> Chapter (dict)
+    "external": _resolve_external,  # -> str
+    "config":   _resolve_config,    # -> JsonFile | value
+    "task":     _resolve_task,      # -> JsonFile | value | Path | str
+    "security": _resolve_security,  # -> str | dict | bool
+}
+
+
+def register_origin(name: str, fn: Any) -> None:
+    """注册 / 覆盖一个 origin-type 的解析器。"""
+    ORIGIN_RESOLVERS[str(name).lower()] = fn

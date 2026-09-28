@@ -1,0 +1,176 @@
+# -*- coding: utf-8 -*-
+"""``pipeline.naming`` 单元测试：文件名清洗 / 分组标题 / 自动命名。"""
+from __future__ import annotations
+
+import pytest
+
+from src.content.library import Library
+from src.core.config import AppConfig
+from src.pipeline.naming import (DEFAULT_CONFIG, _trim_to_volume, auto_name,
+                                 chain_label, safe_name, total_items)
+
+# --------------------------------------------------------------------------- #
+# safe_name
+# --------------------------------------------------------------------------- #
+
+class TestSafeName:
+    def test_chinese(self):
+        assert safe_name("临高启明") == "临高启明"
+
+    def test_ascii(self):
+        assert safe_name("hello") == "hello"
+
+    def test_slash(self):
+        assert safe_name("a/b") == "a_b"
+
+    def test_backslash(self):
+        assert safe_name("a\\b") == "a_b"
+
+    def test_strip_dots(self):
+        assert safe_name("...abc...") == "abc"
+
+    def test_strip_spaces(self):
+        assert safe_name("  name  ") == "name"
+
+    def test_empty(self):
+        assert safe_name("") == "导出"
+
+    def test_only_dots(self):
+        assert safe_name("...") == "导出"
+
+    def test_keeps_dash_underscore(self):
+        assert safe_name("a-b_c") == "a-b_c"
+
+    def test_keeps_chinese_brackets(self):
+        assert safe_name("a（b）") == "a（b）"
+
+    def test_drops_symbols(self):
+        assert safe_name("a!@#b") == "ab"
+
+
+# --------------------------------------------------------------------------- #
+# chain_label
+# --------------------------------------------------------------------------- #
+
+class TestChainLabel:
+    def test_empty(self):
+        assert chain_label([]) == ""
+
+    def test_single(self):
+        assert chain_label([{"title": "A"}]) == "A"
+
+    def test_multiple(self):
+        c = [{"title": "A"}, {"title": "B"}, {"title": "C"}]
+        assert chain_label(c) == "A · B · C"
+
+    def test_custom_sep(self):
+        c = [{"title": "A"}, {"title": "B"}]
+        assert chain_label(c, " / ") == "A / B"
+
+    def test_missing_title_uses_name(self):
+        c = [{"name": "x"}, {"title": "y"}]
+        assert chain_label(c) == "x · y"
+
+    def test_empty_titles_skipped(self):
+        c = [{"title": ""}, {"title": "B"}]
+        assert chain_label(c) == "B"
+
+
+# --------------------------------------------------------------------------- #
+# total_items
+# --------------------------------------------------------------------------- #
+
+class TestTotalItems:
+    def test_empty(self):
+        assert total_items([]) == 0
+
+    def test_one_group(self):
+        assert total_items([{"items": [1, 2, 3]}]) == 3
+
+    def test_multiple_groups(self):
+        assert total_items([
+            {"items": [1, 2]},
+            {"items": [3]},
+        ]) == 3
+
+
+# --------------------------------------------------------------------------- #
+# _trim_to_volume
+# --------------------------------------------------------------------------- #
+
+class TestTrimToVolume:
+    def test_empty(self):
+        assert _trim_to_volume([]) == []
+
+    def test_only_volumes(self):
+        c = [{"is_volume": True}, {"is_volume": True}]
+        assert _trim_to_volume(c) == c
+
+    def test_trailing_chapter(self):
+        c = [{"is_volume": True}, {"is_volume": False}]
+        assert _trim_to_volume(c) == [{"is_volume": True}]
+
+    def test_only_chapters(self):
+        c = [{"is_volume": False}, {"is_volume": False}]
+        assert _trim_to_volume(c) == []
+
+    def test_mixed(self):
+        c = [{"is_volume": True}, {"is_volume": False}, {"is_volume": False}]
+        assert _trim_to_volume(c) == [{"is_volume": True}]
+
+
+# --------------------------------------------------------------------------- #
+# auto_name
+# --------------------------------------------------------------------------- #
+
+@pytest.fixture
+def content_root(tmp_path):
+    """content/ 结构：
+
+        content/
+          _index.md
+          Halu/
+            _index.md
+            0001/
+              _index.md   （第一卷）
+              0001.md     （第一章）
+              0002.md     （第二章）
+    """
+    c = tmp_path / "content"
+    c.mkdir()
+    (c / "_index.md").write_text(
+        "---\ntitle: 根\ntype: volume\n---\n", encoding="utf-8")
+    halu = c / "Halu"
+    halu.mkdir()
+    (halu / "_index.md").write_text(
+        "---\ntitle: Halu\ntype: volume\n---\n", encoding="utf-8")
+    v1 = halu / "0001"
+    v1.mkdir()
+    (v1 / "_index.md").write_text(
+        "---\ntitle: 第一卷\ntype: volume\n---\n", encoding="utf-8")
+    (v1 / "0001.md").write_text(
+        "---\ntitle: 第一章\n---\n正文一\n", encoding="utf-8")
+    (v1 / "0002.md").write_text(
+        "---\ntitle: 第二章\n---\n正文二\n", encoding="utf-8")
+    return c
+
+
+@pytest.fixture
+def lib(tmp_path, content_root):
+    return Library(AppConfig(root=tmp_path))
+
+
+class TestAutoName:
+    def test_single_dir(self, lib):
+        n = auto_name(lib, [{"kind": "dir", "path": "Halu/0001"}], [])
+        assert n == "Halu 第一卷"
+
+    def test_single_md(self, lib):
+        mds = [{"path": "Halu/0001/0001"}]
+        n = auto_name(lib, [{"kind": "md", "path": "Halu/0001/0001"}], mds)
+        assert n == "Halu 第一卷_第一章"
+
+    def test_md_range_numeric(self, lib):
+        mds = [{"path": "Halu/0001/0001"}, {"path": "Halu/0001/0002"}]
+        n = auto_name(lib, [], mds)
+        assert n == "Halu 第一卷_第1-2章"

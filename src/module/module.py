@@ -1,0 +1,134 @@
+# -*- coding: utf-8 -*-
+"""Module / ModuleManifest。io 里的 kind 均为 qualified。"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Callable, NotRequired, Optional, TypedDict
+
+from ..core.identifier import Identifier
+from ..core.retry import RetryPolicy
+from ..core.types import Bundle, BundleGroup
+from .context import ModuleContext
+
+
+class ParamProperty(TypedDict, total=False):
+    """``ParamsSchema.properties`` 单个参数属性的已知键。"""
+
+    type: str                       # "string" | "integer" | "number" |
+                                    # "boolean" | "array" | "object"
+    description: str
+
+
+class ParamsSchema(TypedDict, total=False):
+    """``ModuleManifest.params_schema`` 的已知键契约。
+
+    开放形态（未来可扩展 ``enum`` / ``default`` 等），故字段仍存
+    ``dict[str, Any]``，仅作文档 + 已知键校验（:func:`src.typecheck.is_meta`）。
+    """
+
+    required: list[str]
+    properties: dict[str, ParamProperty]
+
+
+def _qualify(kind: str, ns: str) -> str:
+    if not kind:
+        return kind
+    if ":" in kind:
+        return kind
+    return f"{ns}:{kind}" if ns else kind
+
+
+@dataclass
+class ModuleManifest:
+    name: str 
+    io: dict[str, str]
+    description: str = ""
+    # 开放形态：见 :class:`ParamsSchema`（已知键契约，未知键保留）
+    params_schema: dict[str, Any] = field(default_factory=dict)
+    user_params: list[str] = field(default_factory=list)
+    supports_parallel: bool = True
+    retry: RetryPolicy = field(default_factory=RetryPolicy)
+    namespace: str = ""
+    # 本模块运行所需的 URI 权限（``{"ns"}`` / ``{"name"}`` 占位在
+    # ``resolve_uri_permissions`` 里替换成来源命名空间 / 名字）。
+    # 用于占位符 pipeline 派生最小权限 token —— 空的表示不用 URI。
+    uri_permissions: tuple[str, ...] = ()
+
+    @property
+    def identifier(self) -> Identifier:
+        return Identifier(self.namespace, self.name)
+
+    @property
+    def qualified_name(self) -> str:
+        return self.identifier.qualified
+
+    def resolve_uri_permissions(self, ns: str = "",
+                                name: str = "") -> tuple[str, ...]:
+        """把 ``uri_permissions`` 里的 ``{ns}`` / ``{name}`` 换成实际值。
+
+        ns / name 为空时该项被丢弃（拼出来的授权模式没有意义）。
+        """
+        out: list[str] = []
+        for p in self.uri_permissions:
+            if "{name}" in p and not (name or "").strip():
+                continue
+            try:
+                out.append(p.format(ns=(ns or "builtin").strip() or "builtin",
+                                    name=(name or "").strip()))
+            except (KeyError, IndexError, ValueError):
+                continue
+        return tuple(x for x in out if x)
+
+    def bind_namespace(self, ns: str) -> None:
+        self.namespace = ns
+        self.io = {_qualify(k, ns): _qualify(v, ns)
+                   for k, v in self.io.items()}
+
+    def input_kind(self) -> str:
+        return next(iter(self.io), "")
+
+    def output_kind(self) -> str:
+        return self.io.get(self.input_kind(), "")
+
+    def accepts(self, kind: str) -> bool:
+        return kind in self.io
+
+    def validate_params(self, params: dict[str, Any]) -> list[str]:
+        errs: list[str] = []
+        schema = self.params_schema or {}
+        for k in schema.get("required") or []:
+            if k not in params or params[k] in (None, ""):
+                errs.append(f"缺少必填参数: {k}")
+        for k, prop in (schema.get("properties") or {}).items():
+            if k not in params:
+                continue
+            v = params[k]
+            if v is None:
+                continue
+            ty = prop.get("type")
+            if ty == "integer" and not isinstance(v, int):
+                errs.append(f"{k} 应为整数")
+            elif ty == "number" and not isinstance(v, (int, float)):
+                errs.append(f"{k} 应为数字")
+            elif ty == "string" and not isinstance(v, str):
+                errs.append(f"{k} 应为字符串")
+            elif ty == "boolean" and not isinstance(v, bool):
+                errs.append(f"{k} 应为布尔")
+            elif ty == "array" and not isinstance(v, list):
+                errs.append(f"{k} 应为数组")
+            elif ty == "object" and not isinstance(v, dict):
+                errs.append(f"{k} 应为对象")
+        return errs
+
+
+@dataclass
+class Module:
+    manifest: ModuleManifest
+    # 注解按完整 ctx 声明；插件模块实际收到的是收窄的 PluginContext 门面
+    # （同一接口的子集，见 src/pipeline/steps.py::run_steps 与
+    # src/module/context.py::PluginContext）。
+    run: Callable[[Optional[Bundle], ModuleContext],
+                  "Bundle | BundleGroup | None"]
+
+
+__all__ = ["Module", "ModuleManifest", "ParamsSchema", "ParamProperty"]

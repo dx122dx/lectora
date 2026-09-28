@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>临高启明 · 本地阅读器</title>
+<link rel="stylesheet" href="/static/style.css">
+<script>
+/* 尽早应用外观设置，避免主题闪烁 */
+(function(){
+  try{
+    var a = JSON.parse(localStorage.getItem('lgqm.appearance') || '{}');
+    var r = document.documentElement;
+    if(a.theme) r.setAttribute('data-theme', a.theme);
+    if(a.fs) r.style.setProperty('--reader-fs', a.fs + 'px');
+    if(a.lh) r.style.setProperty('--reader-lh', String(a.lh));
+  }catch(e){}
+})();
+</script>
+</head>
+<body>
+<div id="search-dock">
+  <div id="search-handle">搜索</div>
+  <div id="search-box">
+    <input id="search-input" type="text" placeholder="按标题搜索，回车">
+  </div>
+</div>
+
+<div id="app">
+  <div id="side">
+    <div id="toolbar" title="向左拖窄可自动隐藏">
+      <button id="btn-expand-all" title="展开第一层">全部展开</button>
+      <button id="btn-collapse-all">全部折叠</button>
+      <span id="sel-count">已选 <b id="sel-num">0</b> 篇</span>
+    </div>
+    <div id="tree"></div>
+  </div>
+  <div id="side-resizer" title="拖动调整宽度"></div>
+  <div id="main"><div id="reader"><div class="empty">从左侧选择章节开始阅读</div></div></div>
+</div>
+<div id="side-mask"></div>
+
+<button id="btn-side-show">▶ 目录</button>
+
+<div id="action-bar">
+  <button id="btn-export">导出</button>
+  <button id="btn-auth" title="授权管理">授权</button>
+  <button id="btn-appear" title="阅读设置">Aa</button>
+</div>
+
+<div id="appear-panel">
+  <h3 class="ap-title">阅读设置<span>自动保存</span></h3>
+
+  <div class="ap-row">
+    <span class="ap-label">主题</span>
+    <div id="ap-themes" class="ap-themes"></div>
+  </div>
+
+  <div class="ap-row">
+    <span class="ap-label">字号</span>
+    <button class="ap-btn" id="ap-fs-dec" title="减小字号">A−</button>
+    <span class="ap-val" id="ap-fs-val">16</span>
+    <button class="ap-btn" id="ap-fs-inc" title="增大字号">A+</button>
+    <button class="ap-btn ap-reset" id="ap-fs-reset" title="恢复默认">重置</button>
+  </div>
+
+  <div class="ap-row">
+    <span class="ap-label">行距</span>
+    <input type="range" id="ap-lh" min="1.2" max="2.6" step="0.1" value="1.9">
+    <span class="ap-val" id="ap-lh-val">1.9</span>
+  </div>
+
+  <div class="ap-row">
+    <span class="ap-label">版式</span>
+    <button class="ap-btn ap-wide" id="ap-wide-off" title="正文居中（默认）">居中</button>
+    <button class="ap-btn ap-wide" id="ap-wide-on" title="正文占满宽度">全宽</button>
+  </div>
+
+  <div class="ap-tip">设置仅保存在本机浏览器</div>
+</div>
+
+<div id="mask">
+  <div id="export-panel">
+    <h2>导出</h2>
+    <div class="sub" id="exp-desc"></div>
+    <div class="target-info" id="exp-target">已选 <b id="exp-n">0</b> 篇</div>
+    <div class="row">
+      <label>格式</label>
+      <select id="exp-format"></select>
+    </div>
+    <div class="row" id="row-font">
+      <label>字体</label>
+      <select id="exp-font-select"></select>
+      <input type="text" id="exp-font-custom" placeholder="输入 .ttf/.ttc 文件路径" style="display:none">
+    </div>
+    <div class="row" id="row-typography">
+      <label>字号</label>
+      <input type="number" id="exp-size" min="8" max="28" step="0.5">
+      <label style="width:auto">行距</label>
+      <input type="number" id="exp-line" min="1" max="3" step="0.1" style="flex:.5">
+    </div>
+    <div class="row" id="row-page">
+      <label>页面</label>
+      <select id="exp-page"><option>A4</option><option>A5</option><option>B5</option><option>16K</option></select>
+      <label style="width:auto">册名</label>
+      <input type="text" id="exp-name" placeholder="可选，默认卷名" style="flex:.9">
+    </div>
+    <div class="row" id="row-margin">
+      <label>页边距(cm)</label>
+      <span class="hint" style="flex:none">上</span><input type="number" id="exp-mt" min="0" max="5" step="0.1" style="width:52px">
+      <span class="hint" style="flex:none">下</span><input type="number" id="exp-mb" min="0" max="5" step="0.1" style="width:52px">
+      <span class="hint" style="flex:none">左</span><input type="number" id="exp-ml" min="0" max="5" step="0.1" style="width:52px">
+      <span class="hint" style="flex:none">右</span><input type="number" id="exp-mr" min="0" max="5" step="0.1" style="width:52px">
+    </div>
+    <div class="row opt" id="row-opt">
+      <label><input type="checkbox" id="exp-header" checked> 页眉</label>
+      <label><input type="checkbox" id="exp-pageno" checked> 页码</label>
+    </div>
+    <div class="row opt" id="row-warm">
+      <label title="导出前先缓存图片">
+        <input type="checkbox" id="exp-warm" checked> 预加载图片
+      </label>
+    </div>
+    <div class="row" id="row-enc" style="display:none">
+      <label>编码</label>
+      <select id="exp-enc"><option>utf-8</option><option>gbk</option></select>
+    </div>
+    <div id="exp-progress">
+      <div class="bar"><i id="exp-progress-fill"></i></div>
+      <div class="pt" id="exp-progress-text"></div>
+    </div>
+    <div class="btns">
+      <button id="btn-cancel">取消</button>
+      <button id="btn-do">开始导出</button>
+    </div>
+    <div id="export-result"></div>
+  </div>
+</div>
+
+<div id="auth-panel">
+  <h3 class="ap-title">授权管理<span id="auth-state">…</span></h3>
+  <div id="auth-info"></div>
+  <div id="auth-perms"></div>
+  <div id="auth-code-row">
+    <div class="acr-line">核对码 <b id="auth-code">······</b></div>
+    <div class="acr-tip">点击「申请授权」后显示；终端会要求输入这串数字</div>
+  </div>
+  <div id="auth-msg"></div>
+  <div class="btns">
+    <button id="auth-revoke"
+            title="只撤销当前浏览器这一枚 token（历史会话 token 请用前缀撤销）">撤销授权</button>
+    <button id="auth-do">申请授权</button>
+  </div>
+  <div class="ap-tip">授权写入本机 cookie，重启后仍有效</div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

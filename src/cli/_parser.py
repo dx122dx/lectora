@@ -1,0 +1,260 @@
+# -*- coding: utf-8 -*-
+"""argparse 构建：build_parser + epilog 渲染。"""
+from __future__ import annotations
+
+import argparse
+import io
+import os
+import sys
+from pathlib import Path
+
+from ..core.config import ALL_FIELDS, AppConfig
+from ._overrides import _override_type
+from .commands.browse import cmd_browse, cmd_list, cmd_read
+from .commands.export import cmd_export
+from .commands.plugins import cmd_plugins
+from .commands.update import cmd_update
+
+# 项目根：src/cli/_parser.py 的 parent 是 src/cli，parent.parent 是 src，
+# parent.parent.parent 是项目根。
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+
+
+def _build_epilog() -> str:
+    """epilog 内容（rich markup 字符串）。表格部分保持纯文本以保列对齐。"""
+    lines = [
+        "[bold cyan]配置覆盖[/bold cyan]：[cyan]-cKEY=VALUE[/cyan]"
+        "（可出现在子命令之前或之后任意位置）",
+        "",
+        f"  {'KEY':<22}{'TYPE':<14}{'DEFAULT':<24}说明",
+        f"  {'-'*20}    {'-'*12}  {'-'*22}  {'-'*30}",
+    ]
+    for path, f in ALL_FIELDS:
+        key = ".".join(path)
+        if isinstance(f.default, list):
+            default_repr = os.pathsep.join(str(x) for x in f.default)
+        else:
+            default_repr = str(f.default)
+        if len(default_repr) > 22:
+            default_repr = default_repr[:19] + "..."
+        lines.append(
+            f"  {key:<22}{f.type:<14}{default_repr:<24}{f.description}"
+        )
+
+    lines += [
+        "",
+        "[bold cyan]特殊 key（--config 引导）[/bold cyan]：",
+        "  [cyan]-croot=PATH[/cyan]        项目根目录",
+        "  [cyan]-cdata=PATH[/cyan]        data 目录（含 config.json）",
+        "",
+        "[bold cyan]命名空间[/bold cyan]：所有标识符"
+        "（模块名 / 数据源名 / bundle kind）支持",
+        "          [cyan]ns:name[/cyan]；裸名走\"内置优先 + 插件唯一匹配\"。",
+        "          例：[cyan]lgqm.halu.lu:lzjluzijie[/cyan]",
+        "",
+        "[bold cyan]日志[/bold cyan]：",
+        "  分模块   [cyan]-clog.level=INFO,content.vfs=DEBUG[/cyan]",
+        "  文件     [cyan]-clog.file=logs/debug.log[/cyan]"
+        "（同时写全量 DEBUG）",
+        "  配置文件 [cyan]--config FILE[/cyan]"
+        "（存在时忽略 data/config.json）",
+        "  应急开关 [cyan]--no-plugins[/cyan]"
+        "（等价 -cplugin.enabled=false）",
+        "",
+        "[bold cyan]阅读[/bold cyan]：",
+        "  [cyan]main.py list[/cyan]"
+        "                              [dim]# 根目录[/dim]",
+        "  [cyan]main.py list Halu/0004[/cyan]"
+        "                    [dim]# 指定目录[/dim]",
+        "  [cyan]main.py read Halu/0004/0001[/cyan]"
+        "               [dim]# 阅读单章[/dim]",
+        "",
+        "[bold cyan]更新[/bold cyan]：",
+        "  [cyan]main.py update[/cyan]"
+        "                            [dim]# 所有默认源[/dim]",
+        "  [cyan]main.py update lzjluzijie[/cyan]"
+        "                 [dim]# 裸名（内置优先）[/dim]",
+        "  [cyan]main.py update lgqm.halu.lu:lzjluzijie[/cyan]"
+        "    [dim]# 命名空间[/dim]",
+        "  [cyan]main.py update -j 4[/cyan]"
+        "                       [dim]# 并行度 4[/dim]",
+        "  [cyan]main.py update sc --override 'sc$max_workers=16'[/cyan]",
+        "  [cyan]main.py update --override 'lzjluzijie@builtin:get-repo$max_workers=16'[/cyan]",
+        "",
+        "[bold cyan]导出[/bold cyan]：",
+        "  [cyan]main.py export Halu/0004 -f DOCX[/cyan]"
+        "          [dim]# 整卷[/dim]",
+        "  [cyan]main.py export Halu/0004/0001[/cyan]"
+        "             [dim]# 单章[/dim]",
+        "  [cyan]main.py export Halu/0004/0001-0010[/cyan]"
+        "        [dim]# 章节范围[/dim]",
+        "  [cyan]main.py export Halu/0004,Halu/0005 -f EPUB[/cyan]",
+        "  [cyan]main.py export Halu/0004 -f DOCX --no-warm-images[/cyan]",
+        "  [cyan]main.py export Halu/0004 -f DOCX -o out/ --name 我的书[/cyan]",
+        "  [cyan]main.py export Halu/0004 -f DOCX --override 'DOCX@docx-render$size_pt=10'[/cyan]",
+        "",
+        "[bold cyan]服务[/bold cyan]：",
+        "  [cyan]main.py browse --open[/cyan]",
+        "  [cyan]main.py -cserver.host=0.0.0.0 -cserver.port=9000 browse[/cyan]",
+        "",
+        "[bold cyan]诊断[/bold cyan]：",
+        "  [cyan]main.py plugins[/cyan]"
+        "                           [dim]# 列插件[/dim]",
+        "  [cyan]main.py plugins --check[/cyan]"
+        "                   [dim]# 依赖检查（退出码 1 = 有缺失）[/dim]",
+    ]
+    return "\n".join(lines)
+
+
+def _render_epilog(markup: str) -> str:
+    """用 rich 把 markup 渲染成普通字符串。
+
+    - TTY + 未设 NO_COLOR + TERM≠dumb → 含 ANSI 转义码
+    - 否则 → strip 掉所有 markup
+    """
+    from rich.console import Console
+
+    try:
+        is_tty = sys.stdout.isatty()
+    except Exception:
+        is_tty = False
+
+    use_color = (
+        is_tty
+        and not os.environ.get("NO_COLOR")
+        and os.environ.get("TERM", "").lower() != "dumb"
+    )
+
+    buf = io.StringIO()
+    console = Console(
+        file=buf,
+        force_terminal=use_color,
+        color_system="standard" if use_color else None,
+        no_color=not use_color,
+        highlight=False,
+        soft_wrap=True,
+        width=10_000,
+    )
+    console.print(markup, end="", markup=True)
+    return buf.getvalue()
+
+
+# --------------------------------------------------------------------------- #
+# --override 帮助文本（update / export 共用）
+# --------------------------------------------------------------------------- #
+
+_OVERRIDE_HELP = (
+    "临时覆盖源 / 格式配置。\n"
+    "  NAME!PATH=VALUE          改 NAME 对应 dict 的根\n"
+    "  NAME$PATH=VALUE          改所有 module 的 params\n"
+    "  NAME@M1,M2$PATH=VALUE    改指定 module 的 params\n"
+    "PATH 支持 dot 与数字索引（a.0.b）；MOD 全数字 = pipeline 索引，\n"
+    "否则按 module 名（裸名走\"内置优先 + 唯一匹配\"）。"
+)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="main.py",
+        description="临高启明本地阅读器。",
+        epilog=_render_epilog(_build_epilog()),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+
+    common = argparse.ArgumentParser(add_help=False)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    # ---- browse ----
+    b = sub.add_parser(
+        "browse", help="启动本地 Web 阅读器", parents=[common])
+    b.add_argument("--host", default=None,
+                   help="监听地址（默认取 -cserver.host）")
+    b.add_argument("--port", type=int, default=None,
+                   help="监听端口（默认取 -cserver.port）")
+    b.add_argument("-o", "--out", default=None,
+                   help="导出目录（覆盖 -cexports）")
+    b.add_argument("--open", action="store_true",
+                   help="启动后自动打开浏览器")
+    b.set_defaults(func=cmd_browse)
+
+    # ---- list ----
+    l = sub.add_parser("list", help="列出目录树", parents=[common])
+    l.add_argument("path", nargs="?", default=None,
+                   help="相对 content/ 的目录（省略为根）")
+    l.set_defaults(func=cmd_list)
+
+    # ---- read ----
+    r = sub.add_parser("read", help="在终端阅读章节", parents=[common])
+    r.add_argument("path", help="章节 rel，如 0004/0001")
+    r.add_argument("--raw", action="store_true",
+                   help="只输出正文（不渲染标题 / 作者）")
+    r.set_defaults(func=cmd_read)
+
+    # ---- export ----
+    fmt_names = "（见 data/exports.json）"
+    try:
+        cfg = AppConfig.from_root(PROJECT_ROOT)
+        fmt_names = ", ".join(f["name"] for f in cfg.formats())
+    except Exception:
+        pass
+
+    e = sub.add_parser("export", help="导出章节为指定格式", parents=[common])
+    e.add_argument("spec", nargs="*", default=[],
+                   help="目标（rel / 范围 / 逗号分隔）；空 = 全部")
+    e.add_argument("-f", "--format", default="DOCX",
+                   help=f"格式（可用: {fmt_names}）")
+    e.add_argument("-o", "--out", default=None,
+                   help="输出目录（覆盖 -cexports）")
+    e.add_argument("--font", default="", help="字体（render 支持时生效）")
+    e.add_argument("--size", type=float, default=None, help="字号 pt")
+    e.add_argument("--line-height", type=float, default=None, help="行距倍数")
+    e.add_argument("--page-size", default=None,
+                   choices=["A4", "A5", "B5", "16K"], help="页面尺寸")
+    e.add_argument("--margin-top", type=float, default=None)
+    e.add_argument("--margin-bottom", type=float, default=None)
+    e.add_argument("--margin-left", type=float, default=None)
+    e.add_argument("--margin-right", type=float, default=None)
+    e.add_argument("--no-header", action="store_true", help="不渲染页眉")
+    e.add_argument("--no-page-numbers", action="store_true", help="不渲染页码")
+    e.add_argument("--encoding", default="utf-8", choices=["utf-8", "gbk"],
+                   help="TXT 输出编码")
+    e.add_argument("--name", default="", help="输出文件名（不含扩展名）")
+    e.add_argument("--warm-images", dest="warm_images",
+                   action="store_true", default=None,
+                   help="导出时预热图片（覆盖 -cexport.warm-images）")
+    e.add_argument("--no-warm-images", dest="warm_images",
+                   action="store_false", default=None,
+                   help="导出时不预热、不按需下载图片（缺图渲染为占位符）")
+    e.add_argument(
+        "--override", action="append", default=[],
+        metavar="NAME[!|$|@MODS$]PATH=VALUE", type=_override_type,
+        help="临时覆盖当前导出格式的 pipeline（NAME 须等于 -f 值）。\n"
+             + _OVERRIDE_HELP,
+    )
+    e.set_defaults(func=cmd_export)
+
+    # ---- update ----
+    u = sub.add_parser("update", help="更新数据源", parents=[common])
+    u.add_argument("sources_filter", nargs="*", metavar="[NS:]SOURCE",
+                   help="只更新指定源（裸名 / ns:name）；省略 = 所有默认源")
+    u.add_argument("-j", "--jobs", type=int, default=2,
+                   help="并行度（默认 2）")
+    u.add_argument(
+        "--override", action="append", default=[],
+        metavar="NAME[!|$|@MODS$]PATH=VALUE", type=_override_type,
+        help=_OVERRIDE_HELP,
+    )
+    u.set_defaults(func=cmd_update)
+
+    # ---- plugins ----
+    pl = sub.add_parser(
+        "plugins", help="查看插件状态（只读诊断）", parents=[common])
+    pl.add_argument("name", nargs="?", default=None, help="只查看指定插件")
+    pl.add_argument("--check", action="store_true",
+                    help="只做依赖检查（不执行插件代码）；有缺失时退出码 1")
+    pl.set_defaults(func=cmd_plugins)
+
+    return p
+
+
+__all__ = ["build_parser", "PROJECT_ROOT"]

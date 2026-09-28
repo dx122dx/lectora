@@ -1,0 +1,16 @@
+# 临高启明本地阅读器依赖
+# Python >= 3.10
+python-docx>=1.1.0      # docx 导出
+weasyprint>=60.0        # pdf 导出
+Pillow>=9.0             # weasyprint 图片依赖
+fonttools>=4.40.0       # ttc 中文字体提取
+markdown>=3.5           # Markdown 渲染
+curl_cffi>=0.6.0        # 模拟浏览器 TLS 指纹
+EbookLib>=0.18          # epub 导出
+rich>=13.0              # 进度渲染
+PyYAML>=6.0             # front matter 解析
+packaging>=23.0         # 插件依赖版本校验
+dotty-dict>=1.3         # dotted path 解析
+pytest>=7               # 测试
+trycast>=1.3            # 外部边界 TypedDict 校验（checkcast / trycast）
+typeguard>=4.6          # 内部运行时类型检查（import hook / @typechecked）

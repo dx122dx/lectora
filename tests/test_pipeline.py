@@ -1,0 +1,208 @@
+# -*- coding: utf-8 -*-
+"""pipeline 解析与类型链校验。"""
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from src.core import types as B
+from src.module.module import Module, ModuleManifest
+from src.module.pipeline import PipelineError, link_modules, parse_pipeline
+
+# --------------------------------------------------------------------------- #
+# parse_pipeline
+# --------------------------------------------------------------------------- #
+
+def test_parse_str_entries():
+    assert parse_pipeline(["a", "b"]) == [("a", {}), ("b", {})]
+
+
+def test_parse_dict_entries():
+    assert parse_pipeline(
+        [{"module": "a", "params": {"x": 1}}]
+    ) == [("a", {"x": 1})]
+
+
+def test_parse_mixed():
+    out = parse_pipeline(
+        ["a", {"module": "b", "params": {"n": 2}}]
+    )
+    assert out == [("a", {}), ("b", {"n": 2})]
+
+
+def test_parse_missing_module_raises():
+    with pytest.raises(PipelineError):
+        parse_pipeline([{"params": {}}])
+
+
+def test_parse_bad_item_raises():
+    with pytest.raises(PipelineError):
+        parse_pipeline([123])
+
+
+def test_parse_non_list_raises():
+    with pytest.raises(PipelineError):
+        parse_pipeline("a")  # type: ignore[arg-type]
+
+
+# --------------------------------------------------------------------------- #
+# link_modules
+# --------------------------------------------------------------------------- #
+
+def _mk(name: str, io: dict) -> Module:
+    return Module(
+        manifest=ModuleManifest(name=name, io=io),
+        run=lambda b, c: None,
+    )
+
+
+def test_link_ok():
+    a = _mk("a", {B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_PATHS})
+    b = _mk("b", {B.BUILTIN_PATHS: B.BUILTIN_DONE})
+    link_modules([a, b])   # 不抛异常即通过
+
+
+def test_link_chapters_start_ok():
+    a = _mk("a", {B.BUILTIN_CHAPTERS: B.BUILTIN_EXPORTABLE})
+    b = _mk("b", {B.BUILTIN_EXPORTABLE: B.BUILTIN_DONE})
+    link_modules([a, b])
+
+
+def test_link_empty_raises():
+    with pytest.raises(PipelineError):
+        link_modules([])
+
+
+def test_link_wrong_start_raises():
+    a = _mk("a", {B.BUILTIN_PATHS: B.BUILTIN_DONE})
+    with pytest.raises(PipelineError):
+        link_modules([a])
+
+
+def test_link_wrong_end_raises():
+    a = _mk("a", {B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_PATHS})
+    with pytest.raises(PipelineError):
+        link_modules([a])
+
+
+def test_link_kind_mismatch_raises():
+    a = _mk("a", {B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_PATHS})
+    b = _mk("b", {B.BUILTIN_DIRECTORIES: B.BUILTIN_DONE})
+    with pytest.raises(PipelineError):
+        link_modules([a, b])
+
+
+# --------------------------------------------------------------------------- #
+# run_steps：失败 / 中断回收 bundle 临时目录（审计 §3.4）
+# --------------------------------------------------------------------------- #
+
+def _steps_ctx(tmp_path):
+    from src.content.vfs import VFS
+    from src.core.http import default_http
+    from src.module.context import ModuleContext
+    return ModuleContext(vfs=VFS(tmp_path / "content"), http=default_http())
+
+
+def _ns_mod(name: str, *, ns: str = B.BUILTIN_NAMESPACE, run=None) -> Module:
+    return Module(manifest=ModuleManifest(name=name, io={}, namespace=ns),
+                  run=run or (lambda b, c: None))
+
+
+def _mkdtemp_work(prefix: str = "lgqm_steps_") -> Path:
+    work = Path(tempfile.mkdtemp(prefix=prefix))
+    (work / "x.md").write_text("x", encoding="utf-8")
+    return work
+
+
+class TestRunStepsCleanup:
+    def test_failure_disposes_current_bundle(self, tmp_path):
+        from src.pipeline.steps import run_steps
+        work = _mkdtemp_work()
+
+        def boom(bundle, ctx):
+            raise RuntimeError("步失败")
+
+        with pytest.raises(RuntimeError, match="步失败"):
+            run_steps([(_ns_mod("boom", run=boom), {})], _steps_ctx(tmp_path),
+                      initial=B.Bundle(data=work))
+        assert not work.exists()
+
+    def test_interrupt_disposes_current_bundle(self, tmp_path):
+        from src.pipeline.steps import run_steps
+        work = _mkdtemp_work()
+
+        def boom(bundle, ctx):
+            raise KeyboardInterrupt
+
+        with pytest.raises(KeyboardInterrupt):
+            run_steps([(_ns_mod("boom", run=boom), {})], _steps_ctx(tmp_path),
+                      initial=B.Bundle(data=work))
+        assert not work.exists()
+
+    def test_failure_in_later_step_disposes_previous_output(self, tmp_path):
+        """上一步成功产出临时目录、下一步失败 → 目录必须被回收。"""
+        from src.pipeline.steps import run_steps
+        work = _mkdtemp_work()
+
+        def produce(bundle, ctx):
+            return B.Bundle(data=work)
+
+        def boom(bundle, ctx):
+            raise RuntimeError("第二步失败")
+
+        with pytest.raises(RuntimeError, match="第二步失败"):
+            run_steps([(_ns_mod("produce", run=produce), {}),
+                       (_ns_mod("boom", run=boom), {})],
+                      _steps_ctx(tmp_path),
+                      initial=B.Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST}))
+        assert not work.exists()
+
+
+class TestPluginView:
+    """插件模块只拿收窄视图；内置模块拿完整 ctx（审计 §4.4 L0）。"""
+
+    def test_plugin_sees_narrow_view(self, tmp_path):
+        from src.pipeline.steps import run_steps
+        seen: dict = {}
+
+        def run(bundle, ctx):
+            seen["type"] = type(ctx).__name__
+            seen["vfs"] = hasattr(ctx, "vfs")
+            seen["http"] = hasattr(ctx, "http")
+            seen["lock"] = hasattr(ctx, "lock_dir")
+            seen["out"] = hasattr(ctx, "out_dir")
+            seen["params"] = dict(ctx.params)
+            seen["uri"] = ctx.uri is not None
+            return None
+
+        run_steps([(_ns_mod("plug", ns="shudugu.org", run=run), {"a": 1})],
+                  _steps_ctx(tmp_path))
+        assert seen == {"type": "PluginContext", "vfs": False, "http": False,
+                        "lock": False, "out": False, "params": {"a": 1},
+                        "uri": True}
+
+    def test_plugin_cannot_set_core_field(self, tmp_path):
+        from src.pipeline.steps import run_steps
+
+        def run(bundle, ctx):
+            with pytest.raises(AttributeError, match="不提供"):
+                ctx.vfs = object()
+            return None
+
+        run_steps([(_ns_mod("plug", ns="x", run=run), {})],
+                  _steps_ctx(tmp_path))
+
+    def test_builtin_sees_full_ctx(self, tmp_path):
+        from src.pipeline.steps import run_steps
+        seen: dict = {}
+
+        def run(bundle, ctx):
+            seen["vfs"] = hasattr(ctx, "vfs")
+            seen["http"] = hasattr(ctx, "http")
+            seen["lock"] = hasattr(ctx, "lock_dir")
+            return None
+
+        run_steps([(_ns_mod("b", run=run), {})], _steps_ctx(tmp_path))
+        assert seen == {"vfs": True, "http": True, "lock": True}
