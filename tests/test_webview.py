@@ -63,6 +63,18 @@ def _post_headers(srv, path: str, *, token: str = "",
         return e.code, e.headers
 
 
+def _head(srv, path: str, *, token: str = ""):
+    """HEAD 请求 → ``(status, headers, body)``。"""
+    host, port = srv.server_address[:2]
+    headers = {"Cookie": f"lgqm_token={token}"} if token else {}
+    req = Request(f"http://{host}:{port}{path}", method="HEAD", headers=headers)
+    try:
+        with urlopen(req, timeout=5) as resp:
+            return resp.status, dict(resp.headers), resp.read()
+    except HTTPError as e:
+        return e.code, dict(e.headers), e.read()
+
+
 def _cookie_token(set_cookie: str) -> str:
     """从 Set-Cookie 里取 ``lgqm_token`` 的值；没有 → ""。
 
@@ -1131,3 +1143,37 @@ class TestNotFound:
         srv, _, _ = env
         code, _ = _get(srv, "/no/such/path")
         assert code == 404
+
+
+# --------------------------------------------------------------------------- #
+# HEAD（A5：静态资源/首页回头部，其余 405；此前是 501）
+# --------------------------------------------------------------------------- #
+
+class TestHead:
+    def test_static_head_headers_without_body(self, env):
+        srv, _, _ = env
+        code, headers, body = _head(srv, "/static/app.js")
+        assert code == 200
+        assert int(headers["Content-Length"]) > 0
+        assert headers["Content-Type"].startswith("application/javascript")
+        assert body == b""
+
+    def test_index_head(self, env):
+        srv, _, _ = env
+        code, headers, body = _head(srv, "/")
+        assert code == 200
+        assert headers["Content-Type"].startswith("text/html")
+        assert int(headers["Content-Length"]) > 0
+        assert body == b""
+
+    def test_static_head_missing_is_404(self, env):
+        srv, _, _ = env
+        code, _, _ = _head(srv, "/static/nope.js")
+        assert code == 404
+
+    def test_api_head_is_405(self, env):
+        srv, _, _ = env
+        code, headers, body = _head(srv, "/api/tree")
+        assert code == 405
+        assert headers.get("Allow") == "GET"
+        assert body == b""

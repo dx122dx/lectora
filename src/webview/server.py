@@ -505,6 +505,9 @@ class ExportHandler(BaseHTTPRequestHandler):
     # ·（）《》 等标点是正常文件名。`\w` 白名单会把它们判成"路径不合法"
     # → 403 / 静默丢弃。`..` 由 _safe_rel 与 VFS._abs 另行拦截。
 
+    # HEAD 复用 GET 的路由，只把响应体丢掉（见 do_HEAD / _put_body）
+    _head_only: bool = False
+
     def log_message(self, format: str, *args: Any) -> None:
         pass
 
@@ -533,6 +536,8 @@ class ExportHandler(BaseHTTPRequestHandler):
                 "Content-Disposition",
                 f"attachment; filename*=UTF-8''{quote(download_name)}")
         self.end_headers()
+        if self._head_only:              # HEAD：只回头部（Content-Length 照给）
+            return
         self.wfile.write(data)
 
     def _send(self, code: int, body: bytes,
@@ -696,6 +701,25 @@ class ExportHandler(BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001
             _log.exception("do_GET 异常 path=%s: %s", self.path, e)
             self._fail_response()
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        """HEAD：**静态资源 / 首页**只回头部；其余路径 405（Allow: GET）。
+
+        浏览器不发 HEAD（SPA 走 GET + ``?v=``），受益方是探测型客户端
+        （``curl -I`` / 链接检查器 / 部分代理）—— 之前未实现，标准库默认 501。
+        """
+        path = unquote(urlparse(self.path).path)
+        if not (path in ("/", "/index.html") or path.startswith("/static/")):
+            self.send_response(405)
+            self.send_header("Allow", "GET")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self._head_only = True
+        try:
+            self.do_GET()                # 复用 GET 的路由与异常兜底
+        finally:
+            self._head_only = False
 
     def _do_get(self) -> None:
         parsed = urlparse(self.path)
