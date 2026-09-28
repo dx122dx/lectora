@@ -2,28 +2,28 @@
 """``builtins.scan`` 单元测试：HTML 解析纯函数部分（不联网）。"""
 from __future__ import annotations
 
-from src.builtins.scan import (_encode_url, _first_href, _parse_wikitable,
-                               _strip_tags)
+from src.builtins.scan import _encode_url, _first_href, _parse_wikitable
+from src.core.text import strip_tags
 
 # --------------------------------------------------------------------------- #
-# _strip_tags
+# strip_tags（唯一实现：core.text）
 # --------------------------------------------------------------------------- #
 
 class TestStripTags:
     def test_basic(self):
-        assert _strip_tags("<b>bold</b>") == "bold"
+        assert strip_tags("<b>bold</b>") == "bold"
 
     def test_nbsp(self):
-        assert _strip_tags("a&nbsp;b") == "a b"
+        assert strip_tags("a&nbsp;b") == "a b"
 
     def test_unescape(self):
-        assert _strip_tags("&lt;tag&gt;") == "<tag>"
+        assert strip_tags("&lt;tag&gt;") == "<tag>"
 
     def test_strip_ws(self):
-        assert _strip_tags("  x  ") == "x"
+        assert strip_tags("  x  ") == "x"
 
     def test_nested(self):
-        assert _strip_tags("<a><b>c</b></a>") == "c"
+        assert strip_tags("<a><b>c</b></a>") == "c"
 
 
 # --------------------------------------------------------------------------- #

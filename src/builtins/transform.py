@@ -19,6 +19,7 @@ from typing import Any, Iterator, Optional
 from ..core import types as B
 from ..core.console import Progress, get_logger
 from ..core.retry import RetryPolicy
+from ..core.text import resolve_url, strip_tags
 from ..core.types import Bundle, Chapter
 from ..module.module import Module, ModuleManifest
 from ..security import TokenLike
@@ -55,16 +56,6 @@ class _Tick:
 # =========================================================================== #
 # process-html
 # =========================================================================== #
-
-_TAG_RE = re.compile(r"<[^>]+>")
-
-
-def _strip_tags(s: str) -> str:
-    import html as _html
-    s = _TAG_RE.sub("", s)
-    s = s.replace("&nbsp;", " ").replace("\u00a0", " ")
-    return _html.unescape(s).strip()
-
 
 def _yaml_quote(s: str) -> str:
     return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'
@@ -195,17 +186,17 @@ def _ph_extract_title(page: str) -> str:
     m = re.search(r'<h1[^>]*class="[^"]*firstHeading[^"]*"[^>]*>(.*?)</h1>',
                   page, re.DOTALL | re.IGNORECASE)
     if m:
-        t = _strip_tags(m.group(1)).strip()
+        t = strip_tags(m.group(1)).strip()
         if t:
             return t
     m = re.search(r"<h1[^>]*>(.*?)</h1>", page, re.DOTALL)
     if m:
-        t = _strip_tags(m.group(1)).strip()
+        t = strip_tags(m.group(1)).strip()
         if t:
             return t
     m = re.search(r"<title[^>]*>(.*?)</title>", page, re.DOTALL)
     if m:
-        t = _strip_tags(m.group(1)).strip()
+        t = strip_tags(m.group(1)).strip()
         for sep in (" - ", " – ", " | ", " — ", " · "):
             if sep in t:
                 t = t.split(sep)[0].strip()
@@ -383,16 +374,6 @@ def _cp_yaml_value(v: Any) -> str:
     return s
 
 
-def _cp_resolve_url(link: str, wiki_base: str) -> str:
-    if not link:
-        return ""
-    if link.startswith(("http://", "https://", "//")):
-        return link
-    if link.startswith("/"):
-        return wiki_base.rstrip("/") + link
-    return urllib.parse.urljoin(wiki_base.rstrip("/") + "/", link)
-
-
 def _cp_render(rec: dict, pipeline_rel: str) -> str:
     title = str(rec.get("title") or "").strip() or "未命名"
     author = str(rec.get("author") or "").strip()
@@ -413,7 +394,7 @@ def _cp_render(rec: dict, pipeline_rel: str) -> str:
     if link:
         lines.append("pipeline_params:")
         lines.append("  0:")
-        lines.append(f"    url: {_cp_yaml_value(_cp_resolve_url(link, wiki_base))}")
+        lines.append(f"    url: {_cp_yaml_value(resolve_url(link, wiki_base))}")
     lines.append("---")
     lines.append("")
     lines.append("| 字段 | 内容 |")
@@ -426,7 +407,7 @@ def _cp_render(rec: dict, pipeline_rel: str) -> str:
         lines.append(f"| {label} | {rec.get(k) or '—'} |")
     lines.append("")
     if link and wiki_base:
-        lines.append(f"原文链接：<{_cp_resolve_url(link, wiki_base)}>")
+        lines.append(f"原文链接：<{resolve_url(link, wiki_base)}>")
         lines.append("")
         lines.append("*（正文将在首次打开时自动抓取并缓存到本地）*")
         lines.append("")

@@ -9,6 +9,7 @@ from typing import Any, NotRequired, Optional, TypedDict
 
 from ..core import types as B
 from ..core.retry import RetryPolicy, retry_call
+from ..core.text import strip_tags
 from ..core.types import Bundle
 from ..module.module import Module, ModuleManifest
 
@@ -27,16 +28,8 @@ _TABLE_FB_RE = re.compile(r"<table[^>]*>(.*?)</table>",
 _ROW_RE = re.compile(r"<tr[^>]*>(.*?)</tr>", re.DOTALL | re.IGNORECASE)
 _CELL_RE = re.compile(r"<t([dh])[^>]*>(.*?)</t\1>", re.DOTALL | re.IGNORECASE)
 _HREF_RE = re.compile(r'href="([^"]+)"')
-_TAG_RE = re.compile(r"<[^>]+>")
 
 _LAST_REQ: dict[str, float] = {}
-
-
-def _strip_tags(s: str) -> str:
-    import html as _html
-    s = _TAG_RE.sub("", s)
-    s = s.replace("&nbsp;", " ").replace("\u00a0", " ")
-    return _html.unescape(s).strip()
 
 
 def _encode_url(url: str) -> str:
@@ -84,7 +77,7 @@ def _parse_wikitable(page: str, header_keys: list[tuple[str, str]]
     rows = _ROW_RE.findall(tm.group(1))
     parsed: list[list[dict]] = []
     for row in rows:
-        cells = [{"text": _strip_tags(c), "href": _first_href(c),
+        cells = [{"text": strip_tags(c), "href": _first_href(c),
                   "is_header": t.lower() == "h"}
                  for t, c in _CELL_RE.findall(row)]
         if cells:

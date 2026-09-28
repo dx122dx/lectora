@@ -22,6 +22,7 @@ from typing import Optional
 from ..core import types as B
 from ..core.console import Progress, get_logger
 from ..core.retry import RetryPolicy, retry_call
+from ..core.text import resolve_url, strip_tags
 from ..core.types import Bundle
 from ..module.module import Module, ModuleManifest
 
@@ -490,7 +491,6 @@ GET_REPO = Module(
 
 _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>",
                        re.DOTALL | re.IGNORECASE)
-_HTML_TAG_RE = re.compile(r"<[^>]+>")
 
 
 def _html_title(html: str) -> str:
@@ -501,10 +501,7 @@ def _html_title(html: str) -> str:
     m = _TITLE_RE.search(html or "")
     if not m:
         return ""
-    import html as _html
-    t = _HTML_TAG_RE.sub("", m.group(1))
-    t = t.replace("&nbsp;", " ").replace("\u00a0", " ")
-    t = _html.unescape(t).strip()
+    t = strip_tags(m.group(1))
     for sep in (" - ", " – ", " | ", " — ", " · "):
         if sep in t:
             t = t.split(sep)[0].strip()
@@ -578,14 +575,6 @@ GET_WEB = Module(
 # scrap-web
 # =========================================================================== #
 
-def _scrap_resolve_url(link: str, wiki_base: str) -> str:
-    if link.startswith(("http://", "https://", "//")):
-        return link
-    if link.startswith("/"):
-        return (wiki_base or "").rstrip("/") + link
-    return urllib.parse.urljoin((wiki_base or "") + "/", link)
-
-
 def _scrap_dump_meta(rec: dict) -> str:
     safe = {k: v for k, v in rec.items()
             if isinstance(v, (str, int, float))}
@@ -622,7 +611,7 @@ def _run_scrap_web(bundle, ctx):
                 with lock:
                     done[0] += 1
                 continue
-            url = _scrap_resolve_url(link, wiki_base)
+            url = resolve_url(link, wiki_base)
             try:
                 html = ctx.http.get_text(url, timeout=timeout)
             except Exception as ex:
