@@ -2,7 +2,7 @@
 
 日期：2026-09-28 ｜ 范围：`src/`（60 个 `.py` 文件 / 16 692 行）＋ 必要的调用方交叉核对
 审计方法：逐文件通读 + 全仓 grep（`src/`、`tests/`、`plugins/`）核验调用方
-**审计阶段只读**；同日经用户拍板后按 §7 分批落地 —— 见 **§8 修复落地**（15 个提交，全量 1031 passed）。
+**审计阶段只读**；同日经用户拍板后按 §7 分批落地 —— 见 **§8 修复落地**（20 个提交，全量 1047 passed）。
 
 ## 判定口径
 
@@ -254,7 +254,7 @@ for enc in ("utf-8-sig", "utf-16", "gb18030"):   # read_text_smart
 ## 8. 修复落地（2026-09-28，12 个提交）
 
 原则：**一个提交 = 一个可独立验证 / 可回滚的语义单元**（抽 helper 必与调用点 + 回归同提交）。
-每个提交后跑相关测试，全量在收尾跑：`pytest -q -n auto` → **1031 passed**（改动前 1002）。
+每个提交后跑相关测试，全量在收尾跑：`pytest -q -n auto` → **1047 passed**（改动前 1002）。
 
 | # | 提交 | 内容 | 审计项 |
 | --- | --- | --- | --- |
@@ -272,17 +272,42 @@ for enc in ("utf-8-sig", "utf-16", "gb18030"):   # read_text_smart
 | 12 | `9de63ba` docs(审计) | 落地清单 + 误报更正（`FIELD_BY_NAME`、`AppConfig.paths` 实为在用；`ConfigRaw` 口径更正） | — |
 | 13 | `dbcc115` refactor(A13) | `_fetch_api` 任务队列 `list.pop(0)`+锁 → `queue.Queue`（O(n²) → O(1)），补 4 条回归（此前零覆盖） | A13 |
 | 14 | `1f5e9ac` refactor(B17) | 新增 `core.text.short_digest`，收敛 asset / transform / export 四处 `sha256(...)[:N]`；新 `tests/test_core_text.py` | B17 |
-| 15 | 本文档 | 补 13/14 与 A12 结论 | — |
+| 15 | `24d3d0f` docs(审计) | 补 13/14 与 A12 结论 | — |
+| 16 | `9ba4d9c` refactor(A3) | `core.http.open_stream` + `StreamResponse` + `transport_errors()`；fetch 的 urllib/curl 两套栈与第三份 UA 收敛；新 `tests/test_core_http.py`（含慢速服务器实测） | A3 |
+| 17 | `f6f4a15` refactor(A7) | 新增 `core.text.front_matter`（PyYAML），transform（2 处）+ 插件 txt 的手写 YAML 全部收敛 | A7 |
+| 18 | `ea50cc4` refactor(A2) | 删 `ConsoleSink`/`progress_write`/`_fmt_time`（-168 行）+ `require_rich_hub()` fail-loud，4 处 fallback 收敛 | A2 |
+| 19 | `a7efb30` feat(A5) | `do_HEAD`（静态/首页回头部，其余 405）+ `TestHead` 4 条 | A5 |
+| 20 | 本文档 | 拍板落地记录 + 剩余保留项 | — |
 
-### 未做（及理由 —— 供下轮拍板）
+### 拍板后落地（第二轮，提交 16–19）
 
-| 项 | 状态 | 理由 |
+| 项 | 状态 | 说明 |
 | --- | --- | --- |
-| A3 `fetch.py` 绕过 `HttpHelper`（urllib + curl_cffi 两套自建栈、复制 UA） | **未做，风险仍在** | 需先给 `HttpHelper` 加 `stream_get()`（涉及会话/超时/降级语义）；插件侧同源需求（WASM 前置）宜一并做 |
-| A2 rich 降级路径（`ConsoleSink` ~110 行不可达）、`_Formatter`/`_RichLoggingHandler` | **未做，待拍板** | 「删掉」或「补一个真降级」都会改变"rich 是否硬依赖"的对外承诺 |
-| A7 front matter 手写 YAML → `yaml.safe_dump` | **未做，待拍板** | 会改变新生成章节的**字节输出**（`title: "x"` → `title: x`），与既有 `content/` 风格混排；`_yaml_quote` 不转义 `\n\r\t` 是其中唯一真缺陷，可单独修 |
-| A5 静态服务补 `do_HEAD` / 304 | **未做** | 与 A3 同批（服务器行为变更，另需确认 `?v=` 版本策略） |
-| A4 `cli/_overrides._set_path` / `config._lookup_nested` 换 dotty | **保留** | 语义确实不同：list 越界静默跳过；`_MISSING` 哨兵区分"缺失 vs 显式 null"。已在提交 10 注明 |
-| B2/B3 插件侧副本（`plugins/shudugu.org/modules/common.py` 限速 / HTML 正则 / 退避循环） | **保留** | 站点策略按约定留插件内；跨包共享需先定「插件可用 core 工具」的边界 |
-| A12 MIME / 扩展名表 ×4 | **保留（评估后不改）** | 三处语义各不相同：`asset._EXT_MAP` 是「扩展名归一」（不是 MIME）、`export.MIME` 是 epub 打包用的**受控子集**（`mimetypes` 在部分系统对 `webp` 等返回 `None`，会写出没有 media-type 的 epub 条目）、`server` 的 ctype 表必须带 `charset=utf-8`。硬并成 `mimetypes` 反而引入平台不确定性 |
-| C 类刻意设计（§3 全部） | **未动** | 唯二技术债：`typecheck._resolve_td/_rebuild`（为 trycast 1.3 打补丁，库升级后复核）、`md_to_text`/`_Html2Md` 的正则近似 |
+| A3 `fetch.py` 绕过 `HttpHelper`（urllib + curl 两套自建栈、复制 UA） | **已做**（16） | `core.http.HttpHelper.open_stream` + `StreamResponse` + `transport_errors()`；`_download_once` / `_multipart` 收敛，删掉第三份 UA。**前提订正**：实测 curl_cffi 0.16.3 在 `stream=True` 下 `timeout` **不是总时长**而是低速窗口（≈每次读）→ 迁移不改变下载行为（实测表见提交 16 信息与 §8 末） |
+| A7 front matter 手写 YAML | **已做**（17） | 按拍板全量改 `core.text.front_matter`（PyYAML）：transform 的 `_chapter` / `_cp_render` 与插件 `txt.build_chapter` 全部收敛，删 `_yaml_quote` / `_cp_yaml_value`。输出字节变化：简单标题不再强制加引号（结构/缩进/键序/列表样式不变）；顺带修掉"标题含换行被折叠成空格"的真缺陷 |
+| A2 rich 降级路径（`ConsoleSink` 不可达） | **已做**（18） | 删 `ConsoleSink` + `progress_write` + `_fmt_time`（console.py −168 行），新增 `require_rich_hub()` fail-loud，4 处 fallback 调用点收敛；`_Formatter`/`_RichLoggingHandler` 保留（活代码） |
+| A5 `do_HEAD` / 304 | **已做 HEAD**（19） | 静态资源/首页回头部（不写 body、Content-Length 照给），其余路径 405 + `Allow: GET`；**304 未做**（静态资源用 `?v=<mtime_ns>` 失效，不需要条件请求） |
+
+### 仍保留（评估后不改，不是欠账）
+
+| 项 | 理由 |
+| --- | --- |
+| A4 `cli/_overrides._set_path` / `config._lookup_nested` 换 dotty | 语义确实不同：list 越界静默跳过；`_MISSING` 哨兵区分"缺失 vs 显式 null"（提交 10 已注明） |
+| A12 MIME / 扩展名表 ×4 | 三处语义不同：`asset._EXT_MAP` 是扩展名归一、`export.MIME` 是 epub 受控子集（`mimetypes` 对 `webp` 可能返回 None）、`server` 的 ctype 需带 `charset=utf-8` |
+| B2/B3 插件侧副本（`plugins/shudugu.org/modules/common.py` 的限速 / HTML 正则 / 退避循环） | 站点策略按约定留插件内；若日后确定"插件可用 core 工具"的边界再收敛 |
+| B12 编码回退链 2 处（`config.read_json` 与 `read_text_smart` 顺序不同） | 两者场景不同（严格 JSON vs 通用文本），收敛前要先定"哪个顺序正确"——留到有真实乱码样本时再决 |
+| C 类刻意设计（§3 全部） | 唯二技术债：`typecheck._resolve_td/_rebuild`（trycast 1.3 补丁，库升级后复核）、`md_to_text`/`_Html2Md` 的正则近似 |
+
+### 附：curl_cffi 超时语义实测（提交 16 的依据）
+
+本机慢速 HTTP 服务器（每 0.5s 一块 / 单次停 5s 两种），客户端 `stream=True`：
+
+| 客户端 | 场景 | 结果 |
+| --- | --- | --- |
+| `urllib` `timeout=2` | 8 块 × 0.5s（总 4s） | ✅ 4.0s 读完 |
+| `curl_cffi` `timeout=2` | 12 块 × 0.5s（总 6s） | ✅ 6.2s 读完 → **不是总时长** |
+| `curl_cffi` `timeout=2` | 单次停 5s | ❌ 2.0s 断：`(28) Operation too slow. Less than 1 bytes/sec` |
+| `curl_cffi` `timeout=(1, 6)` | 连不可达地址 | ❌ 1.0s 断（`Connection timed out after 1000 ms`）→ 元组首元 = 连接超时 |
+
+结论：curl 侧是**低速窗口**（≈每次读），与 urllib 的 read timeout 语义接近；
+`fetch` 原「每次读 5s + 累计 30s 容忍」的两级策略映射为单一 `timeout=30`（可观察行为一致）。
