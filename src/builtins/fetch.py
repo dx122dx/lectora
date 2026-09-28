@@ -21,7 +21,7 @@ from typing import Optional
 
 from ..core import types as B
 from ..core.console import Progress, get_logger
-from ..core.retry import RetryPolicy
+from ..core.retry import RetryPolicy, retry_call
 from ..core.types import Bundle
 from ..module.module import Module, ModuleManifest
 
@@ -64,28 +64,16 @@ def _unlink(p: Path) -> None:
 
 
 def _download_single(url: str, dest: Path, ctx) -> None:
-    policy = ctx.retry
-    attempts = policy.max_attempts()
-    last: Optional[Exception] = None
-    for i in range(1, attempts + 1):
-        try:
-            _download_once(url, dest, ctx)
-            return
-        except KeyboardInterrupt:
-            _unlink(dest)
-            raise
-        except (socket.timeout, urllib.error.URLError,
-                ConnectionError, OSError) as e:
-            last = e
-            _unlink(dest)
-            if i < attempts:
-                wait = policy.delay_for(i)
-                ctx.log(f"⚠ 下载中断（{e}），{wait:.1f}s 后重试…")
-                try:
-                    time.sleep(wait)
-                except KeyboardInterrupt:
-                    raise
-    raise last if last else RuntimeError("下载失败")
+    retry_call(
+        ctx.retry,
+        lambda: _download_once(url, dest, ctx),
+        retry_on=(socket.timeout, urllib.error.URLError,
+                  ConnectionError, OSError),
+        # 半成品一律清掉（Ctrl-C 也走 on_error：retry_call 对非重试异常同样回调）
+        on_error=lambda e: _unlink(dest),
+        on_retry=lambda i, e, w: ctx.log(
+            f"⚠ 下载中断（{e}），{w:.1f}s 后重试…"),
+    )
 
 
 def _download_once(url: str, dest: Path, ctx) -> None:
@@ -338,24 +326,12 @@ def _fetch_tree(repo: str, branch: str, ctx) -> list[dict]:
     url = (f"https://api.github.com/repos/{repo}/git/trees/{q}?recursive=1")
     _log.debug("tree API %s", url)
     headers = {"Accept": "application/vnd.github+json", "User-Agent": _UA}
-    policy = ctx.retry
-    attempts = policy.max_attempts()
-    last: Optional[Exception] = None
-    text = ""
-    for i in range(1, attempts + 1):
-        try:
-            text = ctx.http.get_text(url, timeout=60, headers=headers)
-            break
-        except KeyboardInterrupt:
-            raise
-        except Exception as e:
-            last = e
-            if i < attempts:
-                wait = policy.delay_for(i)
-                ctx.log(f"⚠ tree API 失败（{e}），{wait:.1f}s 后重试…")
-                time.sleep(wait)
-    else:
-        raise last if last else RuntimeError("tree API 失败")
+    text = retry_call(
+        ctx.retry,
+        lambda: ctx.http.get_text(url, timeout=60, headers=headers),
+        on_retry=lambda i, e, w: ctx.log(
+            f"⚠ tree API 失败（{e}），{w:.1f}s 后重试…"),
+    )
     data = json.loads(text)
     if not isinstance(data, dict) or "tree" not in data:
         raise RuntimeError(
@@ -541,35 +517,22 @@ def _run_get_web(bundle, ctx):
     if not url:
         raise ValueError("get-web 需要 params.url")
     timeout = max(5, int(ctx.params.get("timeout") or 30))
-    policy = ctx.retry
-    attempts = policy.max_attempts()
-    last_err: Optional[Exception] = None
-    html = ""
-    for i in range(1, attempts + 1):
-        try:
-            reset = getattr(ctx.http, "reset_session", None)
-            if callable(reset):
-                reset()
-        except Exception:
-            pass
-        try:
-            html = ctx.http.get_text(url, timeout=timeout)
-            if html:
-                break
-            last_err = RuntimeError("空响应")
-        except KeyboardInterrupt:
-            raise
-        except Exception as e:
-            last_err = e
-        if i < attempts:
-            wait = policy.delay_for(i)
-            ctx.log(f"⚠ 抓取失败（{last_err}），{wait:.1f}s 后重试…")
+    def fetch_once() -> str:
+        reset = getattr(ctx.http, "reset_session", None)
+        if callable(reset):
             try:
-                time.sleep(wait)
-            except KeyboardInterrupt:
-                raise
-    else:
-        raise last_err if last_err else RuntimeError("抓取失败")
+                reset()
+            except Exception:            # noqa: BLE001：重置失败不阻断本次抓取
+                pass
+        page = ctx.http.get_text(url, timeout=timeout)
+        if not page:
+            raise RuntimeError("空响应")
+        return page
+
+    html = retry_call(
+        ctx.retry, fetch_once,
+        on_retry=lambda i, e, w: ctx.log(
+            f"⚠ 抓取失败（{e}），{w:.1f}s 后重试…"))
 
     tmp = Path(tempfile.mkdtemp(prefix="lgqm_get_web_"))
     try:

@@ -8,7 +8,7 @@ import urllib.parse
 from typing import Any, NotRequired, Optional, TypedDict
 
 from ..core import types as B
-from ..core.retry import RetryPolicy
+from ..core.retry import RetryPolicy, retry_call
 from ..core.types import Bundle
 from ..module.module import Module, ModuleManifest
 
@@ -63,24 +63,17 @@ def _throttle(host: str, min_interval: float) -> None:
 
 def _fetch_page(url: str, ctx, headers: dict[str, str],
                 min_interval: float) -> str:
-    policy = ctx.retry
-    attempts = policy.max_attempts()
     host = urllib.parse.urlsplit(url).netloc.lower()
-    last: Optional[Exception] = None
-    for i in range(1, attempts + 1):
+
+    def fetch_once() -> str:
         _throttle(host, min_interval)
-        try:
-            return ctx.http.get_text(_encode_url(url),
-                                     timeout=30, headers=headers)
-        except KeyboardInterrupt:
-            raise
-        except Exception as e:
-            last = e
-            if i < attempts:
-                w = policy.delay_for(i)
-                ctx.log(f"⚠ 请求失败（{e}），{w:.1f}s 后重试…")
-                time.sleep(w)
-    raise last if last else RuntimeError("请求失败")
+        return ctx.http.get_text(_encode_url(url), timeout=30,
+                                 headers=headers)
+
+    return retry_call(
+        ctx.retry, fetch_once,
+        on_retry=lambda i, e, w: ctx.log(
+            f"⚠ 请求失败（{e}），{w:.1f}s 后重试…"))
 
 
 def _parse_wikitable(page: str, header_keys: list[tuple[str, str]]

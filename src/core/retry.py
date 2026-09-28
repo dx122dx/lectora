@@ -1,9 +1,14 @@
 # -*- coding: utf-8 -*-
-"""重试策略：由 plugin manifest 提供默认，source.method.params.retry 覆盖。"""
+"""重试策略与执行器：manifest 默认 + source.method.params.retry 覆盖。
+
+``RetryPolicy`` 只描述策略；:func:`retry_call` 是唯一执行器 ——
+此前 fetch / scan 各自手写 ``for i in range(attempts)`` 循环（审计 B5）。
+"""
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Callable, Optional, TypeVar
 
 
 @dataclass
@@ -47,3 +52,38 @@ def resolve(manifest_default: RetryPolicy,
     """
     d = from_dict(override)
     return d if d is not None else manifest_default
+
+
+_T = TypeVar("_T")
+
+
+def retry_call(policy: RetryPolicy, fn: Callable[[], _T], *,
+               retry_on: tuple[type[BaseException], ...] = (Exception,),
+               on_error: Optional[Callable[[BaseException], None]] = None,
+               on_retry: Optional[Callable[[int, BaseException, float], None]] = None
+               ) -> _T:
+    """按 ``policy`` 执行 ``fn``：失败重试；最后一次仍失败则抛原异常。
+
+    - 只重试 ``retry_on`` 里的类型；其余异常（含 ``KeyboardInterrupt``）立即
+      抛出，因此 Ctrl-C 永远不会被吞；
+    - ``on_error``：**每次**失败后调用（含不重试的那次），用于清理半成品；
+    - ``on_retry``：确定要重试时调用 ``(attempt, exc, delay)``，用于日志；
+      等待由本函数 ``time.sleep`` 完成。
+    """
+    attempts = policy.max_attempts()
+    last: Optional[BaseException] = None
+    for i in range(1, attempts + 1):
+        try:
+            return fn()
+        except BaseException as e:            # noqa: BLE001（分类由 retry_on 决定）
+            if on_error is not None:
+                on_error(e)
+            if not isinstance(e, retry_on):
+                raise
+            last = e
+            if i < attempts:
+                wait = policy.delay_for(i)
+                if on_retry is not None:
+                    on_retry(i, e, wait)
+                time.sleep(wait)
+    raise last if last is not None else RuntimeError("重试失败")
