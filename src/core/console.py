@@ -317,17 +317,10 @@ def _encodable(target: Console, text: str) -> str:
     try:
         text.encode(enc)
         return text
-    except (UnicodeEncodeError, LookupError):
-        pass
-    out: list[str] = []
-    for ch in text:
-        try:
-            ch.encode(enc)
-        except (UnicodeEncodeError, LookupError):
-            out.append("?")
-        else:
-            out.append(ch)
-    return "".join(out)
+    except LookupError:            # 编码名不认识：原样返回，别把整行涂成 '?'
+        return text
+    except UnicodeEncodeError:
+        return text.encode(enc, errors="replace").decode(enc)
 
 
 def _safe_print(target: Console, text: str = "") -> None:

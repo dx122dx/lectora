@@ -18,6 +18,7 @@
 """
 from __future__ import annotations
 
+import html
 import io
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict
@@ -541,8 +542,8 @@ _FONT_CANDIDATES = {
 
 
 def _esc(s: str) -> str:
-    return (str(s).replace("&", "&amp;")
-            .replace("<", "&lt;").replace(">", "&gt;"))
+    """HTML 文本转义（``&`` / ``<`` / ``>``；属性值由调用方自己加引号）。"""
+    return html.escape(str(s), quote=False)
 
 
 def _resolve_pdf_font(font_key: str):

@@ -56,9 +56,9 @@ def _workers(params: dict) -> int:
 
 
 def _unlink(p: Path) -> None:
+    """删除半成品；不存在即跳过（Windows 文件被占用等 OSError 一律容忍）。"""
     try:
-        if p.exists():
-            p.unlink()
+        p.unlink(missing_ok=True)
     except OSError:
         pass
 

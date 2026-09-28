@@ -68,6 +68,7 @@
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -317,9 +318,6 @@ class PersistedToken(TypedDict):
 # gitignore 风格通配符（权限模式的匹配语义）
 # --------------------------------------------------------------------------- #
 
-_GLOB_CACHE: dict[str, "re.Pattern[str]"] = {}
-
-
 def _glob_body(pattern: str) -> str:
     """通配符模式 → 正则体：``**`` 跨 ``/``；``*`` / ``?`` 不跨。"""
     out: list[str] = []
@@ -340,18 +338,15 @@ def _glob_body(pattern: str) -> str:
     return "".join(out)
 
 
+@functools.lru_cache(maxsize=4096)
 def _pattern_regex(pattern: str) -> "re.Pattern[str]":
-    """权限模式 → 编译后的正则（带缓存）。
+    """权限模式 → 编译后的正则（LRU 缓存，上界防 token/URI 侧输入撑爆）。
 
     只有一种语义：请求串**整串 fullmatch** 模式（``*`` 不跨 ``/``、
     ``**`` 跨、``?`` 单字符）。没有隐式"目录/前缀"覆盖 —— ``xxx/``
     不再自动覆盖其后代，要覆盖请显式写 ``xxx/**``。
     """
-    rx = _GLOB_CACHE.get(pattern)
-    if rx is None:
-        rx = re.compile(_glob_body(pattern))
-        _GLOB_CACHE[pattern] = rx
-    return rx
+    return re.compile(_glob_body(pattern))
 
 
 # --------------------------------------------------------------------------- #
