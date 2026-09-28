@@ -161,12 +161,11 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
 
-    common = argparse.ArgumentParser(add_help=False)
     sub = p.add_subparsers(dest="cmd", required=True)
 
     # ---- browse ----
     b = sub.add_parser(
-        "browse", help="启动本地 Web 阅读器", parents=[common])
+        "browse", help="启动本地 Web 阅读器")
     b.add_argument("--host", default=None,
                    help="监听地址（默认取 -cserver.host）")
     b.add_argument("--port", type=int, default=None,
@@ -178,13 +177,13 @@ def build_parser() -> argparse.ArgumentParser:
     b.set_defaults(func=cmd_browse)
 
     # ---- list ----
-    l = sub.add_parser("list", help="列出目录树", parents=[common])
+    l = sub.add_parser("list", help="列出目录树")
     l.add_argument("path", nargs="?", default=None,
                    help="相对 content/ 的目录（省略为根）")
     l.set_defaults(func=cmd_list)
 
     # ---- read ----
-    r = sub.add_parser("read", help="在终端阅读章节", parents=[common])
+    r = sub.add_parser("read", help="在终端阅读章节")
     r.add_argument("path", help="章节 rel，如 0004/0001")
     r.add_argument("--raw", action="store_true",
                    help="只输出正文（不渲染标题 / 作者）")
@@ -198,7 +197,7 @@ def build_parser() -> argparse.ArgumentParser:
     except Exception:
         pass
 
-    e = sub.add_parser("export", help="导出章节为指定格式", parents=[common])
+    e = sub.add_parser("export", help="导出章节为指定格式")
     e.add_argument("spec", nargs="*", default=[],
                    help="目标（rel / 范围 / 逗号分隔）；空 = 全部")
     e.add_argument("-f", "--format", default="DOCX",
@@ -234,7 +233,7 @@ def build_parser() -> argparse.ArgumentParser:
     e.set_defaults(func=cmd_export)
 
     # ---- update ----
-    u = sub.add_parser("update", help="更新数据源", parents=[common])
+    u = sub.add_parser("update", help="更新数据源")
     u.add_argument("sources_filter", nargs="*", metavar="[NS:]SOURCE",
                    help="只更新指定源（裸名 / ns:name）；省略 = 所有默认源")
     u.add_argument("-j", "--jobs", type=int, default=2,
@@ -248,7 +247,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # ---- plugins ----
     pl = sub.add_parser(
-        "plugins", help="查看插件状态（只读诊断）", parents=[common])
+        "plugins", help="查看插件状态（只读诊断）")
     pl.add_argument("name", nargs="?", default=None, help="只查看指定插件")
     pl.add_argument("--check", action="store_true",
                     help="只做依赖检查（不执行插件代码）；有缺失时退出码 1")

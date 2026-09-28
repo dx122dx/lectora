@@ -222,7 +222,6 @@ def _register(manifest: PluginManifest, root: PluginRoot,
                 f"{obj.kind!r} 不一致")
 
         register_bundle(obj, namespace=ns)
-        registry.bundles[kind] = obj
 
     # ---- 数据源 ---- #
     for rel in manifest.sources:

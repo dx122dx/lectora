@@ -40,24 +40,6 @@ def norm_tags(raw: object) -> list[str]:
     return [x.strip() for x in re.split(r"[,，;；、]+", s) if x.strip()]
 
 
-def yaml_quote(s: str) -> str:
-    out = str(s)
-    out = out.replace("\\", "\\\\")
-    out = out.replace('"', '\\"')
-    out = out.replace("\n", "\\n")
-    out = out.replace("\r", "\\r")
-    out = out.replace("\t", "\\t")
-    return '"' + out + '"'
-
-
-def yaml_dump(data: object, indent: int = 2) -> str:
-    import yaml
-    return yaml.safe_dump(
-        data, allow_unicode=True, sort_keys=False,
-        default_flow_style=False, indent=indent,
-    ).rstrip("\n")
-
-
 def md_to_text(md: str) -> str:
     body = strip_front_matter(md)
     out: list[str] = []
@@ -96,5 +78,5 @@ def md_to_text(md: str) -> str:
 
 __all__ = [
     "parse_front_matter", "strip_front_matter",
-    "natural_key", "norm_tags", "yaml_quote", "yaml_dump", "md_to_text",
+    "natural_key", "norm_tags", "md_to_text",
 ]

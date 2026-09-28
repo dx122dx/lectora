@@ -20,9 +20,6 @@ class RetryPolicy:
     def max_attempts(self) -> int:
         return max(1, int(self.max_times))
 
-    def max_retries(self) -> int:
-        return self.max_attempts() - 1
-
     def delay_for(self, retry_index: int) -> float:
         """第 ``retry_index`` 次重试（从 1 开始）的等待秒数。"""
         return max(0.0, float(self.delay))
