@@ -17,6 +17,7 @@ from ..content.library import (ChildrenStream, Library, SearchHit,
 from ..core.config import ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS
 from ..core.console import (ask_code, ask_confirm, get_logger, markup_escape,
                             tree_marker)
+from ..core.paths import is_contained
 from ..core.types import ExportTarget
 from ..resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
                               ERROR_CODE_MALFORMED, ERROR_CODE_UNAUTHENTICATED,
@@ -522,7 +523,7 @@ class ExportHandler(BaseHTTPRequestHandler):
 
     def _send_static(self, rel: str) -> None:
         fp = (_STATIC_DIR / rel).resolve()
-        if _STATIC_DIR not in fp.parents or not fp.is_file():
+        if not fp.is_file() or not is_contained(fp, _STATIC_DIR):
             self._json({"error": "not found"}, code=404)
             return
         ctype = {

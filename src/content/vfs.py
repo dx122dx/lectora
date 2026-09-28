@@ -23,6 +23,7 @@ from typing import Generator, Iterator, Optional
 
 from ..core.console import get_logger
 from ..core.frontmatter import parse_front_matter
+from ..core.paths import has_dotdot, is_contained
 from ..core.types import Chapter, Node, PlaceholderRunner
 
 _log = get_logger("content.vfs")
@@ -318,15 +319,12 @@ class VFS:
         if rel in ("", "."):
             return self._root
         parts = [x for x in rel.split("/") if x and x != "."]
-        if any(p == ".." for p in parts):
+        if has_dotdot(rel):
             return None
         p = (self._root.joinpath(*parts)).resolve()
         # Issue 3：字符串前缀比较会让 ``content-backup`` 这类同名前缀的
-        # 兄弟目录被误判为「在根内」，改用路径包含语义。
-        try:
-            if not p.is_relative_to(self._root.resolve()):
-                return None
-        except (OSError, ValueError):
+        # 兄弟目录被误判为「在根内」，改用路径包含语义（core.paths 唯一实现）。
+        if not is_contained(p, self._root):
             return None
         return p
 

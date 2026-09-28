@@ -40,6 +40,7 @@ from typing import (IO, TYPE_CHECKING, Any, Iterable, Optional, Protocol,
 
 from ..core.console import Progress, ProgressSink, get_logger
 from ..core.http import default_http
+from ..core.paths import has_dotdot, is_contained
 from .types import ERROR_CODE_MALFORMED, ORIGIN_ASSET
 from .uri import Parser, Response, UriRegistry, get_default_registry
 
@@ -633,7 +634,7 @@ class AssetStore:
         rel = rel.replace("\\", "/")
         if rel.startswith("/") or ":" in rel.split("/")[0]:
             return None
-        if ".." in rel.split("/"):
+        if has_dotdot(rel):
             return None
         # 鉴权：唯一入口是 resolve（此前这里直接 return，绕过了 check）。
         resp = self.registry.resolve(uri, token=token)
@@ -645,9 +646,8 @@ class AssetStore:
                 resp.data.close()       # 只要鉴权结论，内容不在这里消费
             except Exception:           # noqa: BLE001（尽力而为）
                 pass
-        root = self.cache_dir.resolve()
-        path = (root / rel).resolve()
-        if root not in path.parents or not path.is_file():
+        path = (self.cache_dir / rel).resolve()
+        if not path.is_file() or not is_contained(path, self.cache_dir):
             return None
         return Asset(uri=f"get://assets/cache/{rel}", _path=path)
 

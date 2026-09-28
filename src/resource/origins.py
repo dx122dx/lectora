@@ -37,6 +37,7 @@ from dotty_dict import dotty
 from ..core.app_context import AppContext, AppContextError
 from ..core.console import get_logger
 from ..core.identifier import Identifier
+from ..core.paths import has_dotdot, is_contained
 from ..core.types import ExportTarget
 from ..json_file import JsonFile
 from .types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
@@ -160,18 +161,6 @@ class AssetRef:
         return target
 
 
-def is_contained(target: Path, root: Path) -> bool:
-    """``target`` 解析后必须落在 ``root`` 解析结果之内（含根自身）。
-
-    替代 ``str(p).startswith(str(root))`` 那类字符串前缀比较：``..``
-    与符号链接逃逸都会被拒（Issue 1 / Issue 3 的根治点）。
-    """
-    try:
-        return target.resolve().is_relative_to(root.resolve())
-    except (OSError, ValueError):
-        return False
-
-
 def _env() -> AppContext:
     """当前进程环境（CLI 启动注入的 AppContext）。
 
@@ -185,7 +174,7 @@ def _env() -> AppContext:
 
 def _no_dotdot(rel: str) -> None:
     """rel 不允许含 ``..`` 段（早失败，配合 :func:`is_contained` 兜底）。"""
-    if ".." in (rel or "").replace("\\", "/").split("/"):
+    if has_dotdot(rel):
         raise ResourceError(f"assets 路径不允许 '..'：{rel!r}",
                             code=ERROR_CODE_MALFORMED)
 
