@@ -78,6 +78,28 @@ class TestFieldIndex:
 
 
 # --------------------------------------------------------------------------- #
+# ConfigRaw 顶层契约
+# --------------------------------------------------------------------------- #
+
+class TestConfigRawSection:
+    def test_known_keys_align_with_fields_sections(self):
+        """顶层段名须与 FIELDS 对齐（曾把 server 写成 serve）。"""
+        from src.core.config import ConfigRaw
+        known = set(ConfigRaw.__annotations__)
+        assert {"plugins", "plugin", "log", "wiki", "server",
+                "export", "type"} <= known
+
+    def test_documented_shape_has_no_mismatch(self):
+        """docs/config.md 的形态（plugins 是路径字符串）不得报类型不符。"""
+        from src.core.config import ConfigRaw
+        from src.typecheck import meta_errors
+        cfg = {"plugins": "plugins",
+               "plugin": {"enabled": True},
+               "server": {"port": 8000}}
+        assert meta_errors(cfg, ConfigRaw) == []
+
+
+# --------------------------------------------------------------------------- #
 # 引导字段 root / data
 # --------------------------------------------------------------------------- #
 

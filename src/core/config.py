@@ -657,10 +657,11 @@ class FormatItem(TypedDict):
 class ConfigRaw(TypedDict, total=False):
     """data/config.json 顶层结构的已知键（其余键放行）。"""
 
-    plugins: dict[str, Any]
+    plugins: str                  # plugins_dir：路径字符串（见 docs/config.md）
+    plugin: dict[str, Any]
     log: dict[str, Any]
     wiki: dict[str, Any]
-    serve: dict[str, Any]
+    server: dict[str, Any]
     export: dict[str, Any]
     type: dict[str, Any]
 
