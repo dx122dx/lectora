@@ -23,6 +23,7 @@ from typing import (TYPE_CHECKING, Any, Callable, Iterator, NotRequired,
 
 from ..core.config import AppConfig
 from ..core.console import get_logger
+from ..core.paths import is_hidden_name, norm_rel
 from ..core.types import Node
 from ..resource.asset import AssetStore
 from ..resource.render import render_markdown
@@ -203,7 +204,8 @@ class Library:
         }
 
     def dir_chain(self, rel: str) -> list[dict]:
-        parts = [x for x in str(rel).replace("\\", "/").split("/") if x]
+        norm = norm_rel(rel)
+        parts = norm.split("/") if norm else []
         chain: list[dict] = [self._chain_item("", "")]
         cur = ""
         for part in parts:
@@ -409,9 +411,9 @@ class Library:
 
         rels: list[str] = []
         for root, dirs, fs in os.walk(self.content_dir):
-            dirs[:] = [x for x in dirs if not x.startswith(".")]
+            dirs[:] = [x for x in dirs if not is_hidden_name(x)]
             for fn in fs:
-                if (fn.startswith(".") or fn == "_index.md"
+                if (is_hidden_name(fn) or fn == "_index.md"
                         or not fn.endswith(".md")):
                     continue
                 p = Path(root) / fn
@@ -562,12 +564,12 @@ class Library:
                     continue
                 mds: list[str] = []
                 for f in d.rglob("*.md"):
-                    if f.name == "_index.md" or f.name.startswith("."):
+                    if f.name == "_index.md" or is_hidden_name(f.name):
                         continue
                     rp = f.relative_to(self.content_dir)
                     # 与 VFS 的"隐藏条目"口径一致：`.` 前缀 = 不展示、
                     # 不导出、不计入 —— 隐藏目录里的 md 也不导出。
-                    if any(part.startswith(".")
+                    if any(is_hidden_name(part)
                            for part in rp.parts[:-1]):
                         continue
                     mds.append(str(rp.with_suffix("")).replace("\\", "/"))
@@ -578,7 +580,7 @@ class Library:
                         out.append({"path": p, "src_target": rel})
             else:
                 # 显式要求导出隐藏路径 → 与"不导出"口径一致，跳过
-                if any(seg.startswith(".") for seg in rel.split("/")):
+                if any(is_hidden_name(seg) for seg in rel.split("/")):
                     continue
                 if self.vfs.read(rel, load=False) is None:
                     continue

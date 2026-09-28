@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Generator, Iterator, Optional
 
 from ..core.config import read_text_smart
+from ..core.paths import norm_rel
 
 _SKIP_DIRS = {".git", "__pycache__", ".pytest_cache", ".mypy_cache",
               ".ruff_cache", ".tox", ".eggs"}
@@ -162,8 +163,8 @@ class PluginRoot:
 # --------------------------------------------------------------------------- #
 
 def _norm_rel(rel: str) -> str:
-    return "/".join(x for x in str(rel or "").replace("\\", "/").split("/")
-                    if x and x != ".")
+    """rel 归一（唯一实现在 ``core.paths.norm_rel``）。"""
+    return norm_rel(rel)
 
 
 def _open_zroot(zip_path: Path, inner: str) -> zipfile.Path:

@@ -23,20 +23,15 @@ from typing import Generator, Iterator, Optional
 
 from ..core.console import get_logger
 from ..core.frontmatter import parse_front_matter
-from ..core.paths import has_dotdot, is_contained
+from ..core.paths import (has_dotdot, is_contained, is_hidden_name, norm_rel)
 from ..core.types import Chapter, Node, PlaceholderRunner
+from .frontmatter import natural_key as _natural_key
 
 _log = get_logger("content.vfs")
 
-def _natural_key(s: str) -> list:
-    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", s)]
-
-
 def _norm(rel: str) -> str:
-    rel = str(rel or "").replace("\\", "/").strip()
-    if rel.endswith(".md"):
-        rel = rel[:-3]
-    return "/".join(p for p in rel.split("/") if p and p != ".")
+    """rel 归一（唯一实现在 ``core.paths.norm_rel``；此处补 ``.md`` 语义）。"""
+    return norm_rel(rel, strip_md=True)
 
 
 # 合并时丢弃的字段：保留会再次触发 runner
@@ -441,7 +436,7 @@ class VFS:
 
         out: list[tuple[Path, str, bool]] = []
         for p in items:
-            if p.name.startswith(".") or p.name == "_index.md":
+            if is_hidden_name(p.name) or p.name == "_index.md":
                 continue
             if p.is_dir():
                 out.append((p, p.name, True))

@@ -27,4 +27,17 @@ def has_dotdot(rel: str) -> bool:
     return ".." in str(rel or "").replace("\\", "/").split("/")
 
 
-__all__ = ["has_dotdot", "is_contained"]
+def norm_rel(rel: str, *, strip_md: bool = False) -> str:
+    """rel 归一：``\\``→``/``、丢空段与 ``.``；``strip_md`` 时去 ``.md`` 后缀。"""
+    s = str(rel or "").replace("\\", "/").strip()
+    if strip_md and s.endswith(".md"):
+        s = s[:-3]
+    return "/".join(p for p in s.split("/") if p and p != ".")
+
+
+def is_hidden_name(name: str) -> bool:
+    """``content/`` 隐藏条目契约：以 ``.`` 开头的名字**保留**（不展示/不导出/不计入）。"""
+    return str(name or "").startswith(".")
+
+
+__all__ = ["has_dotdot", "is_contained", "is_hidden_name", "norm_rel"]
