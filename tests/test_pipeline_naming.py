@@ -174,3 +174,33 @@ class TestAutoName:
         mds = [{"path": "Halu/0001/0001"}, {"path": "Halu/0001/0002"}]
         n = auto_name(lib, [], mds)
         assert n == "Halu 第一卷_第1-2章"
+
+
+# --------------------------------------------------------------------------- #
+# core.paths：文件名 / rel 路径规则（唯一口径）
+# --------------------------------------------------------------------------- #
+
+class TestFilenameRules:
+    def test_valid_filename_keeps_cjk_punct(self):
+        from src.core.paths import is_valid_filename
+        assert is_valid_filename("第01章 · 出发（上）.md")
+
+    def test_valid_filename_rejects_dangerous(self):
+        from src.core.paths import is_valid_filename
+        assert not is_valid_filename("")
+        assert not is_valid_filename("..")
+        assert not is_valid_filename("a/b")
+        assert not is_valid_filename("a\\b")
+        assert not is_valid_filename('a"b')
+        assert not is_valid_filename("a\x01b")
+
+    def test_valid_rel_path_allows_hierarchy(self):
+        from src.core.paths import is_valid_rel_path
+        assert is_valid_rel_path("0004/0001")
+        assert not is_valid_rel_path("0004\\0001")
+        assert not is_valid_rel_path("")
+
+    def test_safe_name_replaces_all_dangerous_chars(self):
+        # 审计 B3：以前只把 / \ 换成 _，`a:b` 会被删成 `ab` 与 `ab` 撞名
+        assert safe_name("a:b") == "a_b"
+        assert safe_name("a*b?c") == "a_b_c"

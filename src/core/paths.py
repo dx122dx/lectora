@@ -40,4 +40,27 @@ def is_hidden_name(name: str) -> bool:
     return str(name or "").startswith(".")
 
 
-__all__ = ["has_dotdot", "is_contained", "is_hidden_name", "norm_rel"]
+# 危险文件名字符：路径分隔符 + Windows 非法字符 + 控制字符。
+# 「落盘前清洗」（pipeline.naming.safe_name）与「入参校验」（webview /
+# export-files）共用这一份集合（审计 B3）。
+DANGEROUS_FILENAME_CHARS = frozenset('/\\:*?"<>|') | frozenset(
+    chr(c) for c in range(32))
+
+
+def is_valid_filename(name: str) -> bool:
+    """入参校验：非空、无危险字符、不是 ``.`` / ``..``（中文标点合法）。"""
+    s = str(name or "")
+    if not s or s in (".", ".."):
+        return False
+    return not (set(s) & DANGEROUS_FILENAME_CHARS)
+
+
+def is_valid_rel_path(rel: str) -> bool:
+    """rel 路径入参校验：允许 ``/`` 分层，其余危险字符一律拒（``..`` 另行拦）。"""
+    s = str(rel or "")
+    return bool(s) and not (set(s) & (DANGEROUS_FILENAME_CHARS - {"/"}))
+
+
+__all__ = ["DANGEROUS_FILENAME_CHARS", "has_dotdot", "is_contained",
+           "is_hidden_name", "is_valid_filename", "is_valid_rel_path",
+           "norm_rel"]

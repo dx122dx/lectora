@@ -17,7 +17,7 @@ from ..content.library import (ChildrenStream, Library, SearchHit,
 from ..core.config import ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS
 from ..core.console import (ask_code, ask_confirm, get_logger, markup_escape,
                             tree_marker)
-from ..core.paths import is_contained
+from ..core.paths import is_contained, is_valid_filename, is_valid_rel_path
 from ..core.types import ExportTarget
 from ..resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
                               ERROR_CODE_MALFORMED, ERROR_CODE_UNAUTHENTICATED,
@@ -476,15 +476,10 @@ class ExportServer(ThreadingHTTPServer):
 class ExportHandler(BaseHTTPRequestHandler):
     server: ExportServer  # pyright: ignore[reportIncompatibleVariableOverride]
 
-    # 任务 id / 产物文件名：只禁**危险**字符（路径分隔符 / 控制字符 /
-    # Windows 非法字符）——中文书名里的 ·（） 等标点是正常文件名。
-    # 二者都只作字典键查产物（不做路径拼接），不存在穿越风险。
-    _FILE = re.compile(r"^[^/\\:*?\"<>|\x00-\x1f]+$")
-    # 与 _FILE 同口径：只禁危险字符（分隔符 / 盘符 / 控制字符 / Windows
-    # 非法字符）。`\w` 白名单会把 `（）《》&！·` 等正常标点判成"路径不
-    # 合法"——中文书名/章节名里极常见 → 403 / 静默丢弃。`..` 由 _safe_rel
-    # 与 VFS._abs 另行拦截。
-    _SAFE_PATH = re.compile(r"^[^\\:*?\"<>|\x00-\x1f]+$")
+    # 任务 id / 产物文件名 / rel 路径的合法性统一在 ``core.paths``：
+    # 只禁**危险**字符（分隔符 / Windows 非法字符 / 控制字符）——中文书名里的
+    # ·（）《》 等标点是正常文件名。`\w` 白名单会把它们判成"路径不合法"
+    # → 403 / 静默丢弃。`..` 由 _safe_rel 与 VFS._abs 另行拦截。
 
     def log_message(self, format: str, *args: Any) -> None:
         pass
@@ -658,8 +653,7 @@ class ExportHandler(BaseHTTPRequestHandler):
         self._put_body(200, data, ctype, download_name=name)
 
     def _safe_rel(self, rel: str) -> bool:
-        return (bool(rel) and bool(self._SAFE_PATH.match(rel))
-                and ".." not in rel)
+        return is_valid_rel_path(rel) and ".." not in rel
 
     def _fail_response(self, msg: str = "服务端内部错误",
                        code: int = 500) -> None:
@@ -967,9 +961,7 @@ class ExportHandler(BaseHTTPRequestHandler):
         if path.startswith("/exports/"):
             tail = path[len("/exports/"):]
             tid, _, fname = tail.partition("/")
-            if (not tid or not fname or "/" in fname or "\\" in fname
-                    or not self._FILE.match(tid)
-                    or not self._FILE.match(fname)):
+            if (not is_valid_filename(tid) or not is_valid_filename(fname)):
                 return self._err("文件名不合法", 403)
             resp = get_default_registry().resolve(
                 f"get://task/item/export/{tid}/{fname}", token=tok)

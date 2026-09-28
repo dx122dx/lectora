@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..content.library import Library
+from ..core.paths import DANGEROUS_FILENAME_CHARS
 
 DEFAULT_CONFIG = "exportConfig.json"
 
@@ -13,12 +14,16 @@ def total_items(groups: list[dict]) -> int:
 
 
 def safe_name(s: str) -> str:
-    """清洗字符串以用作文件名（保留中英文、数字与少量符号）。"""
+    """清洗字符串以用作文件名（保留中英文、数字与少量符号）。
+
+    危险字符（``core.paths.DANGEROUS_FILENAME_CHARS``）一律换成 ``_``：
+    此前只处理 ``/`` ``\\``，``a:b`` 会被静默删成 ``ab`` 与 ``ab`` 撞名。
+    """
     keep: list[str] = []
     for ch in s:
         if ch.isalnum() or ch in " -_（）()【】「」·":
             keep.append(ch)
-        elif ch in "/\\":
+        elif ch in DANGEROUS_FILENAME_CHARS:
             keep.append("_")
     name = "".join(keep).strip(" .")
     return name or "导出"

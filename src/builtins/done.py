@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ..core import types as B
 from ..core.console import Progress, get_logger
+from ..core.paths import is_valid_filename
 from ..core.retry import RetryPolicy
 from ..core.types import Bundle, Chapter, ExportItem
 from ..module.module import Module, ModuleManifest
@@ -131,11 +132,9 @@ def _run_export_files(bundle, ctx):
         if item.filename in written:
             raise RuntimeError(
                 f"export-files 收到重复文件名: {item.filename}")
-        # 产物名是唯一落盘入口：只禁危险字符（与 webview._FILE 同口径）。
+        # 产物名是唯一落盘入口：只禁危险字符（唯一口径在 core.paths）。
         # 内置 writer 有 safe_name 兜底，但插件产出的 ExportItem 没有。
-        if (not item.filename
-                or any(c in item.filename for c in '/\\:*?"<>|')
-                or any(ord(c) < 32 for c in item.filename)):
+        if not is_valid_filename(item.filename):
             raise RuntimeError(
                 f"export-files 非法文件名: {item.filename!r}")
         target = out_dir / item.filename

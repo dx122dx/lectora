@@ -181,20 +181,21 @@ class TestAuthProbe:
 
 
 class TestSafePathCharset:
-    """``_SAFE_PATH`` 只禁危险字符：正常中文标点不能被判"路径不合法"。"""
+    """rel 路径口径已收敛到 ``core.paths.is_valid_rel_path``（唯一实现）：
+    只禁危险字符，正常中文标点不能被判"路径不合法"。"""
 
     @pytest.mark.parametrize("rel", [
         "第12章 决战（上）", "A&B", "《外传》", "卷·一", "50%", "a+b",
         "a b", "【外传】",
     ])
     def test_punctuation_accepted(self, rel):
-        assert S.ExportHandler._SAFE_PATH.match(rel) is not None
+        assert S.is_valid_rel_path(rel) is True
 
     @pytest.mark.parametrize("rel", [
         "a\\b", "a:b", 'a"b', "a<b", "a>b", "a|b", "a\x00b", "a\tb",
     ])
     def test_dangerous_rejected(self, rel):
-        assert S.ExportHandler._SAFE_PATH.match(rel) is None
+        assert S.is_valid_rel_path(rel) is False
 
 
 class TestQueryInt:
