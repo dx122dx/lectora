@@ -8,7 +8,6 @@ placeholder pipeline 文件位置：``data/lock/pipeline-{hash}.json``。
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import time
@@ -19,7 +18,7 @@ from typing import Any, Iterator, Optional
 from ..core import types as B
 from ..core.console import Progress, get_logger
 from ..core.retry import RetryPolicy
-from ..core.text import resolve_url, strip_tags
+from ..core.text import resolve_url, short_digest, strip_tags
 from ..core.types import Bundle, Chapter
 from ..module.module import Module, ModuleManifest
 from ..security import TokenLike
@@ -456,8 +455,7 @@ def _run_create_placeholder(bundle, ctx):
 
     template_json = json.dumps(sub_pipeline, ensure_ascii=False,
                                sort_keys=True, indent=2)
-    digest = hashlib.sha256(template_json.encode("utf-8")).hexdigest()[:16]
-    ph_name = f"pipeline-{digest}.json"
+    ph_name = f"pipeline-{short_digest(template_json)}.json"
     ph_file = ph_dir / ph_name
     if not ph_file.is_file():
         token = _sub_token(ctx, sub_pipeline, ph_name)

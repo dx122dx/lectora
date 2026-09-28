@@ -6,11 +6,21 @@
 """
 from __future__ import annotations
 
+import hashlib
 import html
 import re
 import urllib.parse
 
 _TAG_RE = re.compile(r"<[^>]+>")
+
+
+def short_digest(s: str, length: int = 16) -> str:
+    """``sha256(s)`` 的前 ``length`` 位 hex —— 缓存名 / 产物名用（**非安全用途**）。
+
+    统一此前散在 asset / transform / export 的 ``sha256(...)[:N]`` 写法
+    （N 各处 12 或 16）。
+    """
+    return hashlib.sha256(str(s).encode("utf-8")).hexdigest()[:length]
 
 
 def strip_tags(s: str) -> str:
@@ -39,4 +49,4 @@ def resolve_url(link: str, base: str = "") -> str:
     return urllib.parse.urljoin(base + "/", link)
 
 
-__all__ = ["resolve_url", "strip_tags"]
+__all__ = ["resolve_url", "short_digest", "strip_tags"]

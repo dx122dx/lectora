@@ -28,7 +28,6 @@ data URI：
 from __future__ import annotations
 
 import base64
-import hashlib
 import queue
 import threading
 import time
@@ -41,6 +40,7 @@ from typing import (IO, TYPE_CHECKING, Any, Iterable, Optional, Protocol,
 from ..core.console import Progress, ProgressSink, get_logger
 from ..core.http import default_http
 from ..core.paths import has_dotdot, is_contained
+from ..core.text import short_digest
 from .types import ERROR_CODE_MALFORMED, ORIGIN_ASSET
 from .uri import Parser, Response, UriRegistry, get_default_registry
 
@@ -110,8 +110,7 @@ def image_cache_name(data: bytes, cache_key: str) -> Optional[str]:
     if not looks_like_image(data):
         return None
     ext = sniff_image_ext(data)
-    digest = hashlib.sha256(cache_key.encode("utf-8")).hexdigest()[:16]
-    return f"{digest}{ext}"
+    return f"{short_digest(cache_key)}{ext}"
 
 
 def save_image_bytes(assets_dir: Path | str,
@@ -235,8 +234,7 @@ def _url_to_cache_name(url: str) -> Optional[str]:
     path_part = url.split("?", 1)[0].split("#", 1)[0]
     ext = Path(path_part).suffix.lower()
     ext = _EXT_MAP.get(ext, ".img")
-    digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
-    return f"{digest}{ext}"
+    return f"{short_digest(url)}{ext}"
 
 
 def _quote_url(url: str) -> str:

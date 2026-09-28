@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict
 from ..core import types as B
 from ..core.console import Progress, get_logger
 from ..core.retry import RetryPolicy
+from ..core.text import short_digest
 from ..core.types import Bundle, Chapter, ExportItem
 from ..module.module import Module, ModuleManifest
 
@@ -722,7 +723,6 @@ PDF_RENDER = Module(
 
 def _write_epub(lib, groups: list[dict], opts: dict, target: Path,
                 ctx=None) -> None:
-    import hashlib
     import html as _html
     import re
     import uuid as _uuid
@@ -799,8 +799,7 @@ def _write_epub(lib, groups: list[dict], opts: dict, target: Path,
                 if path is None or not path.is_file():
                     return tag
                 ext = path.suffix.lower()
-                name = "i_" + hashlib.sha256(
-                    src.encode("utf-8")).hexdigest()[:12] + ext
+                name = "i_" + short_digest(src, 12) + ext
                 images.setdefault(name, path)
                 return tag.replace(sm.group(1), f"{IMG_DIR}/{name}")
             return re.sub(r"<img[^>]*>", repl, html_text)
