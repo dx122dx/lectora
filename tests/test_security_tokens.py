@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import time
 import weakref
+from typing import Any, cast
 
 import pytest
 
@@ -291,13 +292,17 @@ class TestNegation:
     def test_norm_strips_space_after_bang(self):
         sec = SecurityManager()
         tok = _mint(sec, ["get://content/**", "!  get://content/secret/**"])
-        assert sec.lookup(tok).permissions[-1] == "!get://content/secret/**"
+        info = sec.lookup(tok)
+        assert info is not None
+        assert info.permissions[-1] == "!get://content/secret/**"
         assert sec.check(tok, "get://content/secret/x") is not None
 
     def test_lone_bang_dropped(self):
         sec = SecurityManager()
         tok = _mint(sec, ["!", "get://content/**"])
-        assert sec.lookup(tok).permissions == ("get://content/**",)
+        info = sec.lookup(tok)
+        assert info is not None
+        assert info.permissions == ("get://content/**",)
 
     def test_child_inherits_parent_denial(self):
         """子 token 不能借派生甩掉父的否定（安全关键）。"""
@@ -570,7 +575,7 @@ class TestRevokeLookup:
         assert sec.revoke("junk") is False
         # 撤销必须有明确目标：None / 非 TokenLike|str 一律 TypeError
         with pytest.raises(TypeError):
-            sec.revoke(None)
+            sec.revoke(cast(Any, None))
 
     def test_lookup_metadata(self):
         sec = SecurityManager()

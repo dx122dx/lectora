@@ -51,7 +51,7 @@ class _Slow(BaseHTTPRequestHandler):
             self.wfile.write(CHUNK)
             self.wfile.flush()
 
-    def log_message(self, *a):                              # noqa: D102
+    def log_message(self, format, *args) -> None:          # noqa: A002, D102
         pass
 
 
