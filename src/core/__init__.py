@@ -13,8 +13,8 @@ from .config import (ALL_FIELDS, FIELD_BY_NAME, FIELD_BY_PATH, FIELDS,
                      load_formats, load_sources, parse_json_list, read_json,
                      read_text_smart, source_from_item, split_key,
                      write_json_atomic)
-from .console import (ConsoleSink, NullSink, Progress, ProgressSink, RichHub,
-                      RichSink, as_sink, default_sink, get_rich_hub,
+from .console import (NullSink, Progress, ProgressSink, RichHub, RichSink,
+                      as_sink, default_sink, get_rich_hub, require_rich_hub,
                       rich_available)
 from .http import HttpHelper, default_http
 from .identifier import BUILTIN_NAMESPACE, Identifier, IdentifierError
@@ -53,8 +53,9 @@ __all__ = [
     "HttpHelper", "default_http",
     # console
     "Progress", "ProgressSink",
-    "NullSink", "ConsoleSink", "as_sink", "default_sink",
-    "RichHub", "RichSink", "get_rich_hub", "rich_available",
+    "NullSink", "as_sink", "default_sink",
+    "RichHub", "RichSink", "get_rich_hub", "require_rich_hub",
+    "rich_available",
     # retry
     "RetryPolicy", "retry_from_dict", "retry_resolve",
 ]

@@ -13,7 +13,7 @@ from typing import Optional
 from ..content.library import Library
 from ..core.app_context import AppContext, install_app_context
 from ..core.config import AppConfig
-from ..core.console import ConsoleSink, get_logger, get_rich_hub
+from ..core.console import get_logger, require_rich_hub
 from ..module.registry import get_module
 from ..pipeline import load_pipeline_file, run_subpipeline
 from ..security import (DEFAULT_TOKEN_PREFIX, TokenKind, TokenLike,
@@ -58,12 +58,9 @@ def load_lib(config: AppConfig) -> Library:
 
     def _placeholder_runner(chapter, work_dir: str) -> None:
         log = get_logger("placeholder")
-        hub = get_rich_hub()
-        if hub is not None:
-            hub.start_task(work_dir)
-            sink = hub.make_sink(work_dir)
-        else:
-            sink = ConsoleSink(prefix=f"[{work_dir}] ")
+        hub = require_rich_hub()
+        hub.start_task(work_dir)
+        sink = hub.make_sink(work_dir)
 
         try:
             pf = load_pipeline_file(chapter, config.data_dir)

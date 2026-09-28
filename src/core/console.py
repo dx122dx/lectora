@@ -8,10 +8,15 @@
 公开 API 与旧模块一一对应：
 
     日志：      console / err_console / setup_logging / get_logger /
-                out / ok / info / warn / error / progress_write
-    进度：      Progress / ProgressSink / NullSink / ConsoleSink /
-                TeeSink / as_sink / default_sink
-    Rich：      RichHub / RichSink / get_rich_hub / rich_available
+                out / ok / info / warn / error
+    进度：      Progress / ProgressSink / NullSink / TeeSink / as_sink /
+                default_sink
+    Rich：      RichHub / RichSink / get_rich_hub / require_rich_hub /
+                rich_available
+
+rich 是**硬依赖**（``requirements.txt``；本模块顶层 import ``rich.console``），
+因此不存在"无 rich 的手写降级"分支：取不到 hub 即装配错误，
+由 :func:`require_rich_hub` 显式报错（旧 ``ConsoleSink`` 已删除，审计 A2）。
 
 命名沿用旧名以最大程度减少下游改动。
 """
@@ -424,15 +429,6 @@ def ask_code(title: str, lines: Optional[list[str]] = None,
     return False
 
 
-def progress_write(line: str) -> None:
-    """原地进度行（\\r 风格），绕过 rich 直接写 stdout。
-
-    仅作为 rich 不可用时的最后兜底；新代码应优先使用 RichHub。
-    """
-    sys.stdout.write(line)
-    sys.stdout.flush()
-
-
 # =========================================================================== #
 # 进度（原 core/progress.py）
 # =========================================================================== #
@@ -526,133 +522,9 @@ class TeeSink:
                 pass
 
 
-def _fmt_time(sec: float) -> str:
-    s = int(max(sec, 0))
-    if s < 60:
-        return f"{s}s"
-    if s < 3600:
-        return f"{s // 60}m{s % 60}s"
-    return f"{s // 3600}h{(s % 3600) // 60}m"
-
-
-class ConsoleSink:
-    """手写控制台渲染（rich 缺失时的降级实现）。
-
-    速度用 EMA 平滑，避免首个事件时 elapsed≈0 导致的速度虚高。
-    """
-
-    _EMA_ALPHA = 0.4
-    _SAMPLE_MIN_DT = 0.3
-
-    def __init__(self, prefix: str = "   ", interval: float = 0.15) -> None:
-        self.prefix = prefix
-        self.interval = interval
-        self._last_print = 0.0
-        self._line_open = False
-        self._phase = ""
-        self._start = time.monotonic()
-        self._last_done = 0
-        self._last_bytes = 0
-        self._last_speed_ts = 0.0
-        self._speed_bytes_ema = 0.0
-        self._speed_done_ema = 0.0
-
-    def __call__(self, p: Progress) -> None:
-        if p.phase in ("info", "done"):
-            self._close_line()
-            if p.message:
-                progress_write(f"{self.prefix}{p.message}\n")
-            self._start = time.monotonic()
-            self._phase = ""
-            self._reset_speed(None)
-            return
-
-        if p.phase != self._phase:
-            self._close_line()
-            self._phase = p.phase
-            self._start = time.monotonic()
-            self._last_print = 0.0
-            self._reset_speed(p)
-
-        now = time.monotonic()
-        self._update_speed(p, now)
-        if not p.is_final() and now - self._last_print < self.interval:
-            return
-        self._last_print = now
-        self._render(p)
-
-    def _reset_speed(self, p: Optional[Progress]) -> None:
-        self._last_done = p.done if p else 0
-        self._last_bytes = p.bytes_done if p else 0
-        self._last_speed_ts = time.monotonic()
-        self._speed_bytes_ema = 0.0
-        self._speed_done_ema = 0.0
-
-    def _update_speed(self, p: Progress, now: float) -> None:
-        dt = now - self._last_speed_ts
-        if dt < self._SAMPLE_MIN_DT:
-            return
-        a = self._EMA_ALPHA
-        if p.bytes_done > self._last_bytes:
-            inst = (p.bytes_done - self._last_bytes) / dt
-            self._speed_bytes_ema = (inst if self._speed_bytes_ema <= 0
-                                     else (1 - a) * self._speed_bytes_ema + a * inst)
-        if p.done > self._last_done:
-            inst = (p.done - self._last_done) / dt
-            self._speed_done_ema = (inst if self._speed_done_ema <= 0
-                                    else (1 - a) * self._speed_done_ema + a * inst)
-        self._last_bytes = p.bytes_done
-        self._last_done = p.done
-        self._last_speed_ts = now
-
-    def _close_line(self) -> None:
-        if self._line_open:
-            progress_write("\n")
-            self._line_open = False
-
-    def _render(self, p: Progress) -> None:
-        line = self._format(p)
-        if not line:
-            return
-        progress_write(f"\r{self.prefix}{line}")
-        self._line_open = True
-
-    def _format(self, p: Progress) -> str:
-        parts: list[str] = []
-        if p.message:
-            parts.append(p.message)
-        if p.total > 0:
-            parts.append(f"{p.done}/{p.total} ({p.percent() * 100:.1f}%)")
-        elif p.done:
-            parts.append(str(p.done))
-        if p.bytes_done:
-            parts.append(f"{p.bytes_done / 1048576:.1f} MB")
-        if p.bytes_total:
-            parts.append(f"/ {p.bytes_total / 1048576:.1f} MB")
-        if p.bytes_done and self._speed_bytes_ema > 0:
-            parts.append(f"{self._speed_bytes_ema / 1048576:.2f} MB/s")
-        elif p.done and self._speed_done_ema > 0:
-            parts.append(f"{self._speed_done_ema:.1f} 项/s")
-        if (p.bytes_total > p.bytes_done > 0
-                and self._speed_bytes_ema > 0 and not p.is_final()):
-            remain = (p.bytes_total - p.bytes_done) / self._speed_bytes_ema
-            parts.append(f"剩余 {_fmt_time(remain)}")
-        elif (p.total > p.done > 0
-              and self._speed_done_ema > 0 and not p.is_final()):
-            remain = (p.total - p.done) / self._speed_done_ema
-            parts.append(f"剩余 {_fmt_time(remain)}")
-        if p.current:
-            cur = p.current if len(p.current) <= 40 else "…" + p.current[-39:]
-            parts.append(cur)
-        return " ".join(parts)
-
-
 def default_sink(name: str = "进度") -> ProgressSink:
-    """返回默认 sink：rich 可用时用 RichHub，否则用 ConsoleSink。"""
-    hub = get_rich_hub()
-    if hub is not None:
-        return hub.make_sink(name)
-    return ConsoleSink()
+    """返回默认 sink（经 RichHub 渲染；rich 是硬依赖）。"""
+    return require_rich_hub().make_sink(name)
 
 
 # =========================================================================== #
@@ -671,6 +543,15 @@ def rich_available() -> bool:
         return True
     except ImportError:
         return False
+
+
+def require_rich_hub() -> RichHub:
+    """取全局 RichHub；rich 是硬依赖，取不到即装配错误（fail loud）。"""
+    hub = get_rich_hub()
+    if hub is None:                         # pragma: no cover - rich 是硬依赖
+        raise RuntimeError(
+            "rich 未安装：reader 的日志/进度依赖 rich（见 requirements.txt）")
+    return hub
 
 
 def _fmt_bytes(n: float) -> str:
@@ -1012,13 +893,14 @@ __all__ = [
     "console", "err_console",
     # 日志
     "setup_logging", "get_logger", "set_output_stream", "get_output_console",
-    "out", "ok", "info", "warn", "error", "progress_write",
+    "out", "ok", "info", "warn", "error",
     "markup_escape", "tree_marker",
     "ask_code",
     "ask_confirm",
     # 进度
-    "Progress", "ProgressSink", "NullSink", "ConsoleSink", "TeeSink",
+    "Progress", "ProgressSink", "NullSink", "TeeSink",
     "as_sink", "default_sink",
     # rich
-    "RichHub", "RichSink", "get_rich_hub", "rich_available",
+    "RichHub", "RichSink", "get_rich_hub", "require_rich_hub",
+    "rich_available",
 ]

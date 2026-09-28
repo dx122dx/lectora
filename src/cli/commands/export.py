@@ -9,9 +9,8 @@ from typing import TypedDict
 
 from ...content.library import Library
 from ...core.config import AppConfig, ConfigError
-from ...core.console import ConsoleSink
 from ...core.console import Progress as _Progress
-from ...core.console import console, err_console, get_logger, get_rich_hub
+from ...core.console import console, err_console, get_logger, require_rich_hub
 from ...pipeline.export import export
 from .._lib import app_runtime_token, load_lib
 from .._overrides import _apply_format_overrides, _group_overrides
@@ -145,12 +144,9 @@ def cmd_export(args: argparse.Namespace, config: AppConfig) -> None:
 
     log.debug("cmd_export warm_images=%s", warm_images)
 
-    hub = get_rich_hub()
-    if hub is not None:
-        hub.start_task("export")
-        sink = hub.make_sink("export")
-    else:
-        sink = ConsoleSink(prefix="  ")
+    hub = require_rich_hub()
+    hub.start_task("export")
+    sink = hub.make_sink("export")
 
     try:
         # token = CLI 进程的应用身份（导出线程再按最小权限派生自己的子 token）

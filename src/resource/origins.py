@@ -520,16 +520,13 @@ def _derive_export_token(token: "TokenLike | None", *,
 def _start_export(tid: str, task: dict, lib: Any, export_dir: Path,
                   targets: list, fmt: str, options: dict,
                   name: str, token: "TokenLike | None") -> None:
-    from ..core.console import ConsoleSink, Progress, get_rich_hub
+    from ..core.console import Progress, require_rich_hub
     from ..pipeline.export import export
 
-    hub = get_rich_hub()
+    hub = require_rich_hub()
     hub_key = f"export-{tid}"
-    if hub is not None:
-        hub.start_task(hub_key)
-        sink = hub.make_sink(hub_key)
-    else:
-        sink = ConsoleSink(prefix="  ")
+    hub.start_task(hub_key)
+    sink = hub.make_sink(hub_key)
 
     def _dual(p: Progress) -> None:
         # sink 在锁外调用（进度渲染可能较慢，不该占着表锁）
