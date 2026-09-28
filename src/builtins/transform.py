@@ -18,7 +18,8 @@ from typing import Any, Iterator, Optional
 from ..core import types as B
 from ..core.console import Progress, get_logger
 from ..core.retry import RetryPolicy
-from ..core.text import resolve_url, short_digest, strip_tags
+from ..core.text import (front_matter, resolve_url, short_digest,
+                         strip_tags)
 from ..core.types import Bundle, Chapter
 from ..module.module import Module, ModuleManifest
 from ..security import TokenLike
@@ -55,10 +56,6 @@ class _Tick:
 # =========================================================================== #
 # process-html
 # =========================================================================== #
-
-def _yaml_quote(s: str) -> str:
-    return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'
-
 
 class _Html2Md:
     """极简 HTML→MD。内联以避免再拆文件。"""
@@ -251,12 +248,7 @@ def _join_rel(prefix: str, name: str) -> str:
 
 def _chapter(rel: str, fm: dict, body: str,
              is_volume: bool = False) -> Chapter:
-    lines = ["---"]
-    for k, v in fm.items():
-        lines.append(f"{k}: {_yaml_quote(v)}")
-    lines.append("---")
-    lines.append("")
-    raw = "\n".join(lines) + "\n" + (body or "").rstrip("\n") + "\n"
+    raw = front_matter(fm) + "\n" + (body or "").rstrip("\n") + "\n"
     return Chapter.from_raw(rel, raw, is_volume=is_volume)
 
 
@@ -358,44 +350,26 @@ _TAG_KEYS = ("status", "promoted", "award")
 _PH_REL_PREFIX = "lock"
 
 
-def _cp_yaml_value(v: Any) -> str:
-    if v is None:
-        return "null"
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, (int, float)):
-        return str(v)
-    s = str(v)
-    if (s == "" or s.strip() != s
-            or any(c in s for c in ':#{}[]&*!|>\'"%@`,\n\r\t')
-            or s.startswith("-") or s.startswith("?")):
-        return _yaml_quote(s)
-    return s
-
-
 def _cp_render(rec: dict, pipeline_rel: str) -> str:
     title = str(rec.get("title") or "").strip() or "未命名"
     author = str(rec.get("author") or "").strip()
     link = str(rec.get("link") or "")
     wiki_base = str(rec.get("wiki_base") or "").rstrip("/")
-    lines = ["---", f"title: {_yaml_quote(title)}"]
-    if author:
-        lines.append(f"author: {_yaml_quote(author)}")
-    lines.append("tags:")
     tags = ["同人"]
     for k in _TAG_KEYS:
         v = str(rec.get(k) or "").strip()
         if v and v not in tags:
             tags.append(v)
-    for t in tags:
-        lines.append(f"- {t}")
-    lines.append(f"pipeline: {_yaml_quote(pipeline_rel)}")
+
+    fm: dict = {"title": title}
+    if author:
+        fm["author"] = author
+    fm["tags"] = tags
+    fm["pipeline"] = pipeline_rel
     if link:
-        lines.append("pipeline_params:")
-        lines.append("  0:")
-        lines.append(f"    url: {_cp_yaml_value(resolve_url(link, wiki_base))}")
-    lines.append("---")
-    lines.append("")
+        fm["pipeline_params"] = {0: {"url": resolve_url(link, wiki_base)}}
+
+    lines = [front_matter(fm).rstrip("\n"), ""]
     lines.append("| 字段 | 内容 |")
     lines.append("| --- | --- |")
     for k, label in (("author", "作者"), ("keywords", "内容关键词"),

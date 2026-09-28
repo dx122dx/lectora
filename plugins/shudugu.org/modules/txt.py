@@ -38,6 +38,7 @@ from typing import Optional
 
 from src.core import types as B
 from src.core.retry import RetryPolicy
+from src.core.text import front_matter
 from src.core.types import Bundle, Chapter
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
@@ -306,17 +307,12 @@ def lines_to_body(buf: list[str]) -> str:
     return "\n\n".join(paras)
 
 
-def _yaml_quote(s: str) -> str:
-    return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
 def build_chapter(rel: str, title: str, author: str, body: str) -> Chapter:
-    lines = ["---", f"title: {_yaml_quote(title)}"]
+    """章节 front matter 由 ``core.text.front_matter`` 统一渲染（PyYAML）。"""
+    fm: dict = {"title": title}
     if author:
-        lines.append(f"author: {_yaml_quote(author)}")
-    lines.append("---")
-    lines.append("")
-    raw = "\n".join(lines) + "\n" + (body or "").rstrip("\n") + "\n"
+        fm["author"] = author
+    raw = front_matter(fm) + "\n" + (body or "").rstrip("\n") + "\n"
     return Chapter.from_raw(rel, raw)
 
 
