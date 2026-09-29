@@ -99,11 +99,13 @@
       <label style="width:auto">行距</label>
       <input type="number" id="exp-line" min="1" max="3" step="0.1" style="flex:.5">
     </div>
+    <div class="row" id="row-name">
+      <label>册名</label>
+      <input type="text" id="exp-name" placeholder="可选，默认卷名">
+    </div>
     <div class="row" id="row-page">
       <label>页面</label>
       <select id="exp-page"><option>A4</option><option>A5</option><option>B5</option><option>16K</option></select>
-      <label style="width:auto">册名</label>
-      <input type="text" id="exp-name" placeholder="可选，默认卷名" style="flex:.9">
     </div>
     <div class="row" id="row-margin">
       <label>页边距(cm)</label>
@@ -123,7 +125,9 @@
     </div>
     <div class="row" id="row-enc" style="display:none">
       <label>编码</label>
-      <select id="exp-enc"><option>utf-8</option><option>gbk</option></select>
+      <input type="text" id="exp-enc" list="exp-enc-list" placeholder="utf-8" style="flex:.5">
+      <datalist id="exp-enc-list"></datalist>
+      <span class="hint" style="flex:1">任意编码名</span>
     </div>
     <div id="exp-progress">
       <div class="bar"><i id="exp-progress-fill"></i></div>

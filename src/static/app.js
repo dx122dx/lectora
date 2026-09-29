@@ -950,40 +950,85 @@ async function loadFormats(){
 }
 function fmtByName(name){return FORMATS.find(f=>f.name===name)||FORMATS[0];}
 
+/* 每个 UI 行覆盖的选项键（row id → key 列表）：行只在字段存在时显示。
+   字段表来自 /api/formats 的 fields（= 该格式 pipeline 各模块 user_params）。 */
+const ROW_KEYS={
+  'row-font':       ['font'],
+  'row-typography': ['size_pt','line_height'],
+  'row-page':       ['page_size'],
+  'row-margin':     ['margin_top_cm','margin_bottom_cm',
+                     'margin_left_cm','margin_right_cm'],
+  'row-opt':        ['header','page_numbers'],
+  'row-warm':       ['warm_images'],
+  'row-enc':        ['encoding'],
+};
+let CUR={fields:new Map(),defaults:{}};   // 当前格式的字段表 / 默认值
+
+function curField(k){ return CUR.fields.get(k)||{}; }
+/* 默认值：格式自带的 params 优先，其次模块 schema 的 default */
+function curDef(k){
+  return CUR.defaults[k]!==undefined ? CUR.defaults[k] : curField(k).default;
+}
+function setNum(id,v){ $(id).value=(v===undefined||v===null)?'':v; }
+
+/* enum = 闭合取值集（固定下拉）；没有枚举时保留 HTML 里的缺省项 */
+function fillEnum(sel,values,cur){
+  const list=(values||[]).filter(v=>v!==undefined&&v!==null&&v!=='');
+  if(!list.length) return;
+  const want=(cur===undefined||cur===null||cur==='')?String(list[0]):String(cur);
+  if(!list.map(String).includes(want)) list.push(want);
+  sel.innerHTML=list.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('');
+  sel.value=want;
+}
+
+/* examples = 建议值（不是限制）：datalist 只给提示，可输入任意值 */
+function fillSuggest(listEl,values,cur){
+  const list=(values||[]).filter(Boolean).map(String);
+  if(cur!==undefined&&cur!==null&&cur!==''&&!list.includes(String(cur)))
+    list.unshift(String(cur));
+  listEl.innerHTML=list.map(v=>`<option value="${esc(v)}"></option>`).join('');
+}
+
 function applyFormat(){
   const f=fmtByName($('exp-format').value);
   if(!f) return;
-  const m=f.method||{}, d=m.default||{};
+  const fields=new Map();
+  for(const x of (f.fields||[])) if(x&&x.key) fields.set(x.key,x);
+  CUR={fields,defaults:Object.assign({},f.defaults||{})};
   $('exp-desc').textContent=f.description||'';
+  for(const row in ROW_KEYS)
+    $(row).style.display=ROW_KEYS[row].some(k=>fields.has(k))?'':'none';
+
+  /* 字体：enum / examples 作建议项，仍可自定义（字体名或 .ttf/.ttc 路径） */
   const sel=$('exp-font-select'), custom=$('exp-font-custom');
-  const fonts=(m.fonts||[]).filter(Boolean);
-  sel.innerHTML=fonts.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('')
+  const fopts=(curField('font').enum||curField('font').examples||[]).filter(Boolean);
+  const dFont=curDef('font');
+  if(dFont&&!fopts.includes(dFont)) fopts.unshift(dFont);
+  sel.innerHTML=fopts.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('')
     + `<option value="__custom__">自定义字体路径…</option>`;
   const cur=custom.value.trim();
-  if(fonts.includes(cur)){ sel.value=cur; custom.style.display='none'; }
+  if(fopts.includes(cur)){ sel.value=cur; custom.style.display='none'; }
   else if(cur){ sel.value='__custom__'; custom.style.display=''; }
-  else{ sel.value=(d.font&&fonts.includes(d.font))?d.font:(fonts[0]||''); custom.style.display='none'; }
+  else{ sel.value=(dFont&&fopts.includes(dFont))?dFont:(fopts[0]||'');
+        custom.style.display=fopts.length?'none':''; }
   sel.onchange=()=>{
     if(sel.value==='__custom__'){ custom.style.display=''; custom.focus(); }
     else custom.style.display='none';
   };
-  const isTxt = m.type === 'txt';
-  const isEpub = m.type === 'epub';
-  const plain = isTxt || isEpub;
-  $('row-font').style.display = plain ? 'none' : '';
-  $('row-typography').style.display = plain ? 'none' : '';
-  $('row-page').style.display = plain ? 'none' : '';
-  $('row-margin').style.display = plain ? 'none' : '';
-  $('row-opt').style.display = plain ? 'none' : '';
-  $('row-warm').style.display = isTxt ? 'none' : '';
-  $('row-enc').style.display = isTxt ? '' : 'none';
-  $('exp-size').value=d.size_pt||12;
-  $('exp-line').value=d.line_height||1.5;
-  $('exp-page').value=d.page_size||'A4';
-  $('exp-mt').value=d.margin_top_cm||2.5;
-  $('exp-mb').value=d.margin_bottom_cm||2.5;
-  $('exp-ml').value=d.margin_left_cm||3.0;
-  $('exp-mr').value=d.margin_right_cm||2.5;
+
+  fillEnum($('exp-page'),curField('page_size').enum,curDef('page_size'));
+  fillSuggest($('exp-enc-list'),curField('encoding').examples,
+              curField('encoding').default);
+  $('exp-enc').value=curDef('encoding')||'';
+  setNum('exp-size',curDef('size_pt'));
+  setNum('exp-line',curDef('line_height'));
+  setNum('exp-mt',curDef('margin_top_cm'));
+  setNum('exp-mb',curDef('margin_bottom_cm'));
+  setNum('exp-ml',curDef('margin_left_cm'));
+  setNum('exp-mr',curDef('margin_right_cm'));
+  $('exp-header').checked=curDef('header')!==false;
+  $('exp-pageno').checked=curDef('page_numbers')!==false;
+  $('exp-warm').checked=curDef('warm_images')!==false;
 }
 
 function openExportPanel(){
@@ -1014,23 +1059,30 @@ async function doExport(){
     return;
   }
   const f=fmtByName($('exp-format').value);
-  const payload={
-    targets:[...selection.values()],
-    format:f.name,
-    font:currentFont(),
-    size_pt:parseFloat($('exp-size').value)||undefined,
-    line_height:parseFloat($('exp-line').value)||undefined,
-    page_size:$('exp-page').value,
-    margin_top:parseFloat($('exp-mt').value)||undefined,
-    margin_bottom:parseFloat($('exp-mb').value)||undefined,
-    margin_left:parseFloat($('exp-ml').value)||undefined,
-    margin_right:parseFloat($('exp-mr').value)||undefined,
-    encoding:$('exp-enc').value,
-    header:$('exp-header').checked,
-    page_numbers:$('exp-pageno').checked,
-    warm_images:$('exp-warm').checked,
-    name:$('exp-name').value.trim(),
+  const payload={targets:[...selection.values()],format:f.name,
+                 name:$('exp-name').value.trim()};
+  /* 只发该格式 fields 里的键（服务端按同一份 user_params 分发）；
+     不支持的键不进请求体，空值也不发（空 = 用模块默认）。 */
+  const OPT={
+    font:()=>currentFont(),
+    size_pt:()=>parseFloat($('exp-size').value),
+    line_height:()=>parseFloat($('exp-line').value),
+    page_size:()=>$('exp-page').value,
+    margin_top:()=>parseFloat($('exp-mt').value),
+    margin_bottom:()=>parseFloat($('exp-mb').value),
+    margin_left:()=>parseFloat($('exp-ml').value),
+    margin_right:()=>parseFloat($('exp-mr').value),
+    encoding:()=>$('exp-enc').value.trim(),
+    header:()=>$('exp-header').checked,
+    page_numbers:()=>$('exp-pageno').checked,
+    warm_images:()=>$('exp-warm').checked,
   };
+  for(const k in OPT){
+    if(!CUR.fields.has(k)) continue;
+    const v=OPT[k]();
+    if(v===undefined||v===null||v===''||(typeof v==='number'&&isNaN(v))) continue;
+    payload[k]=v;
+  }
   const btn=$('btn-do'); btn.disabled=true;
   $('export-result').textContent='正在创建导出任务…';
   $('export-result').className='';
