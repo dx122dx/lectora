@@ -8,6 +8,7 @@
     asset         AssetStore（URI → Path；常驻下载；字节落盘）
     render        render_markdown / split_image_line
     links         find_urls / is_headless / join_urls
+    fonts         本机字体清单（get://fonts/local；pdf-render 反查字体文件）
 
 不在此处 re-export——调用方按需 ``from src.resource.uri import ...``。
 """

@@ -8,6 +8,7 @@
     content/<rel>              -> Chapter   （dict；目录与章节同类型）
     external/<url>             -> str
     config/exports[$formats]   -> JsonFile | value
+    fonts/local                -> list[FontFace]（本机字体清单；只读本机目录）
     modules/<ns>:<bare>[/<f>]  -> ModuleView | value（裸名按 builtin）
     task/item/export/<tid>     -> JsonFile | value
     task/item/export/<tid>/<f> -> Path      （来自 task data 的 files）
@@ -353,6 +354,25 @@ def _resolve_config(path: str, params: dict,
         return JsonFile(cpath, data)
     parts = _split_dot(dot_str, what="'$' 后字段路径")
     return _dig(data, parts)
+
+
+# =========================================================================== #
+# fonts：本机字体清单
+# =========================================================================== #
+
+def _resolve_fonts(path: str, params: dict,
+                   token: "TokenLike | None" = None) -> list:
+    """``fonts/local`` → 本机字体清单（``list[FontFace]``，见 ``resource.fonts``）。
+
+    只读本机字体目录、不联网；清单是**建议值**：任意族名 / 任意
+    ``.ttf/.ttc/.otf`` 路径仍然可用。
+    """
+    raw = (path or "").strip().strip("/").lower()
+    if raw != "local":
+        raise ResourceError(f"未知 fonts 资源：{raw or '(空)'}",
+                            code=ERROR_CODE_NOT_FOUND)
+    from .fonts import local_fonts
+    return local_fonts()
 
 
 # =========================================================================== #
@@ -815,6 +835,7 @@ ORIGIN_RESOLVERS: dict[str, Any] = {
     "content":  _resolve_content,   # -> Chapter (dict)
     "external": _resolve_external,  # -> str
     "config":   _resolve_config,    # -> JsonFile | value
+    "fonts":    _resolve_fonts,     # -> list[FontFace]
     "modules":  _resolve_modules,   # -> dict | value
     "task":     _resolve_task,      # -> JsonFile | value | Path | str
     "security": _resolve_security,  # -> str | dict | bool

@@ -132,7 +132,8 @@ DEFAULT_AUTH_GROUPS: dict[str, AuthGroupSpec] = {
     },
     "config": {
         "label": "读取运行配置（导出格式等）",
-        "permission": ["get://config/**", "get://modules/**"],
+        "permission": ["get://config/**", "get://modules/**",
+                       "get://fonts/**"],
         "type": "default",
     },
     "load": {

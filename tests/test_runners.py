@@ -413,6 +413,36 @@ class TestConfigOrigin:
         assert "未知 config" in r.data["message"]
 
 
+class TestFontsOrigin:
+    """``fonts/local``：本机字体清单（导出面板字体候选值的来源）。"""
+
+    @staticmethod
+    def _fake(monkeypatch):
+        from src.resource import fonts
+        monkeypatch.setattr(fonts, "local_fonts", lambda **kw: [
+            {"family": "宋体", "path": "C:/f/simsun.ttc",
+             "index": 0, "cjk": True}])
+
+    def test_local_list(self, reg, ctx, make_token, monkeypatch):
+        self._fake(monkeypatch)
+        tok = make_token(["get://fonts/**"], note="fonts-test")
+        r = reg.resolve("get://fonts/local", token=tok)
+        assert r.ok and r.kind == "value"
+        assert r.data[0]["family"] == "宋体"
+
+    def test_unknown_resource(self, reg, ctx, make_token):
+        tok = make_token(["get://fonts/**"], note="fonts-test")
+        r = reg.resolve("get://fonts/remote", token=tok)
+        assert not r.ok
+        assert r.data["code"] == "not_found"
+
+    def test_needs_permission(self, reg, ctx, make_token):
+        narrow = make_token(["get://content/**"], note="narrow")
+        r = reg.resolve("get://fonts/local", token=narrow)
+        assert not r.ok
+        assert r.data["code"] == "unauthorized"
+
+
 class TestModulesOrigin:
     """modules/<ns>:<bare>[/<字段>]：模块能力视图（ModuleView）。"""
 

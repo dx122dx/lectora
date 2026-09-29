@@ -87,6 +87,7 @@ URL 整体（已 unquote）：origin 产出 `Url`（`str` 子类），`get` 返�
 |---|---|
 | `config/exports` | `JsonFile` |
 | `config/exports$formats` | value（格式定义原文，`name` 为 `ns:bare`） |
+| `fonts/local` | `list[FontFace]`（本机字体清单，见 `src/resource/fonts.py`） |
 | `modules/<ns>:<bare>` | `ModuleView`（模块能力视图，TypedDict） |
 | `modules/<ns>:<bare>/<字段>` | value（逐段下钻；`$<字段>` 同义） |
 | `task/item/export/<tid>` | `JsonFile` |
