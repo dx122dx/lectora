@@ -9,6 +9,7 @@ from typing import TypedDict
 
 from ...content.library import Library
 from ...core.config import AppConfig, ConfigError
+from ...core.identifier import same_identifier
 from ...core.console import Progress as _Progress
 from ...core.console import console, err_console, get_logger, require_rich_hub
 from ...pipeline.export import export
@@ -103,7 +104,8 @@ def cmd_export(args: argparse.Namespace, config: AppConfig) -> None:
     # --override：仅针对当前 -f 指定的格式
     grouped = _group_overrides(getattr(args, "override", None) or [])
     if grouped:
-        wrong = set(grouped) - {args.format}
+        # ``-f`` 与 ``--override NAME`` 是同一个名字的两种写法（ns:bare ↔ 裸名）
+        wrong = {k for k in grouped if not same_identifier(k, args.format)}
         if wrong:
             err_console.print(
                 f"[red]--override 引用了非当前格式 "

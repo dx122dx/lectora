@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from src.core.identifier import (BUILTIN_NAMESPACE, Identifier,
-                                 IdentifierError, resolve)
+                                 IdentifierError, resolve, same_identifier)
 
 # --------------------------------------------------------------------------- #
 # parse
@@ -106,3 +106,30 @@ def test_resolve_missing_raises():
 def test_resolve_accepts_identifier_object():
     tables = {"a": {"x": 1}}
     assert resolve(Identifier("a", "x"), tables) == 1
+
+
+# --------------------------------------------------------------------------- #
+# same_identifier：同一个名字在两处写（-f FORMAT / --override NAME、模块引用）
+# --------------------------------------------------------------------------- #
+
+def test_same_identifier_bare_equals_builtin():
+    assert same_identifier("txt", "builtin:txt")
+    assert same_identifier("builtin:txt", "txt")
+
+
+def test_same_identifier_other_namespace_differs():
+    assert not same_identifier("txt", "plug:txt")
+
+
+def test_same_identifier_case_sensitive():
+    assert not same_identifier("txt", "TXT")
+
+
+def test_same_identifier_custom_default_namespace():
+    assert same_identifier("x", "plug:x", default_namespace="plug")
+    assert not same_identifier("x", "builtin:x", default_namespace="plug")
+
+
+def test_same_identifier_illegal_falls_back_to_literal():
+    assert same_identifier("a!b", "a!b")
+    assert not same_identifier("a!b", "c")

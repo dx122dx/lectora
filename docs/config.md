@@ -121,6 +121,21 @@
 | `type.mode` | str | `productive` | 类型安全模式：`trace` / `debug` / `productive` / `optimized`（见下） |
 | `type.strict` | bool | `false` | 边界校验失败是否抛错（默认仅记录告警） |
 
+## 数据源 / 导出格式的命名（ns:bare）
+
+`data/sources.json` 与 `data/exports.json` 的 `name`、以及 pipeline 里的
+`module` 引用，用**同一套命名**（`src/core/identifier.py` 的 `Identifier`）：
+
+- 本地配置默认命名空间 `builtin`：写 `{"name": "builtin:txt"}`、
+  `{"module": "builtin:txt-render"}`；**裸名等价**（`"txt"` / `"txt-render"`），
+  读入时统一补成 `builtin:`；
+- 插件配置默认命名空间是插件名：裸名补成 `<插件>:…`；
+- `-f FORMAT` 与 `--override NAME$…` 按标识比较，`txt` 与 `builtin:txt`
+  指同一个格式；
+- 模块支持的选项以模块 manifest 为唯一权威：`get://modules/<ns>:<bare>`
+  给出 `user_params` / `params_schema`（`enum` = 闭合取值，`examples` = 建议值），
+  导出面板按它显示选项。
+
 ## 网页权限组（server.auth.groups）
 
 浏览器（`browse`）授权按**权限组**发放，组定义写在 `config.json`：

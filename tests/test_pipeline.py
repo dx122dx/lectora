@@ -10,6 +10,7 @@ import pytest
 from src.core import types as B
 from src.module.module import Module, ModuleManifest
 from src.module.pipeline import PipelineError, link_modules, parse_pipeline
+from src.pipeline.export import ensure_export_files
 
 # --------------------------------------------------------------------------- #
 # parse_pipeline
@@ -158,6 +159,36 @@ class TestRunStepsCleanup:
                       _steps_ctx(tmp_path),
                       initial=B.Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST}))
         assert not work.exists()
+
+
+# --------------------------------------------------------------------------- #
+# ensure_export_files：终点补给（模块引用按 ns:bare 比较）
+# --------------------------------------------------------------------------- #
+
+class TestEnsureExportFiles:
+    def test_appends_when_missing(self):
+        out = ensure_export_files([{"module": "builtin:t", "params": {}}])
+        assert out[-1] == "builtin:export-files"
+
+    def test_bare_name_kept(self):
+        """裸名（``export-files``）同样算终点，不重复补。"""
+        pd = [{"module": "t", "params": {}}, {"module": "export-files",
+                                              "params": {}}]
+        assert ensure_export_files(pd) == pd
+        assert ensure_export_files(["export-files"]) == ["export-files"]
+
+    def test_qualified_name_not_duplicated(self):
+        """末步写全限定名时不能再补一步（否则 link_modules 判终点非法）。"""
+        pd = [{"module": "builtin:t", "params": {}},
+              "builtin:export-files"]
+        assert ensure_export_files(pd) == pd
+
+    def test_other_terminal_still_appended(self):
+        out = ensure_export_files(["shudugu.org:done"])
+        assert out == ["shudugu.org:done", "builtin:export-files"]
+
+    def test_empty(self):
+        assert ensure_export_files([]) == ["builtin:export-files"]
 
 
 class TestPluginView:

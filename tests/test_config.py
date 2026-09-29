@@ -7,8 +7,12 @@ from pathlib import Path
 
 import pytest
 
+from src.cli._overrides import (_apply_format_overrides, _group_overrides,
+                                _override_type)
 from src.core.config import (ALL_FIELDS, ASKING_CODE_MAX_LEN, FIELD_BY_NAME,
-                             FIELD_BY_PATH, AppConfig, split_key)
+                             FIELD_BY_PATH, AppConfig, FormatConfigError,
+                             SourceConfigError, find_format, load_formats,
+                             normalize_formats, source_from_item, split_key)
 
 # --------------------------------------------------------------------------- #
 # 目录树 fixture
@@ -430,3 +434,106 @@ class TestSourceBoolParsing:
             is True
         assert source_from_item({"name": "s", "parallel": "0"}).parallel \
             is False
+
+
+# --------------------------------------------------------------------------- #
+# 命名：ns:bare（数据源 / 导出格式 / --override 同一套）
+# --------------------------------------------------------------------------- #
+
+def _write_formats(tmp_path: Path, items: list) -> Path:
+    p = tmp_path / "data" / "exports.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+    return p
+
+
+class TestFormatNaming:
+    def test_bare_name_normalized_to_builtin(self, tmp_path: Path):
+        fmts = load_formats([_write_formats(tmp_path, [{"name": "txt"}])])
+        assert fmts[0]["name"] == "builtin:txt"
+
+    def test_qualified_name_kept(self, tmp_path: Path):
+        fmts = load_formats([_write_formats(
+            tmp_path, [{"name": "shudugu.org:book"}])])
+        assert fmts[0]["name"] == "shudugu.org:book"
+
+    def test_pipeline_normalized(self, tmp_path: Path):
+        fmts = load_formats([_write_formats(
+            tmp_path, [{"name": "t", "pipeline": ["export-files"]}])])
+        assert fmts[0]["pipeline"] == [{"module": "export-files",
+                                        "params": {}}]
+
+    def test_normalize_uses_given_namespace(self):
+        """插件格式：裸名按插件命名空间补齐。"""
+        fmts = normalize_formats([{"name": "book", "pipeline": ["x"]}],
+                                 namespace="shudugu.org")
+        assert fmts[0]["name"] == "shudugu.org:book"
+
+    def test_invalid_name(self, tmp_path: Path):
+        with pytest.raises(FormatConfigError):
+            load_formats([_write_formats(tmp_path, [{"name": "a!b"}])])
+
+    def test_find_format_spellings(self, tmp_path: Path):
+        fmts = load_formats([_write_formats(
+            tmp_path, [{"name": "builtin:txt"}])])
+        assert find_format(fmts, "txt") is fmts[0]
+        assert find_format(fmts, "builtin:txt") is fmts[0]
+        assert find_format(fmts, "TXT") is None        # 大小写敏感
+        assert find_format(fmts, "nope") is None
+
+    def test_find_format_plugin_namespace(self):
+        fmts = normalize_formats([{"name": "book"}], namespace="shudugu.org")
+        assert find_format(fmts, "shudugu.org:book") is fmts[0]
+        assert find_format(fmts, "builtin:book") is None
+
+
+class TestSourceNaming:
+    def test_bare_name_uses_default_namespace(self):
+        info = source_from_item({"name": "lzjluzijie"},
+                                namespace="lgqm.halu.lu")
+        assert info.namespace == "lgqm.halu.lu"
+        assert info.name == "lzjluzijie"
+        assert info.qualified_name == "lgqm.halu.lu:lzjluzijie"
+
+    def test_name_may_carry_namespace(self):
+        """名字里写了 ns:bare 就以它为准（与导出格式同一套命名）。"""
+        info = source_from_item({"name": "builtin:foo"}, namespace="plug")
+        assert info.namespace == "builtin"
+        assert info.name == "foo"
+
+    def test_invalid_name(self):
+        with pytest.raises(SourceConfigError):
+            source_from_item({"name": "a!b"})
+
+
+class TestOverrideNaming:
+    """``-f`` 与 ``--override NAME$…`` 两处写同一个名字：按标识比较。"""
+
+    @staticmethod
+    def _grouped(spec: str):
+        return _group_overrides([_override_type(spec)])
+
+    def test_module_ref_bare_in_pipeline(self):
+        fmt = {"name": "builtin:docx", "pipeline": [
+            {"module": "docx-render", "params": {}},
+            {"module": "builtin:export-files", "params": {}}]}
+        out = _apply_format_overrides(
+            fmt, self._grouped("builtin:docx@docx-render$size_pt=10"),
+            registry=None)
+        assert out["pipeline"][0]["params"]["size_pt"] == 10
+        assert fmt["pipeline"][0]["params"] == {}       # 不就地改
+
+    def test_module_ref_qualified_in_pipeline(self):
+        fmt = {"name": "builtin:docx", "pipeline": [
+            {"module": "builtin:docx-render", "params": {}}]}
+        out = _apply_format_overrides(
+            fmt, self._grouped("builtin:docx@builtin:docx-render$size_pt=10"),
+            registry=None)
+        assert out["pipeline"][0]["params"]["size_pt"] == 10
+
+    def test_group_key_bare_hits_qualified_format(self):
+        fmt = {"name": "builtin:txt", "pipeline": [
+            {"module": "builtin:txt-render", "params": {"encoding": "utf-8"}}]}
+        out = _apply_format_overrides(
+            fmt, self._grouped("txt$encoding=gbk"), registry=None)
+        assert out["pipeline"][0]["params"]["encoding"] == "gbk"

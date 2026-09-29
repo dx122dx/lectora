@@ -21,6 +21,7 @@ from ..content.library import Library
 from ..core import types as B
 from ..core.config import ConfigError
 from ..core.console import NullSink, Progress, ProgressSink
+from ..core.identifier import same_identifier
 from ..core.http import default_http
 from ..core.retry import RetryPolicy
 from ..core.types import Bundle, Chapter
@@ -101,6 +102,25 @@ def _merge_options(pipeline_def: list, options: dict, registry) -> list:
     return result
 
 
+def ensure_export_files(pipeline_def: list) -> list:
+    """保证管线最后一步是 ``export-files``（已存在则原样返回）。
+
+    模块引用是 ``ns:bare``（裸名按 builtin），比较走 :func:`same_identifier`
+    —— 末步已写 ``builtin:export-files`` 时不能再补一步（``link_modules``
+    会因终点不再是 done 而报错）。
+    """
+    last = pipeline_def[-1] if pipeline_def else None
+    if isinstance(last, str):
+        last_name = last
+    elif isinstance(last, dict):
+        last_name = str(last.get("module") or "")
+    else:
+        last_name = ""
+    if same_identifier(last_name, "builtin:export-files"):
+        return pipeline_def
+    return [*pipeline_def, "builtin:export-files"]
+
+
 def export(lib: Library, targets: list[dict], fmt_name: str,
            options: Optional[dict], out_dir: str | Path, name: str = "",
            progress: Optional[ProgressSink] = None,
@@ -125,10 +145,7 @@ def export(lib: Library, targets: list[dict], fmt_name: str,
         raise ConfigError(f"格式 {fmt_name} 未定义 pipeline")
 
     registry = getattr(lib.config, "plugin_registry", None)
-    last = pipeline_def[-1]
-    last_name = last if isinstance(last, str) else last.get("module", "")
-    if last_name != "export-files":
-        pipeline_def.append("export-files")
+    pipeline_def = ensure_export_files(pipeline_def)
 
     # Issue 9：旧实现在这里装配一次（结果丢弃），run_steps 时又装配一次；
     # 每次都会 get_module（可能 import 插件模块）并整链 link_modules 校验。
@@ -178,6 +195,6 @@ def export(lib: Library, targets: list[dict], fmt_name: str,
 
 
 __all__ = [
-    "export", "plan_groups",
+    "export", "plan_groups", "ensure_export_files",
     "safe_name", "auto_name", "chain_label", "total_items",
 ]

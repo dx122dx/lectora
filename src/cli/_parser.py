@@ -82,16 +82,17 @@ def _build_epilog() -> str:
         "  [cyan]main.py update --override 'lzjluzijie@builtin:get-repo$max_workers=16'[/cyan]",
         "",
         "[bold cyan]导出[/bold cyan]：",
-        "  [cyan]main.py export Halu/0004 -f DOCX[/cyan]"
-        "          [dim]# 整卷[/dim]",
+        "  [cyan]main.py export Halu/0004 -f builtin:docx[/cyan]"
+        "   [dim]# 整卷[/dim]",
         "  [cyan]main.py export Halu/0004/0001[/cyan]"
         "             [dim]# 单章[/dim]",
         "  [cyan]main.py export Halu/0004/0001-0010[/cyan]"
         "        [dim]# 章节范围[/dim]",
-        "  [cyan]main.py export Halu/0004,Halu/0005 -f EPUB[/cyan]",
-        "  [cyan]main.py export Halu/0004 -f DOCX --no-warm-images[/cyan]",
-        "  [cyan]main.py export Halu/0004 -f DOCX -o out/ --name 我的书[/cyan]",
-        "  [cyan]main.py export Halu/0004 -f DOCX --override 'DOCX@docx-render$size_pt=10'[/cyan]",
+        "  [cyan]main.py export Halu/0004,Halu/0005 -f builtin:epub[/cyan]",
+        "  [cyan]main.py export Halu/0004 -f builtin:docx --no-warm-images[/cyan]",
+        "  [cyan]main.py export Halu/0004 -f builtin:docx -o out/ --name 我的书[/cyan]",
+        "  [cyan]main.py export Halu/0004 -f builtin:docx"
+        " --override 'builtin:docx@builtin:docx-render$size_pt=10'[/cyan]",
         "",
         "[bold cyan]服务[/bold cyan]：",
         "  [cyan]main.py browse --open[/cyan]",
@@ -200,7 +201,7 @@ def build_parser() -> argparse.ArgumentParser:
     e = sub.add_parser("export", help="导出章节为指定格式")
     e.add_argument("spec", nargs="*", default=[],
                    help="目标（rel / 范围 / 逗号分隔）；空 = 全部")
-    e.add_argument("-f", "--format", default="DOCX",
+    e.add_argument("-f", "--format", default="builtin:docx",
                    help=f"格式（可用: {fmt_names}）")
     e.add_argument("-o", "--out", default=None,
                    help="输出目录（覆盖 -cexports）")

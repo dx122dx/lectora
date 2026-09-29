@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
 from ..core.config import SourceInfo
+from ..core.identifier import same_identifier
 
 # --------------------------------------------------------------------------- #
 # -cKEY=VALUE
@@ -244,7 +245,6 @@ def _set_module_params(raw: dict[str, Any],
                        modules: list[str],
                        path: list[str], value: Any, *,
                        registry) -> None:
-    from ..core.identifier import Identifier
     from ..module.registry import get_module
 
     pipeline = _iter_pipeline(raw)
@@ -264,18 +264,15 @@ def _set_module_params(raw: dict[str, Any],
             mod = get_module(m, registry=registry)
         except KeyError as e:
             raise ValueError(f"未找到 module：{m}（{e}）") from e
-        target = mod.manifest.identifier
+        target = mod.manifest.qualified_name
 
         matched = False
         for item in pipeline:
             name = item.get("module")
-            if not isinstance(name, str):
+            if not isinstance(name, str) or not name:
                 continue
-            try:
-                ident = Identifier.parse(name)
-            except ValueError:
-                continue
-            if ident == target:
+            # pipeline 里裸名 / ns:bare 两种写法都可能出现 → 按标识比较
+            if same_identifier(name, target):
                 _set_path(_ensure_params(item), path, value)
                 matched = True
                 hits += 1
@@ -335,12 +332,26 @@ def _apply_source_overrides(source: SourceInfo,
     )
 
 
+def _grouped_for_format(grouped: dict[str, list[OverrideSpec]],
+                        name: str) -> Optional[list[OverrideSpec]]:
+    """取与 ``name`` 同一标识的 override 组（``ns:bare`` ↔ 裸名等价）。"""
+    for key, entries in grouped.items():
+        if same_identifier(key, name):
+            return entries
+    return None
+
+
 def _apply_format_overrides(fmt: dict[str, Any],
                             grouped: dict[str, list[OverrideSpec]], *,
                             registry) -> dict[str, Any]:
-    """对导出格式 dict 应用一组规则；返回新 dict（不就地改）。"""
+    """对导出格式 dict 应用一组规则；返回新 dict（不就地改）。
+
+    ``grouped`` 的键来自命令行（``-f`` 与 ``--override NAME$…`` 两处都写这
+    个名字），按 :func:`..core.identifier.same_identifier` 比较：``txt`` 与
+    ``builtin:txt`` 命中同一组。
+    """
     name = str(fmt.get("name") or "")
-    entries = grouped.get(name)
+    entries = _grouped_for_format(grouped, name)
     if not entries:
         return fmt
 
@@ -352,6 +363,6 @@ def _apply_format_overrides(fmt: dict[str, Any],
 __all__ = [
     "_extract_overrides", "_extract_config_file",
     "OverrideSpec", "_override_type",
-    "_group_overrides",
+    "_group_overrides", "_grouped_for_format",
     "_apply_source_overrides", "_apply_format_overrides",
 ]

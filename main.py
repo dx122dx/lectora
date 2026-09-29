@@ -7,7 +7,7 @@
     python main.py list                        # 列出根目录
     python main.py list 0001                   # 列出某目录
     python main.py read 0001/0001              # 终端阅读章节
-    python main.py export 0001 -f DOCX         # 导出
+    python main.py export 0001 -f builtin:docx # 导出
     python main.py update                      # 更新全部数据源
     python main.py update huijiwiki            # 只更新指定源
 """

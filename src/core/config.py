@@ -42,7 +42,7 @@ from typing import Any, NotRequired, Optional, TypedDict
 
 from dotty_dict import dotty
 
-from .identifier import Identifier
+from .identifier import BUILTIN_NAMESPACE, Identifier
 
 # =========================================================================== #
 # 错误类型
@@ -647,9 +647,14 @@ class SourceItem(TypedDict):
 
 
 class FormatItem(TypedDict):
-    """exports.json 的单条导出格式。"""
+    """exports.json 的单条导出格式。
 
-    name: str                                   # 必填
+    ``name`` 与数据源 / 模块引用同一套命名（``ns:bare``）：写
+    ``builtin:docx``；裸名按 ``builtin`` 解析（读入后统一归一成
+    ``ns:bare``，见 :func:`normalize_formats`）。
+    """
+
+    name: str                                   # 必填；ns:bare
     description: NotRequired[str]
     pipeline: NotRequired[list[PipelineStepRaw]]
 
@@ -710,13 +715,23 @@ class SourceInfo:
 
 
 def source_from_item(item: dict, *,
-                     namespace: str = "builtin") -> SourceInfo:
+                     namespace: str = BUILTIN_NAMESPACE) -> SourceInfo:
     """把 sources.json 里的一项转成 ``SourceInfo``。
 
-    pipeline 里的 str 项在此归一化为 ``{"module": ..., "params": {}}``，
-    后续代码永远看到 dict。
+    - ``name`` 可写 ``ns:bare``（与模块引用 / 导出格式同一套命名）：名字里
+      带 ``:`` 时以它为准，否则用默认 ``namespace``（本地配置 = builtin，
+      插件配置 = 插件命名空间）；
+    - pipeline 里的 str 项在此归一化为 ``{"module": ..., "params": {}}``，
+      后续代码永远看到 dict。
     """
     from ..module.pipeline import normalize_pipeline
+
+    raw_name = str(item.get("name") or "")
+    try:
+        ident = Identifier.parse(raw_name, default_namespace=namespace)
+    except ValueError as e:
+        raise SourceConfigError(
+            f"数据源 name 非法：{raw_name!r}（{e}）") from e
 
     method_raw = item.get("method")
     method: dict[str, object] = (
@@ -737,14 +752,14 @@ def source_from_item(item: dict, *,
         parallel = _as_bool(item.get("parallel"))
 
     return SourceInfo(
-        name=str(item["name"]),
+        name=ident.name,
         description=str(item.get("description", "")),
         path=str(item.get("path", ".")),
         method=method,
         pipeline=pipeline,
         parallel=parallel,
         default=_as_bool(item.get("default", True)),
-        namespace=namespace,
+        namespace=ident.namespace,
     )
 
 
@@ -759,36 +774,74 @@ def load_sources(sources_files) -> list[SourceInfo]:
             continue
         try:
             raw = _load_json_list(p, kind="数据源", schema=SourceItem)
+            out.extend(source_from_item(item) for item in raw)
         except ConfigError as e:
             raise SourceConfigError(str(e), path=p) from e
-        out.extend(source_from_item(item) for item in raw)
     return out
 
 
-def load_formats(config_files) -> list[dict]:
-    """读导出格式；pipeline 归一化（str 项 → dict）。"""
+def normalize_formats(items: list[dict], *,
+                      namespace: str = BUILTIN_NAMESPACE) -> list[dict]:
+    """归一导出格式：``name`` → ``ns:bare``，``pipeline`` str 项 → dict。
+
+    与数据源同一套命名（``Identifier``）：裸名按 ``namespace`` 补齐（本地
+    配置 = ``builtin``，插件配置 = 插件命名空间）；非法名早失败。返回**新**
+    dict（不改调用方数据）。
+    """
     from ..module.pipeline import normalize_pipeline
 
+    out: list[dict] = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise ConfigError(f"导出格式项必须是对象：{item!r}")
+        raw_name = str(item.get("name") or "")
+        try:
+            ident = Identifier.parse(raw_name, default_namespace=namespace)
+        except ValueError as e:
+            raise ConfigError(f"导出格式 name 非法：{raw_name!r}（{e}）") from e
+        fmt = dict(item)
+        fmt["name"] = ident.qualified
+        pl = fmt.get("pipeline")
+        if isinstance(pl, list):
+            fmt["pipeline"] = normalize_pipeline(pl)
+        out.append(fmt)
+    return out
+
+
+def load_formats(config_files, *,
+                 namespace: str = BUILTIN_NAMESPACE) -> list[dict]:
+    """读导出格式：``name`` 归一成 ``ns:bare``，pipeline 归一成 dict 列表。"""
     out: list[dict] = []
     for p in _as_path_list(config_files):
         if not p.is_file():
             continue
         try:
             raw = _load_json_list(p, kind="导出格式", schema=FormatItem)
+            out.extend(normalize_formats(raw, namespace=namespace))
         except ConfigError as e:
             raise FormatConfigError(str(e), path=p) from e
-        for item in raw:
-            pl = item.get("pipeline")
-            if isinstance(pl, list):
-                item["pipeline"] = normalize_pipeline(pl)
-            out.append(item)
     return out
 
 
+def format_identifier(fmt: dict) -> Identifier:
+    """格式的命名标识（``name`` 的 ``ns:bare``；裸名按 ``builtin``）。"""
+    return Identifier.parse(str(fmt.get("name") or ""),
+                            default_namespace=BUILTIN_NAMESPACE)
+
+
 def find_format(formats: list[dict], fmt_name: str) -> Optional[dict]:
+    """按 ``ns:bare`` 查找（裸名按 ``builtin`` 补齐）；未找到 → ``None``。"""
+    try:
+        want = Identifier.parse(str(fmt_name or ""),
+                                default_namespace=BUILTIN_NAMESPACE)
+    except ValueError:
+        return None
     for f in formats:
-        if f.get("name") == fmt_name:
-            return f
+        try:
+            if format_identifier(f) == want:
+                return f
+        except ValueError:          # 名字非法的项跳过（读入时已拦）
+            continue
     return None
 
 
@@ -1147,7 +1200,8 @@ __all__ = [
     "split_key",
     # 数据源 / 格式
     "SourceInfo", "source_from_item",
-    "load_sources", "load_formats", "find_format",
+    "load_sources", "normalize_formats", "load_formats",
+    "format_identifier", "find_format",
     # Web 权限组
     "AuthGroupSpec", "AUTH_GROUP_TYPES", "DEFAULT_AUTH_GROUPS",
     "normalize_auth_groups", "ASKING_CODE_MAX_LEN",

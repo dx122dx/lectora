@@ -9,9 +9,10 @@ from .app_context import (AppContext, AppContextError, app_context,
                           install_app_context, reset_app_context)
 from .config import (ALL_FIELDS, FIELD_BY_NAME, FIELD_BY_PATH, FIELDS,
                      AppConfig, ConfigError, Field, FormatConfigError,
-                     SourceConfigError, SourceInfo, find_format, load_config,
-                     load_formats, load_sources, parse_json_list, read_json,
-                     read_text_smart, source_from_item, split_key,
+                     SourceConfigError, SourceInfo, find_format,
+                     format_identifier, load_config, load_formats,
+                     load_sources, normalize_formats, parse_json_list,
+                     read_json, read_text_smart, source_from_item, split_key,
                      write_json_atomic)
 from .console import (NullSink, Progress, ProgressSink, RichHub, RichSink,
                       as_sink, default_sink, get_rich_hub, require_rich_hub,
@@ -19,6 +20,7 @@ from .console import (NullSink, Progress, ProgressSink, RichHub, RichSink,
 from .http import HttpHelper, default_http
 from .identifier import BUILTIN_NAMESPACE, Identifier, IdentifierError
 from .identifier import resolve as resolve_identifier
+from .identifier import same_identifier
 from .retry import RetryPolicy
 from .retry import from_dict as retry_from_dict
 from .retry import resolve as retry_resolve
@@ -43,11 +45,12 @@ __all__ = [
     "AppConfig", "Field", "FIELDS", "ALL_FIELDS",
     "FIELD_BY_PATH", "FIELD_BY_NAME", "split_key",
     "SourceInfo", "source_from_item",
-    "load_sources", "load_formats", "find_format",
+    "load_sources", "normalize_formats", "load_formats",
+    "format_identifier", "find_format",
     "read_json", "write_json_atomic", "load_config",
     "read_text_smart", "parse_json_list",
     # identifier
-    "Identifier", "IdentifierError", "resolve_identifier",
+    "Identifier", "IdentifierError", "resolve_identifier", "same_identifier",
     "BUILTIN_NAMESPACE",
     # http
     "HttpHelper", "default_http",

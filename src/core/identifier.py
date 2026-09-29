@@ -165,7 +165,23 @@ def resolve(spec: "Identifier | str",
     )
 
 
+def same_identifier(a: str, b: str, *,
+                    default_namespace: str = BUILTIN_NAMESPACE) -> bool:
+    """两个名字是否指向同一标识（``ns:bare`` 与裸名等价）。
+
+    专供"同一个名字在两处写"的比较（``-f FORMAT`` 与 ``--override NAME$…``、
+    pipeline 里的模块引用与模块自身的 ``qualified_name``），避免
+    ``builtin:docx`` 与 ``docx`` 被当成两个东西。非法形态按字面比较。
+    """
+    try:
+        return (Identifier.parse(str(a), default_namespace=default_namespace)
+                == Identifier.parse(str(b),
+                                    default_namespace=default_namespace))
+    except ValueError:
+        return str(a) == str(b)
+
+
 __all__ = [
-    "Identifier", "IdentifierError", "resolve", "BUILTIN_NAMESPACE",
-    "RESERVED_CHARS",
+    "Identifier", "IdentifierError", "resolve", "same_identifier",
+    "BUILTIN_NAMESPACE", "RESERVED_CHARS",
 ]

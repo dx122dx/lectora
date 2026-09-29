@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
-from ..core.config import parse_json_list, source_from_item
+from ..core.config import (normalize_formats, parse_json_list,
+                           source_from_item)
 from ..core.console import get_logger
 from ..core.types import BundleManifest
 from ..core.types import register as register_bundle
@@ -242,7 +243,8 @@ def _register(manifest: PluginManifest, root: PluginRoot,
             raise RuntimeError(
                 f"读取 export config 文件 {rel} 失败：{e}") from e
         raw = parse_json_list(rel, text, kind="导出格式")
-        registry.formats.extend(raw)
+        # 插件格式的 name 归一成 ns:bare（裸名 = 本插件命名空间）
+        registry.formats.extend(normalize_formats(raw, namespace=ns))
 
     registry.manifests[ns] = manifest
 
