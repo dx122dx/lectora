@@ -529,8 +529,32 @@ def _module_view(name: str, tok: Optional[TokenLike]) -> Optional[ModuleView]:
     return cast(ModuleView, resp.data) if isinstance(resp.data, dict) else None
 
 
-def _field_view(key: str, prop: dict) -> FormatField:
-    """``params_schema.properties.<key>`` → :class:`FormatField`（只带已知键）。"""
+def _examples_from(uri: str, tok: Optional[TokenLike]) -> list[str]:
+    """按 schema 声明的来源 URI 取建议值（如 ``get://fonts/local`` 的族名）。
+
+    取不到（无权限 / 未知资源）→ ``[]`` 并记 WARNING：建议值缺失不该让整张
+    格式表失败（选项本身仍然可用）。
+    """
+    resp = get_default_registry().resolve(uri, token=tok)
+    if not resp.ok:
+        code, msg = _err_info(resp)
+        _log.warning("建议值来源不可用 uri=%r code=%s: %s", uri, code, msg)
+        return []
+    out: list[str] = []
+    for item in (resp.data if isinstance(resp.data, list) else []):
+        name = item.get("family") if isinstance(item, dict) else None
+        if isinstance(name, str) and name and name not in out:
+            out.append(name)
+    return out
+
+
+def _field_view(key: str, prop: dict, tok: Optional[TokenLike],
+                sources: dict[str, list[str]]) -> FormatField:
+    """``params_schema.properties.<key>`` → :class:`FormatField`（只带已知键）。
+
+    ``examples_from`` 声明的动态清单按调用者身份解析（``sources`` 按 URI 缓存，
+    同一请求内 docx / pdf 只扫一次本机字体）。
+    """
     field: FormatField = {"key": key}
     if "type" in prop:
         field["type"] = prop["type"]
@@ -538,6 +562,11 @@ def _field_view(key: str, prop: dict) -> FormatField:
         field["enum"] = prop["enum"]
     if "examples" in prop:
         field["examples"] = prop["examples"]
+    if "examples_from" in prop:
+        uri = str(prop["examples_from"])
+        if uri not in sources:
+            sources[uri] = _examples_from(uri, tok)
+        field["examples"] = sources[uri]      # 动态清单盖过 manifest 里的静态声明
     if "default" in prop:
         field["default"] = prop["default"]
     if "description" in prop:
@@ -558,6 +587,7 @@ def _formats_view(formats: Any, tok: Optional[TokenLike]) -> list[FormatView]:
     ``user_params`` 分发，二者天然一致。
     """
     cache: dict[str, Optional[ModuleView]] = {}
+    sources: dict[str, list[str]] = {}
     out: list[FormatView] = []
     for fmt in (formats if isinstance(formats, list) else []):
         if not isinstance(fmt, dict):
@@ -583,8 +613,9 @@ def _formats_view(formats: Any, tok: Optional[TokenLike]) -> list[FormatView]:
                     continue
                 seen.add(key)
                 prop = props.get(key) if isinstance(props, dict) else None
-                fields.append(_field_view(
-                    str(key), prop if isinstance(prop, dict) else {}))
+                fields.append(_field_view(str(key),
+                                          prop if isinstance(prop, dict) else {},
+                                          tok, sources))
         out.append(FormatView(
             name=str(fmt.get("name") or ""),
             description=str(fmt.get("description") or ""),

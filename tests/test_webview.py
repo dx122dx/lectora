@@ -530,6 +530,44 @@ class TestApiFormats:
         # epub 只支持预热图片：不出字体 / 页面 / 编码等无关键
         assert [x["key"] for x in epub["fields"]] == ["warm_images"]
 
+    def test_field_examples_from_declared_uri(self, env, tmp_path, monkeypatch):
+        """font 的候选值来自 schema 声明的内部 URI（本机字体清单）。"""
+        from src.resource import fonts
+        monkeypatch.setattr(fonts, "local_fonts", lambda **kw: [
+            {"family": "宋体", "path": "C:/f/simsun.ttc", "index": 0,
+             "cjk": True},
+            {"family": "SimSun", "path": "C:/f/simsun.ttc", "index": 0,
+             "cjk": True},
+            {"family": "宋体", "path": "C:/f/simsun.ttc", "index": 1,
+             "cjk": True}])
+        srv, lib, _ = env
+        self._write_formats(tmp_path, [
+            {"name": "docx", "description": "单栏",
+             "pipeline": [{"module": "docx-render", "params": {}},
+                          "export-files"]}])
+        lib.config.reload()
+        code, data = _json_any(srv, "/api/formats", token=lib._test_token)
+        assert code == 200
+        font = next(x for x in data[0]["fields"] if x["key"] == "font")
+        assert font["examples"] == ["宋体", "SimSun"]     # 去重、保持扫描序
+
+    def test_examples_from_denied_is_empty(self, env, tmp_path, root_token):
+        """来源读不到（权限窄）→ examples 为空，格式表仍可用。"""
+        srv, lib, _ = env
+        from src.security import get_default_security
+        self._write_formats(tmp_path, [
+            {"name": "docx", "description": "单栏",
+             "pipeline": [{"module": "docx-render", "params": {}},
+                          "export-files"]}])
+        lib.config.reload()
+        narrow = str(get_default_security().derive(
+            root_token, ["get://config/**", "get://modules/**"],
+            note="no-fonts"))
+        code, data = _json_any(srv, "/api/formats", token=narrow)
+        assert code == 200
+        font = next(x for x in data[0]["fields"] if x["key"] == "font")
+        assert font.get("examples", []) == []
+
     def test_fields_survive_module_denied(self, env, tmp_path, root_token):
         """模块能力读不到（权限窄）时降级：格式表仍可用，只是 fields 为空。"""
         srv, lib, _ = env
