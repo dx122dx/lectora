@@ -10,7 +10,7 @@ import threading
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Optional, TypedDict
+from typing import Any, Optional, TypedDict, cast
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from ..content.library import (ChildrenStream, Library, SearchHit,
@@ -20,6 +20,7 @@ from ..core.console import (ask_code, ask_confirm, get_logger, markup_escape,
                             tree_marker)
 from ..core.paths import is_contained, is_valid_filename, is_valid_rel_path
 from ..core.types import ExportTarget
+from ..module.module import ModuleView
 from ..resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
                               ERROR_CODE_MALFORMED, ERROR_CODE_UNAUTHENTICATED,
                               ERROR_CODE_UNAUTHORIZED, ERROR_CODE_UNSUPPORTED,
@@ -54,6 +55,35 @@ class AuthRequest(TypedDict, total=False):
     groups: list[str]
     code: str          # 6 位人工核对码（浏览器显示 / 终端手敲）
     client_id: str     # 询问分组键（前端每次页面加载生成；非授权因子）
+
+
+class FormatField(TypedDict, total=False):
+    """``GET /api/formats`` 的 ``fields[]``：格式的一个**可设置选项**。
+
+    ``key`` 来自模块 manifest 的 ``user_params``；其余键来自该模块
+    ``params_schema.properties.<key>``（见 ``module.ParamProperty``）。
+    """
+
+    key: str                       # 选项键（= 模块 params 里的键名）
+    type: str                      # string | integer | number | boolean ...
+    enum: list[Any]                # 闭合取值集（UI 固定下拉）
+    examples: list[Any]            # 建议值（可选可自定义，不是能力上限）
+    default: Any                   # 缺省值
+    description: str
+
+
+class FormatView(TypedDict):
+    """``GET /api/formats`` 的单条格式（出口契约）。
+
+    ``pipeline`` 不是契约的一部分：它是配置内部结构，UI 需要的是能力视图
+    （``fields`` / ``defaults``）；要看配置原文走
+    ``get://config/exports$formats``。
+    """
+
+    name: str                      # ns:bare
+    description: str
+    fields: list[FormatField]
+    defaults: dict[str, Any]
 
 _STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 _INDEX_CACHE: dict = {"mtime": None, "stamp": None, "text": ""}
@@ -480,6 +510,87 @@ def _collect_internal_uris(html: str) -> list[str]:
             out.append(unquote(html_lib.unescape(raw)))
         except Exception:
             continue
+    return out
+
+
+def _module_view(name: str, tok: Optional[TokenLike]) -> Optional[ModuleView]:
+    """读一个模块的能力视图（``get://modules/<ns>:<bare>``）。
+
+    失败（无权限 / 未知模块）返回 ``None`` 并记 WARNING：调用方跳过该模块，
+    不让整张格式表失败。
+    """
+    resp = get_default_registry().resolve(
+        f"get://modules/{quote(name, safe=':')}", token=tok)
+    if not resp.ok:
+        code, msg = _err_info(resp)
+        _log.warning("模块能力不可用 name=%r code=%s: %s", name, code, msg)
+        return None
+    # 内容由 modules origin 产出（ModuleView）；这里只做 dict 形态兜底
+    return cast(ModuleView, resp.data) if isinstance(resp.data, dict) else None
+
+
+def _field_view(key: str, prop: dict) -> FormatField:
+    """``params_schema.properties.<key>`` → :class:`FormatField`（只带已知键）。"""
+    field: FormatField = {"key": key}
+    if "type" in prop:
+        field["type"] = prop["type"]
+    if "enum" in prop:
+        field["enum"] = prop["enum"]
+    if "examples" in prop:
+        field["examples"] = prop["examples"]
+    if "default" in prop:
+        field["default"] = prop["default"]
+    if "description" in prop:
+        field["description"] = prop["description"]
+    return field
+
+
+def _formats_view(formats: Any, tok: Optional[TokenLike]) -> list[FormatView]:
+    """格式定义 + **能力视图**（``/api/formats`` 的响应体，出口契约）。
+
+    - ``fields``：该格式实际可设置的选项 = pipeline 各步模块 ``user_params``
+      的并集（声明顺序、去重），每项带模块声明的 ``type`` / ``enum`` /
+      ``examples`` / ``default``；UI 只显示、只提交这些键；
+    - ``defaults``：pipeline 各步 ``params`` 的合并值（格式自带默认）。
+
+    先读 pipeline，再依次读各模块的能力（内部 URI）——选项知识只来自模块
+    manifest，这里不做任何硬编码：导出引擎 ``_merge_options`` 用同一份
+    ``user_params`` 分发，二者天然一致。
+    """
+    cache: dict[str, Optional[ModuleView]] = {}
+    out: list[FormatView] = []
+    for fmt in (formats if isinstance(formats, list) else []):
+        if not isinstance(fmt, dict):
+            continue
+        fields: list[FormatField] = []
+        seen: set[str] = set()
+        defaults: dict[str, Any] = {}
+        for step in fmt.get("pipeline") or []:
+            name = step.get("module") if isinstance(step, dict) else None
+            if not isinstance(name, str) or not name:
+                continue
+            params = step.get("params")
+            if isinstance(params, dict):
+                defaults.update(params)
+            if name not in cache:
+                cache[name] = _module_view(name, tok)
+            view = cache[name]
+            if view is None:
+                continue
+            props = (view.get("params_schema") or {}).get("properties")
+            for key in view.get("user_params") or []:
+                if key in seen:
+                    continue
+                seen.add(key)
+                prop = props.get(key) if isinstance(props, dict) else None
+                fields.append(_field_view(
+                    str(key), prop if isinstance(prop, dict) else {}))
+        out.append(FormatView(
+            name=str(fmt.get("name") or ""),
+            description=str(fmt.get("description") or ""),
+            fields=fields,
+            defaults=defaults,
+        ))
     return out
 
 
@@ -985,7 +1096,7 @@ class ExportHandler(BaseHTTPRequestHandler):
                 "get://config/exports$formats", token=tok)
             if not self._reply(resp, not_found="导出格式不可用"):
                 return
-            self._json(resp.data)
+            self._json(_formats_view(resp.data, tok))
             return
         if path == "/api/export/status":
             tid = (qs.get("task") or [""])[0]

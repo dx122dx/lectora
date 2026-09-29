@@ -479,6 +479,71 @@ class TestApiFormats:
         assert code == 200
         assert isinstance(data, list)
 
+    @staticmethod
+    def _write_formats(root: Path, items: list) -> None:
+        data = root / "data"
+        data.mkdir(parents=True, exist_ok=True)
+        (data / "exports.json").write_text(
+            json.dumps(items, ensure_ascii=False), encoding="utf-8")
+
+    def test_fields_and_defaults(self, env, tmp_path):
+        """能力视图：fields 只含该格式 pipeline 各模块的 user_params。"""
+        srv, lib, _ = env
+        self._write_formats(tmp_path, [
+            {"name": "txt", "description": "纯文本",
+             "pipeline": [{"module": "txt-render",
+                           "params": {"encoding": "utf-8"}},
+                          "export-files"]},
+            {"name": "docx", "description": "单栏",
+             "pipeline": [{"module": "docx-render",
+                           "params": {"font": "宋体 (SimSun)",
+                                      "size_pt": 12}},
+                          "export-files"]},
+            {"name": "epub", "description": "电子书",
+             "pipeline": ["epub-render", "export-files"]},
+        ])
+        lib.config.reload()
+        code, data = _json_any(srv, "/api/formats", token=lib._test_token)
+        assert code == 200
+        # 按描述取（格式名与描述都在契约里；名字的归一在 config 层另测）
+        by = {f["description"]: f for f in data}
+        assert set(by) == {"纯文本", "单栏", "电子书"}
+
+        txt = by["纯文本"]
+        assert [x["key"] for x in txt["fields"]] == ["encoding"]
+        assert "pipeline" not in txt            # 出口契约只给能力视图
+        assert txt["defaults"] == {"encoding": "utf-8"}
+        enc = txt["fields"][0]
+        assert enc["type"] == "string"
+        assert "gbk" in enc["examples"]         # 建议值
+        assert "enum" not in enc                # 不是闭合枚举
+        assert enc["default"] == "utf-8"
+
+        docx = by["单栏"]
+        keys = [x["key"] for x in docx["fields"]]
+        # 声明顺序 + 未在格式 params 里出现的能力（columns 等）也在
+        assert keys[:4] == ["font", "size_pt", "line_height", "columns"]
+        assert docx["fields"][1]["default"] == 12
+        assert docx["defaults"]["font"] == "宋体 (SimSun)"
+
+        epub = by["电子书"]
+        # epub 只支持预热图片：不出字体 / 页面 / 编码等无关键
+        assert [x["key"] for x in epub["fields"]] == ["warm_images"]
+
+    def test_fields_survive_module_denied(self, env, tmp_path, root_token):
+        """模块能力读不到（权限窄）时降级：格式表仍可用，只是 fields 为空。"""
+        srv, lib, _ = env
+        from src.security import get_default_security
+        self._write_formats(tmp_path, [
+            {"name": "txt", "pipeline": ["txt-render", "export-files"]}])
+        lib.config.reload()
+        narrow = str(get_default_security().derive(
+            root_token, ["get://config/**"], note="narrow"))
+        code, data = _json_any(srv, "/api/formats", token=narrow)
+        assert code == 200
+        assert len(data) == 1
+        assert data[0]["fields"] == []
+
 
 # --------------------------------------------------------------------------- #
 # /api/load-status
