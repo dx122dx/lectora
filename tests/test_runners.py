@@ -413,6 +413,70 @@ class TestConfigOrigin:
         assert "未知 config" in r.data["message"]
 
 
+class TestModulesOrigin:
+    """modules/<ns>:<bare>[/<字段>]：模块能力视图（ModuleView）。"""
+
+    @staticmethod
+    def _with_cfg(patch_env):
+        patch_env(config=SimpleNamespace(plugin_registry=None))
+
+    @pytest.fixture
+    def tok(self, make_token):
+        return make_token(["get://modules/**"], note="modules-test")
+
+    def test_view(self, reg, ctx, patch_env, tok):
+        self._with_cfg(patch_env)
+        r = reg.resolve("get://modules/builtin:docx-render", token=tok)
+        assert r.ok and r.kind == "content"      # ModuleView（dict 型内容）
+        assert r.data["qualified_name"] == "builtin:docx-render"
+        assert r.data["namespace"] == "builtin"
+        assert "font" in r.data["user_params"]
+
+    def test_bare_name_means_builtin(self, reg, ctx, patch_env, tok):
+        self._with_cfg(patch_env)
+        r = reg.resolve("get://modules/docx-render", token=tok)
+        assert r.ok
+        assert r.data["qualified_name"] == "builtin:docx-render"
+
+    def test_field_path(self, reg, ctx, patch_env, tok):
+        self._with_cfg(patch_env)
+        r = reg.resolve("get://modules/builtin:txt-render/user_params",
+                        token=tok)
+        assert r.ok and r.kind == "value"
+        assert r.data == ["encoding"]
+
+        enc = reg.resolve(
+            "get://modules/builtin:txt-render/params_schema/properties/encoding",
+            token=tok)
+        assert enc.ok and enc.data["type"] == "string"   # 逐段下钻到属性
+
+    def test_dollar_path_is_synonym(self, reg, ctx, patch_env, tok):
+        self._with_cfg(patch_env)
+        r = reg.resolve("get://modules/builtin:txt-render$user_params",
+                        token=tok)
+        assert r.ok and r.data == ["encoding"]
+
+    def test_unknown_module(self, reg, ctx, patch_env, tok):
+        self._with_cfg(patch_env)
+        r = reg.resolve("get://modules/builtin:nope", token=tok)
+        assert not r.ok
+        assert r.data["code"] == "not_found"
+
+    def test_unknown_field(self, reg, ctx, patch_env, tok):
+        self._with_cfg(patch_env)
+        r = reg.resolve("get://modules/builtin:txt-render/nope", token=tok)
+        assert not r.ok
+        assert r.data["code"] == "not_found"
+
+    def test_needs_permission(self, reg, ctx, patch_env, make_token):
+        """能力视图同样走唯一鉴权点：默认权限含它，窄 token 读不到。"""
+        self._with_cfg(patch_env)
+        narrow = make_token(["get://content/**"], note="narrow")
+        r = reg.resolve("get://modules/builtin:txt-render", token=narrow)
+        assert not r.ok
+        assert r.data["code"] == "unauthorized"
+
+
 class TestTaskOrigin:
     """task：new 由 origin 创建并返回 URI；item 返回 JsonFile / value / Path。"""
 

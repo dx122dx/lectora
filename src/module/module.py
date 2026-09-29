@@ -30,6 +30,25 @@ class ParamsSchema(TypedDict, total=False):
     properties: dict[str, ParamProperty]
 
 
+class ModuleView(TypedDict):
+    """模块**能力视图**：``get://modules/<ns>:<bare>`` 的产出（``dict``）。
+
+    与 :class:`ModuleManifest` 的区别：只含调用方要用的能力信息（可选参数 /
+    io / 权限），不含 ``retry`` 之类运行期对象；可直接 JSON 化。
+    产出入口唯一：:meth:`ModuleManifest.view`。
+    """
+
+    name: str
+    namespace: str
+    qualified_name: str
+    description: str
+    io: dict[str, str]
+    user_params: list[str]          # 用户可调参数（导出/更新选项的唯一权威）
+    params_schema: dict[str, Any]
+    supports_parallel: bool
+    uri_permissions: list[str]
+
+
 def _qualify(kind: str, ns: str) -> str:
     if not kind:
         return kind
@@ -61,6 +80,20 @@ class ModuleManifest:
     @property
     def qualified_name(self) -> str:
         return self.identifier.qualified
+
+    def view(self) -> ModuleView:
+        """能力视图（``get://modules/<ns>:<bare>`` 的产出；唯一构造点）。"""
+        return ModuleView(
+            name=self.name,
+            namespace=self.namespace,
+            qualified_name=self.qualified_name,
+            description=self.description,
+            io=dict(self.io),
+            user_params=list(self.user_params),
+            params_schema=dict(self.params_schema),
+            supports_parallel=bool(self.supports_parallel),
+            uri_permissions=list(self.uri_permissions),
+        )
 
     def resolve_uri_permissions(self, ns: str = "",
                                 name: str = "") -> tuple[str, ...]:

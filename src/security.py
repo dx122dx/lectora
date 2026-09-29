@@ -93,6 +93,8 @@ DEFAULT_PERMISSIONS = (
     "url-bases://assets/**",
     "library://content/**",
     "get://config/**",
+    # 模块能力视图（manifest）：导出面板据此显示"这个格式能设置哪些选项"
+    "get://modules/**",
     # 任务按需收窄：只放行导出任务的创建与查询，不放行整个 task origin
     "get://task/new/export/**",
     "get://task/item/export/**",

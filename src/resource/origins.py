@@ -8,6 +8,7 @@
     content/<rel>              -> Chapter   （dict；目录与章节同类型）
     external/<url>             -> str
     config/exports[$formats]   -> JsonFile | value
+    modules/<ns>:<bare>[/<f>]  -> ModuleView | value（裸名按 builtin）
     task/item/export/<tid>     -> JsonFile | value
     task/item/export/<tid>/<f> -> Path      （来自 task data 的 files）
     task/item/load/<key>       -> JsonFile | value
@@ -34,7 +35,7 @@ from typing import (TYPE_CHECKING, Any, NotRequired, Optional, TypedDict, cast)
 
 from ..core.app_context import AppContext, AppContextError
 from ..core.console import get_logger
-from ..core.identifier import Identifier
+from ..core.identifier import BUILTIN_NAMESPACE, Identifier
 from ..core.paths import has_dotdot, is_contained
 from ..core.types import ExportTarget
 from ..json_file import JsonFile
@@ -352,6 +353,54 @@ def _resolve_config(path: str, params: dict,
         return JsonFile(cpath, data)
     parts = _split_dot(dot_str, what="'$' 后字段路径")
     return _dig(data, parts)
+
+
+# =========================================================================== #
+# modules：模块能力（manifest 视图）
+# =========================================================================== #
+
+def _resolve_modules(path: str, params: dict,
+                     token: "TokenLike | None" = None) -> Any:
+    """``modules/<ns>:<bare>[/<字段>...]`` → :class:`ModuleView` | 字段值。
+
+    - ``modules/builtin:docx-render`` → ``ModuleView``（TypedDict，见
+      :mod:`src.module.module`；dict 型内容，Runner 归为 ``content``）
+    - ``modules/builtin:docx-render/user_params`` → 字段值（列表）；多段逐级
+      下钻 ``.../params_schema/properties/font``（``$user_params`` 同义）
+    - 裸名按 ``builtin`` 解析（``modules/docx-render`` == ``builtin:docx-render``）
+
+    模块表由 config 层持有（插件模块在 ``plugin_registry`` 里）——与 config
+    origin 同源，本 origin 不自己维护第二份注册表。
+    """
+    raw = urllib.parse.unquote((path or "").strip().lstrip("/"))
+    if not raw:
+        raise ResourceError("modules path 为空", code=ERROR_CODE_MALFORMED)
+    main, _, dot_str = raw.partition("$")
+    segs = [s for s in main.split("/") if s]
+    if not segs:
+        raise ResourceError("modules path 为空", code=ERROR_CODE_MALFORMED)
+
+    try:
+        ident = Identifier.parse(segs[0], default_namespace=BUILTIN_NAMESPACE)
+    except ValueError as e:
+        raise ResourceError(f"模块名非法：{segs[0]!r}（{e}）",
+                            code=ERROR_CODE_MALFORMED) from e
+
+    cfg = _env().config
+    from ..module.registry import get_module
+    try:
+        mod = get_module(ident.qualified,
+                         registry=getattr(cfg, "plugin_registry", None))
+    except KeyError as e:
+        raise ResourceError(
+            f"未知模块：{ident.qualified}", code=ERROR_CODE_NOT_FOUND,
+            extra={"module": ident.qualified, "error": str(e)}) from e
+
+    parts = tuple(segs[1:])
+    if dot_str:
+        parts = parts + _split_dot(dot_str, what="'$' 后字段路径")
+    data = mod.manifest.view()
+    return _dig(data, parts) if parts else data
 
 
 # =========================================================================== #
@@ -766,6 +815,7 @@ ORIGIN_RESOLVERS: dict[str, Any] = {
     "content":  _resolve_content,   # -> Chapter (dict)
     "external": _resolve_external,  # -> str
     "config":   _resolve_config,    # -> JsonFile | value
+    "modules":  _resolve_modules,   # -> dict | value
     "task":     _resolve_task,      # -> JsonFile | value | Path | str
     "security": _resolve_security,  # -> str | dict | bool
 }

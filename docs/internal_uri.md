@@ -81,12 +81,14 @@
 
 URL 整体（已 unquote）：origin 产出 `Url`（`str` 子类），`get` 返回 `kind="url"`，**不下载**。
 
-### config / task
+### config / modules / task
 
 | path | 产出内容 |
 |---|---|
 | `config/exports` | `JsonFile` |
-| `config/exports$formats` | value |
+| `config/exports$formats` | value（格式定义原文，`name` 为 `ns:bare`） |
+| `modules/<ns>:<bare>` | `ModuleView`（模块能力视图，TypedDict） |
+| `modules/<ns>:<bare>/<字段>` | value（逐段下钻；`$<字段>` 同义） |
 | `task/item/export/<tid>` | `JsonFile` |
 | `task/item/export/<tid>$<dot>` | value |
 | `task/item/export/<tid>/<fname>` | `Path`（来自 task data 的 `files`） |

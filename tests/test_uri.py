@@ -402,7 +402,8 @@ class TestOriginResolvers:
 
     def test_keys(self):
         assert set(ORIGIN_RESOLVERS) == {
-            "assets", "content", "external", "config", "task", "security"}
+            "assets", "content", "external", "config", "modules",
+            "task", "security"}
 
     def test_assets_file(self, tmp_path, app_env):
         app_env(assets=tmp_path)
