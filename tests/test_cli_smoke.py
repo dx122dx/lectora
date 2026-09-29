@@ -143,6 +143,27 @@ class TestOverride:
 # 子命令 --help
 # --------------------------------------------------------------------------- #
 
+# --------------------------------------------------------------------------- #
+# export --encoding（任意 codec，不是白名单）
+# --------------------------------------------------------------------------- #
+
+class TestExportEncoding:
+    def test_unknown_codec_rejected(self):
+        r = _run("export", "--encoding", "nope-8", "-cplugin.enabled=false")
+        assert r.returncode == 2                       # argparse 直接拒
+        assert "未知编码" in r.stderr
+
+    def test_any_codec_accepted(self):
+        """不在旧白名单里的合法编码（如 gb18030）不再被 argparse 挡住。"""
+        r = _run("export", "--encoding", "gb18030", "-cplugin.enabled=false")
+        assert r.returncode != 2
+        assert "未知编码" not in r.stderr
+
+
+# --------------------------------------------------------------------------- #
+# 子命令 --help
+# --------------------------------------------------------------------------- #
+
 class TestSubcommandHelp:
     def test_update_help(self):
         r = _run("update", "--help")

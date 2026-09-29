@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict
 from ..core import types as B
 from ..core.console import Progress, get_logger
 from ..core.retry import RetryPolicy
-from ..core.text import short_digest
+from ..core.text import short_digest, validate_encoding
 from ..core.types import Bundle, Chapter, ExportItem
 from ..module.module import Module, ModuleManifest
 
@@ -231,9 +231,11 @@ def _run_txt_render(bundle, ctx):
     if bundle is None or not isinstance(bundle.data, list):
         raise RuntimeError("txt-render 需要 chapters bundle")
     chapters: list[Chapter] = bundle.data
+    # 编码是开放取值（examples 只是建议）：先校验"是不是存在的 codec"，
+    # 不必等到写盘那一刻才报错。
+    enc = validate_encoding(ctx.params.get("encoding") or "utf-8")
     targets = (bundle.meta or {}).get("targets") or []
     groups = _group_by_volume(_lib(), chapters, targets)
-    enc = str(ctx.params.get("encoding") or "utf-8")
     body = _txt_body(_lib(), groups, ctx.params, ctx)
     fname = f"{ctx.out_name}.txt"
 

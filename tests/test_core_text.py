@@ -2,8 +2,33 @@
 """``core.text``：相对链接解析与短摘要（``strip_tags`` 见 test_builtins_scan）。"""
 from __future__ import annotations
 
+import pytest
+
 from src.content.frontmatter import strip_front_matter
-from src.core.text import resolve_url, short_digest
+from src.core.text import resolve_url, short_digest, validate_encoding
+
+
+class TestValidateEncoding:
+    """编解码名是**开放**取值：只问"存不存在"，不做白名单。"""
+
+    def test_common_codecs(self):
+        assert validate_encoding("utf-8") == "utf-8"
+        assert validate_encoding(" gb18030 ") == "gb18030"   # 顺手去空白
+        assert validate_encoding("gbk") == "gbk"
+        assert validate_encoding("utf-16") == "utf-16"
+
+    def test_alias_accepted(self):
+        assert validate_encoding("UTF8") == "UTF8"
+
+    def test_unknown_codec(self):
+        with pytest.raises(ValueError, match="未知编码"):
+            validate_encoding("nope-8")
+
+    def test_empty(self):
+        with pytest.raises(ValueError, match="不能为空"):
+            validate_encoding("")
+        with pytest.raises(ValueError, match="不能为空"):
+            validate_encoding(None)
 
 
 class TestResolveUrl:

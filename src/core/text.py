@@ -44,6 +44,25 @@ def strip_tags(s: str) -> str:
     return html.unescape(out).strip()
 
 
+def validate_encoding(name: str) -> str:
+    """校验 Python 编解码名；非法 → ``ValueError``（返回归一后的名字）。
+
+    TXT 导出的 encoding 是**开放**取值（模块 ``examples`` 只是建议），所以这里
+    只问"是不是一个存在的 codec"，不做白名单 —— 白名单会把 utf-16 / gb18030
+    这类合法编码挡在门外。
+    """
+    import codecs
+
+    text = str(name or "").strip()
+    if not text:
+        raise ValueError("编码不能为空")
+    try:
+        codecs.lookup(text)
+    except LookupError as e:
+        raise ValueError(f"未知编码：{text!r}") from e
+    return text
+
+
 def resolve_url(link: str, base: str = "") -> str:
     """相对链接 → 绝对 URL。
 
@@ -63,4 +82,5 @@ def resolve_url(link: str, base: str = "") -> str:
     return urllib.parse.urljoin(base + "/", link)
 
 
-__all__ = ["front_matter", "resolve_url", "short_digest", "strip_tags"]
+__all__ = ["front_matter", "resolve_url", "short_digest", "strip_tags",
+           "validate_encoding"]

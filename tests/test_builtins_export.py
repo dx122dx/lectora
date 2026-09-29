@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from src.module.registry import get_module
@@ -79,3 +81,14 @@ class TestEpubRenderSchema:
     def test_only_warm_images(self):
         assert list(_props("epub-render")) == ["warm_images"]
         assert _props("epub-render")["warm_images"]["default"] is True
+
+
+class TestTxtRenderEncoding:
+    """TXT 编码：开放取值，但要在渲染前把"不存在的 codec"挡下来。"""
+
+    def test_bad_encoding_fails_before_render(self):
+        from src.builtins.export import _run_txt_render
+        from src.core.types import Bundle
+        ctx = SimpleNamespace(params={"encoding": "nope-8"}, out_name="x")
+        with pytest.raises(ValueError, match="未知编码"):
+            _run_txt_render(Bundle(data=[]), ctx)

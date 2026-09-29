@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from ..core.config import ALL_FIELDS, AppConfig
+from ..core.text import validate_encoding
 from ._overrides import _override_type
 from .commands.browse import cmd_browse, cmd_list, cmd_read
 from .commands.export import cmd_export
@@ -18,6 +19,14 @@ from .commands.update import cmd_update
 # 项目根：src/cli/_parser.py 的 parent 是 src/cli，parent.parent 是 src，
 # parent.parent.parent 是项目根。
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+
+
+def _encoding(value: str) -> str:
+    """``--encoding`` 取值：任意 Python 编解码名（不认识 → argparse 报错）。"""
+    try:
+        return validate_encoding(value)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from e
 
 
 def _build_epilog() -> str:
@@ -216,8 +225,8 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--margin-right", type=float, default=None)
     e.add_argument("--no-header", action="store_true", help="不渲染页眉")
     e.add_argument("--no-page-numbers", action="store_true", help="不渲染页码")
-    e.add_argument("--encoding", default="utf-8", choices=["utf-8", "gbk"],
-                   help="TXT 输出编码")
+    e.add_argument("--encoding", type=_encoding, default="utf-8",
+                   help="TXT 输出编码（任意 Python 编解码名，如 gb18030）")
     e.add_argument("--name", default="", help="输出文件名（不含扩展名）")
     e.add_argument("--warm-images", dest="warm_images",
                    action="store_true", default=None,
