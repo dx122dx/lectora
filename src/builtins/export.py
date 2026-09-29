@@ -503,7 +503,8 @@ DOCX_RENDER = Module(
                      "header", "page_numbers",
                      "warm_images"],
         params_schema={"properties": {
-            "font": {"type": "string"},
+            # 字体候选值来自本机清单（examples_from）；任意族名仍可用
+            "font": {"type": "string", "examples_from": "get://fonts/local"},
             "size_pt": {"type": "number", "default": 12},
             "line_height": {"type": "number", "default": 1.5},
             "columns": {"type": "integer", "default": 1},
@@ -712,7 +713,8 @@ PDF_RENDER = Module(
                      "header", "page_numbers",
                      "warm_images"],
         params_schema={"properties": {
-            "font": {"type": "string"},
+            # 字体候选值来自本机清单（examples_from）；路径 / 族名仍可用
+            "font": {"type": "string", "examples_from": "get://fonts/local"},
             "size_pt": {"type": "number", "default": 12},
             "line_height": {"type": "number", "default": 1.5},
             "page_size": {"type": "string", "enum": list(_PAGE_SIZES_MM),

@@ -17,6 +17,9 @@ class ParamProperty(TypedDict, total=False):
     - ``enum``：**闭合**取值集 —— 模块只认这几个值（UI 渲染成固定下拉）；
     - ``examples``：**建议**值 —— 可选可自定义（不代表模块的能力上限，
       例如 txt-render 的 encoding 能写任何 Python 编解码名）；
+    - ``examples_from``：建议值的**来源内部 URI**（动态清单，如本机字体
+      ``get://fonts/local``）—— 本机相关的清单不适合写死在 manifest 里，
+      由展示 / 渲染方按调用者身份去解析；
     - ``default``：缺省值（UI 初始值 / 未传时模块内部的兜底）。
     """
 
@@ -25,6 +28,7 @@ class ParamProperty(TypedDict, total=False):
     description: str
     enum: list[Any]                 # 闭合取值集
     examples: list[Any]             # 建议值（开放，不构成限制）
+    examples_from: str              # 建议值来源（内部 URI）
     default: Any                    # 缺省值
 
 
