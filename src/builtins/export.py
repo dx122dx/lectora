@@ -558,14 +558,30 @@ def _esc(s: str) -> str:
 
 
 def _resolve_pdf_font(font_key: str):
+    """font 选项 → ``(font-family, 字体文件)``。
+
+    取值顺序（前两个是"用户明确指定"，其余是兜底）：
+        1. 直接给 ``.ttf/.ttc/.otf`` 路径；
+        2. 本机字体清单里的族名（导出面板的下拉就是它，见
+           :mod:`src.resource.fonts`）；
+        3. :data:`_FONT_CANDIDATES`（跨平台候选 + 两个无文件的 CID 内置）；
+        4. 族名模糊匹配；都不中 → ``("sans-serif", "")``。
+    """
+    from ..resource.fonts import find_font_file
+
     key = (font_key or "").strip()
     if key.lower().endswith((".ttf", ".ttc", ".otf")):
         p = Path(key).expanduser()
         if not p.is_file():
             raise FileNotFoundError(f"字体文件不存在: {p}")
         return p.stem.replace(" ", ""), str(p)
+    hit = find_font_file(key)               # 本机清单：族名 → 文件
+    if hit is not None:
+        return hit
     for family, path in _FONT_CANDIDATES.get(key, []):
-        if path and Path(path).is_file():
+        # path 为空 = CID 内置字体（PDF 标准 CJK 字体，本来就不需要文件）：
+        # 显式指名时必须放行，否则这两个候选永远取不到。
+        if not path or Path(path).is_file():
             return family, path
     lower = key.lower()
     for cands in _FONT_CANDIDATES.values():

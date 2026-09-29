@@ -92,3 +92,44 @@ class TestTxtRenderEncoding:
         ctx = SimpleNamespace(params={"encoding": "nope-8"}, out_name="x")
         with pytest.raises(ValueError, match="未知编码"):
             _run_txt_render(Bundle(data=[]), ctx)
+
+
+class TestPdfFontResolution:
+    """font 选项 → ``(font-family, 文件)``：本机族名优先，再者跨平台候选。"""
+
+    @staticmethod
+    def _no_local(monkeypatch):
+        from src.resource import fonts
+        monkeypatch.setattr(fonts, "find_font_file", lambda family: None)
+
+    def test_local_family_hit(self, monkeypatch):
+        from src.builtins import export
+        from src.resource import fonts
+        monkeypatch.setattr(
+            fonts, "find_font_file",
+            lambda family: ("Microsoft YaHei", "C:/f/msyh.ttc"))
+        assert export._resolve_pdf_font("微软雅黑") == (
+            "Microsoft YaHei", "C:/f/msyh.ttc")
+
+    def test_explicit_path(self, tmp_path):
+        from src.builtins import export
+        p = tmp_path / "My Font.ttf"
+        p.write_bytes(b"x")
+        assert export._resolve_pdf_font(str(p)) == ("MyFont", str(p))
+
+    def test_missing_path_raises(self, tmp_path):
+        from src.builtins import export
+        with pytest.raises(FileNotFoundError):
+            export._resolve_pdf_font(str(tmp_path / "nope.ttf"))
+
+    def test_cid_builtin_still_reachable(self, monkeypatch):
+        """两个无文件的 CID 内置字体不能被本机清单挡掉。"""
+        from src.builtins import export
+        self._no_local(monkeypatch)
+        assert export._resolve_pdf_font("内置宋体 (CID STSong-Light)") == (
+            "STSong-Light", "")
+
+    def test_unknown_falls_back_to_sans(self, monkeypatch):
+        from src.builtins import export
+        self._no_local(monkeypatch)
+        assert export._resolve_pdf_font("No Such Font") == ("sans-serif", "")
