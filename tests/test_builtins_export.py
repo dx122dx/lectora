@@ -133,3 +133,35 @@ class TestPdfFontResolution:
         from src.builtins import export
         self._no_local(monkeypatch)
         assert export._resolve_pdf_font("No Such Font") == ("sans-serif", "")
+
+    def test_empty_means_renderer_default(self, monkeypatch):
+        """没指定字体 → 渲染器默认（sans-serif），不写死任何字体名。"""
+        from src.builtins import export
+        self._no_local(monkeypatch)
+        assert export._resolve_pdf_font("") == ("sans-serif", "")
+        assert export._resolve_pdf_font("   ") == ("sans-serif", "")
+
+
+class TestDocxFontApplication:
+    """没指定字体 = 不写字体（交给 Word 默认）；指定时才写 name + eastAsia。"""
+
+    @staticmethod
+    def _run(font: str, size=None):
+        from docx import Document
+        from src.builtins.export import _run_font
+        run = Document().add_paragraph().add_run("x")
+        _run_font(run, font, size)
+        return run
+
+    def test_empty_font_leaves_run_untouched(self):
+        run = self._run("")
+        assert run.font.name is None
+        assert run._element.xpath("./w:rPr/w:rFonts") == []
+
+    def test_font_written_with_east_asian(self):
+        from docx.oxml.ns import qn
+        run = self._run("宋体", 12)
+        assert run.font.name == "宋体"
+        rfonts = run._element.xpath("./w:rPr/w:rFonts")
+        assert rfonts and rfonts[0].get(qn("w:eastAsia")) == "宋体"
+        assert run.font.size.pt == 12

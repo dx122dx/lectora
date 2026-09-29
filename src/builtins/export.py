@@ -284,11 +284,13 @@ def _set_east_asian_font(element: Any, font: str) -> None:
 
 
 def _run_font(run: Any, font: str, size: Any = None) -> None:
+    """设字体 / 字号；``font`` 为空 = 不指定（交给 Word 默认，不写死字体名）。"""
     from docx.shared import Pt
-    run.font.name = font
+    if font:
+        run.font.name = font
+        _set_east_asian_font(run._element, font)
     if size is not None:
         run.font.size = Pt(size)
-    _set_east_asian_font(run._element, font)
 
 
 def _set_columns(section: Any, n: int) -> None:
@@ -401,7 +403,7 @@ def _write_docx(lib, groups: list[dict], opts: dict, target: Path,
     n_submitted = _warm_submit(lib, groups, opts, _tok(ctx))
 
     try:
-        font = str(opts.get("font", "宋体 (SimSun)"))
+        font = str(opts.get("font") or "").strip()
         size = float(opts.get("size_pt", 12))
         lh = float(opts.get("line_height", 1.5))
         page = str(opts.get("page_size", "A4")).upper()
@@ -416,9 +418,10 @@ def _write_docx(lib, groups: list[dict], opts: dict, target: Path,
 
         doc = Document()
         style = cast(Any, doc.styles["Normal"])
-        style.font.name = font
+        if font:                    # 没指定就不动样式字体（用 Word 默认）
+            style.font.name = font
+            _set_east_asian_font(style.element, font)
         style.font.size = Pt(size)
-        _set_east_asian_font(style.element, font)
         pf = style.paragraph_format
         pf.line_spacing = lh
         pf.space_after = Pt(6)
@@ -560,7 +563,8 @@ def _esc(s: str) -> str:
 def _resolve_pdf_font(font_key: str):
     """font 选项 → ``(font-family, 字体文件)``。
 
-    取值顺序（前两个是"用户明确指定"，其余是兜底）：
+    空值不是错误：**没指定字体就用 WeasyPrint 的默认字体**（``sans-serif``，
+    不写死任何一个字体名）。指定时的取值顺序：
         1. 直接给 ``.ttf/.ttc/.otf`` 路径；
         2. 本机字体清单里的族名（导出面板的下拉就是它，见
            :mod:`src.resource.fonts`）；
@@ -570,6 +574,8 @@ def _resolve_pdf_font(font_key: str):
     from ..resource.fonts import find_font_file
 
     key = (font_key or "").strip()
+    if not key:
+        return "sans-serif", ""
     if key.lower().endswith((".ttf", ".ttc", ".otf")):
         p = Path(key).expanduser()
         if not p.is_file():
@@ -645,7 +651,7 @@ def _write_pdf(lib, groups: list[dict], opts: dict, target: Path,
     warm_images = _warm_opts(opts)
 
     try:
-        font_key = str(opts.get("font", "宋体/明体 (AR PL UMing)"))
+        font_key = str(opts.get("font") or "")
         font_family, font_path = _resolve_pdf_font(font_key)
 
         total_ch = sum(len(g["chapters"]) for g in groups)
