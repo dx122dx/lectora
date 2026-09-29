@@ -12,17 +12,26 @@ from .context import ModuleContext
 
 
 class ParamProperty(TypedDict, total=False):
-    """``ParamsSchema.properties`` 单个参数属性的已知键。"""
+    """``ParamsSchema.properties`` 单个参数属性的已知键（JSON Schema 词表）。
+
+    - ``enum``：**闭合**取值集 —— 模块只认这几个值（UI 渲染成固定下拉）；
+    - ``examples``：**建议**值 —— 可选可自定义（不代表模块的能力上限，
+      例如 txt-render 的 encoding 能写任何 Python 编解码名）；
+    - ``default``：缺省值（UI 初始值 / 未传时模块内部的兜底）。
+    """
 
     type: str                       # "string" | "integer" | "number" |
                                     # "boolean" | "array" | "object"
     description: str
+    enum: list[Any]                 # 闭合取值集
+    examples: list[Any]             # 建议值（开放，不构成限制）
+    default: Any                    # 缺省值
 
 
 class ParamsSchema(TypedDict, total=False):
     """``ModuleManifest.params_schema`` 的已知键契约。
 
-    开放形态（未来可扩展 ``enum`` / ``default`` 等），故字段仍存
+    开放形态（已知键见 :class:`ParamProperty`，未知键保留），故字段仍存
     ``dict[str, Any]``，仅作文档 + 已知键校验（:func:`src.typecheck.is_meta`）。
     """
 
