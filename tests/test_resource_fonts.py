@@ -96,12 +96,15 @@ class TestFacesIn:
 
 class TestLocalFonts:
     def test_cjk_first_then_family(self, fake_dir: Path, monkeypatch):
+        """顺序 = 下拉顺序：有中文能力 → 中文族名 → 族名序（外文垫底）。"""
         (fake_dir / "a.ttf").write_bytes(b"x")
         monkeypatch.setattr(fonts, "_faces_in", lambda p: [
             _face("Zed", str(p)),
-            _face("汉字字体", str(p), index=1, cjk=True),
+            _face("Malgun Gothic", str(p), index=1, cjk=True),
+            _face("汉字字体", str(p), index=2, cjk=True),
         ])
-        assert [f["family"] for f in fonts.local_fonts()] == ["汉字字体", "Zed"]
+        assert [f["family"] for f in fonts.local_fonts()] == [
+            "汉字字体", "Malgun Gothic", "Zed"]
 
     def test_cache_reuses_scan(self, fake_dir: Path, monkeypatch):
         (fake_dir / "A.ttf").write_bytes(b"junk")

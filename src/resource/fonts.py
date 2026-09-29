@@ -196,7 +196,11 @@ def _stamp(dirs: list[Path]) -> tuple:
 
 
 def local_fonts(*, refresh: bool = False) -> list[FontFace]:
-    """本机字体清单（CJK 优先，族名排序）；进程内按目录 mtime 缓存。"""
+    """本机字体清单；进程内按目录 mtime 缓存。
+
+    顺序 = 导出面板下拉的顺序（没指定字体时默认选中第一项），所以按
+    「有中文能力 → 中文族名 → 族名 → face 序」排（不删任何字体，只是排序）。
+    """
     dirs = font_dirs()
     key = _stamp(dirs)
     if not refresh and key in _cache:
@@ -212,7 +216,8 @@ def local_fonts(*, refresh: bool = False) -> list[FontFace]:
             continue
         for p in files:
             faces.extend(_faces_in(p))
-    faces.sort(key=lambda f: (not f["cjk"], f["family"].lower(), f["index"]))
+    faces.sort(key=lambda f: (not f["cjk"], not _has_han(f["family"]),
+                              f["family"].lower(), f["index"]))
     _cache.clear()
     _cache[key] = faces
     _log.debug("local_fonts: dirs=%d faces=%d", len(dirs), len(faces))
