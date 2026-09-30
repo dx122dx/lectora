@@ -411,10 +411,12 @@ class TestDocxRealStructure:
         assert [[c.text for c in r.cells] for r in doc.tables[0].rows] == \
             [["A", "B"], ["a1", "b1"]]
         texts = [p.text for p in doc.paragraphs]
+        styles = [str(p.style.name) if p.style is not None else ""
+                  for p in doc.paragraphs]
         assert "小标题" in texts
-        assert any(p.style.name.startswith("Heading") for p in doc.paragraphs)
-        assert any(p.style.name == "List Bullet" for p in doc.paragraphs)
-        assert any(p.style.name == "Quote" for p in doc.paragraphs)
+        assert any(s.startswith("Heading") for s in styles)
+        assert "List Bullet" in styles
+        assert "Quote" in styles
         assert not any("| --- |" in t for t in texts)      # 不再是原文照抄
         assert doc.element.body[-1].tag == qn("w:sectPr")
 

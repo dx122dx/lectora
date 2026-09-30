@@ -197,6 +197,13 @@ def link_lib(tmp_path, content_root):
     return Library(AppConfig(root=tmp_path))
 
 
+def _chapter_html(lib, rel: str) -> str:
+    """取 ``get_md`` 的 html 字段（本组用例只关心渲染产物）。"""
+    c = lib.get_md(rel)
+    assert c is not None, rel
+    return str(c["html"])
+
+
 class TestGetMdHtml:
     """``html`` 字段的四条链接分支与图片包装（前端协议逐条锁死）。"""
 
@@ -219,7 +226,7 @@ class TestGetMdHtml:
                        "[未命中](词条)\n")
         lib = Library(AppConfig(root=tmp_path))
         base = lib.config.wiki_base.rstrip("/")
-        html = lib.get_md("Halu/0001/0003")["html"]
+        html = _chapter_html(lib, "Halu/0001/0003")
         assert (f'href="{base}/wiki/词条" target="_blank" rel="noopener"'
                 in html)
 
@@ -229,7 +236,7 @@ class TestGetMdHtml:
                        "---\ntitle: 第三章\nwiki_base: https://wiki.example\n"
                        "wiki_path: /w/书\n---\n[未命中](词条)\n")
         lib = Library(AppConfig(root=tmp_path))
-        html = lib.get_md("Halu/0001/0003")["html"]
+        html = _chapter_html(lib, "Halu/0001/0003")
         assert 'href="https://wiki.example/w/词条"' in html
 
     def test_unresolved_without_wiki_path_left_alone(self, tmp_path,
@@ -237,7 +244,7 @@ class TestGetMdHtml:
         _write_chapter(content_root, "Halu/0001/0003",
                        "---\ntitle: 第三章\n---\n[未命中](词条)\n")
         lib = Library(AppConfig(root=tmp_path))
-        html = lib.get_md("Halu/0001/0003")["html"]
+        html = _chapter_html(lib, "Halu/0001/0003")
         assert 'href="词条"' in html
         assert "data-vfs-path" not in html
 
