@@ -233,6 +233,20 @@ class TestXmlSafeTextOutlets:
         assert "正文段落" in html_out
         assert all(c not in html_out for c in "".join(_CTRL))
 
+    def test_export_side_render_strips_control_chars(self):
+        """``store`` 非空（导出）分支：正文清洗 + 缺图占位。"""
+        from src.resource.render import render_markdown
+
+        class _Store:
+            def local(self, src, token=None, allow_download=True):
+                return None
+
+        html_out = render_markdown(
+            f"正文{_CTRL}段落\n\n![图{_CTRL}注](assets/nope.png)", _Store())
+        assert "正文段落" in html_out
+        assert "img-missing" in html_out
+        assert all(c not in html_out for c in "".join(_CTRL))
+
     def test_txt_path_keeps_raw_chars(self):
         """纯文本不进 XML 系，不过 ``xml_safe``：``\\x02`` 原样留在输出里。"""
         from src.builtins.export import _txt_body
@@ -387,3 +401,165 @@ class TestEpubXmlSafe:
         assert all(c not in blob for c in "".join(_CTRL))
         assert "正文段落" in blob
         assert "卷名" in blob
+
+
+# --------------------------------------------------------------------------- #
+# docx：图片分支与导出档位
+# --------------------------------------------------------------------------- #
+
+def _png_1x1() -> bytes:
+    """最小合法 PNG（1×1 红点）：给"图片真的存在"那条分支用。"""
+    import struct
+    import zlib
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return (struct.pack(">I", len(data)) + tag + data
+                + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
+
+    ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)   # 1×1、8 位、真彩
+    body = zlib.compress(b"\x00\xff\x00\x00")             # 行过滤器 + 一个红点
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", ihdr) + chunk(b"IDAT", body) + chunk(b"IEND", b""))
+
+
+class _StubAsset:
+    """``AssetStore.local`` 的返回物：渲染只用到 exists / read_bytes。"""
+
+    def __init__(self, data: bytes):
+        self._data = data
+
+    def exists(self) -> bool:
+        return True
+
+    def read_bytes(self) -> bytes:
+        return self._data
+
+
+class _PngAssetStore(_FakeAssetStore):
+    """``local()`` 命中一张 1×1 PNG（走 add_picture 分支）。"""
+
+    def local(self, src, token=None, allow_download=False):
+        return _StubAsset(_png_1x1())
+
+
+class _BadAssetStore(_FakeAssetStore):
+    """``local()`` 命中但字节不是图片（走 add_picture 的失败兜底）。"""
+
+    def local(self, src, token=None, allow_download=False):
+        return _StubAsset(b"not an image")
+
+
+class TestDocxImageBranch:
+    """有图写成图片（12cm、居中、灰色题注），坏图退化成缺图占位。"""
+
+    @staticmethod
+    def _chapter():
+        from src.core.types import Chapter
+        return Chapter(rel="0001/0001", title="章", body="正文\n\n![图注](a/x.png)\n")
+
+    def _export(self, tmp_path, store):
+        from docx import Document
+
+        from src.builtins.export import _write_docx
+
+        lib = SimpleNamespace(asset_store=store)
+        target = tmp_path / "img.docx"
+        _write_docx(lib, _group_for(self._chapter()),
+                    {"warm_images": False}, target, ctx=None)
+        return Document(str(target))
+
+    def test_picture_written_at_12cm_with_caption(self, tmp_path):
+        from docx.enum.text import WD_ALIGN_PARAGRAPH
+        from docx.shared import Cm, Pt, RGBColor
+
+        doc = self._export(tmp_path, _PngAssetStore())
+        assert len(doc.inline_shapes) == 1
+        assert int(doc.inline_shapes[0].width) == int(Cm(12))
+
+        paras = list(doc.paragraphs)
+        holders = [p for p in paras if p._element.xpath(".//w:drawing")]
+        assert len(holders) == 1
+        assert holders[0].alignment == WD_ALIGN_PARAGRAPH.CENTER
+
+        caption = paras[paras.index(holders[0]) + 1]
+        assert caption.text == "图注"
+        assert caption.alignment == WD_ALIGN_PARAGRAPH.CENTER
+        run = caption.runs[0]
+        assert run.font.size == Pt(9)                    # 12pt × 0.75
+        assert run.font.color.rgb == RGBColor(0x88, 0x88, 0x88)
+        assert not any("图片：" in p.text for p in paras)
+
+    def test_broken_bytes_fall_back_to_placeholder(self, tmp_path):
+        doc = self._export(tmp_path, _BadAssetStore())
+        texts = [p.text for p in doc.paragraphs]
+        assert "[图片：图注]" in texts
+        assert len(doc.inline_shapes) == 0
+
+
+class TestDocxOptions:
+    """导出档位：分栏 / 页眉 / 页码 / 页面尺寸与页边距。"""
+
+    @staticmethod
+    def _export(tmp_path, opts: dict):
+        from docx import Document
+
+        from src.builtins.export import _write_docx
+        from src.core.types import Chapter
+
+        ch = Chapter(rel="0001/0001", title="章", body="正文\n")
+        lib = SimpleNamespace(asset_store=_FakeAssetStore())
+        target = tmp_path / "opts.docx"
+        _write_docx(lib, _group_for(ch), {"warm_images": False, **opts},
+                    target, ctx=None)
+        return Document(str(target))
+
+    def test_columns(self, tmp_path):
+        from docx.oxml.ns import qn
+
+        cols = self._export(tmp_path, {"columns": 2}) \
+            .sections[0]._sectPr.xpath("./w:cols")[0]
+        assert cols.get(qn("w:num")) == "2"
+        assert cols.get(qn("w:space")) == "425"
+
+    def test_single_column_keeps_template_once(self, tmp_path):
+        from docx.oxml.ns import qn
+
+        cols = self._export(tmp_path, {"columns": 1}) \
+            .sections[0]._sectPr.xpath("./w:cols")[0]
+        assert cols.get(qn("w:num")) == "1"
+
+    def test_header_reference_toggles(self, tmp_path):
+        on = self._export(tmp_path, {"header": True})
+        assert on.sections[0]._sectPr.xpath("./w:headerReference") != []
+        off = self._export(tmp_path, {"header": False})
+        assert off.sections[0]._sectPr.xpath("./w:headerReference") == []
+
+    def test_page_numbers_field_toggles(self, tmp_path):
+        on = self._export(tmp_path, {})
+        assert on.sections[0]._sectPr.xpath("./w:footerReference") != []
+        instr = [t.text or "" for p in on.sections[0].footer.paragraphs
+                 for t in p._element.xpath(".//w:instrText")]
+        assert any("PAGE" in t for t in instr)
+
+        off = self._export(tmp_path, {"page_numbers": False})
+        assert off.sections[0]._sectPr.xpath("./w:footerReference") == []
+
+    def test_page_size_and_margins(self, tmp_path):
+        """尺寸/页边距落在 XML 的 twips 上，读回值与 Mm 相差不超过 1 twip。"""
+        from docx.shared import Mm
+
+        sec = self._export(tmp_path, {
+            "page_size": "A5",
+            "margin_top_cm": 1.0, "margin_bottom_cm": 1.5,
+            "margin_left_cm": 2.0, "margin_right_cm": 0.5,
+        }).sections[0]
+
+        def near(actual, mm: float) -> bool:
+            return abs(int(actual) - int(Mm(mm))) <= 635   # 1 twip = 635 EMU
+
+        assert near(sec.page_width, 148)
+        assert near(sec.page_height, 210)
+        assert near(sec.top_margin, 10)
+        assert near(sec.bottom_margin, 15)
+        assert near(sec.left_margin, 20)
+        assert near(sec.right_margin, 5)

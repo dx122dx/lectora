@@ -165,3 +165,40 @@ class TestDiagnostics:
     def test_empty_dir(self, project, capsys):
         _run(AppConfig(root=project))
         assert "（空）" in capsys.readouterr().out
+
+
+# --------------------------------------------------------------------------- #
+# 一次多个目标
+# --------------------------------------------------------------------------- #
+
+class TestMultipleTargets:
+    def test_trust_two_plugins(self, project):
+        _make_plugin(project, "a")
+        _make_plugin(project, "b")
+        config = AppConfig(root=project)
+        assert _run_code(config, names=["a", "b"], action="trust") == 0
+        assert sorted(_table(config)) == ["a", "b"]
+        assert _info(config, "a").trusted and _info(config, "b").trusted
+
+    def test_untrust_two_plugins(self, project):
+        _make_plugin(project, "a")
+        _make_plugin(project, "b")
+        config = AppConfig(root=project)
+        _run_code(config, names=["a", "b"], action="trust")
+        assert _run_code(config, names=["a", "b"], action="untrust") == 0
+        assert _table(config) == {}
+
+    def test_info_two_plugins(self, project, capsys):
+        _make_plugin(project, "a")
+        _make_plugin(project, "b")
+        _run(AppConfig(root=project), names=["a", "b"])
+        out = capsys.readouterr().out
+        assert "▸ a" in out and "▸ b" in out
+
+    def test_check_with_names_ignores_others(self, project):
+        """``--check NAME`` 只看点名的：没点名的坏插件不影响退出码。"""
+        _make_plugin(project, "good")
+        _make_broken(project, "bad")
+        config = AppConfig(root=project)
+        assert _run_code(config, names=["good"], check=True) == 0
+        assert _run_code(config, check=True) == 1

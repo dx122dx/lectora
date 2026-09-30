@@ -100,6 +100,47 @@ class TestParserClass:
             assert isinstance(sub, RichArgumentParser), name
 
 
+class TestHelpRenderer:
+    """直调用例：彩色分支与输出流在子进程里跑不到（stdout 永远是管道）。"""
+
+    def test_color_on_tty_adds_ansi(self, monkeypatch):
+        import io
+
+        from src.cli import _help
+        from src.cli._parser import build_parser
+
+        monkeypatch.setattr(_help, "_use_color", lambda: True)
+        buf = io.StringIO()
+        build_parser().print_help(file=buf)
+        out = buf.getvalue()
+        assert "\x1b[" in out                       # 有配色
+        for kw in ("browse", "export", "plugins", "命令"):
+            assert kw in out                        # 内容一个不少
+
+    def test_explicit_file_is_honoured(self, capsys):
+        import io
+
+        from src.cli._parser import build_parser
+
+        buf = io.StringIO()
+        build_parser().print_help(file=buf)
+        assert "browse" in buf.getvalue()
+        assert capsys.readouterr().out == ""         # 没有落到 stdout
+
+    def test_subcommand_help_writes_to_given_file(self, capsys):
+        import argparse
+        import io
+
+        from src.cli._parser import build_parser
+
+        subs = [a for a in build_parser()._actions
+                if isinstance(a, argparse._SubParsersAction)]
+        buf = io.StringIO()
+        subs[0].choices["plugins"].print_help(file=buf)
+        assert "--check" in buf.getvalue()
+        assert capsys.readouterr().out == ""
+
+
 # --------------------------------------------------------------------------- #
 # list
 # --------------------------------------------------------------------------- #
