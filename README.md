@@ -4,12 +4,137 @@
 
 ## 快速开始
 
+需要 Python ≥ 3.10。
+
 ```bash
 pip install -r requirements.txt
 
 python3 main.py browse                       # 启动 Web 阅读器 → http://127.0.0.1:8000
 python3 main.py update                        # 更新全部数据源
 python3 main.py update huijiwiki              # 只更新指定源
-python3 main.py list 0001
-python3 main.py read 0001/0001
-python3 main.py export 0001 -f EPUB
+python3 main.py list Halu/0004                # 列出目录
+python3 main.py read Halu/0004/0001           # 终端阅读单章
+python3 main.py export Halu/0004 -f builtin:epub
+python3 main.py plugins --check               # 插件依赖检查
+```
+
+## 命令行
+
+`python main.py <命令> [选项]`：
+
+| 命令 | 说明 |
+|---|---|
+| `browse` | 启动本地 Web 阅读器（`--host` / `--port` / `--open` / `-o` 导出目录） |
+| `list [路径]` | 列出目录，省略 = 根 |
+| `read 路径 [--raw]` | 终端阅读单章，`--raw` 只输出正文 |
+| `export [目标 …]` | 导出（`-f` 格式，默认 `builtin:docx`；`-o` 输出目录、`--name`、`--override` 等） |
+| `update [源 …]` | 更新数据源（`-j` 并行度，默认 2；`--override` 临时覆盖参数） |
+| `plugins [名] [--check]` | 查看插件状态；`--check` 只做依赖检查（不执行插件代码），有缺失时退出码 1 |
+
+- 导出目标可为目录（整卷）、单章或范围（`Halu/0004/0001-0010`），逗号分隔多个；省略 = 全部。
+- `export` 常用选项：`--font` / `--size` / `--line-height` / `--page-size`（A4、A5、B5、16K）/ `--margin-top|bottom|left|right` / `--no-header` / `--no-page-numbers` / `--encoding`（TXT）/ `--warm-images` / `--no-warm-images`。
+- 数据源 / 格式 / 模块名统一 `命名空间:名字`；本地配置默认 `builtin:`，裸名等价（内置优先 + 插件唯一匹配）。
+- 全局选项（子命令前后均可）：`-cKEY=VALUE` 配置覆盖、`--config FILE`、`--no-plugins`、`--type-mode` / `--type-strict`。
+- `python main.py --help` 打印全部键位表与更多示例。
+
+## Web 阅读器与授权
+
+```bash
+python3 main.py browse                     # → http://127.0.0.1:8000
+python3 main.py browse --open              # 启动后自动打开浏览器
+python3 main.py -cserver.host=0.0.0.0 -cserver.port=9000 browse   # 局域网访问
+```
+
+首次连接浏览器会显示一枚**核对码**，需在启动终端手敲同一个号码才放行（错即拒绝）。
+授权按**权限组**（阅读 / 资源 / 导出 / 授权管理等）发放，默认 30 天有效
+（`server.auth.cookie-days`，`0` = 会话级），可在页面「授权」面板查询、撤销。
+权限组定义、核对码参数见 `docs/config.md` 的「网页权限组」一节。
+
+## 数据源与插件
+
+| 插件 | 内容 | 自带源 |
+|---|---|---|
+| `lgqm.huijiwiki.com` | 灰机 wiki 同人作品列表（正文延迟抓取） | `huijiwiki` |
+| `lgqm.halu.lu` | 临高启明公开图书馆（正文 33 卷）、北朝旧贴 | `lzjluzijie`、`sc` |
+| `shudugu.org` | 速读谷单本小说（一条源 = 一本书） | 空数组，加书见 `plugins/shudugu.org/README.md` |
+
+- `python3 main.py update` 更新全部默认源，`update <源名>` 只更新指定源；插件自带的 `sources.json` 无需配置。
+- 本地新增源写 `data/sources.json`（`config.sources` 支持多文件）。
+- 插件首次加载需确认信任（记入 `data/lock/plugin-lock.json`）；无人值守可用 `-cplugin.trusted=true` 跳过询问。
+
+## 配置与数据目录
+
+`data/` 下的运行期文件不随仓库分发：
+
+| 文件 | 作用 | 缺失时 |
+|---|---|---|
+| `data/config.json` | 主配置 | 用内置默认 |
+| `data/sources.json` | 本地数据源（默认路径） | 只用插件自带源 |
+| `data/exports.json` | 导出格式（pipeline 定义） | `export` 无可用格式 |
+| `data/lock/` | 插件信任表、token 等运行期状态 | 自动生成 |
+
+导出格式的最小示例（照此扩展）：
+
+```json
+[
+  {
+    "name": "builtin:txt",
+    "description": "导出为 .txt 纯文本",
+    "pipeline": [
+      {"module": "builtin:txt-render", "params": {"encoding": "utf-8"}},
+      "builtin:export-files"
+    ]
+  }
+]
+```
+
+- 配置优先级：`-cKEY=VALUE` > `--config FILE` > `data/config.json` > 内置默认。
+- 完整字段表见 [docs/config.md](docs/config.md)；常用覆盖：`-clog.level=INFO,content.vfs=DEBUG`、`-clog.file=logs/debug.log`、`-cexports=out/`。
+
+## 目录结构
+
+```
+main.py             入口
+src/
+  cli/              命令行与参数
+  core/             配置 / 日志 / 路径 / HTTP / 文本等基础设施
+  content/          章节库（VFS / Library）
+  resource/         内部 URI（origins / uri / runners）与资源缓存
+  security.py       权限与 token
+  webview/          Web 阅读器服务端（浏览器请求 → 内部 URI）
+  builtins/         内置 pipeline 模块（抓取 / 渲染 / 导出）
+  pipeline/         数据源 pipeline 执行
+  plugin/           插件加载与信任
+  module/           模块注册与 manifest
+  static/           前端页面
+plugins/            站点插件（各带 sources.json 与模块）
+docs/               配置 / 内部 URI / 迁移 / 审计文档
+tests/              pytest 测试
+data/ assets/ content/ exports/   运行期数据（不入 git）
+```
+
+## 更多文档
+
+- [docs/config.md](docs/config.md) — 配置字段表、网页权限组、类型安全模式
+- [docs/internal_uri.md](docs/internal_uri.md) — 内部 URI 规范
+
+## 测试与覆盖率
+
+```bash
+pytest -q -n auto                       # 跑测试（快，xdist 并行）
+pytest -q                               # 串行跑测试
+```
+
+覆盖率必须用**串行**测量，否则数字偏低：
+
+```bash
+coverage erase
+coverage run -m pytest -q              # 串行，尊重 .coveragerc 的 source
+coverage report
+```
+
+注意：`-n auto`（xdist 并行）下 coverage 会在合并各 worker 数据文件时丢弃部分文件
+（`coverage report` 显示 `skipped N`），导致 `builtins/` / `webview/` / `fonts` 等模块显示 0%、
+总覆盖率被严重低估（约 27%，真实约 68%）。因此并行跑出的覆盖率只能看趋势，不可当作真实数字。
+不要在 `.coveragerc` 加 `concurrency = multiprocessing`——在该项目（Windows + xdist spawn）
+下会让覆盖率更差（跌到约 19%）。
