@@ -16,6 +16,7 @@ python3 main.py list Halu/0004                # 列出目录
 python3 main.py read Halu/0004/0001           # 终端阅读单章
 python3 main.py export Halu/0004 -f builtin:epub
 python3 main.py plugins --check               # 插件依赖检查
+python3 main.py plugins --trust shudugu.org   # 信任插件（写入 data/lock/plugin-lock.json）
 ```
 
 ## 命令行
@@ -29,7 +30,7 @@ python3 main.py plugins --check               # 插件依赖检查
 | `read 路径 [--raw]` | 终端阅读单章，`--raw` 只输出正文 |
 | `export [目标 …]` | 导出（`-f` 格式，默认 `builtin:docx`；`-o` 输出目录、`--name`、`--override` 等） |
 | `update [源 …]` | 更新数据源（`-j` 并行度，默认 2；`--override` 临时覆盖参数） |
-| `plugins [名] [--check]` | 查看插件状态；`--check` 只做依赖检查（不执行插件代码），有缺失时退出码 1 |
+| `plugins [名 …] [--list\|--info\|--trust\|--untrust] [--check]` | 插件诊断与信任：默认列出全部、给名字看详情；`--trust` / `--untrust` 读写信任表；`--check` 只做依赖检查（不执行插件代码），有缺失时退出码 1 |
 
 - 导出目标可为目录（整卷）、单章或范围（`Halu/0004/0001-0010`），逗号分隔多个；省略 = 全部。
 - `export` 常用选项：`--font` / `--size` / `--line-height` / `--page-size`（A4、A5、B5、16K）/ `--margin-top|bottom|left|right` / `--no-header` / `--no-page-numbers` / `--encoding`（TXT）/ `--warm-images` / `--no-warm-images`。
@@ -60,7 +61,7 @@ python3 main.py -cserver.host=0.0.0.0 -cserver.port=9000 browse   # 局域网访
 
 - `python3 main.py update` 更新全部默认源，`update <源名>` 只更新指定源；插件自带的 `sources.json` 无需配置。
 - 本地新增源写 `data/sources.json`（`config.sources` 支持多文件）。
-- 插件首次加载需确认信任（记入 `data/lock/plugin-lock.json`）；无人值守可用 `-cplugin.trusted=true` 跳过询问。
+- 插件首次加载需确认信任（记入 `data/lock/plugin-lock.json`）；无人值守可用 `-cplugin.trusted=true` 跳过询问，也可先用 `python3 main.py plugins --trust <插件>` 提前信任（显式命令即确认，不再询问）。
 
 ## 配置与数据目录
 

@@ -108,9 +108,15 @@ def _build_epilog() -> str:
         "",
         "[bold cyan]诊断[/bold cyan]：",
         "  [cyan]main.py plugins[/cyan]"
-        "                           [dim]# 列插件[/dim]",
+        "                           [dim]# 列插件（默认）[/dim]",
         "  [cyan]main.py plugins --check[/cyan]"
         "                   [dim]# 依赖检查（退出码 1 = 有缺失）[/dim]",
+        "  [cyan]main.py plugins NAME[/cyan]"
+        "                    [dim]# 单个插件详情[/dim]",
+        "  [cyan]main.py plugins --trust NAME[/cyan]"
+        "              [dim]# 信任（写 data/lock/plugin-lock.json）[/dim]",
+        "  [cyan]main.py plugins --untrust NAME[/cyan]"
+        "           [dim]# 取消信任[/dim]",
     ]
     return "\n".join(lines)
 
@@ -225,11 +231,22 @@ def build_parser() -> RichArgumentParser:
 
     # ---- plugins ----
     pl = sub.add_parser(
-        "plugins", help="查看插件状态（只读诊断）")
-    pl.add_argument("name", nargs="?", default=None, help="只查看指定插件")
+        "plugins", help="查看 / 管理插件（诊断 + 信任）")
+    pl.add_argument("names", nargs="*", default=[], metavar="NAME",
+                    help="目标插件名（可多个）；省略 = 全部")
+    act = pl.add_mutually_exclusive_group()
+    act.add_argument("--list", dest="action", action="store_const",
+                     const="list", help="列出全部插件（不接受 NAME）")
+    act.add_argument("--info", dest="action", action="store_const",
+                     const="info", help="显示插件详情（默认，可指定 NAME）")
+    act.add_argument("--trust", dest="action", action="store_const",
+                     const="trust",
+                     help="信任指定插件（写入信任表，需能解析）")
+    act.add_argument("--untrust", dest="action", action="store_const",
+                     const="untrust", help="取消对指定插件的信任")
     pl.add_argument("--check", action="store_true",
                     help="只做依赖检查（不执行插件代码）；有缺失时退出码 1")
-    pl.set_defaults(func=cmd_plugins)
+    pl.set_defaults(func=cmd_plugins, action="auto")
 
     return p
 

@@ -148,6 +148,33 @@ class TestPlugins:
         # 0（全 OK）或 1（依赖缺失）
         assert r.returncode in (0, 1)
 
+    def test_plugins_list(self):
+        r = _run("plugins", "--list")
+        assert r.returncode == 0
+
+    def test_plugins_info_by_name(self):
+        r = _run("plugins", "shudugu.org")
+        assert r.returncode == 0
+        assert "shudugu.org" in r.stdout
+
+    def test_trust_requires_name(self):
+        """写操作必须点名：不给名字不是"全部信任"的意思。"""
+        r = _run("plugins", "--trust")
+        assert r.returncode == 2
+
+    def test_trust_unknown_name_makes_no_write(self):
+        r = _run("plugins", "--trust", "no-such-plugin")
+        assert r.returncode == 1
+        assert "未找到插件" in r.stderr
+
+    def test_list_rejects_name(self):
+        r = _run("plugins", "--list", "shudugu.org")
+        assert r.returncode == 2
+
+    def test_action_flags_are_mutually_exclusive(self):
+        r = _run("plugins", "--list", "--info")
+        assert r.returncode == 2
+
 
 # --------------------------------------------------------------------------- #
 # 配置覆盖
@@ -233,7 +260,8 @@ class TestSubcommandHelp:
     def test_plugins_help(self):
         r = _run("plugins", "--help")
         assert r.returncode == 0
-        assert "--check" in r.stdout
+        for kw in ("--check", "--list", "--info", "--trust", "--untrust"):
+            assert kw in r.stdout
 
     def test_read_help(self):
         r = _run("read", "--help")
