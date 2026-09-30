@@ -201,7 +201,40 @@ def _wait_chapter(lib, body: str, rel: str,
 # =========================================================================== #
 
 def _txt_body(lib, groups: list[dict], opts: dict, ctx=None) -> str:
+    """新 TXT：走统一 md 层（列表 / 表格 / 脚注都有结构）。"""
+    from ..markdown import parse_safe, render_with_notes
+
+    parts: list[str] = []
+    total = sum(len(g["chapters"]) for g in groups)
+    done = 0
+    _emit(ctx, 0, total)
+    for g in groups:
+        if g.get("emit_volume"):
+            vol_node = g.get("volume_node") or {}
+            title = vol_node.get("title") or ""
+            if title:
+                parts.extend(["", title, "=" * 30])
+            if g.get("volume_body"):
+                parts.append(render_with_notes(parse_safe(g["volume_body"])))
+                parts.append("")
+        for ch in g["chapters"]:
+            parts.append(f"[{ch.rel.rsplit('/', 1)[-1]}] {ch.display_title}")
+            parts.append("-" * 24)
+            parts.append(render_with_notes(parse_safe(ch.raw)))
+            parts.append("")
+            done += 1
+            _emit(ctx, done, total, ch.rel)
+    return "\n".join(parts).strip("\n") + "\n"
+
+
+def _txt_body_legacy(lib, groups: list[dict], opts: dict, ctx=None) -> str:
+    """旧 TXT（TXT (Legacy)）：``md_to_text`` 正则剥壳，与升级前逐字一致。
+
+    新 TXT 会有意保留列表标记 / 表格制表符 / 脚注编号，个别场景可能就想要
+    旧观感（Markdown 标记被剥掉、表格仍是字面 ``| a | b |``）→ 两条路并存。
+    """
     from ..content.frontmatter import md_to_text
+
     parts: list[str] = []
     total = sum(len(g["chapters"]) for g in groups)
     done = 0
@@ -225,7 +258,8 @@ def _txt_body(lib, groups: list[dict], opts: dict, ctx=None) -> str:
     return "\n".join(parts).strip("\n") + "\n"
 
 
-def _run_txt_render(bundle, ctx):
+def _run_txt_render_impl(bundle, ctx, *, body_builder) -> Bundle:
+    """两条 TXT 路共用的壳：编码校验 / 分卷分组 / 延迟写盘。"""
     if bundle is None or not isinstance(bundle.data, list):
         raise RuntimeError("txt-render 需要 chapters bundle")
     chapters: list[Chapter] = bundle.data
@@ -234,7 +268,7 @@ def _run_txt_render(bundle, ctx):
     enc = validate_encoding(ctx.params.get("encoding") or "utf-8")
     targets = (bundle.meta or {}).get("targets") or []
     groups = _group_by_volume(_lib(), chapters, targets)
-    body = _txt_body(_lib(), groups, ctx.params, ctx)
+    body = body_builder(_lib(), groups, ctx.params, ctx)
     fname = f"{ctx.out_name}.txt"
 
     def write(target: Path) -> None:
@@ -244,22 +278,44 @@ def _run_txt_render(bundle, ctx):
                   meta={"kind": B.BUILTIN_EXPORTABLE})
 
 
+def _run_txt_render(bundle, ctx):
+    return _run_txt_render_impl(bundle, ctx, body_builder=_txt_body)
+
+
+def _run_txt_render_legacy(bundle, ctx):
+    return _run_txt_render_impl(bundle, ctx, body_builder=_txt_body_legacy)
+
+
+_TXT_SCHEMA = {"properties": {
+    # 任意 Python 编解码名都行（write_text(encoding=...)）：examples
+    # 只是 UI 输入建议，不是能力上限。
+    "encoding": {"type": "string", "default": "utf-8",
+                 "examples": ["utf-8", "gbk", "gb18030",
+                              "utf-16", "utf-8-sig"]},
+}}
+
 TXT_RENDER = Module(
     manifest=ModuleManifest(
         name="txt-render",
         io={B.BUILTIN_CHAPTERS: B.BUILTIN_EXPORTABLE},
         description="渲染为 .txt 内容（延迟写盘）",
         user_params=["encoding"],
-        params_schema={"properties": {
-            # 任意 Python 编解码名都行（write_text(encoding=...)）：examples
-            # 只是 UI 输入建议，不是能力上限。
-            "encoding": {"type": "string", "default": "utf-8",
-                         "examples": ["utf-8", "gbk", "gb18030",
-                                      "utf-16", "utf-8-sig"]},
-        }},
+        params_schema=_TXT_SCHEMA,
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),
     run=_run_txt_render,
+)
+
+TXT_RENDER_LEGACY = Module(
+    manifest=ModuleManifest(
+        name="txt-render-legacy",
+        io={B.BUILTIN_CHAPTERS: B.BUILTIN_EXPORTABLE},
+        description="渲染为 .txt 内容（旧版剥壳：表格与链接保持 Markdown 原文观感）",
+        user_params=["encoding"],
+        params_schema=_TXT_SCHEMA,
+        retry=RetryPolicy(max_times=1, delay=0.0),
+    ),
+    run=_run_txt_render_legacy,
 )
 
 

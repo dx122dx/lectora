@@ -140,6 +140,15 @@
   给出 `user_params` / `params_schema`（`enum` = 闭合取值，`examples` = 建议值），
   导出面板按它显示选项。
 
+内置 TXT 渲染有两个模块，选项相同、输出观感不同：
+
+| 模块 | 输出 |
+|---|---|
+| `builtin:txt-render` | 结构化纯文本：列表保留标记、表格转单元格制表符、脚注在文末成「注：」区 |
+| `builtin:txt-render-legacy` | 旧版剥壳渲染：Markdown 标记被剥掉，表格 / 链接保持原文观感 |
+
+想要旧观感的格式条目，把 pipeline 的 `module` 指向后者即可（两者参数一致）。
+
 ## 网页权限组（server.auth.groups）
 
 浏览器（`browse`）授权按**权限组**发放，组定义写在 `config.json`：

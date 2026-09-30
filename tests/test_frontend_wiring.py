@@ -47,3 +47,48 @@ def test_renew_wiring():
     assert "setInterval(renewAuth" in js
     assert "setInterval(watchAuthState" in js
     assert "visibilitychange" in js
+
+
+#: 渲染产出的类名里**不需要**自带 CSS 规则的（其余必须能在 style.css 找到）：
+#: - ``language-xxx``：代码块语言标记，样式由 ``pre code`` 统一承载；
+#: - ``footnote``：注区条目的定位钩子（样式走 ``.footnotes`` / ``.footnotes p``）。
+_STYLE_EXEMPT = {"footnote"}
+
+
+def test_markdown_structure_classes_have_styles():
+    """md 层渲染出的结构类名，前端要么有规则、要么显式声明无需规则。
+
+    这条守的是「渲染器加了新结构、CSS 忘了跟」这类静默错位：类名对不上时
+    页面不会报错，只会看起来没生效。
+    """
+    from src.markdown import offline_image, parse_safe, render_html
+
+    class _NullStore:
+        def local(self, src, token="", *, allow_download=True):
+            return None
+
+    sample = ("| A | B |\n| --- | --- |\n| a1 | b1 |\n\n"
+              "- [ ] 待办\n\n"
+              "```py\nprint(1)\n```\n\n"
+              "正文[^1]\n\n[^1]: 注文\n\n"
+              "![插图](get://assets/cache/x.png)\n")
+    html_out = render_html(parse_safe(sample),
+                           images=offline_image(_NullStore()))
+    names = {c for m in re.findall(r'class="([^"]+)"', html_out)
+             for c in m.split()}
+    assert names, "渲染产物里没有 class —— 选择器核对失效"
+
+    css = _read("style.css")
+    for name in sorted(names):
+        if name in _STYLE_EXEMPT or name.startswith("language-"):
+            continue
+        assert f".{name}" in css, f"style.css 缺少 .{name} 规则"
+
+
+def test_legacy_markdown_contract_kept():
+    """旧协议只加不删：缺图占位类名与站内跳转协议仍留在前端。"""
+    css, js = _read("style.css"), _read("app.js")
+    assert ".img-missing" in css
+    assert "img-missing" in js                 # onerror 兜底仍在
+    assert "a[data-vfs-path]" in js            # 站内跳转委托仍在
+    assert "dataset.vfsPath" in js and "dataset.vfsKind" in js

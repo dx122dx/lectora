@@ -172,6 +172,22 @@ body.wide #reader{max-width:none}
 .ch-body img{max-width:100%;border-radius:6px}
 .ch-body .img-missing{display:inline-block;color:var(--sub);background:var(--crumb-bg);
   border:1px dashed var(--line);border-radius:5px;padding:2px 10px;font-size:13px;margin:4px 0}
+/* 图片：图 + 图题结构（无替代文字时只出图） */
+.ch-body figure{margin:1em auto;text-align:center}
+.ch-body figcaption{margin-top:4px;font-size:12px;color:var(--sub);text-indent:0}
+/* 任务列表：去掉项目符号，复选框与文字对齐 */
+.ch-body li.task-list-item{list-style:none;text-indent:0}
+.ch-body li.task-list-item p{text-indent:0}
+.ch-body .task-list-item-checkbox{margin:0 6px 0 0;vertical-align:middle}
+/* 脚注区：正文上标 + 文末注区（回跳链接） */
+.ch-body .fn-ref{font-size:.75em;vertical-align:super;line-height:0}
+.ch-body .fn-ref a{text-decoration:none;color:var(--accent);padding:0 1px}
+.ch-body .footnotes{margin-top:1.6em;padding-top:10px;border-top:1px solid var(--line);
+  font-size:13px;color:var(--sub)}
+.ch-body .footnotes hr{display:none}
+.ch-body .footnotes ol{margin:.2em 0 0;padding-left:1.8em}
+.ch-body .footnotes p{text-indent:0;margin:0 0 .4em}
+.ch-body .fn-back{text-decoration:none;color:var(--accent);margin-left:4px}
 .ch-nav{margin-top:26px;padding-top:16px;border-top:1px solid var(--line);
   display:flex;justify-content:center;gap:18px}
 .nav-btn{flex:1;max-width:200px;text-align:center;text-decoration:none;color:var(--accent);
