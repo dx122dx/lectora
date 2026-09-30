@@ -138,6 +138,47 @@ def test_internal_link_degrades_to_text():
     assert "w:hyperlink" not in para._p.xml
 
 
+def test_many_hyperlinks_get_one_rel_each(tmp_path):
+    """链接关系不重复也不撞号（python-docx 的 relate_to 每次线性查重 → O(n²)）。
+
+    只断言结构不变量：N 条链接 = N 个关系、rId 唯一、重开文档后仍解析得出。
+    """
+    doc = _render("\n\n".join(f"[链接{i}](https://example.com/{i})"
+                              for i in range(50)))
+    path = _save_tmp(doc, tmp_path)
+    reopened = Document(str(path))
+    rels = [r for r in reopened.part.rels.values()
+            if r.reltype.endswith("hyperlink")]
+    assert len(rels) == 50
+    assert len({r.rId for r in rels}) == 50
+    assert len(reopened.paragraphs) == 50
+    assert all("w:hyperlink" in p._p.xml for p in reopened.paragraphs)
+
+
+def test_duplicate_hyperlink_reuses_relationship():
+    doc = _render("[甲](https://example.com/a)\n\n[乙](https://example.com/a)\n")
+    rels = [r for r in doc.part.rels.values()
+            if r.reltype.endswith("hyperlink")]
+    assert len(rels) == 1                      # 同一 URL 只建一条关系
+    assert all("w:hyperlink" in p._p.xml for p in doc.paragraphs)
+
+
+def test_plain_run_fast_path_keeps_whitespace_and_tabs():
+    """正文 run 快路径与 python-docx 等价：空白保留、制表符仍交给它折成 w:tab。"""
+    from src.markdown.docx import _append_plain_run
+
+    doc = Document()
+    para = doc.add_paragraph()
+    assert _append_plain_run(para, "  前后  ") is True
+    assert 'xml:space="preserve"' in para._p.xml
+    assert para.text == "  前后  "
+    assert _append_plain_run(para, "带\t制表") is False    # 制表符交给 python-docx
+
+    tabbed = _render("前\t后\n").paragraphs[0]
+    assert "<w:tab/>" in tabbed._p.xml         # 没有被写成字面 \t
+    assert tabbed.text == "前\t后"
+
+
 def test_raw_html_whitelist_in_docx():
     doc = _render("行内 <b>粗</b> 与 <script>x</script>\n")
     text = doc.paragraphs[0].text

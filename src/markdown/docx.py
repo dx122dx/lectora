@@ -49,6 +49,48 @@ def xml_text(value: Any) -> str:
     return xml_safe(value)
 
 
+class _HyperlinkRels:
+    """文档级 ``URL → rId`` 缓存（每个 part 一份）。
+
+    python-docx 的 ``Part.relate_to`` 每次都要**线性扫全部关系**做查重：链接
+    数以千计时整本导出会退化成 O(n²)（实测 1500 条链接占掉 3/4 渲染时间）。
+    ``Relationships`` 本身就是 ``rId → rel`` 的字典，这里自己算下一个 rId
+    直接写入，查重交给缓存（同一 URL 只建一次关系）。
+    """
+
+    def __init__(self) -> None:
+        self._by_url: dict[tuple[str, str], str] = {}
+        self._next: dict[str, int] = {}
+
+    def rid(self, part: Any, url: str) -> str:
+        from docx.opc.constants import RELATIONSHIP_TYPE as RT
+
+        pname = str(getattr(part, "partname", ""))
+        key = (pname, url)
+        hit = self._by_url.get(key)
+        if hit is not None:
+            return hit
+        rels = part.rels
+        n = self._next.get(pname)
+        if n is None:
+            n = _max_rid(rels) + 1
+        self._next[pname] = n + 1
+        r_id = f"rId{n}"
+        rels.add_relationship(RT.HYPERLINK, url, r_id, is_external=True)
+        self._by_url[key] = r_id
+        return r_id
+
+
+def _max_rid(rels: Any) -> int:
+    """现有 ``rId<N>`` 的最大 N（自建 rId 从这里往上发，避免撞号）。"""
+    top = 0
+    for r_id in rels:
+        s = str(r_id)
+        if s.startswith("rId") and s[3:].isdigit():
+            top = max(top, int(s[3:]))
+    return top
+
+
 @dataclass
 class DocxStyle:
     """输出样式（导出参数）：字体 / 字号 / 行距 / 图片宽度。
@@ -116,6 +158,8 @@ class DocxRenderer:
         self.load_image = load_image
         self.style = style or DocxStyle()
         self._links: Any = None
+        # 一个渲染器 = 一份文档：链接关系的 rId 缓存跟着它的生命周期
+        self._rels = _HyperlinkRels()
 
     # ---- 对外 ---- #
     def render(self, blocks: list[Block], *, links: Any = None) -> None:
@@ -419,7 +463,8 @@ class DocxRenderer:
             self._run(para, text, bold=bold, size=size, color="3B6EA5")
             return
         _add_hyperlink(para, target, xml_text(text), font=self.style.font,
-                       size=size or self.style.size, bold=bold)
+                       size=size or self.style.size, bold=bold,
+                       rels=self._rels)
 
     def _html_inline(self, para: Any, raw: str, *, bold: bool = False,
                      size: Optional[float] = None) -> None:
@@ -452,9 +497,17 @@ class DocxRenderer:
         value = xml_text(text)
         if not value:
             return
+        plain = not (bold or italic or strike or superscript or mono or color
+                     or size is not None)
+        if plain and _append_plain_run(para, value):
+            return
         run = para.add_run(value)
-        run.bold = bold or None
-        run.italic = italic or None
+        # 只在真的要加粗 / 斜体时才写 rPr：``run.bold = False`` 同样会建一遍
+        # rPr 元素，正文（占绝大多数 run）白付这份开销。
+        if bold:
+            run.bold = True
+        if italic:
+            run.italic = True
         if strike:
             run.font.strike = True
         if superscript:
@@ -495,15 +548,44 @@ class DocxRenderer:
 # 超链接 / 辅助
 # =========================================================================== #
 
+def _append_plain_run(para: Any, text: str) -> bool:
+    """正文 run 的快路径：直接造 ``w:r/w:t``；含制表符 / 换行时返回 ``False``。
+
+    python-docx 的 ``run.text = …`` 会对每个字符跑一遍状态机（好把 ``\\t`` /
+    换行折成 ``w:tab`` / ``w:br``），对**新建的纯文本 run** 是纯开销 —— 而正文
+    段落里绝大多数 run 正是这种。这里按同样规则写出等价 XML（``xml:space``
+    的判定也与 python-docx 一致）。
+    """
+    if "\t" in text or "\n" in text or "\r" in text:
+        return False
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    r = OxmlElement("w:r")
+    t = OxmlElement("w:t")
+    t.text = text
+    if len(text.strip()) < len(text):
+        t.set(qn("xml:space"), "preserve")
+    r.append(t)
+    para._p.append(r)
+    return True
+
+
 def _add_hyperlink(para: Any, url: str, text: str, *, font: str,
-                   size: float, bold: bool = False) -> None:
-    """把 ``w:hyperlink``（外部关系）追加到段落末尾。"""
+                   size: float, bold: bool = False,
+                   rels: Optional["_HyperlinkRels"] = None) -> None:
+    """把 ``w:hyperlink``（外部关系）追加到段落末尾。
+
+    ``rels`` 给 rId 缓存（见 :class:`_HyperlinkRels`）；不传则退回 python-docx
+    的 ``relate_to``（线性查重，只适合小文档 / 单测）。
+    """
     from docx.opc.constants import RELATIONSHIP_TYPE as RT
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
 
     try:
-        r_id = para.part.relate_to(url, RT.HYPERLINK, is_external=True)
+        r_id = (rels.rid(para.part, url) if rels is not None
+                else para.part.relate_to(url, RT.HYPERLINK, is_external=True))
     except Exception:                              # noqa: BLE001 —— 关系建立失败退化为文本
         para.add_run(text)
         return
