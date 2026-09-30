@@ -151,11 +151,13 @@
   </div>
   <div id="auth-msg"></div>
   <div class="btns">
+    <button id="auth-renew"
+            title="立刻延长当前授权（页面每 10 分钟也会自动续一次）">立即续期</button>
     <button id="auth-revoke"
             title="只撤销当前浏览器这一枚 token（历史会话 token 请用前缀撤销）">撤销授权</button>
     <button id="auth-do">申请授权</button>
   </div>
-  <div class="ap-tip">授权写入本机 cookie，重启后仍有效</div>
+  <div class="ap-tip">授权写入本机 cookie，重启后仍有效；页面打开期间会自动续期</div>
 </div>
 
 <script src="/static/app.js"></script>
