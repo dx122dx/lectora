@@ -25,6 +25,17 @@ class _Slow(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def do_GET(self):                                       # noqa: N802
+        if self.path in ("/redir-ok", "/redir-loop", "/redir-meta"):
+            loc = {
+                "/redir-ok": "/1",                       # 回环内跳转：允许
+                "/redir-loop": "/redir-loop",            # 自环：撞次数上限
+                "/redir-meta": "http://169.254.169.254/latest/meta-data/",
+            }[self.path]
+            self.send_response(302)
+            self.send_header("Location", loc)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if self.path == "/empty":
             self.send_response(200)
             self.send_header("Content-Length", "0")
@@ -109,3 +120,49 @@ class TestTransportErrors:
         # curl_cffi 已安装 → 应包含其 RequestException（两个后端统一重试口径）
         curl = pytest.importorskip("curl_cffi")
         assert issubclass(curl.requests.exceptions.RequestException, errs)
+
+
+class TestOutboundUrlPolicy:
+    """出站地址策略：禁自动重定向 + 逐跳校验（2026-09-30 /cr 评审）。"""
+
+    def test_allowed_hosts(self):
+        from src.core.http import _is_allowed_url
+        assert _is_allowed_url("http://example.com/a.png")
+        assert _is_allowed_url("https://example.com")
+        assert _is_allowed_url("http://127.0.0.1:8000/x")      # 回环：本机源
+        assert _is_allowed_url("http://192.168.1.10/x")        # RFC1918：LAN 源
+        assert _is_allowed_url("http://[::1]:8000/x")
+
+    def test_blocked_targets(self):
+        from src.core.http import _is_allowed_url
+        assert not _is_allowed_url("file:///etc/passwd")       # 非 http(s)
+        assert not _is_allowed_url("ftp://example.com/x")
+        assert not _is_allowed_url("http://169.254.169.254/latest/meta-data/")
+        assert not _is_allowed_url("http://0.0.0.0/x")
+        assert not _is_allowed_url("http://224.0.0.1/x")
+        assert not _is_allowed_url("http:///nohost")
+
+    def test_redirect_within_allowed_host_is_followed(self, slow_server):
+        """302 到同源（回环）→ 手动跟随，与旧行为一致。"""
+        http = HttpHelper()
+        assert http.get_bytes(f"{slow_server}/redir-ok", timeout=5) == CHUNK
+
+    def test_redirect_to_metadata_is_rejected(self, slow_server):
+        """302 → 169.254（链路本地）→ 拒绝，不再盲目跟随。"""
+        http = HttpHelper()
+        with pytest.raises(ValueError, match="拒绝访问该地址"):
+            http.get_bytes(f"{slow_server}/redir-meta", timeout=5)
+
+    def test_redirect_loop_is_bounded(self, slow_server):
+        """自环重定向 → 撞次数上限报错，不无限跟随。"""
+        http = HttpHelper()
+        with pytest.raises(ValueError, match="重定向次数过多"):
+            http.get_bytes(f"{slow_server}/redir-loop", timeout=5)
+
+    def test_urllib_branch_same_policy(self, slow_server, monkeypatch):
+        """urllib 兜底分支与 curl 同口径（禁自动跟随 + 逐跳校验）。"""
+        http = HttpHelper()
+        monkeypatch.setattr(http, "_get_session", lambda: None)
+        assert http.get_bytes(f"{slow_server}/redir-ok", timeout=5) == CHUNK
+        with pytest.raises(ValueError, match="拒绝访问该地址"):
+            http.get_bytes(f"{slow_server}/redir-meta", timeout=5)

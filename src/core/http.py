@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import ipaddress
 import socket
 import threading
 import urllib.error
@@ -88,6 +89,121 @@ def _quiet_close(obj: Any) -> None:
         obj.close()
     except Exception:                       # noqa: BLE001 - 关闭失败不掩盖主错
         pass
+
+
+# --------------------------------------------------------------------------- #
+# 出站地址策略：禁自动重定向 + 逐跳校验（2026-09-30 /cr 评审）
+# --------------------------------------------------------------------------- #
+#
+# 服务端会拉取「内容里出现的 URL」（图片预热 / 下载队列），因此重定向不能盲目
+# 跟随：302 足以把请求打到内网元数据端点（169.254.169.254）。这里统一为
+# 「禁自动跟随 + 手动逐跳校验」，两个后端（curl / urllib）同口径。
+#
+# 策略边界：只拦**链路本地 / 保留 / 组播 / 未指定**的 IP 字面量与非 http(s)
+# scheme。回环（127./::1）与 RFC1918 私网**放行** —— 本机 / LAN 图片源是合法
+# 用法，且 `tests/test_core_http.py`、`tests/test_builtins_fetch.py` 都跑在
+# 127.0.0.1 上。域名形态的私网解析（DNS rebinding）不在本检查范围。
+
+_MAX_REDIRECTS = 3
+
+
+def _is_allowed_url(url: str) -> bool:
+    """目标是否允许出站：http(s)，且主机不是可疑 IP 字面量。"""
+    try:
+        parts = urllib.parse.urlsplit(url or "")
+    except ValueError:
+        return False
+    if parts.scheme not in ("http", "https"):
+        return False
+    host = (parts.hostname or "").strip()
+    if not host:
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return True                      # 域名：交给网络层解析
+    # 顺序有讲究：先明确拒绝，再明确放行，最后看保留段 ——
+    # IPv6 的 ``is_reserved`` 覆盖 ``::/8``（**含** ::1），先判它会把回环一起拒掉。
+    if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+        return False
+    if ip.is_loopback or ip.is_private:   # 本机 / LAN 源
+        return True
+    return not ip.is_reserved
+
+
+def _require_allowed_url(url: str) -> None:
+    if not _is_allowed_url(url):
+        raise ValueError(f"拒绝访问该地址：{url!r}")
+
+
+def _redirect_target(current: str, status: int,
+                     location: str) -> Optional[str]:
+    """``3xx + Location`` → 下一跳绝对 URL；否则 ``None``（当前响应即最终响应）。"""
+    if not (300 <= int(status) < 400) or not location:
+        return None
+    return urllib.parse.urljoin(current, location.strip())
+
+
+def _curl_fetch(session: Any, method: str, url: str, *, impersonate: str,
+                timeout: float, headers: dict[str, str], stream: bool) -> Any:
+    """curl 分支：**禁自动重定向**，手动逐跳跟随并校验目标地址。
+
+    返回最终响应对象（体未读；调用方负责读取 / 关闭）。
+    """
+    cur = url
+    for _ in range(_MAX_REDIRECTS + 1):
+        _require_allowed_url(cur)
+        if method == "HEAD":
+            r = session.head(cur, impersonate=impersonate, timeout=timeout,
+                             headers=headers, allow_redirects=False)
+        else:
+            r = session.get(cur, impersonate=impersonate, timeout=timeout,
+                            headers=headers, stream=stream,
+                            allow_redirects=False)
+        nxt = _redirect_target(cur, int(r.status_code),
+                               str(r.headers.get("Location") or ""))
+        if nxt is None:
+            return r
+        _quiet_close(r)
+        cur = nxt
+    raise ValueError(f"重定向次数过多：{url!r}")
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """禁止 urllib 自动跟随重定向（改由 :func:`_urllib_open` 逐跳校验）。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: N802
+        return None
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler)
+
+
+def _urllib_open(url: str, *, timeout: float, headers: dict[str, str],
+                 method: str = "GET") -> Any:
+    """urllib 分支：与 curl 同口径的逐跳校验（禁自动跟随）。"""
+    cur = url
+    for _ in range(_MAX_REDIRECTS + 1):
+        _require_allowed_url(cur)
+        req = urllib.request.Request(cur, headers=headers, method=method)
+        try:
+            resp = _NO_REDIRECT_OPENER.open(req, timeout=timeout)
+        except urllib.error.HTTPError as e:
+            nxt = _redirect_target(
+                cur, int(e.code),
+                str(e.headers.get("Location") or "") if e.headers else "")
+            if nxt is None:
+                raise
+            _quiet_close(e)
+            cur = nxt
+            continue
+        nxt = _redirect_target(cur, int(getattr(resp, "status", 0) or 0),
+                               str(resp.headers.get("Location") or ""))
+        if nxt is None:
+            return resp
+        _quiet_close(resp)
+        cur = nxt
+    raise ValueError(f"重定向次数过多：{url!r}")
 
 
 def transport_errors() -> tuple[type[BaseException], ...]:
@@ -221,8 +337,8 @@ class HttpHelper:
         session = self._get_session()
         if session is not None:
             try:
-                r = session.get(url, impersonate=impersonate,
-                                timeout=timeout, headers=h)
+                r = _curl_fetch(session, "GET", url, impersonate=impersonate,
+                                timeout=timeout, headers=h, stream=False)
                 r.raise_for_status()
                 return r.content or b""
             except Exception as e:
@@ -231,8 +347,7 @@ class HttpHelper:
                 else:
                     raise
 
-        req = urllib.request.Request(url, headers=h)
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _urllib_open(url, timeout=timeout, headers=h) as resp:
             return resp.read()
 
     def get_text(self, url: str, timeout: int = 30,
@@ -258,8 +373,8 @@ class HttpHelper:
         session = self._get_session()
         if session is not None:
             try:
-                r = session.get(url, impersonate=impersonate, timeout=timeout,
-                                headers=h, stream=True)
+                r = _curl_fetch(session, "GET", url, impersonate=impersonate,
+                                timeout=timeout, headers=h, stream=True)
                 r.raise_for_status()
                 return StreamResponse(
                     int(r.status_code), _headers_to_lower_dict(r.headers),
@@ -272,8 +387,7 @@ class HttpHelper:
                 else:
                     raise
 
-        req = urllib.request.Request(url, headers=h)
-        resp = urllib.request.urlopen(req, timeout=timeout)
+        resp = _urllib_open(url, timeout=timeout, headers=h)
         reader = getattr(resp, "read1", None) or resp.read
         return StreamResponse(int(getattr(resp, "status", 0) or 0),
                               _headers_to_lower_dict(resp.headers),
@@ -288,8 +402,8 @@ class HttpHelper:
         session = self._get_session()
         if session is not None:
             try:
-                r = session.head(url, impersonate="chrome",
-                                 timeout=timeout, headers=h)
+                r = _curl_fetch(session, "HEAD", url, impersonate="chrome",
+                                timeout=timeout, headers=h, stream=False)
                 r.raise_for_status()
                 return _headers_to_lower_dict(r.headers)
             except Exception as e:
@@ -298,8 +412,8 @@ class HttpHelper:
                 else:
                     raise
 
-        req = urllib.request.Request(url, headers=h, method="HEAD")
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _urllib_open(url, timeout=timeout, headers=h,
+                          method="HEAD") as resp:
             return _headers_to_lower_dict(resp.headers)
 
     def probe_range(self, url: str, timeout: int = 15,
@@ -311,16 +425,13 @@ class HttpHelper:
         session = self._get_session()
         if session is not None:
             try:
-                r = session.get(url, impersonate="chrome", timeout=timeout,
-                                headers=h, stream=True)
+                r = _curl_fetch(session, "GET", url, impersonate="chrome",
+                                timeout=timeout, headers=h, stream=True)
                 try:
                     code = int(r.status_code)
                     hdrs = _headers_to_lower_dict(r.headers)
                 finally:
-                    try:
-                        r.close()
-                    except Exception:
-                        pass
+                    _quiet_close(r)
                 if code == 206:
                     total = _parse_content_range_total(hdrs.get("content-range", ""))
                     if total is not None:
@@ -334,8 +445,7 @@ class HttpHelper:
                     self._disable_curl()
 
         try:
-            req = urllib.request.Request(url, headers=h)
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with _urllib_open(url, timeout=timeout, headers=h) as resp:
                 code = int(getattr(resp, "status", 0) or 0)
                 hdrs = _headers_to_lower_dict(resp.headers)
             if code == 206:
