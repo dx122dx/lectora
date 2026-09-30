@@ -511,7 +511,14 @@ def _task_item(segs: list[str], dot_path: tuple[str, ...],
         if p is None:
             raise ResourceError(f"任务 {tid} 没有产物：{fname}",
                                 code=ERROR_CODE_NOT_FOUND)
-        return Path(p)
+        path = Path(p)
+        # 兜底：产物必须落在 export_dir 内（产物由 export-files 写入
+        # out_dir = export_dir）。与 assets origin 同口径再校验一次，
+        # 防 task data 被写坏后借下载分支越界读任意文件。
+        if not is_contained(path, Path(_env().export_dir)):
+            raise ResourceError(f"产物路径越界：{path}",
+                                code=ERROR_CODE_MALFORMED)
+        return path
 
     if dot_path:
         return _dig(data, dot_path)

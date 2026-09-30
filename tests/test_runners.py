@@ -570,6 +570,27 @@ class TestTaskOrigin:
         finally:
             origins.TASKS.pop(tid, None)
 
+    def test_product_outside_export_dir_rejected(self, reg, ctx, patch_env,
+                                                 tmp_path):
+        """产物越出 export_dir（task data 被写坏）→ 拒绝，不越界读文件。"""
+        from src.resource import origins
+
+        patch_env(lib=object())
+        outside = tmp_path / "outside.txt"
+        outside.write_text("secret", encoding="utf-8")
+        tid = "task-escape"
+        origins.TASKS[tid] = {
+            "state": "done", "done": 1, "total": 1, "current": "", "error": "",
+            "files": {"x.txt": str(outside)},
+        }
+        try:
+            r = reg.resolve(f"get://task/item/export/{tid}/x.txt",
+                            token=ctx.access_token)
+            assert not r.ok
+            assert r.data["code"] == "malformed"
+        finally:
+            origins.TASKS.pop(tid, None)
+
     def test_missing_task(self, reg, ctx, patch_env):
         from src.resource import origins
         patch_env(lib=object())

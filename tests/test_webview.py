@@ -1236,6 +1236,31 @@ class TestExports:
                        token=lib._test_token)
         assert code == 404          # 通关文件名校验 → 任务不存在
 
+    def test_download_ok(self, env):
+        """产物下载 200：Content-Length 与实际字节一致（流式分块写出）。"""
+        from src.resource import origins
+
+        srv, lib, tmp = env
+        blob = b"PK\x03\x04" + bytes(range(256)) * 400      # ~100KB，跨多块
+        p = tmp / "exports" / "out.epub"
+        p.write_bytes(blob)
+        tid = "task-dl"
+        origins.TASKS[tid] = {
+            "state": "done", "done": 1, "total": 1, "current": "", "error": "",
+            "files": {"out.epub": str(p)},
+        }
+        host, port = srv.server_address[:2]
+        req = Request(f"http://{host}:{port}/exports/{tid}/out.epub",
+                      headers={"Cookie": f"lgqm_token={lib._test_token}"})
+        try:
+            with urlopen(req, timeout=5) as resp:
+                assert resp.status == 200
+                assert int(resp.headers["Content-Length"]) == len(blob)
+                assert "attachment" in resp.headers["Content-Disposition"]
+                assert resp.read() == blob
+        finally:
+            origins.TASKS.pop(tid, None)
+
 
 # --------------------------------------------------------------------------- #
 # 404

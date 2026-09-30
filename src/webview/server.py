@@ -803,14 +803,46 @@ class ExportHandler(BaseHTTPRequestHandler):
         return TokenStr.of(_read_cookie(self, _COOKIE_NAME))
 
     def _serve_io(self, f, download_name: Optional[str] = None) -> None:
-        """从已打开的 IO 发文件（``f.name`` 是归一后的绝对路径）。"""
+        """从已打开的 IO **流式**发文件（``f.name`` 是归一后的绝对路径）。
+
+        头部与 :meth:`_put_body` 对齐（nosniff / CSP sandbox / SVG 转附件）；
+        分块写出，避免导出产物（可能几百 MB）一次性读入内存。能取到长度就带
+        ``Content-Length``，否则由关闭连接界定（HTTP/1.0）。
+        """
         name = Path(getattr(f, "name", "") or download_name or "file").name
-        data = f.read()
         ctype = (mimetypes.guess_type(name)[0]
                  or "application/octet-stream")
-        self._put_body(200, data, ctype,
-                       download_name=download_name or (
-                           name if _is_svg(name, ctype) else None))
+        try:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(0)
+        except (AttributeError, OSError, ValueError):
+            size = None
+
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        if size is not None:
+            self.send_header("Content-Length", str(size))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "sandbox")
+        if download_name or _is_svg(name, ctype):
+            self.send_header(
+                "Content-Disposition",
+                f"attachment; filename*=UTF-8''"
+                f"{quote(download_name or name)}")
+        self.end_headers()
+        if self._head_only:              # HEAD：只回头部
+            return
+        try:
+            while True:
+                chunk = f.read(1 << 16)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+            self.wfile.flush()
+        except _CLIENT_GONE:
+            _log.debug("客户端断开文件传输 path=%s", self.path)
 
     def _serve_asset(self, asset,
                      download_name: Optional[str] = None) -> None:
