@@ -173,6 +173,94 @@ class TestGetMd:
         assert c1 is c2
 
 
+# --------------------------------------------------------------------------- #
+# 章节 HTML / text：渲染期产出（不再对渲染后的 HTML 做正则后处理）
+# --------------------------------------------------------------------------- #
+
+_LINK_BODY = (
+    "[锚](#x) [外](https://example.com/y)\n\n"
+    "[内](0002) [卷](../0001) [未命中](词条)\n\n"
+    "![图](get://assets/cache/x.png)\n"
+)
+
+
+def _write_chapter(root, rel: str, text: str) -> None:
+    p = root / (rel + ".md")
+    p.write_text(text, encoding="utf-8")
+
+
+@pytest.fixture
+def link_lib(tmp_path, content_root):
+    """追加一章：正文含四类链接 + 一张内部图片（front matter 配了 wiki_path）。"""
+    _write_chapter(content_root, "Halu/0001/0003",
+                   "---\ntitle: 第三章\nwiki_path: /wiki/书\n---\n" + _LINK_BODY)
+    return Library(AppConfig(root=tmp_path))
+
+
+class TestGetMdHtml:
+    """``html`` 字段的四条链接分支与图片包装（前端协议逐条锁死）。"""
+
+    def test_anchor_and_external(self, link_lib):
+        html = link_lib.get_md("Halu/0001/0003")["html"]
+        assert '<a href="#x">锚</a>' in html
+        assert ('href="https://example.com/y" target="_blank" rel="noopener"'
+                in html)
+
+    def test_internal_hits_use_frontend_protocol(self, link_lib):
+        html = link_lib.get_md("Halu/0001/0003")["html"]
+        # 相对链接命中章节 → md；``..`` 归一化后命中卷目录 → dir
+        assert ('href="#" data-vfs-path="Halu/0001/0002" '
+                'data-vfs-kind="md"') in html
+        assert 'href="#" data-vfs-path="Halu/0001" data-vfs-kind="dir"' in html
+
+    def test_unresolved_falls_back_to_wiki(self, tmp_path, content_root):
+        _write_chapter(content_root, "Halu/0001/0003",
+                       "---\ntitle: 第三章\nwiki_path: /wiki/书\n---\n"
+                       "[未命中](词条)\n")
+        lib = Library(AppConfig(root=tmp_path))
+        base = lib.config.wiki_base.rstrip("/")
+        html = lib.get_md("Halu/0001/0003")["html"]
+        assert (f'href="{base}/wiki/词条" target="_blank" rel="noopener"'
+                in html)
+
+    def test_front_matter_wiki_base_overrides_config(self, tmp_path,
+                                                     content_root):
+        _write_chapter(content_root, "Halu/0001/0003",
+                       "---\ntitle: 第三章\nwiki_base: https://wiki.example\n"
+                       "wiki_path: /w/书\n---\n[未命中](词条)\n")
+        lib = Library(AppConfig(root=tmp_path))
+        html = lib.get_md("Halu/0001/0003")["html"]
+        assert 'href="https://wiki.example/w/词条"' in html
+
+    def test_unresolved_without_wiki_path_left_alone(self, tmp_path,
+                                                     content_root):
+        _write_chapter(content_root, "Halu/0001/0003",
+                       "---\ntitle: 第三章\n---\n[未命中](词条)\n")
+        lib = Library(AppConfig(root=tmp_path))
+        html = lib.get_md("Halu/0001/0003")["html"]
+        assert 'href="词条"' in html
+        assert "data-vfs-path" not in html
+
+    def test_image_wrapped_in_figure(self, link_lib):
+        html = link_lib.get_md("Halu/0001/0003")["html"]
+        assert '<figure><img src="/api/internal?uri=' in html
+        assert "<figcaption>图</figcaption></figure>" in html
+
+
+class TestGetMdText:
+    """``text`` 与 ``html`` 同源（同一棵节点树），保留文本结构。"""
+
+    def test_plain_chapter(self, lib):
+        assert lib.get_md("Halu/0001/0001")["text"].strip() == "正文一"
+
+    def test_links_keep_text_only(self, link_lib):
+        text = link_lib.get_md("Halu/0001/0003")["text"]
+        assert "锚" in text and "https://example.com/y" not in text
+        assert "[图片：图]" in text
+        # 站内链接退化为文字，不泄漏 data-vfs 属性
+        assert "data-vfs" not in text
+
+
 class TestSearch:
     def test_hit(self, lib):
         r = lib.search("章")

@@ -176,6 +176,17 @@ class TestDocxFontApplication:
 _CTRL = "\x02\x0c\x1f"
 
 
+def _assert_ctrl_cleaned(out: str) -> None:
+    """断言「控制字符不再出现 + 文字没丢」。
+
+    不断言文字紧邻：``\\x0c`` 在 CommonMark 里算空白，解析器会把它折成换行
+    （``正文\\x02\\x0c\\x1f段落`` → ``正文`` 换行 ``段落``），这是解析层的既定
+    行为；清洗的硬约束是这些字符绝不能进 XML 系出口。
+    """
+    assert all(c not in out for c in "".join(_CTRL))
+    assert "正文" in out and "段落" in out
+
+
 class _FakeAssetStore:
     """docx / epub 渲染只用到这几个入口（预热提交 / 等待 / 同步解析）。"""
 
@@ -231,8 +242,7 @@ class TestXmlSafeTextOutlets:
     def test_render_markdown_strips_control_chars(self):
         from src.resource.render import render_markdown
         html_out = render_markdown(f"正文{_CTRL}段落", stream=True)
-        assert "正文段落" in html_out
-        assert all(c not in html_out for c in "".join(_CTRL))
+        _assert_ctrl_cleaned(html_out)
 
     def test_export_side_render_strips_control_chars(self):
         """``store`` 非空（导出）分支：正文清洗 + 缺图占位。"""
@@ -245,9 +255,8 @@ class TestXmlSafeTextOutlets:
         html_out = render_markdown(
             f"正文{_CTRL}段落\n\n![图{_CTRL}注](assets/nope.png)",
             cast(Any, _Store()))
-        assert "正文段落" in html_out
+        _assert_ctrl_cleaned(html_out)
         assert "img-missing" in html_out
-        assert all(c not in html_out for c in "".join(_CTRL))
 
     def test_txt_path_keeps_raw_chars(self):
         """纯文本不进 XML 系，不过 ``xml_safe``：``\\x02`` 原样留在输出里。"""
@@ -400,8 +409,7 @@ class TestEpubXmlSafe:
         with zipfile.ZipFile(target) as zf:
             blob = "".join(zf.read(n).decode("utf-8", "replace")
                            for n in zf.namelist())
-        assert all(c not in blob for c in "".join(_CTRL))
-        assert "正文段落" in blob
+        _assert_ctrl_cleaned(blob)
         assert "卷名" in blob
 
 

@@ -14,8 +14,6 @@ core 层的 ``AppContext`` 提供；渲染时解析图片 URI 所需的身份由
 from __future__ import annotations
 
 import os
-import re
-import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 from typing import (TYPE_CHECKING, Any, Callable, Iterator, NotRequired,
@@ -25,10 +23,11 @@ from ..core.config import AppConfig
 from ..core.console import get_logger
 from ..core.paths import is_hidden_name, norm_rel
 from ..core.types import Node
+from ..markdown import (LibraryLinks, parse_safe, render_html,
+                        render_with_notes, stream_image)
 from ..resource.asset import AssetStore
 from ..resource.render import render_markdown
-from ..resource.uri import is_anchor, is_external
-from .frontmatter import md_to_text, natural_key, norm_tags
+from .frontmatter import natural_key, norm_tags
 from .vfs import VFS
 
 if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
@@ -268,6 +267,9 @@ class Library:
                 tags = norm_tags(pch.meta.get("tags"))
         meta["tags"] = tags
 
+        # 一次解析、两路消费：text 与 html 读同一棵节点树，语义不会分叉
+        # （html 只在需要时渲染：``render_html=False`` 的调用方不为它买单）。
+        blocks = parse_safe(ch.body)
         out = {
             "path": rel,
             "name": rel.rsplit("/", 1)[-1] if "/" in rel else rel,
@@ -275,15 +277,26 @@ class Library:
             "meta": meta,
             "body": ch.body,
             "chain": self.dir_chain(rel),
-            "text": md_to_text(ch.body),
+            "text": render_with_notes(blocks),
             "is_dir": ch.is_volume,
         }
         if render_html:
-            html_out = render_markdown(ch.body, self.asset_store, token, rel,
-                                       stream=True)
-            out["html"] = self._rewrite_links(html_out, rel, meta)
+            out["html"] = self._html_from(blocks, rel, meta)
             self._chapter_cache[rel] = (self.vfs.mtime(rel), out)
         return out
+
+    def _html_from(self, blocks: list, rel: str, meta: dict) -> str:
+        """节点树 → 网页 HTML。
+
+        图片走 stream 策略（内部 src → ``/api/internal``，不下载、不阻塞首屏）；
+        链接走站内 / wiki 策略（渲染期直接产出属性，不再对 HTML 做正则后处理）。
+        """
+        links = LibraryLinks(
+            self.vfs, rel,
+            wiki_base=str(meta.get("wiki_base") or self.config.wiki_base),
+            wiki_path=str(meta.get("wiki_path") or ""),
+        )
+        return render_html(blocks, images=stream_image, links=links)
 
     # ------------------------------------------------------------------ #
     # 目录子条目（分页视图 / 惰性流）
@@ -435,103 +448,14 @@ class Library:
         self._title_index = idx
 
     # ------------------------------------------------------------------ #
-    # 链接改写
+    # 链接改写：已下沉到渲染策略
     # ------------------------------------------------------------------ #
-
-    def _rewrite_links(self, html_in: str, md_path: str,
-                       meta: dict[str, object]) -> str:
-        import html as _html
-
-        wiki_base = str(meta.get("wiki_base")
-                        or self.config.wiki_base).rstrip("/")
-        wiki_path = str(meta.get("wiki_path") or "")
-        has_wiki = bool(wiki_path)
-
-        def repl(m):
-            tag = m.group(0)
-            hm = re.search(r'href="([^"]*)"', tag)
-            if not hm:
-                return tag
-            raw = _html.unescape(hm.group(1)).strip()
-            if not raw:
-                return tag
-
-            if is_anchor(raw):
-                return tag
-
-            if is_external(raw):
-                if "target=" not in tag:
-                    return tag[:-1] + ' target="_blank" rel="noopener">'
-                return tag
-
-            vfs = self._resolve_href(raw, md_path)
-            if vfs:
-                path, kind = vfs
-                new_tag = re.sub(r'href="[^"]*"', 'href="#"', tag, count=1)
-                return new_tag[:-1] + (
-                    f' data-vfs-path="{_html.escape(path, quote=True)}"'
-                    f' data-vfs-kind="{kind}">'
-                )
-
-            if not has_wiki:
-                return tag
-            url = (wiki_base + raw if raw.startswith("/")
-                   else urllib.parse.urljoin(wiki_base + wiki_path, raw))
-            new_tag = re.sub(r'href="[^"]*"',
-                             'href="' + _html.escape(url, quote=True) + '"',
-                             tag, count=1)
-            if "target=" not in new_tag:
-                new_tag = new_tag[:-1] + ' target="_blank" rel="noopener">'
-            return new_tag
-
-        return re.sub(r"<a\s[^>]*>", repl, html_in)
-
-    def _resolve_href(self, href: str, md_path: str) -> Optional[tuple]:
-        if is_anchor(href) or is_external(href):
-            return None
-        clean = href.split("#", 1)[0].split("?", 1)[0]
-        if not clean:
-            return None
-
-        candidates: list[str] = []
-        if clean.startswith("/"):
-            r = clean.lstrip("/")
-            candidates.append(r)
-            if r.startswith("wiki/"):
-                candidates.append(r[5:])
-        else:
-            md_dir = md_path.rsplit("/", 1)[0] if "/" in md_path else ""
-            raw = f"{md_dir}/{clean}" if md_dir else clean
-            parts: list[str] = []
-            for p in raw.split("/"):
-                if p in ("", "."):
-                    continue
-                if p == "..":
-                    if parts:
-                        parts.pop()
-                    continue
-                parts.append(p)
-            candidates.append("/".join(parts))
-            if md_path:
-                candidates.append(f"{md_path}/{clean}")
-
-        for c in candidates:
-            try:
-                c = urllib.parse.unquote(c)
-            except Exception:
-                pass
-            c = c.strip("/")
-            if c.endswith(".md"):
-                c = c[:-3]
-            if not c:
-                continue
-            ch = self.vfs.read(c, load=False)
-            if ch is not None:
-                _log.debug("href=%r md_path=%r → vfs=%r (%s)",
-                           href, md_path, c,
-                           "dir" if ch.is_volume else "md")
-                return (c, "dir" if ch.is_volume else "md")
-        return None
+    #
+    # 原 ``_rewrite_links`` / ``_resolve_href``（对渲染后的 HTML 做正则）已迁到
+    # md 层的 ``markdown.policy.LibraryLinks``：渲染期直接产出正确属性，不再
+    # 「先渲染成 HTML 再正则改回去」。四分支语义（锚点原样 / 外链补新窗口属性 /
+    # 站内命中 VFS 产出 data-vfs-* / 未命中走 wiki 兜底）由 get_md 的端到端
+    # 用例与 md 层的渲染用例一起守门。
 
     # ------------------------------------------------------------------ #
     # 导航 / 展开
