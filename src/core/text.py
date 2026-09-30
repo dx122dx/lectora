@@ -44,7 +44,7 @@ def strip_tags(s: str) -> str:
     return html.unescape(out).strip()
 
 
-def validate_encoding(name: str) -> str:
+def validate_encoding(name: str | None) -> str:
     """校验 Python 编解码名；非法 → ``ValueError``（返回归一后的名字）。
 
     TXT 导出的 encoding 是**开放**取值（模块 ``examples`` 只是建议），所以这里

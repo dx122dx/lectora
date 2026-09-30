@@ -278,7 +278,7 @@ def _set_module_params(raw: dict[str, Any],
                 hits += 1
         if not matched:
             raise ValueError(
-                f"pipeline 中没有 module == {target.qualified}")
+                f"pipeline 中没有 module == {target}")
 
     if hits == 0:
         raise ValueError("没有匹配到任何 pipeline 项")

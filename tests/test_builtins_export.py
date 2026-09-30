@@ -164,4 +164,4 @@ class TestDocxFontApplication:
         assert run.font.name == "宋体"
         rfonts = run._element.xpath("./w:rPr/w:rFonts")
         assert rfonts and rfonts[0].get(qn("w:eastAsia")) == "宋体"
-        assert run.font.size.pt == 12
+        assert run.font.size is not None and run.font.size.pt == 12
