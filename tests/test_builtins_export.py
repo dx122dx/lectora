@@ -165,3 +165,153 @@ class TestDocxFontApplication:
         rfonts = run._element.xpath("./w:rPr/w:rFonts")
         assert rfonts and rfonts[0].get(qn("w:eastAsia")) == "宋体"
         assert run.font.size is not None and run.font.size.pt == 12
+
+
+# --------------------------------------------------------------------------- #
+# 控制字符清洗（XML 非法字符不得进入 XML 系出口）
+# --------------------------------------------------------------------------- #
+
+# 实测真实语料里出现过的三类：\x02 / \x0c / \x1f。
+_CTRL = "\x02\x0c\x1f"
+
+
+class _FakeAssetStore:
+    """docx / epub 渲染只用到这几个入口（预热提交 / 等待 / 同步解析）。"""
+
+    def __init__(self):
+        self.failed_count = 0
+
+    def expand(self, src, token=None):
+        return []
+
+    def submit(self, urls):
+        return 0
+
+    def wait(self, urls):
+        return None
+
+    def local(self, src, token=None, allow_download=False):
+        return None
+
+
+def _group_for(chapter, volume_title: str = "") -> list[dict]:
+    """手工构造 ``_write_docx`` 需要的分卷组（不经 VFS 扫描分卷）。"""
+    vol_node = ({"title": volume_title, "is_volume": True}
+                if volume_title else {})
+    return [{
+        "key": "",
+        "chain": [{"title": "根"}, vol_node] if volume_title else [],
+        "chapters": [chapter],
+        "volume_node": vol_node,
+        "volume_rel": "",
+        "emit_volume": False,
+        "volume_body": "",
+    }]
+
+
+class _ChapterStub:
+    """``_txt_body`` 只读这几个属性（不碰 VFS / 图片）。"""
+
+    def __init__(self, text: str):
+        self.rel = "0001/0001"
+        self.raw = text
+        self.display_title = "标题"
+        self.body = text
+
+
+class TestXmlSafeTextOutlets:
+    """PDF / EPUB 的 HTML 出口：转义与渲染入口都要剔除控制字符。"""
+
+    def test_esc_strips_control_chars(self):
+        from src.builtins.export import _esc
+        assert _esc(f"卷{_CTRL}名") == "卷名"
+        assert _esc(f"<b>{_CTRL}</b>") == "&lt;b&gt;&lt;/b&gt;"
+
+    def test_render_markdown_strips_control_chars(self):
+        from src.resource.render import render_markdown
+        html_out = render_markdown(f"正文{_CTRL}段落", stream=True)
+        assert "正文段落" in html_out
+        assert all(c not in html_out for c in "".join(_CTRL))
+
+    def test_txt_path_keeps_raw_chars(self):
+        """纯文本不进 XML 系，不过 ``xml_safe``：``\\x02`` 原样留在输出里。"""
+        from src.builtins.export import _txt_body
+        ch = _ChapterStub(f"正文{_CTRL}段落")
+        body = _txt_body(None, [{"key": "", "chain": [], "chapters": [ch],
+                                 "emit_volume": False}], {"encoding": "utf-8"})
+        assert "\x02" in body
+        assert "正文" in body and "段落" in body
+
+
+class TestDocxXmlSafe:
+    """含控制字符的章节要能导出 docx（此前 ``add_run`` 抛 ValueError）。"""
+
+    @staticmethod
+    def _chapter() -> object:
+        from src.core.types import Chapter
+        # 直接给 title / body：前端 matter 的 YAML 解析器本身拒绝控制字符，
+        # 而缺陷来自正文与标题里的字符（语料原文即如此）。
+        return Chapter(rel="0001/0001", title=f"章{_CTRL}标题",
+                       body=(f"正文{_CTRL}段落\n\n前\t后\n\n"
+                             f"![图{_CTRL}注](assets/nope.png)"))
+
+    def _export(self, tmp_path, volume_title: str = ""):
+        from docx import Document
+        from src.builtins.export import _write_docx
+
+        lib = SimpleNamespace(asset_store=_FakeAssetStore())
+        target = tmp_path / "out.docx"
+        _write_docx(lib, _group_for(self._chapter(), volume_title),
+                    {"warm_images": False}, target, ctx=None)
+        return Document(str(target)), target
+
+    def test_control_chars_stripped(self, tmp_path):
+        doc, target = self._export(tmp_path, volume_title=f"卷{_CTRL}名")
+        assert target.is_file()
+        text = "\n".join(p.text for p in doc.paragraphs)
+        assert all(c not in text for c in "".join(_CTRL))
+        assert "正文段落" in text                  # 正文段
+        assert "〔0001〕 章标题" in text            # 章节标题
+        assert "[图片：图注]" in text              # 缺图占位（alt 已清洗）
+        assert "前\t后" in text                    # 合法空白保留
+
+    def test_header_text_cleaned(self, tmp_path):
+        doc, _ = self._export(tmp_path, volume_title=f"卷{_CTRL}名")
+        assert doc.sections[0].header.paragraphs[0].text == "卷名"
+
+
+class TestEpubXmlSafe:
+    """EPUB 的书名元数据 / 卷章标题 / 正文都不得夹带控制字符。"""
+
+    def test_control_chars_stripped(self, tmp_path):
+        import zipfile
+
+        from src.builtins.export import _write_epub
+        from src.core.types import Chapter
+
+        vol_node = {"title": f"卷{_CTRL}名", "is_volume": True}
+        ch = Chapter(rel="0001/0001", title=f"章{_CTRL}标题",
+                     body=f"正文{_CTRL}段落\n")
+        groups = [{
+            "key": "v1",
+            "chain": [{"title": "根"}, vol_node],
+            "chapters": [ch],
+            "volume_node": vol_node,
+            "volume_rel": "v1",
+            "emit_volume": True,
+            "volume_body": f"卷{_CTRL}前言\n",
+        }]
+        content = tmp_path / "content"
+        content.mkdir()
+        lib = SimpleNamespace(asset_store=_FakeAssetStore(),
+                              content_dir=content)
+        target = tmp_path / "out.epub"
+        _write_epub(lib, groups, {"warm_images": False}, target, ctx=None)
+        assert target.is_file()
+
+        with zipfile.ZipFile(target) as zf:
+            blob = "".join(zf.read(n).decode("utf-8", "replace")
+                           for n in zf.namelist())
+        assert all(c not in blob for c in "".join(_CTRL))
+        assert "正文段落" in blob
+        assert "卷名" in blob

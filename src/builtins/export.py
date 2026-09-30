@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict
 from ..core import types as B
 from ..core.console import Progress, get_logger
 from ..core.retry import RetryPolicy
-from ..core.text import short_digest, validate_encoding
+from ..core.text import short_digest, validate_encoding, xml_safe
 from ..core.types import Bundle, Chapter, ExportItem
 from ..module.module import Module, ModuleManifest
 
@@ -341,6 +341,9 @@ def _docx_blocks(doc: Any, body: str, rel: str, font: str, size: float,
 
     ``token`` = 本次导出的调用者身份（图片走 ``asset_store.local`` 时鉴权）。
     假定：本段引用图片**已就绪**（由 ``_wait_chapter`` 保证）。
+
+    正文先整体过 ``xml_safe``：正文段 / 图片行的文本段 / 题注与缺图占位
+    的 alt 都来自这一段文本，一次清洗即覆盖全部 run 写入点。
     """
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.shared import Cm, Pt, RGBColor
@@ -350,7 +353,7 @@ def _docx_blocks(doc: Any, body: str, rel: str, font: str, size: float,
     # 题注用比例（避免 size 小时出负数 → Pt() 无符号溢出）
     caption_size = max(size * 0.75, 1.0)
 
-    for line in (body or "").splitlines():
+    for line in xml_safe(body or "").splitlines():
         s = line.strip()
         if not s:
             continue
@@ -439,11 +442,11 @@ def _write_docx(lib, groups: list[dict], opts: dict, target: Path,
             sec.left_margin, sec.right_margin = Mm(ml * 10), Mm(mr * 10)
             _set_columns(sec, columns)
             if show_header:
-                _docx_header_text(sec, _header_label(g["chain"]))
+                _docx_header_text(sec, xml_safe(_header_label(g["chain"])))
 
             if g.get("emit_volume"):
                 vol_node = g.get("volume_node") or {}
-                dir_title = vol_node.get("title") or ""
+                dir_title = xml_safe(vol_node.get("title") or "")
                 if dir_title:
                     p = doc.add_paragraph()
                     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -464,7 +467,7 @@ def _write_docx(lib, groups: list[dict], opts: dict, target: Path,
                 p.paragraph_format.space_before = Pt(14)
                 p.paragraph_format.space_after = Pt(6)
                 name = ch.rel.rsplit("/", 1)[-1] if ch.rel else ""
-                r = p.add_run(f"〔{name}〕 {ch.display_title}")
+                r = p.add_run(xml_safe(f"〔{name}〕 {ch.display_title}"))
                 r.bold = True
                 _run_font(r, font, size + 1)
                 _docx_blocks(doc, ch.body, ch.rel, font, size, lh, lib,
@@ -556,8 +559,12 @@ _FONT_CANDIDATES = {
 
 
 def _esc(s: str) -> str:
-    """HTML 文本转义（``&`` / ``<`` / ``>``；属性值由调用方自己加引号）。"""
-    return html.escape(str(s), quote=False)
+    """HTML 文本转义（``&`` / ``<`` / ``>``；属性值由调用方自己加引号）。
+
+    先过 ``xml_safe``：转义不处理控制字符，而 PDF / EPUB 的 HTML 要进
+    XML 解析器。
+    """
+    return html.escape(xml_safe(s), quote=False)
 
 
 def _resolve_pdf_font(font_key: str):
@@ -807,7 +814,7 @@ def _write_epub(lib, groups: list[dict], opts: dict, target: Path,
                     root_idx.read_text(encoding="utf-8", errors="replace"))
         except Exception:
             root_meta = {}
-        book_title = str(root_meta.get("title", "") or "电子书")
+        book_title = xml_safe(root_meta.get("title", "") or "电子书")
 
         book = epub.EpubBook()
         book.set_identifier("urn:uuid:" + str(_uuid.uuid4()))
@@ -848,7 +855,7 @@ def _write_epub(lib, groups: list[dict], opts: dict, target: Path,
             if g.get("emit_volume") and g.get("volume_body"):
                 vol_node = g.get("volume_node") or {}
                 vol_rel = g.get("volume_rel") or ""
-                vol_title = vol_node.get("title") or "前言"
+                vol_title = xml_safe(vol_node.get("title") or "前言")
                 _wait_chapter(lib, g["volume_body"], vol_rel, _tok(ctx))
                 vol_html = render_markdown(g["volume_body"], lib.asset_store,
                                            _tok(ctx), vol_rel,
@@ -871,8 +878,9 @@ def _write_epub(lib, groups: list[dict], opts: dict, target: Path,
                                        _tok(ctx), ch.rel,
                                        allow_download=warm_images)
                 html = rewrite_images(html)
-                ch_title = (f"〔{ch.rel.rsplit('/', 1)[-1] if ch.rel else ''}〕 "
-                            f"{ch.display_title}")
+                ch_title = xml_safe(
+                    f"〔{ch.rel.rsplit('/', 1)[-1] if ch.rel else ''}〕 "
+                    f"{ch.display_title}")
                 content = ('<section class="chapter">\n'
                            + f'<h2>{_esc(ch_title)}</h2>\n'
                            + html + '\n</section>')

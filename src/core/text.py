@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""跨模块文本工具：HTML 纯文本抽取、相对链接解析。
+"""跨模块文本工具：HTML 纯文本抽取、相对链接解析、XML 非法控制字符清洗。
 
 此前 ``_strip_tags`` 在 scan / transform / fetch 各写一份（前两份逐字相同），
 ``_cp_resolve_url`` 与 ``_scrap_resolve_url`` 近乎逐字相同 —— 此处是唯一实现。
@@ -10,10 +10,15 @@ import hashlib
 import html
 import re
 import urllib.parse
+from typing import Any
 
 import yaml
 
 _TAG_RE = re.compile(r"<[^>]+>")
+
+# XML 1.0 合法字符之外的控制字符；``\t``(0x09) / ``\n``(0x0a) / ``\r``(0x0d)
+# 不在区间内，因此天然保留。
+_XML_ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 def front_matter(data: dict) -> str:
@@ -42,6 +47,20 @@ def strip_tags(s: str) -> str:
     out = _TAG_RE.sub("", str(s or ""))
     out = out.replace("&nbsp;", " ").replace("\u00a0", " ")
     return html.unescape(out).strip()
+
+
+def xml_safe(value: Any) -> str:
+    """转成可安全写进 XML / HTML 的文本（剔除 XML 非法控制字符）。
+
+    抓来的正文 / 标题可能夹带 ``\\x02`` / ``\\x0c`` / ``\\x1f`` 一类字符，
+    对 XML 系（docx 的 lxml、PDF / EPUB 的 HTML 解析）是硬错误：写 run /
+    解析树时直接抛 ``ValueError: All strings must be XML compatible``。
+
+    这里是**唯一**剔除点：同一个字符不允许在两条渲染路径上有两种规则。
+    ``\\t`` / ``\\r`` / ``\\n`` 是合法空白，保留；纯文本输出（TXT）不进
+    XML 系，不经过此处。
+    """
+    return _XML_ILLEGAL.sub("", str(value))
 
 
 def validate_encoding(name: str | None) -> str:
@@ -83,4 +102,4 @@ def resolve_url(link: str, base: str = "") -> str:
 
 
 __all__ = ["front_matter", "resolve_url", "short_digest", "strip_tags",
-           "validate_encoding"]
+           "validate_encoding", "xml_safe"]

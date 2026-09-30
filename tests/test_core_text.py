@@ -1,11 +1,32 @@
 # -*- coding: utf-8 -*-
-"""``core.text``：相对链接解析与短摘要（``strip_tags`` 见 test_builtins_scan）。"""
+"""``core.text``：相对链接解析、短摘要、XML 控制字符清洗
+（``strip_tags`` 见 test_builtins_scan）。"""
 from __future__ import annotations
 
 import pytest
 
 from src.content.frontmatter import strip_front_matter
-from src.core.text import resolve_url, short_digest, validate_encoding
+from src.core.text import (
+    resolve_url, short_digest, validate_encoding, xml_safe,
+)
+
+
+class TestXmlSafe:
+    """XML 非法控制字符的唯一剔除点（``\\t`` / ``\\n`` / ``\\r`` 保留）。"""
+
+    def test_all_illegal_ranges_removed(self):
+        assert xml_safe("a\x00b\x02c\x08d\x0be\x0cf\x1fg\x7f") == "abcdefg"
+
+    def test_whitespace_kept(self):
+        assert xml_safe("a\tb\nc\rd") == "a\tb\nc\rd"
+
+    def test_plain_text_untouched(self):
+        assert xml_safe("临高启明\n正文") == "临高启明\n正文"
+        assert xml_safe("") == ""
+
+    def test_non_str_coerced(self):
+        assert xml_safe(None) == "None"
+        assert xml_safe(12) == "12"
 
 
 class TestValidateEncoding:

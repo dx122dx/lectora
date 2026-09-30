@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Optional
 import markdown as _md
 
 from ..content.frontmatter import strip_front_matter
+from ..core.text import xml_safe
 from .asset import AssetStore
 from .uri import Parser
 
@@ -132,9 +133,12 @@ def render_markdown(md_text: str, store: Optional[AssetStore] = None,
 
     ``stream=False``（导出）：同步解析图片 → 命中给 URL，未命中占位符。
     ``stream=True``（网页）：只包装 <img src> 为 /api/internal，语义交给
-                             server；渲染不被下载阻塞。
+                            server；渲染不被下载阻塞。
+
+    正文先过 ``xml_safe``（XML 非法控制字符的唯一剔除点）：网页 / PDF /
+    EPUB 三条路径共用本函数，规则不许分叉。
     """
-    body = strip_front_matter(md_text)
+    body = strip_front_matter(xml_safe(md_text))
     converter = _md.Markdown(extensions=["extra", "sane_lists"],
                              output_format="html")
     html_out = converter.convert(body)
