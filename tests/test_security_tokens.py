@@ -776,7 +776,9 @@ class TestRenew:
         path = tmp_path / "tokens.json"
         sec = SecurityManager(persist_path=path)
         tok = _renewable(sec)
-        old = sec.lookup(tok).expires_at
+        first = sec.lookup(tok)
+        assert first is not None
+        old = first.expires_at
 
         info = sec.renew(tok)
         assert info is not None and info.expires_at > old
@@ -823,10 +825,13 @@ class TestRenew:
         sec = SecurityManager(persist_path=path)
         tok = _mint(sec, DEFAULT_PERMISSIONS, kind=TokenKind.PERSISTENT,
                     prefix="browse", ttl=60)               # 未授予续期
-        before = sec.lookup(tok).expires_at
+        first = sec.lookup(tok)
+        assert first is not None
+        before = first.expires_at
         stamped = path.read_text(encoding="utf-8")
         assert sec.renew(tok) is None
-        assert sec.lookup(tok).expires_at == before
+        again = sec.lookup(tok)
+        assert again is not None and again.expires_at == before
         assert path.read_text(encoding="utf-8") == stamped
 
     def test_root_never_renewable(self):

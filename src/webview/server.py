@@ -1094,7 +1094,9 @@ class ExportHandler(BaseHTTPRequestHandler):
                 self._json({"authorized": False})
                 return
             info = resp.data if isinstance(resp.data, dict) else {}
-            renew = info.get("renew") if isinstance(info.get("renew"), dict) else {}
+            renew = info.get("renew")
+            if not isinstance(renew, dict):
+                renew = {}
             self._json({
                 "authorized": True,
                 "kind": str(info.get("kind") or ""),

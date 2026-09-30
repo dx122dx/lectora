@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -190,7 +191,7 @@ class _FakeAssetStore:
     def wait(self, urls):
         return None
 
-    def local(self, src, token=None, allow_download=False):
+    def local(self, src, token=None, allow_download=False) -> Any:
         return None
 
 
@@ -242,7 +243,8 @@ class TestXmlSafeTextOutlets:
                 return None
 
         html_out = render_markdown(
-            f"正文{_CTRL}段落\n\n![图{_CTRL}注](assets/nope.png)", _Store())
+            f"正文{_CTRL}段落\n\n![图{_CTRL}注](assets/nope.png)",
+            cast(Any, _Store()))
         assert "正文段落" in html_out
         assert "img-missing" in html_out
         assert all(c not in html_out for c in "".join(_CTRL))

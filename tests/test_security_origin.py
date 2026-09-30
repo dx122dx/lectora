@@ -311,19 +311,24 @@ class TestRenew:
     def test_renew_self(self, reg, root_token):
         sec = get_default_security()
         tok = self._renewable(root_token)
-        before = sec.lookup(tok).expires_at
+        first = sec.lookup(tok)
+        assert first is not None
+        before = first.expires_at
 
         r = reg.resolve(self.RENEW, token=str(tok))
         assert r.ok
         assert r.data["renew"]["allowed"] is True
         assert r.data["expires_at"] > before
-        assert sec.lookup(tok).expires_at == r.data["expires_at"]
+        after = sec.lookup(tok)
+        assert after is not None and after.expires_at == r.data["expires_at"]
 
     def test_renew_path_form(self, reg, root_token, admin_factory):
         sec = get_default_security()
         target = self._renewable(root_token, prefix="sources/ns:src")
         caller = admin_factory(["get://security/tokens/renew/**"])
-        before = sec.lookup(target).expires_at
+        first = sec.lookup(target)
+        assert first is not None
+        before = first.expires_at
 
         r = reg.resolve(f"get://security/tokens/renew/{target}",
                         token=str(caller))
