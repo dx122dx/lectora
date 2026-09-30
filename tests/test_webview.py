@@ -735,6 +735,7 @@ class TestPermissionLines:
             f"[cyan]{m}[/cyan] [bold]阅读正文与目录[/bold]",
             f"    [cyan]{m}[/cyan] [dim]get://content/**[/dim]",
             f"    [cyan]{m}[/cyan] [dim]library://content/**[/dim]",
+            "[dim]未设置过期时间（不会自动续期）。[/dim]",
         ]
 
     def test_multiple_groups(self, env):
@@ -751,6 +752,24 @@ class TestPermissionLines:
         lines = _srv._permission_lines(())
         assert len(lines) == 1
         assert "未指定权限组" in lines[0]
+
+    def test_validity_line_mentions_renewal(self, env):
+        """询问里要说清能活多久、会自动续期、最长到哪。"""
+        import src.webview.server as _srv
+        tail = _srv._permission_lines(("content",), 3600, 2592000)[-1]
+        assert "有效期 1 小时" in tail
+        assert "自动续期" in tail
+        assert "30 天" in tail
+
+    def test_validity_line_without_cap(self, env):
+        import src.webview.server as _srv
+        tail = _srv._permission_lines(("content",), 600, 0)[-1]
+        assert "10 分钟" in tail and "无绝对上限" in tail
+
+    def test_no_expiry_line(self, env):
+        import src.webview.server as _srv
+        tail = _srv._permission_lines(("content",), 0, 0)[-1]
+        assert "未设置过期时间" in tail
 
     def test_asking_code_length_clamped(self, env, patch_env, tmp_path):
         """绕过配置校验的离谱位数 → 端点只报上限值（前端按位数分配内存）。"""
@@ -1020,7 +1039,11 @@ class TestApiAuth:
         assert code == 400
 
     def test_cookie_persisted_max_age(self, env, monkeypatch):
-        """授权 cookie 持久化：Set-Cookie 带 Max-Age（默认 30 天）。"""
+        """授权 cookie 持久化：Max-Age 跟随 token 续期绝对上限。
+
+        默认 ``token-max-ttl`` = 2592000 秒（30 天），与旧 ``cookie-days``
+        的默认值相同 —— 数值不变，语义已改为"活到 token 的绝对上限"。
+        """
         srv, _, _ = env
         calls = _patch_ask(monkeypatch, answer=True)
         code, headers = _post_headers(srv, "/api/auth/request",
@@ -1203,6 +1226,118 @@ class TestApiAuth:
         assert code == 401
         code, _ = _get(srv, "/api/chapter?path=test.md", token=tok_a)
         assert code == 401
+
+
+# --------------------------------------------------------------------------- #
+# /api/auth/renew（续期）与 cookie 对齐
+# --------------------------------------------------------------------------- #
+
+class TestApiAuthRenew:
+    """签发 → 续期 → 上限；cookie 存活跟随绝对上限。"""
+
+    @staticmethod
+    def _cfg(tmp_path, **auth):
+        """只写 server.auth 的配置文件（不写 groups → 用内置默认组）。"""
+        data = tmp_path / "data"
+        data.mkdir(parents=True, exist_ok=True)
+        (data / "config.json").write_text(
+            json.dumps({"server": {"auth": auth}}, ensure_ascii=False),
+            encoding="utf-8")
+        return AppConfig(root=tmp_path)
+
+    @staticmethod
+    def _mint(srv, monkeypatch) -> str:
+        _patch_ask(monkeypatch, answer=True)
+        code, headers = _post_headers(srv, "/api/auth/request",
+                                      body=_auth_body(["content"]))
+        assert code == 200
+        return _cookie_token(headers.get("Set-Cookie") or "")
+
+    @staticmethod
+    def _renew(srv, token: str) -> tuple[int, dict]:
+        code, body = _post(srv, "/api/auth/renew", token=token)
+        return code, (json.loads(body.decode("utf-8")) if body else {})
+
+    def test_info_reports_renew(self, env, monkeypatch):
+        """摘要带上续期状态：可续 / 单次时长 / 绝对上限 + 当前过期时间。"""
+        srv, _, _ = env
+        tok = self._mint(srv, monkeypatch)
+        code, data = _json_dict(srv, "/api/auth/info", token=tok)
+        assert code == 200
+        assert data["renew"]["allowed"] is True
+        assert data["renew"]["max_duration"] == 3600.0     # token-ttl 默认
+        assert data["renew"]["max_expires_at"] > 0         # 30 天绝对上限
+        assert data["expires_at"] > 0                      # 短有效期
+
+    def test_renew_extends_expiry(self, env, monkeypatch):
+        srv, _, _ = env
+        tok = self._mint(srv, monkeypatch)
+        _, before = _json_dict(srv, "/api/auth/info", token=tok)
+
+        code, data = self._renew(srv, tok)
+        assert code == 200 and data["ok"] is True
+        assert data["expires_at"] > before["expires_at"]
+
+        # 摘要与续期结果一致（同一枚 token 的元数据）
+        _, after = _json_dict(srv, "/api/auth/info", token=tok)
+        assert after["expires_at"] == data["expires_at"]
+
+    def test_renew_without_cookie_is_401(self, env):
+        srv, _, _ = env
+        code, _ = _post(srv, "/api/auth/renew")
+        assert code == 401
+
+    def test_renew_without_policy_is_401(self, env):
+        """未授予续期策略的 token（如管理 token）→ 401，不是 500。"""
+        srv, lib, _ = env
+        code, data = self._renew(srv, lib._manage_token)
+        assert code == 401
+        assert "不可续期" in data["error"]
+
+    def test_ttl_zero_means_no_expiry_no_policy(self, env, patch_env,
+                                                tmp_path, monkeypatch):
+        patch_env(config=self._cfg(tmp_path, **{"token-ttl": 0}))
+        srv, _, _ = env
+        tok = self._mint(srv, monkeypatch)
+        _, data = _json_dict(srv, "/api/auth/info", token=tok)
+        assert data["expires_at"] == 0                     # 不过期
+        assert data["renew"]["allowed"] is False           # 也不需要续期
+        assert self._renew(srv, tok)[0] == 401
+
+    def test_cookie_max_age_follows_cap(self, env, patch_env, tmp_path,
+                                       monkeypatch):
+        patch_env(config=self._cfg(tmp_path, **{"cookie-days": 30,
+                                                "token-max-ttl": 600}))
+        srv, _, _ = env
+        _patch_ask(monkeypatch, answer=True)
+        code, headers = _post_headers(srv, "/api/auth/request",
+                                      body=_auth_body(["content"]))
+        assert code == 200
+        assert "Max-Age=600" in (headers.get("Set-Cookie") or "")
+
+    def test_cookie_falls_back_to_days(self, env, patch_env, tmp_path,
+                                      monkeypatch):
+        """上限为 0（不限制）→ cookie 退回 cookie-days。"""
+        patch_env(config=self._cfg(tmp_path, **{"cookie-days": 7,
+                                                "token-max-ttl": 0}))
+        srv, _, _ = env
+        _patch_ask(monkeypatch, answer=True)
+        code, headers = _post_headers(srv, "/api/auth/request",
+                                      body=_auth_body(["content"]))
+        assert code == 200
+        assert "Max-Age=604800" in (headers.get("Set-Cookie") or "")
+
+    def test_cookie_is_session_when_both_zero(self, env, patch_env, tmp_path,
+                                             monkeypatch):
+        patch_env(config=self._cfg(tmp_path, **{"cookie-days": 0,
+                                                "token-max-ttl": 0}))
+        srv, _, _ = env
+        _patch_ask(monkeypatch, answer=True)
+        code, headers = _post_headers(srv, "/api/auth/request",
+                                      body=_auth_body(["content"]))
+        assert code == 200
+        sc = headers.get("Set-Cookie") or ""
+        assert "HttpOnly" in sc and "Max-Age" not in sc     # 会话级
 
 
 # --------------------------------------------------------------------------- #

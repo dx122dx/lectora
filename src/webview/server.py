@@ -7,6 +7,7 @@ import json
 import mimetypes
 import re
 import threading
+import time
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -26,7 +27,8 @@ from ..resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
                               ERROR_CODE_UNAUTHORIZED, ERROR_CODE_UNSUPPORTED,
                               Chapter, ErrorInfo)
 from ..resource.uri import Parser, get_default_registry
-from ..security import TokenKind, TokenLike, TokenStr, get_default_security
+from ..security import (RenewPolicy, TokenKind, TokenLike, TokenStr,
+                        get_default_security)
 from ..typecheck import check_meta, check_out, typecheck_enabled
 
 _log = get_logger("webview")
@@ -94,6 +96,11 @@ _INTERNAL_URI_RE = re.compile(r'src="/api/internal\?uri=([^"]+)"')
 
 # 浏览器会话 token 的 cookie 名
 _COOKIE_NAME = "lgqm_token"
+
+# browse token 的单次有效期 / 续期绝对上限（秒）：环境缺失时的兜底默认值，
+# 与 config.py 的 server.auth.token-ttl / token-max-ttl 默认值一致。
+_AUTH_TTL_DEFAULT = 3600
+_AUTH_MAX_TTL_DEFAULT = 2592000
 
 # 人工核对码：位数由 server.auth.asking-code.length 决定
 # （0 = 不使用核对码，退回 y/N 确认；浏览器显示 → 终端手敲比对）
@@ -220,12 +227,54 @@ def _auth_groups() -> dict:
 
 
 def _auth_cookie_days() -> int:
-    """授权 cookie / browse token 的有效天数（0 = 会话级）。"""
+    """授权 cookie 的兜底有效天数（0 = 会话级）。"""
     cfg = _auth_config()
     try:
         return max(0, int(getattr(cfg, "server_auth_cookie_days", 30)))
     except (TypeError, ValueError):
         return 30
+
+
+def _auth_token_ttl() -> int:
+    """browse token 单次有效期（秒；0 = 不过期）。"""
+    cfg = _auth_config()
+    try:
+        return max(0, int(getattr(cfg, "server_auth_token_ttl",
+                                  _AUTH_TTL_DEFAULT)))
+    except (TypeError, ValueError):
+        return _AUTH_TTL_DEFAULT
+
+
+def _auth_token_max_ttl() -> int:
+    """token 续期的绝对上限（秒；0 = 不限制）。"""
+    cfg = _auth_config()
+    try:
+        return max(0, int(getattr(cfg, "server_auth_token_max_ttl",
+                                  _AUTH_MAX_TTL_DEFAULT)))
+    except (TypeError, ValueError):
+        return _AUTH_MAX_TTL_DEFAULT
+
+
+def _auth_cookie_max_age() -> Optional[float]:
+    """cookie 存活秒数（``None`` = 会话级）。
+
+    跟随 token 的**绝对上限**：token 能续到 ``token-max-ttl``，cookie 就得活
+    同样久 —— 否则 cookie 先被浏览器丢掉，自动续期链路直接断掉。上限为 0
+    （不限制）时退回 ``cookie-days``；两者都为 0 才是会话级。
+    """
+    max_ttl = _auth_token_max_ttl()
+    if max_ttl > 0:
+        return float(max_ttl)
+    days = _auth_cookie_days()
+    return float(days) * 86400.0 if days > 0 else None
+
+
+def _fmt_ttl(seconds: float) -> str:
+    """秒 → 人话（天 / 小时 / 分钟 / 秒），用于控制台提示行。"""
+    for unit, size in (("天", 86400), ("小时", 3600), ("分钟", 60)):
+        if seconds >= size:
+            return f"{seconds / size:g} {unit}"
+    return f"{int(seconds)} 秒"
 
 
 def _auth_code_len() -> int:
@@ -285,12 +334,16 @@ def _resolve_permissions(ids) -> tuple[tuple[str, ...], tuple[str, ...]]:
     return tuple(picked), tuple(permissions)
 
 
-def _permission_lines(picked: tuple[str, ...]) -> list[str]:
+def _permission_lines(picked: tuple[str, ...], ttl: float = 0,
+                      max_ttl: float = 0) -> list[str]:
     """控制台询问用的说明行：``▸`` 树状列表（组名 + 组内授权模式）。
 
     出参是**已排版**的 rich 标记行，由 ``core.console`` 的 ``ask_confirm`` /
     ``ask_code`` 原样打印（不再统一加缩进）；用户可控的组名 / 模式一律
     :func:`..core.console.markup_escape` 转义后再拼进标记里。
+
+    ``ttl`` / ``max_ttl`` 是本次签发的有效期与续期上限（秒；0 = 不限制）：
+    用户有权知道授出去的凭证能活多久、会不会自动续。
     """
     groups = _auth_groups()
     if not picked:
@@ -304,6 +357,13 @@ def _permission_lines(picked: tuple[str, ...]) -> list[str]:
         for p in (g.get("permission") or ()):
             item = markup_escape(str(p))
             lines.append(f"    [cyan]{marker}[/cyan] [dim]{item}[/dim]")
+    if ttl > 0:
+        tail = (f"有效期 {_fmt_ttl(ttl)}（{int(ttl)} 秒）；页面会自动续期"
+                + (f"，最长不超过签发起 {_fmt_ttl(max_ttl)}。"
+                   if max_ttl > 0 else "，无绝对上限。"))
+    else:
+        tail = "未设置过期时间（不会自动续期）。"
+    lines.append(f"[dim]{tail}[/dim]")
     return lines
 
 
@@ -338,8 +398,9 @@ class _AuthGate:
         self._asking_code = ""
 
     def decide(self, permissions, lines, *, code: str, client_id: str,
-               ttl: Optional[float] = None, code_len: int = 0,
-               shown: bool = True) -> str:
+               ttl: Optional[float] = None,
+               renew: Optional[RenewPolicy] = None,
+               code_len: int = 0, shown: bool = True) -> str:
         """按本次申请的权限派生 token；被拒绝 / 核对码不符 / 超时 → ``""``。
 
         ``code_len`` = 核对码位数（0 = 不使用核对码，退回 y/N 确认）；
@@ -376,7 +437,7 @@ class _AuthGate:
                 allowed = self._ask(lines, code, code_len, shown)
             if not allowed:
                 return ""
-            return self._mint(permissions, ttl=ttl)
+            return self._mint(permissions, ttl=ttl, renew=renew)
         return ""                 # 排队轮次耗尽 → 拒绝（fail-closed）
 
     def _ask(self, lines, code: str, code_len: int, shown: bool) -> bool:
@@ -396,12 +457,14 @@ class _AuthGate:
         return allowed
 
     @staticmethod
-    def _mint(permissions, ttl: Optional[float] = None) -> str:
+    def _mint(permissions, ttl: Optional[float] = None,
+              renew: Optional[RenewPolicy] = None) -> str:
         """由启动级 ROOT 派生浏览器会话 token（persistent, prefix=browse）。
 
         ROOT 取自 ``AppContext.root_token``（**所有 token 都从 ROOT 派生**）；
         环境缺失 / 未携带 ROOT → 拒绝签发（fail-closed）。
-        每次申请都新建一枚（persistent 落盘，重启后 cookie 仍有效）。
+        每次申请都新建一枚（persistent 落盘，重启后 cookie 仍有效）；
+        ``renew`` 是随 token 下发的续期策略（``None`` = 不可续期）。
         """
         from ..core.app_context import AppContext
         env = AppContext.maybe_current()
@@ -411,7 +474,8 @@ class _AuthGate:
             return ""
         sec = get_default_security()
         return str(sec.derive(root, permissions, kind=TokenKind.PERSISTENT,
-                              prefix="browse", ttl=ttl, note="browse"))
+                              prefix="browse", ttl=ttl, note="browse",
+                              renew=renew))
 
 
 _AUTH_GATE = _AuthGate()
@@ -1030,6 +1094,7 @@ class ExportHandler(BaseHTTPRequestHandler):
                 self._json({"authorized": False})
                 return
             info = resp.data if isinstance(resp.data, dict) else {}
+            renew = info.get("renew") if isinstance(info.get("renew"), dict) else {}
             self._json({
                 "authorized": True,
                 "kind": str(info.get("kind") or ""),
@@ -1038,6 +1103,12 @@ class ExportHandler(BaseHTTPRequestHandler):
                                 for p in (info.get("permissions") or ())],
                 "issued_at": info.get("issued_at"),
                 "expires_at": info.get("expires_at"),
+                # 续期状态（前端面板据此显示"可续期 / 单次最多 / 最长至"）
+                "renew": {
+                    "allowed": bool(renew.get("allowed")),
+                    "max_duration": float(renew.get("max_duration") or 0.0),
+                    "max_expires_at": float(renew.get("max_expires_at") or 0.0),
+                },
             })
             return
 
@@ -1208,6 +1279,8 @@ class ExportHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path == "/api/auth/request":
             return self._do_auth_request()
+        if parsed.path == "/api/auth/renew":
+            return self._do_auth_renew()
         if parsed.path == "/api/auth/revoke":
             return self._do_auth_revoke()
         if parsed.path != "/api/export":
@@ -1317,7 +1390,12 @@ class ExportHandler(BaseHTTPRequestHandler):
 
         cookie 用 HttpOnly + SameSite=Lax：防止 JS 侧 XSS 窃取，
         同时让跨站 POST 拿不到 Set-Cookie 响应（CSRF 保护）。
-        有效期由 ``server.auth.cookie-days`` 决定（0 = 会话级）。
+        有效期由 ``server.auth.token-max-ttl`` 决定（0 = 退回 cookie-days，
+        两者皆 0 = 会话级）—— 与 token 的续期上限对齐，cookie 不会先失效。
+
+        token 是**短有效期 + 可续期**：``server.auth.token-ttl`` 决定单次
+        时长，签发时折算成 ``RenewPolicy`` 随 token 下发（单次时长 +
+        绝对上限），页面自己续期（见 ``/api/auth/renew``）。
         """
         payload = self._read_json_body()
         # 入参边界校验（已知键宽容，未知键放行；失败只记录、不改流程）
@@ -1347,12 +1425,18 @@ class ExportHandler(BaseHTTPRequestHandler):
         if not permissions:
             return self._err("未勾选任何有效权限组", 400)
 
-        days = _auth_cookie_days()
-        ttl = float(days) * 86400.0 if days > 0 else None
-        token = _AUTH_GATE.decide(permissions, _permission_lines(picked),
-                                  code=code, client_id=client, ttl=ttl,
-                                  code_len=code_len,
-                                  shown=_auth_code_shown())
+        ttl = _auth_token_ttl()
+        max_ttl = _auth_token_max_ttl()
+        # 单次时长 > 0 才给续期策略：ttl = 0 表示"不过期"，此时续期没有意义
+        renew = None
+        if ttl > 0:
+            renew = RenewPolicy(
+                allowed=True, max_duration=float(ttl),
+                max_expires_at=(time.time() + max_ttl if max_ttl > 0 else 0.0))
+        token = _AUTH_GATE.decide(
+            permissions, _permission_lines(picked, ttl, max_ttl),
+            code=code, client_id=client, ttl=(float(ttl) or None),
+            renew=renew, code_len=code_len, shown=_auth_code_shown())
         if not token:
             return self._err("用户拒绝授权", 403)
 
@@ -1361,11 +1445,35 @@ class ExportHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Set-Cookie", _set_cookie_header(str(token), ttl))
+        self.send_header("Set-Cookie",
+                         _set_cookie_header(str(token), _auth_cookie_max_age()))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
+
+    def _do_auth_renew(self) -> None:
+        """续期当前浏览器 token（``renew/@self``）：成功回新的过期时间。
+
+        不可续期（未授予续期策略 / 已过期 / 已达 ``token-max-ttl`` 上限）
+        → 401/403。前端静默忽略失败：真过期时数据请求会 401，由既有的
+        ``ensureAuth()`` 流程接管重新申请。
+        """
+        resp = get_default_registry().resolve(
+            "get://security/tokens/renew/@self", token=self._token())
+        if not resp.ok:
+            code, msg = _err_info(resp)
+            return self._err(msg or "续期失败",
+                             _http_status(code, default=403))
+        data = resp.data if isinstance(resp.data, dict) else {}
+        body = json.dumps({"ok": True, "expires_at": data.get("expires_at")},
+                          ensure_ascii=False).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
 
     def _do_auth_revoke(self) -> None:
         """撤销当前浏览器 token（``revoke/@self``）：成功后清 cookie。
