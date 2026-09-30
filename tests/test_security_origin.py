@@ -14,7 +14,7 @@ from src.resource.types import (ERROR_CODE_MALFORMED,
                                 ERROR_CODE_UNAUTHENTICATED,
                                 ERROR_CODE_UNAUTHORIZED,
                                 ERROR_CODE_UNSUPPORTED)
-from src.security import (DEFAULT_PERMISSIONS, TokenKind, TokenStr,
+from src.security import (DEFAULT_PERMISSIONS, RenewPolicy, TokenKind, TokenStr,
                           get_default_security)
 
 
@@ -286,6 +286,81 @@ class TestQueryTestRevoke:
         assert r.data["code"] == ERROR_CODE_UNAUTHORIZED
         # 目标 token 未被误伤
         assert sec.check(child, "get://assets/cache/x.png") is None
+
+
+class TestRenew:
+    """``tokens/renew/...``：按策略延长有效期，不可续 → unauthorized。"""
+
+    RENEW = "get://security/tokens/renew/@self"
+
+    @staticmethod
+    def _renewable(root_token, *, prefix: str = "browse", ttl: float = 60,
+                   max_duration: float = 600,
+                   max_expires_at: float = 0.0):
+        """造一个可续期 token（策略平常由签发方折算，这里直接指定）。
+
+        权限用 ``tokens/*/@self``：与内置 ``manage`` 组同款 —— 一个模式同时
+        覆盖 query / renew / revoke 等单段操作。
+        """
+        return get_default_security().derive(
+            root_token, ["get://assets/**", "get://security/tokens/*/@self"],
+            kind=TokenKind.RUNTIME, prefix=prefix, ttl=ttl,
+            renew=RenewPolicy(allowed=True, max_duration=max_duration,
+                              max_expires_at=max_expires_at))
+
+    def test_renew_self(self, reg, root_token):
+        sec = get_default_security()
+        tok = self._renewable(root_token)
+        before = sec.lookup(tok).expires_at
+
+        r = reg.resolve(self.RENEW, token=str(tok))
+        assert r.ok
+        assert r.data["renew"]["allowed"] is True
+        assert r.data["expires_at"] > before
+        assert sec.lookup(tok).expires_at == r.data["expires_at"]
+
+    def test_renew_path_form(self, reg, root_token, admin_factory):
+        sec = get_default_security()
+        target = self._renewable(root_token, prefix="sources/ns:src")
+        caller = admin_factory(["get://security/tokens/renew/**"])
+        before = sec.lookup(target).expires_at
+
+        r = reg.resolve(f"get://security/tokens/renew/{target}",
+                        token=str(caller))
+        assert r.ok and r.data["expires_at"] > before
+
+    def test_without_policy_is_unauthorized(self, reg, admin_factory):
+        admin = admin_factory(["get://security/tokens/renew/@self"])
+        r = reg.resolve(self.RENEW, token=str(admin))
+        assert not r.ok
+        assert r.data["code"] == ERROR_CODE_UNAUTHORIZED
+
+    def test_without_caller_token(self, reg):
+        r = reg.resolve(self.RENEW)
+        assert not r.ok
+        assert r.data["code"] == ERROR_CODE_UNAUTHENTICATED
+
+    def test_zone_scoped(self, reg, root_token, admin_factory):
+        """A 区不能续 B 区（按 URI 模式划区，与 query / revoke 同口径）。"""
+        target = self._renewable(root_token, prefix="sources/ns:src")
+        zone_admin = admin_factory(["get://security/tokens/renew/other/**"])
+        r = reg.resolve(f"get://security/tokens/renew/{target}",
+                        token=str(zone_admin))
+        assert not r.ok
+        assert r.data["code"] == ERROR_CODE_UNAUTHORIZED
+
+    def test_query_exposes_renew(self, reg, root_token):
+        tok = self._renewable(root_token, max_duration=600)
+        r = reg.resolve("get://security/tokens/query/@self", token=str(tok))
+        assert r.ok
+        assert r.data["renew"] == {"allowed": True, "max_duration": 600.0,
+                                   "max_expires_at": 0.0}
+
+    def test_query_default_renew_is_closed(self, reg, admin_factory):
+        admin = admin_factory(["get://security/tokens/query/@self"])
+        r = reg.resolve("get://security/tokens/query/@self", token=str(admin))
+        assert r.ok
+        assert r.data["renew"]["allowed"] is False
 
 
 class TestSelf:

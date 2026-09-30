@@ -458,6 +458,13 @@ class TaskData(TypedDict, total=False):
     error: str
 
 
+class RenewView(TypedDict, total=False):
+    """token 续期策略视图（``token.renew``）。"""
+    allowed: bool
+    max_duration: float
+    max_expires_at: float
+
+
 class TokenInfoView(TypedDict, total=False):
     """``security/tokens/query`` 等返回的单条 token 视图（封闭键）。"""
     kind: str
@@ -467,6 +474,7 @@ class TokenInfoView(TypedDict, total=False):
     issued_at: float
     expires_at: float
     parent: str
+    renew: RenewView
 
 
 def _task_item(segs: list[str], dot_path: tuple[str, ...],
@@ -723,10 +731,9 @@ def _sec_derive(rest: list[str], params: dict,
     return TokenStr(tok)                 # 出界（URI 响应）：token → 文本
 
 
-def _sec_query(target: "TokenLike", sec: Any) -> dict:
-    info = sec.lookup(target)
-    if info is None:
-        raise ResourceError("token 不存在", code=ERROR_CODE_NOT_FOUND)
+def _sec_view(info: Any) -> TokenInfoView:
+    """TokenInfo → 对外元数据视图（含 ``renew`` 续期策略）。"""
+    policy = info.renew
     return {
         "kind": info.kind.value,
         "prefix": info.prefix,
@@ -735,7 +742,28 @@ def _sec_query(target: "TokenLike", sec: Any) -> dict:
         "issued_at": info.issued_at,
         "expires_at": info.expires_at,
         "parent": info.parent,
+        "renew": {
+            "allowed": bool(policy.allowed),
+            "max_duration": float(policy.max_duration),
+            "max_expires_at": float(policy.max_expires_at),
+        },
     }
+
+
+def _sec_query(target: "TokenLike", sec: Any) -> TokenInfoView:
+    info = sec.lookup(target)
+    if info is None:
+        raise ResourceError("token 不存在", code=ERROR_CODE_NOT_FOUND)
+    return _sec_view(info)
+
+
+def _sec_renew(target: "TokenLike", sec: Any) -> TokenInfoView:
+    """续期：成功返回**新的**元数据视图（不可续期 → unauthorized）。"""
+    info = sec.renew(target)
+    if info is None:
+        raise ResourceError("token 不可续期（未授权续期 / 已过期 / 超出上限）",
+                            code=ERROR_CODE_UNAUTHORIZED)
+    return _sec_view(info)
 
 
 def _resolve_security(path: str, params: dict,
@@ -755,6 +783,10 @@ def _resolve_security(path: str, params: dict,
             返回 bool：该 token 是否**完整覆盖**这些权限模式（逐条都要
             覆盖；保守判定，证明不了即 False）。供网页端「权限组可用性」
             标记使用。
+        tokens/renew/<prefix>/<data>
+            按 token 自身的续期策略延长有效期；返回**新的**元数据视图
+            （含 ``expires_at`` 与 ``renew`` 子对象）。不可续期（未授予
+            策略 / 已过期 / 已达绝对上限）→ unauthorized。
         tokens/revoke/<prefix>/<data>
             目标能解析成**已登记 token** → 只撤这一枚（正常传自身）；
             解析不到 → 按**完整前缀（zone）**撤销该区**全部** token，
@@ -798,7 +830,7 @@ def _resolve_security(path: str, params: dict,
                                 code=ERROR_CODE_MALFORMED)
         return sec.revoke(target_text)
 
-    if op in ("query", "test", "covers"):
+    if op in ("query", "test", "covers", "renew"):
         if rest == ["@self"]:
             if token is None:
                 raise ResourceError("缺少调用者 token（@self）",
@@ -811,6 +843,8 @@ def _resolve_security(path: str, params: dict,
         if target is None:
             raise ResourceError("缺少目标 token",
                                 code=ERROR_CODE_MALFORMED)
+        if op == "renew":
+            return _sec_renew(target, sec)
         if op == "query":
             return _sec_query(target, sec)
         if op == "test":
