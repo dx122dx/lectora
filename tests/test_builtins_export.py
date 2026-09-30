@@ -280,6 +280,78 @@ class TestDocxXmlSafe:
         assert doc.sections[0].header.paragraphs[0].text == "卷名"
 
 
+def _multi_group(n_chapters: int, n_lines: int) -> list[dict]:
+    """每章一组（一组 = 一节），用于验证跨分节的插入位置。"""
+    from src.core.types import Chapter
+
+    out: list[dict] = []
+    for i in range(n_chapters):
+        ch = Chapter(rel=f"0001/{i:04d}", title=f"章{i}",
+                     body="\n".join(f"段{i}-{j}" for j in range(n_lines)))
+        vol = {"title": f"卷{i}", "is_volume": True}
+        out.append({
+            "key": f"v{i}",
+            "chain": [{"title": "根"}, vol],
+            "chapters": [ch],
+            "volume_node": vol,
+            "volume_rel": f"v{i}",
+            "emit_volume": False,
+            "volume_body": "",
+        })
+    return out
+
+
+class TestDocxParagraphInsertion:
+    """段落走 O(1) 工厂：插入位置语义与 ``doc.add_paragraph()`` 一致。
+
+    只断言结构不变量（哨兵 sectPr 的位置、段落数、跨分节顺序），不对耗时
+    做断言 —— 计时对账在代码库外一次性完成，避免用例随机器抖动。
+    """
+
+    N_LINES = 1000
+
+    def _write(self, tmp_path, n_chapters: int = 2):
+        from docx import Document
+
+        from src.builtins.export import _write_docx
+
+        lib = SimpleNamespace(asset_store=_FakeAssetStore())
+        target = tmp_path / "big.docx"
+        _write_docx(lib, _multi_group(n_chapters, self.N_LINES),
+                    {"warm_images": False}, target, ctx=None)
+        return Document(str(target)), target
+
+    def test_sectpr_stays_the_last_body_child(self, tmp_path):
+        from docx.oxml.ns import qn
+
+        doc, target = self._write(tmp_path)
+        assert target.is_file()
+        body = doc.element.body
+        assert body[-1].tag == qn("w:sectPr")
+        assert body.find(qn("w:sectPr")) is body[-1]     # 唯一 body 级哨兵
+
+    def test_paragraph_count_and_order(self, tmp_path):
+        doc, _ = self._write(tmp_path)
+        n = self.N_LINES
+        # 2 个章节标题 + 2×n 正文段 + 1 个分节产生的段落
+        assert len(doc.paragraphs) == 2 + 2 * n + 1
+        texts = [p.text for p in doc.paragraphs]
+        assert texts[0] == "〔0000〕 章0"
+        assert texts[1] == "段0-0"
+        assert "〔0001〕 章1" in texts
+        assert texts.index("段0-0") < texts.index("〔0001〕 章1")
+
+    def test_last_section_gets_its_paragraphs(self, tmp_path):
+        """``add_section`` 之后新段落仍插在哨兵之前（落在最后一节里）。"""
+        from docx.oxml.ns import qn
+
+        doc, _ = self._write(tmp_path)
+        body = doc.element.body
+        sect = body.find(qn("w:sectPr"))
+        assert body.index(doc.paragraphs[-1]._element) < body.index(sect)
+        assert doc.paragraphs[-1].text == f"段1-{self.N_LINES - 1}"
+
+
 class TestEpubXmlSafe:
     """EPUB 的书名元数据 / 卷章标题 / 正文都不得夹带控制字符。"""
 

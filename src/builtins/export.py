@@ -293,6 +293,40 @@ def _run_font(run: Any, font: str, size: Any = None) -> None:
         run.font.size = Pt(size)
 
 
+def _paragraph_adder(doc: Any):
+    """返回 ``add_paragraph() -> Paragraph``，**与文档大小无关（O(1)）**。
+
+    python-docx 的 ``Document.add_paragraph`` 每次都要走
+    ``insert_element_before('w:sectPr')``，而 ``first_child_found_in`` 会
+    **从头遍历 body 的全部子元素**（sectPr 恒定是最后一个）→ 每段 O(n)、
+    整篇 O(n²)：整本导出会慢到十几分钟量级。
+
+    这里自己造 ``w:p`` 直接插到 sectPr 之前（位置语义与原来一致），再用
+    ``Paragraph`` 包一层，段落 / run 的 API 与 ``doc.add_paragraph()`` 完全
+    一致。
+
+    ``doc.add_section()`` 不会让缓存的引用失效：它把 body 级哨兵 sectPr 的
+    **副本**放进新段落，哨兵本身仍是同一个元素，因此多卷分节文档可以沿用
+    同一个工厂。
+    """
+    from docx.oxml.ns import qn
+
+    body = doc.element.body
+    sect_pr = body.find(qn("w:sectPr"))
+
+    def add_paragraph() -> Any:
+        from docx.oxml import OxmlElement
+        from docx.text.paragraph import Paragraph
+        p = OxmlElement("w:p")
+        if sect_pr is not None:
+            sect_pr.addprevious(p)
+        else:
+            body.append(p)
+        return Paragraph(p, doc._body)
+
+    return add_paragraph
+
+
 def _set_columns(section: Any, n: int) -> None:
     from docx.oxml.ns import qn
     sectPr = section._sectPr
@@ -334,10 +368,12 @@ def _add_page_numbers(doc: Any) -> None:
                                    {qn("w:fldCharType"): "end"}))
 
 
-def _docx_blocks(doc: Any, body: str, rel: str, font: str, size: float,
+def _docx_blocks(add_para: Any, body: str, rel: str, font: str, size: float,
                  lh: float, lib,
                  token: Optional["TokenLike"] = None) -> None:
     """把 body（Markdown）逐行写入 docx。
+
+    ``add_para`` = 调用方的 O(1) 段落工厂（见 :func:`_paragraph_adder`）。
 
     ``token`` = 本次导出的调用者身份（图片走 ``asset_store.local`` 时鉴权）。
     假定：本段引用图片**已就绪**（由 ``_wait_chapter`` 保证）。
@@ -359,20 +395,20 @@ def _docx_blocks(doc: Any, body: str, rel: str, font: str, size: float,
             continue
         text_part, imgs = split_image_line(line)
         if not imgs:
-            p = doc.add_paragraph()
+            p = add_para()
             p.paragraph_format.line_spacing = lh
             r = p.add_run(s)
             _run_font(r, font)
             continue
         if text_part:
-            p = doc.add_paragraph()
+            p = add_para()
             p.paragraph_format.line_spacing = lh
             r = p.add_run(text_part)
             _run_font(r, font)
         for alt, src in imgs:
             asset = lib.asset_store.local(src, token,
                                           allow_download=False)
-            p = doc.add_paragraph()
+            p = add_para()
             p.alignment = WD_ALIGN_PARAGRAPH.CENTER
             if asset is not None and asset.exists():
                 try:
@@ -386,7 +422,7 @@ def _docx_blocks(doc: Any, body: str, rel: str, font: str, size: float,
                 _log.debug("  img missing src=%r", src)
                 r = p.add_run(f"[图片：{alt}]")
                 r.font.color.rgb = RGBColor(0x88, 0x88, 0x88)
-            cap = doc.add_paragraph()
+            cap = add_para()
             cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
             r = cap.add_run(alt)
             r.font.size = Pt(caption_size)
@@ -420,6 +456,8 @@ def _write_docx(lib, groups: list[dict], opts: dict, target: Path,
         w, h = _PAGE_SIZES.get(page, _PAGE_SIZES["A4"])
 
         doc = Document()
+        # 段落一律走 O(1) 工厂：python-docx 的 add_paragraph 每段 O(n)。
+        add_para = _paragraph_adder(doc)
         style = cast(Any, doc.styles["Normal"])
         if font:                    # 没指定就不动样式字体（用 Word 默认）
             style.font.name = font
@@ -448,7 +486,7 @@ def _write_docx(lib, groups: list[dict], opts: dict, target: Path,
                 vol_node = g.get("volume_node") or {}
                 dir_title = xml_safe(vol_node.get("title") or "")
                 if dir_title:
-                    p = doc.add_paragraph()
+                    p = add_para()
                     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
                     p.paragraph_format.space_before = Pt(18)
                     p.paragraph_format.space_after = Pt(14)
@@ -458,19 +496,19 @@ def _write_docx(lib, groups: list[dict], opts: dict, target: Path,
                 if g.get("volume_body"):
                     vol_rel = g.get("volume_rel") or ""
                     _wait_chapter(lib, g["volume_body"], vol_rel, _tok(ctx))
-                    _docx_blocks(doc, g["volume_body"], vol_rel,
+                    _docx_blocks(add_para, g["volume_body"], vol_rel,
                                  font, size, lh, lib, _tok(ctx))
 
             for ch in g["chapters"]:
                 _wait_chapter(lib, ch.body, ch.rel, _tok(ctx))
-                p = doc.add_paragraph()
+                p = add_para()
                 p.paragraph_format.space_before = Pt(14)
                 p.paragraph_format.space_after = Pt(6)
                 name = ch.rel.rsplit("/", 1)[-1] if ch.rel else ""
                 r = p.add_run(xml_safe(f"〔{name}〕 {ch.display_title}"))
                 r.bold = True
                 _run_font(r, font, size + 1)
-                _docx_blocks(doc, ch.body, ch.rel, font, size, lh, lib,
+                _docx_blocks(add_para, ch.body, ch.rel, font, size, lh, lib,
                              _tok(ctx))
                 done_ch += 1
                 _emit(ctx, done_ch, total_ch, ch.rel)
