@@ -1,15 +1,14 @@
 # -*- coding: utf-8 -*-
-"""argparse 构建：build_parser + epilog 渲染。"""
+"""argparse 构建：build_parser + epilog 文本。"""
 from __future__ import annotations
 
 import argparse
-import io
 import os
-import sys
 from pathlib import Path
 
 from ..core.config import ALL_FIELDS, AppConfig
 from ..core.text import validate_encoding
+from ._help import RichArgumentParser
 from ._overrides import _override_type
 from .commands.browse import cmd_browse, cmd_list, cmd_read
 from .commands.export import cmd_export
@@ -116,39 +115,6 @@ def _build_epilog() -> str:
     return "\n".join(lines)
 
 
-def _render_epilog(markup: str) -> str:
-    """用 rich 把 markup 渲染成普通字符串。
-
-    - TTY + 未设 NO_COLOR + TERM≠dumb → 含 ANSI 转义码
-    - 否则 → strip 掉所有 markup
-    """
-    from rich.console import Console
-
-    try:
-        is_tty = sys.stdout.isatty()
-    except Exception:
-        is_tty = False
-
-    use_color = (
-        is_tty
-        and not os.environ.get("NO_COLOR")
-        and os.environ.get("TERM", "").lower() != "dumb"
-    )
-
-    buf = io.StringIO()
-    console = Console(
-        file=buf,
-        force_terminal=use_color,
-        color_system="standard" if use_color else None,
-        no_color=not use_color,
-        highlight=False,
-        soft_wrap=True,
-        width=10_000,
-    )
-    console.print(markup, end="", markup=True)
-    return buf.getvalue()
-
-
 # --------------------------------------------------------------------------- #
 # --override 帮助文本（update / export 共用）
 # --------------------------------------------------------------------------- #
@@ -163,11 +129,13 @@ _OVERRIDE_HELP = (
 )
 
 
-def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
+def build_parser() -> RichArgumentParser:
+    # epilog 直接给 rich markup：由 RichArgumentParser 原样交给 Rich 渲染
+    # （不再预渲染成字符串——手写空格对齐的长表格在宽字符下会错位）。
+    p = RichArgumentParser(
         prog="main.py",
         description="临高启明本地阅读器。",
-        epilog=_render_epilog(_build_epilog()),
+        epilog=_build_epilog(),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
 

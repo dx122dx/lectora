@@ -51,6 +51,55 @@ class TestHelp:
         assert r.returncode != 0
 
 
+class TestHelpRendering:
+    """Rich 帮助渲染：非 TTY 下纯文本（无 ANSI）、内容与分组不丢。"""
+
+    def test_help_is_plain_text(self):
+        r = _run("--help")
+        assert r.returncode == 0
+        assert "\x1b" not in r.stdout            # 无 ANSI 转义
+        assert "[bold" not in r.stdout           # markup 未被原样打印
+        assert "用法: " in r.stdout
+        assert "命令" in r.stdout
+
+    def test_subcommand_help_shares_renderer(self):
+        for args in (("plugins", "--help"), ("export", "--help"),
+                     ("browse", "--help")):
+            r = _run(*args)
+            assert r.returncode == 0
+            assert "\x1b" not in r.stdout
+            assert "--help" in r.stdout
+
+    def test_subcommand_list_keeps_help_text(self):
+        """子命令列表要带说明：help 登记在 argparse 的伪 action 上。"""
+        r = _run("--help")
+        assert "启动本地 Web 阅读器" in r.stdout
+        assert "列出目录树" in r.stdout
+
+    def test_group_titles_localized(self):
+        r = _run("plugins", "--help")
+        assert "位置参数" in r.stdout
+        assert "选项" in r.stdout
+        assert "positional arguments" not in r.stdout
+        assert "optional arguments" not in r.stdout
+
+
+class TestParserClass:
+    """结构不变量：子命令解析器由 add_subparsers 继承根 parser 的类。"""
+
+    def test_subparsers_inherit_rich_parser(self):
+        import argparse
+
+        from src.cli._help import RichArgumentParser
+        from src.cli._parser import build_parser
+
+        subs = [a for a in build_parser()._actions
+                if isinstance(a, argparse._SubParsersAction)]
+        assert subs, "根 parser 未注册子命令"
+        for name, sub in subs[0].choices.items():
+            assert isinstance(sub, RichArgumentParser), name
+
+
 # --------------------------------------------------------------------------- #
 # list
 # --------------------------------------------------------------------------- #
