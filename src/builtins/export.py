@@ -19,7 +19,6 @@
 from __future__ import annotations
 
 import html
-import io
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict
 
@@ -133,21 +132,20 @@ def _tok(ctx) -> Optional["TokenLike"]:
 
 def _body_image_urls(lib, body: str, rel: str,
                      token: Optional["TokenLike"] = None) -> list:
-    """收集一段 body 中引用的**候选 http URL**（用于预热）。"""
-    from ..resource.render import split_image_line
+    """收集一段 body 中引用的**候选 http URL**（用于预热）。
+
+    图片集合来自节点树（``markdown.collect_images``）—— 与渲染器同源，
+    不会出现「预热了渲染不认 / 渲染了没预热」。
+    """
+    from ..markdown import collect_images, parse_safe
+
+    refs = collect_images(parse_safe(body))
     urls: list = []
-    n_img = 0
-    for line in (body or "").splitlines():
-        s = line.strip()
-        if not s or len(s) > 500:
-            continue
-        _, imgs = split_image_line(line)
-        for _alt, src in imgs:
-            n_img += 1
-            urls.extend(lib.asset_store.expand(src, token))
-    if n_img:
+    for _alt, src, _title in refs:
+        urls.extend(lib.asset_store.expand(src, token))
+    if refs:
         _log.debug("  _body_image_urls rel=%r img=%d urls=%d",
-                   rel, n_img, len(urls))
+                   rel, len(refs), len(urls))
     return urls
 
 
@@ -368,65 +366,35 @@ def _add_page_numbers(doc: Any) -> None:
                                    {qn("w:fldCharType"): "end"}))
 
 
-def _docx_blocks(add_para: Any, body: str, rel: str, font: str, size: float,
-                 lh: float, lib,
-                 token: Optional["TokenLike"] = None) -> None:
-    """把 body（Markdown）逐行写入 docx。
+def _docx_image_loader(lib, token: Optional["TokenLike"] = None):
+    """docx 渲染器的图片加载器：命中就给字节，未命中返回 None（渲染器出占位）。
 
-    ``add_para`` = 调用方的 O(1) 段落工厂（见 :func:`_paragraph_adder`）。
-
-    ``token`` = 本次导出的调用者身份（图片走 ``asset_store.local`` 时鉴权）。
-    假定：本段引用图片**已就绪**（由 ``_wait_chapter`` 保证）。
-
-    正文先整体过 ``xml_safe``：正文段 / 图片行的文本段 / 题注与缺图占位
-    的 alt 都来自这一段文本，一次清洗即覆盖全部 run 写入点。
+    只读（``allow_download=False``）：本段图片已由 ``_wait_chapter`` 预热并
+    等待完成，渲染阶段不再触发下载，避免某一章拖住整本导出。
     """
-    from docx.enum.text import WD_ALIGN_PARAGRAPH
-    from docx.shared import Cm, Pt, RGBColor
+    def load(src: str) -> Optional[bytes]:
+        asset = lib.asset_store.local(src, token, allow_download=False)
+        if asset is None or not asset.exists():
+            _log.debug("  img missing src=%r", src)
+            return None
+        return asset.read_bytes()
 
-    from ..resource.render import split_image_line
+    return load
 
-    # 题注用比例（避免 size 小时出负数 → Pt() 无符号溢出）
-    caption_size = max(size * 0.75, 1.0)
 
-    for line in xml_safe(body or "").splitlines():
-        s = line.strip()
-        if not s:
-            continue
-        text_part, imgs = split_image_line(line)
-        if not imgs:
-            p = add_para()
-            p.paragraph_format.line_spacing = lh
-            r = p.add_run(s)
-            _run_font(r, font)
-            continue
-        if text_part:
-            p = add_para()
-            p.paragraph_format.line_spacing = lh
-            r = p.add_run(text_part)
-            _run_font(r, font)
-        for alt, src in imgs:
-            asset = lib.asset_store.local(src, token,
-                                          allow_download=False)
-            p = add_para()
-            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            if asset is not None and asset.exists():
-                try:
-                    r = p.add_run()
-                    r.add_picture(io.BytesIO(asset.read_bytes()),
-                                  width=Cm(12))
-                except Exception:
-                    r = p.add_run(f"[图片：{alt}]")
-                    r.font.color.rgb = RGBColor(0x88, 0x88, 0x88)
-            else:
-                _log.debug("  img missing src=%r", src)
-                r = p.add_run(f"[图片：{alt}]")
-                r.font.color.rgb = RGBColor(0x88, 0x88, 0x88)
-            cap = add_para()
-            cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            r = cap.add_run(alt)
-            r.font.size = Pt(caption_size)
-            r.font.color.rgb = RGBColor(0x88, 0x88, 0x88)
+def _docx_links(lib, rel: str, meta: Optional[dict] = None):
+    """章内链接策略：站内链接在 docx 里没有跳转目标（渲染器退化为文字），
+    未命中的链接若配了 wiki 路径则拼成绝对地址（与网页口径一致）。
+    """
+    from ..markdown import LibraryLinks
+
+    vfs = getattr(lib, "vfs", None)
+    if vfs is None:                    # 无 VFS 环境（测试替身）：不做改写
+        return None
+    m = dict(meta or {})
+    return LibraryLinks(vfs, rel,
+                        wiki_base=str(m.get("wiki_base") or ""),
+                        wiki_path=str(m.get("wiki_path") or ""))
 
 
 def _write_docx(lib, groups: list[dict], opts: dict, target: Path,
@@ -437,6 +405,9 @@ def _write_docx(lib, groups: list[dict], opts: dict, target: Path,
     from docx.enum.section import WD_SECTION
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.shared import Mm, Pt
+
+    from ..markdown import parse_safe
+    from ..markdown.docx import DocxRenderer, DocxStyle, table_factory
 
     before_failed = lib.asset_store.failed_count
     n_submitted = _warm_submit(lib, groups, opts, _tok(ctx))
@@ -456,8 +427,14 @@ def _write_docx(lib, groups: list[dict], opts: dict, target: Path,
         w, h = _PAGE_SIZES.get(page, _PAGE_SIZES["A4"])
 
         doc = Document()
-        # 段落一律走 O(1) 工厂：python-docx 的 add_paragraph 每段 O(n)。
+        # 段落与表格都走 O(1) 工厂：python-docx 的 add_paragraph / add_table
+        # 每次都要扫 body 找末尾 sectPr，整篇会退化到 O(n²)。
         add_para = _paragraph_adder(doc)
+        renderer = DocxRenderer(
+            add_para=add_para, table_factory=table_factory(doc),
+            load_image=_docx_image_loader(lib, _tok(ctx)),
+            style=DocxStyle(font=font, size=size, line_height=lh),
+        )
         style = cast(Any, doc.styles["Normal"])
         if font:                    # 没指定就不动样式字体（用 Word 默认）
             style.font.name = font
@@ -496,8 +473,8 @@ def _write_docx(lib, groups: list[dict], opts: dict, target: Path,
                 if g.get("volume_body"):
                     vol_rel = g.get("volume_rel") or ""
                     _wait_chapter(lib, g["volume_body"], vol_rel, _tok(ctx))
-                    _docx_blocks(add_para, g["volume_body"], vol_rel,
-                                 font, size, lh, lib, _tok(ctx))
+                    renderer.render(parse_safe(g["volume_body"]),
+                                    links=_docx_links(lib, vol_rel))
 
             for ch in g["chapters"]:
                 _wait_chapter(lib, ch.body, ch.rel, _tok(ctx))
@@ -508,8 +485,8 @@ def _write_docx(lib, groups: list[dict], opts: dict, target: Path,
                 r = p.add_run(xml_safe(f"〔{name}〕 {ch.display_title}"))
                 r.bold = True
                 _run_font(r, font, size + 1)
-                _docx_blocks(add_para, ch.body, ch.rel, font, size, lh, lib,
-                             _tok(ctx))
+                renderer.render(parse_safe(ch.body),
+                                links=_docx_links(lib, ch.rel, ch.meta))
                 done_ch += 1
                 _emit(ctx, done_ch, total_ch, ch.rel)
 

@@ -25,6 +25,8 @@
 """
 from __future__ import annotations
 
+from typing import Any
+
 from .html import render_html, sanitize_html
 from .nodes import (BK, IK, Block, Inline, collect_images, iter_blocks,
                     iter_footnote_defs, iter_footnote_refs, iter_inlines,
@@ -45,7 +47,8 @@ __all__ = [
     "ImageResolver", "LinkPolicy", "passthrough_image", "stream_image",
     "offline_image", "PassthroughLinks", "LibraryLinks", "null_link",
     # 渲染
-    "render_html", "render_text", "render_with_notes", "sanitize_html",
+    "render_html", "render_text", "render_with_notes", "render_docx",
+    "sanitize_html",
 ]
 
 
@@ -62,3 +65,9 @@ def parse_safe(md_text: str) -> list[Block]:
         body = str(md_text or "")
         return [Block(kind=BK.PARAGRAPH, inline=[Inline(IK.TEXT, text=body)],
                       extra={"hidden": False})]
+
+
+def render_docx(*args: Any, **kwargs: Any):
+    """docx 渲染入口（懒加载：只读网页路径不背 python-docx 的导入成本）。"""
+    from .docx import render_docx as _impl
+    return _impl(*args, **kwargs)

@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
 """不退化守门：新渲染 vs 升级前的参考实现（逐项对照）。
 
-两条对照：
+三条对照：
 
 1. **HTML**：与 Python-Markdown（``extra`` + ``sane_lists``，升级前的解析器）
    比「可见文字」—— 标签剥掉后必须一致，确保换解析器没丢内容 / 没串行。
    唯一有意为之的差异是图题（``figcaption``），比较前先摘掉；
 2. **纯文本**：新 TXT 渲染器与旧剥壳（``md_to_text``）比「词条没丢」，
-   差异只允许出现在结构标记（列表标记 / 制表符 / 图片占位）。
+   差异只允许出现在结构标记（列表标记 / 制表符 / 图片占位）；
+3. **DOCX**：导出物里必须**没有**字面 markdown 标记（``&gt;`` 引用、``| --- |``
+   表格），且表格 / 超链接是真实 Word 结构 —— 升级前是行级原文照抄。
 
 另外守一条收敛不变式：**图片预热集合 == 渲染器真正输出的图片数**
 （``collect_images`` 与渲染同源解析，不会出现「预热了渲染不认」）。
@@ -16,6 +18,7 @@ from __future__ import annotations
 
 import html as _html
 import re
+import zipfile
 
 import markdown as py_markdown
 
@@ -128,7 +131,37 @@ def test_text_differences_are_structural_only():
 
 
 # --------------------------------------------------------------------------- #
-# 3. 收敛不变式：预热集合 == 渲染出的图片数
+# 3. DOCX：不许再有字面 markdown 标记
+# --------------------------------------------------------------------------- #
+
+def test_docx_has_no_literal_markup(tmp_path):
+    from docx import Document
+
+    from src.markdown.docx import DocxRenderer, DocxStyle, table_factory
+
+    doc = Document()
+    renderer = DocxRenderer(add_para=doc.add_paragraph,
+                            table_factory=table_factory(doc),
+                            load_image=lambda src: None,
+                            style=DocxStyle())
+    renderer.render(parse_safe(SAMPLE))
+    path = tmp_path / "parity.docx"
+    doc.save(str(path))
+
+    with zipfile.ZipFile(path) as zf:
+        xml = zf.read("word/document.xml").decode("utf-8")
+
+    assert "&gt;" not in xml                    # 引用标记不再原文照抄
+    assert "| --- |" not in xml                 # 表格不再是字面管道行
+    assert "w:tbl" in xml                       # 真表格
+    assert "w:hyperlink" in xml                 # 真超链接
+    assert "[图片：插图]" in xml                 # 缺图占位
+    # 代码块里的管道符必须原样保留（不能误判成表格）
+    assert "code, not table | pipe" in xml
+
+
+# --------------------------------------------------------------------------- #
+# 4. 收敛不变式：预热集合 == 渲染出的图片数
 # --------------------------------------------------------------------------- #
 
 def test_image_warming_matches_rendered_images():

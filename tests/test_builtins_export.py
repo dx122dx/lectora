@@ -291,13 +291,15 @@ class TestDocxXmlSafe:
         return Document(str(target)), target
 
     def test_control_chars_stripped(self, tmp_path):
+        import re
+
         doc, target = self._export(tmp_path, volume_title=f"卷{_CTRL}名")
         assert target.is_file()
         text = "\n".join(p.text for p in doc.paragraphs)
         assert all(c not in text for c in "".join(_CTRL))
-        assert "正文段落" in text                  # 正文段
+        assert "正文" in text and "段落" in text    # 正文段（\x0c 被解析器折成换行）
         assert "〔0001〕 章标题" in text            # 章节标题
-        assert "[图片：图注]" in text              # 缺图占位（alt 已清洗）
+        assert re.search(r"\[图片：图\s?注\]", text)  # 缺图占位（alt 里的字符已剔除）
         assert "前\t后" in text                    # 合法空白保留
 
     def test_header_text_cleaned(self, tmp_path):
@@ -306,13 +308,17 @@ class TestDocxXmlSafe:
 
 
 def _multi_group(n_chapters: int, n_lines: int) -> list[dict]:
-    """每章一组（一组 = 一节），用于验证跨分节的插入位置。"""
+    """每章一组（一组 = 一节），用于验证跨分节的插入位置。
+
+    正文用**空行**分隔（``\\n\\n``）：Markdown 里单个换行是段内软换行，
+    空行才是段落边界。
+    """
     from src.core.types import Chapter
 
     out: list[dict] = []
     for i in range(n_chapters):
         ch = Chapter(rel=f"0001/{i:04d}", title=f"章{i}",
-                     body="\n".join(f"段{i}-{j}" for j in range(n_lines)))
+                     body="\n\n".join(f"段{i}-{j}" for j in range(n_lines)))
         vol = {"title": f"卷{i}", "is_volume": True}
         out.append({
             "key": f"v{i}",
@@ -375,6 +381,42 @@ class TestDocxParagraphInsertion:
         sect = body.find(qn("w:sectPr"))
         assert body.index(doc.paragraphs[-1]._element) < body.index(sect)
         assert doc.paragraphs[-1].text == f"段1-{self.N_LINES - 1}"
+
+
+class TestDocxRealStructure:
+    """正文经节点树渲染：表格 / 列表 / 标题 / 超链接是真 Word 结构。"""
+
+    @staticmethod
+    def _chapter():
+        from src.core.types import Chapter
+        return Chapter(rel="0001/0001", title="章", body=(
+            "# 小标题\n\n"
+            "| A | B |\n| --- | --- |\n| a1 | b1 |\n\n"
+            "- 甲\n- 乙\n\n"
+            "> 引用一行\n\n"
+            "[外链](https://example.com/a)\n"))
+
+    def test_structure_written(self, tmp_path):
+        from docx import Document
+        from docx.oxml.ns import qn
+
+        from src.builtins.export import _write_docx
+
+        lib = SimpleNamespace(asset_store=_FakeAssetStore())
+        target = tmp_path / "struct.docx"
+        _write_docx(lib, _group_for(self._chapter()),
+                    {"warm_images": False}, target, ctx=None)
+        doc = Document(str(target))
+
+        assert [[c.text for c in r.cells] for r in doc.tables[0].rows] == \
+            [["A", "B"], ["a1", "b1"]]
+        texts = [p.text for p in doc.paragraphs]
+        assert "小标题" in texts
+        assert any(p.style.name.startswith("Heading") for p in doc.paragraphs)
+        assert any(p.style.name == "List Bullet" for p in doc.paragraphs)
+        assert any(p.style.name == "Quote" for p in doc.paragraphs)
+        assert not any("| --- |" in t for t in texts)      # 不再是原文照抄
+        assert doc.element.body[-1].tag == qn("w:sectPr")
 
 
 class TestEpubXmlSafe:
