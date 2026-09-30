@@ -258,8 +258,17 @@ FIELDS: dict[str, Any] = {
         "auth": {
             "cookie-days": Field(
                 "server_auth_cookie_days", "int", 30,
-                description="浏览器授权 cookie（及 browse token）的有效天数；"
-                            "0 = 会话级（关浏览器即失效）"),
+                description="浏览器授权 cookie 的有效天数；"
+                            "0 = 会话级（关浏览器即失效）；"
+                            "token-max-ttl 生效时改由它决定 cookie 存活"),
+            "token-ttl": Field(
+                "server_auth_token_ttl", "int", 3600,
+                description="browse token 单次有效期（秒）：页面会自动续期；"
+                            "0 = 不过期"),
+            "token-max-ttl": Field(
+                "server_auth_token_max_ttl", "int", 2592000,
+                description="token 续期的绝对上限（自签发起算的秒数）："
+                            "默认 2592000 = 30 天；0 = 不限制"),
             "groups": Field(
                 "server_auth_groups", "json", DEFAULT_AUTH_GROUPS,
                 description="网页可申请的权限组：组名 → {label, permission[]"
@@ -930,6 +939,8 @@ class AppConfig:
     server_host: str
     server_port: int
     server_auth_cookie_days: int
+    server_auth_token_ttl: int
+    server_auth_token_max_ttl: int
     server_auth_groups: dict
     server_auth_asking_code_length: int
     server_auth_asking_code_shown_in_console: bool
@@ -1001,6 +1012,16 @@ class AppConfig:
         # ---- 4.2) Web 权限组 + cookie 有效期 + 核对码（早失败，错误带完整键名）----
         self.server_auth_cookie_days = max(
             0, int(self.server_auth_cookie_days))
+        self.server_auth_token_ttl = int(self.server_auth_token_ttl)
+        if self.server_auth_token_ttl < 0:
+            raise ValueError(
+                "server.auth.token-ttl 不能为负：0 = 不过期，"
+                "正数 = 单次有效期秒数")
+        self.server_auth_token_max_ttl = int(self.server_auth_token_max_ttl)
+        if self.server_auth_token_max_ttl < 0:
+            raise ValueError(
+                "server.auth.token-max-ttl 不能为负：0 = 不限制，"
+                "正数 = 续期绝对上限秒数")
         self.server_auth_asking_code_length = int(
             self.server_auth_asking_code_length)
         if self.server_auth_asking_code_length < 0:

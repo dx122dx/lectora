@@ -328,6 +328,68 @@ class TestAskingCode:
 
 
 # --------------------------------------------------------------------------- #
+# server.auth.token-ttl / token-max-ttl（token 单次有效期与续期上限）
+# --------------------------------------------------------------------------- #
+
+class TestTokenTtl:
+
+    def test_defaults(self, project: Path):
+        cfg = AppConfig(root=project)
+        assert cfg.server_auth_token_ttl == 3600
+        assert cfg.server_auth_token_max_ttl == 2592000
+
+    def test_overrides(self, project: Path):
+        cfg = AppConfig(root=project, overrides={
+            "server.auth.token-ttl": "60",
+            "server.auth.token-max-ttl": "600",
+        })
+        assert cfg.server_auth_token_ttl == 60
+        assert cfg.server_auth_token_max_ttl == 600
+
+    def test_zero_means_no_expiry_and_no_cap(self, project: Path):
+        cfg = AppConfig(root=project, overrides={
+            "server.auth.token-ttl": "0",
+            "server.auth.token-max-ttl": "0",
+        })
+        assert cfg.server_auth_token_ttl == 0
+        assert cfg.server_auth_token_max_ttl == 0
+
+    def test_negative_ttl_rejected(self, project: Path):
+        with pytest.raises(ValueError) as ei:
+            AppConfig(root=project,
+                      overrides={"server.auth.token-ttl": "-1"})
+        assert "token-ttl 不能为负" in str(ei.value)
+
+    def test_negative_max_ttl_rejected(self, project: Path):
+        with pytest.raises(ValueError) as ei:
+            AppConfig(root=project,
+                      overrides={"server.auth.token-max-ttl": "-1"})
+        assert "token-max-ttl 不能为负" in str(ei.value)
+
+    def test_non_integer_rejected(self, project: Path):
+        with pytest.raises(ValueError):
+            AppConfig(root=project,
+                      overrides={"server.auth.token-ttl": "soon"})
+
+    def test_from_config_file(self, project: Path):
+        (project / "data" / "config.json").write_text(
+            json.dumps({"server": {"auth": {
+                "token-ttl": 120, "token-max-ttl": 3600}}}),
+            encoding="utf-8")
+        cfg = AppConfig(root=project)
+        assert cfg.server_auth_token_ttl == 120
+        assert cfg.server_auth_token_max_ttl == 3600
+
+    def test_cookie_days_still_independent(self, project: Path):
+        cfg = AppConfig(root=project, overrides={
+            "server.auth.cookie-days": "7",
+            "server.auth.token-ttl": "60",
+        })
+        assert cfg.server_auth_cookie_days == 7
+        assert cfg.server_auth_token_ttl == 60
+
+
+# --------------------------------------------------------------------------- #
 # 未知 key
 # --------------------------------------------------------------------------- #
 

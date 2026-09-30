@@ -83,6 +83,8 @@
 | `server.host` | `server-host` |
 | `server.port` | `server-port` |
 | `server.auth.cookie-days` | `server-auth-cookie-days` |
+| `server.auth.token-ttl` | `server-auth-token-ttl` |
+| `server.auth.token-max-ttl` | `server-auth-token-max-ttl` |
 | `server.auth.groups` | `server-auth-groups`（JSON 文本） |
 | `server.auth.asking-code.length` | `server-auth-asking-code.length` |
 | `server.auth.asking-code.shown-in-console` | `server-auth-asking-code.shown-in-console` |
@@ -113,7 +115,9 @@
 | `wiki.base` | str | `https://lgqm.huijiwiki.com` | 外链重写默认域名 |
 | `server.host` | str | `127.0.0.1` | browse 监听地址 |
 | `server.port` | int | `8000` | browse 监听端口 |
-| `server.auth.cookie-days` | int | `30` | 网页授权 cookie / token 有效天数（`0` = 会话级） |
+| `server.auth.cookie-days` | int | `30` | 网页授权 cookie 有效天数（`0` = 会话级）；`token-max-ttl` 生效时改由它决定 cookie 存活 |
+| `server.auth.token-ttl` | int | `3600` | browse token **单次**有效期（秒）：页面会自动续期；`0` = 不过期 |
+| `server.auth.token-max-ttl` | int | `2592000` | token 续期的**绝对上限**（自签发起算的秒数）；`0` = 不限制 |
 | `server.auth.groups` | json | 内置 5 组 | 网页可申请的权限组（配置后**整体覆盖**内置默认） |
 | `server.auth.asking-code.length` | int | `6` | 授权人工核对码位数：`0` = 不使用（退回 y/N），正数 = N 位数字；**负数非法**，上限 `64`（超出即拒绝：位数要人工手敲，且前端会按位数分配内存） |
 | `server.auth.asking-code.shown-in-console` | bool | `true` | 是否把核对码打印到服务端控制台（浏览器窗口**始终**显示） |
@@ -179,14 +183,43 @@
   需要自己写一组 `"permission": ["get://security/tokens/*/@self"], "type": "required"`。
 
 签发的 token 是 persistent：落盘 `data/lock/tokens.json`（只存 digest +
-元数据，不含明文），cookie 带 `Max-Age`（`cookie-days`）——服务端 /
-浏览器重启后授权依然有效。改权限组后重新申请即可获得新范围的 token。
+元数据，不含明文），cookie 带 `Max-Age`——服务端 / 浏览器重启后授权依然
+有效。改权限组后重新申请即可获得新范围的 token。
 
 前端「授权」面板里，每个权限组右侧有一枚**可用性标记**，由
 `GET /api/auth/covers?permissions=…`（resolve `covers/@self`）判定——
 当前 token 是否**逐条覆盖**该组的权限：`✓` 全覆盖 / `✗` 有缺口（含被否定
 权限挡住）/ `—` 尚未授权（无 token）/ `?` 判定不可用（token 缺 `@self`
 权限）。判定是保守的：证明不了覆盖即按 `✗` 处理。
+
+### token 有效期与自动续期（server.auth.token-ttl / token-max-ttl）
+
+签发的 browse token 是**短有效期 + 可续期**：页面打开期间自己延长授权，
+用户不必重新申请。两个键分别约束"单次活多久"与"最长能活多久"：
+
+```json
+"server": {
+  "auth": {
+    "cookie-days": 30,
+    "token-ttl": 3600,
+    "token-max-ttl": 2592000
+  }
+}
+```
+
+- `token-ttl`：**单次**有效期（秒）。每次续期是"从现在起再活这么久"的
+  滑动窗口，且**永不缩短**原有的有效期；`0` = 不过期（此时不签发续期
+  策略，页面也不需要续）。
+- `token-max-ttl`：续期的**绝对上限**（自签发起算的秒数）。到点后一律
+  拒绝续期，只能重新申请；`0` = 不限制。
+- 续期策略随 token 一起下发（`renew` 元数据：是否可续 / 单次时长 /
+  绝对上限），默认关闭——**只有显式授予的 token 能续**，ROOT 与未授予
+  的一律拒绝。
+- **cookie 存活与绝对上限对齐**：`Max-Age` 取 `token-max-ttl`；它为 `0`
+  时退回 `cookie-days`；两者都为 `0` 则不带 `Max-Age`（会话级）。这样
+  cookie 不会先于 token 失效而把自动续期链路掐断。
+- 控制台在申请授权时会打印有效期、会自动续期与最长期限；授权面板显示
+  当前续期状态，并提供「立即续期」按钮。
 
 ### 人工核对码（server.auth.asking-code）
 
