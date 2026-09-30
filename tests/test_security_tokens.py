@@ -4,7 +4,7 @@
 覆盖：TokenStr 格式与 TokenDigest 口径、四类语义、派生子集约束
 （唯一发放入口 ``derive``，**所有 token 都从 ROOT 派生**）、TTL 不晚于父、
 gitignore 风格通配符权限、过期自动失效、fail-closed、
-persistent 落盘（digest+元数据）。
+persistent 落盘（digest+元数据）、token 续期（策略与绝对上限）。
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import pytest
 
 from src.resource.types import (ERROR_CODE_UNAUTHENTICATED,
                                 ERROR_CODE_UNAUTHORIZED)
-from src.security import (DEFAULT_PERMISSIONS, ROOT_PERMISSIONS,
+from src.security import (DEFAULT_PERMISSIONS, ROOT_PERMISSIONS, RenewPolicy,
                           SecurityManager, Token, TokenDigest, TokenKind,
                           TokenStr)
 
@@ -745,3 +745,255 @@ class TestPersistAtomic:
                     prefix="browse")
         assert str(tok.digest()) in path.read_text(encoding="utf-8")
         assert list(tmp_path.glob("*.tmp")) == []      # 不留临时文件
+
+
+# --------------------------------------------------------------------------- #
+# token 续期：策略边界 / 父级收敛 / 过期清理
+# --------------------------------------------------------------------------- #
+
+def _renewable(sec: SecurityManager, ttl: float = 60.0,
+               max_duration: float = 600.0,
+               max_expires_at: float = 0.0, prefix: str = "browse") -> Token:
+    """派生一个可续期的 persistent token（续期用例的公共起点）。"""
+    return sec.derive(_root(sec), DEFAULT_PERMISSIONS,
+                      kind=TokenKind.PERSISTENT, prefix=prefix, ttl=ttl,
+                      renew=RenewPolicy(allowed=True, max_duration=max_duration,
+                                        max_expires_at=max_expires_at))
+
+
+class TestRenew:
+    """只有带策略的 token 能续；新过期时间单调不减且被绝对上限封顶。"""
+
+    def test_default_policy_is_not_renewable(self):
+        sec = SecurityManager()
+        tok = _mint(sec, DEFAULT_PERMISSIONS, kind=TokenKind.PERSISTENT,
+                    prefix="browse", ttl=60)
+        info = sec.lookup(tok)
+        assert info is not None and info.renew == RenewPolicy()
+        assert sec.renew(tok) is None
+
+    def test_extend_and_survive_restart(self, tmp_path):
+        path = tmp_path / "tokens.json"
+        sec = SecurityManager(persist_path=path)
+        tok = _renewable(sec)
+        old = sec.lookup(tok).expires_at
+
+        info = sec.renew(tok)
+        assert info is not None and info.expires_at > old
+
+        sec2 = SecurityManager(persist_path=path)          # 重启读回
+        got = sec2.lookup(tok)
+        assert got is not None
+        assert got.expires_at == info.expires_at
+        assert got.renew == RenewPolicy(allowed=True, max_duration=600.0)
+
+    def test_two_renewals_never_shrink(self):
+        sec = SecurityManager()
+        tok = _renewable(sec)
+        first = sec.renew(tok)
+        second = sec.renew(tok)
+        assert first is not None and second is not None
+        assert second.expires_at >= first.expires_at
+
+    def test_capped_by_max_expires_at(self):
+        sec = SecurityManager()
+        cap = time.time() + 90
+        tok = _renewable(sec, ttl=30, max_duration=600, max_expires_at=cap)
+        info = sec.renew(tok)
+        assert info is not None
+        assert info.expires_at == pytest.approx(cap, abs=1e-6)
+
+    def test_refused_after_cap(self):
+        sec = SecurityManager()
+        cap = time.time() + 0.05
+        tok = _renewable(sec, ttl=300, max_duration=600, max_expires_at=cap)
+        assert sec.renew(tok) is not None
+        time.sleep(0.06)
+        assert sec.renew(tok) is None
+
+    def test_refused_when_expired(self):
+        sec = SecurityManager()
+        tok = _renewable(sec, ttl=0.01)
+        time.sleep(0.05)
+        assert sec.renew(tok) is None
+
+    def test_refused_leaves_state_untouched(self, tmp_path):
+        """被拒时既不改进程内过期时间，也不写盘。"""
+        path = tmp_path / "tokens.json"
+        sec = SecurityManager(persist_path=path)
+        tok = _mint(sec, DEFAULT_PERMISSIONS, kind=TokenKind.PERSISTENT,
+                    prefix="browse", ttl=60)               # 未授予续期
+        before = sec.lookup(tok).expires_at
+        stamped = path.read_text(encoding="utf-8")
+        assert sec.renew(tok) is None
+        assert sec.lookup(tok).expires_at == before
+        assert path.read_text(encoding="utf-8") == stamped
+
+    def test_root_never_renewable(self):
+        sec = SecurityManager()
+        root = _root(sec)
+        info = sec.lookup(root)
+        assert info is not None
+        info.renew = RenewPolicy(allowed=True, max_duration=600)  # 硬挂也不给续
+        assert sec.renew(root) is None
+
+    def test_unknown_target_refused(self):
+        sec = SecurityManager()
+        assert sec.renew(None) is None
+        assert sec.renew(TokenStr.of("persistent:browse/nosuchtoken")) is None
+
+    def test_zero_max_duration_is_refused(self):
+        sec = SecurityManager()
+        tok = _renewable(sec, max_duration=0.0)
+        assert sec.renew(tok) is None
+
+    def test_negative_policy_rejected(self):
+        with pytest.raises(ValueError, match="不接受负值"):
+            RenewPolicy(allowed=True, max_duration=-1)
+
+
+class TestDeriveRenewConvergence:
+    """父有期限时，子的续期上限不得越界（与 TTL 同一条"派生不得放大"）。"""
+
+    def test_beyond_parent_raises(self):
+        sec = SecurityManager()
+        parent = _mint(sec, ["get://assets/**"], kind=TokenKind.EPHEMERAL,
+                       ttl=100)
+        with pytest.raises(ValueError, match="续期上限不得晚于父 token"):
+            sec.derive(parent, ["get://assets/**"], kind=TokenKind.EPHEMERAL,
+                       prefix="app",
+                       renew=RenewPolicy(allowed=True, max_duration=10,
+                                         max_expires_at=time.time() + 1000))
+
+    def test_unbounded_counts_as_beyond(self):
+        sec = SecurityManager()
+        parent = _mint(sec, ["get://assets/**"], kind=TokenKind.EPHEMERAL,
+                       ttl=100)
+        with pytest.raises(ValueError, match="续期上限不得晚于父 token"):
+            sec.derive(parent, ["get://assets/**"], kind=TokenKind.EPHEMERAL,
+                       prefix="app",
+                       renew=RenewPolicy(allowed=True, max_duration=10))
+
+    def test_within_parent_allowed(self):
+        sec = SecurityManager()
+        parent = _mint(sec, ["get://assets/**"], kind=TokenKind.EPHEMERAL,
+                       ttl=100)
+        child = sec.derive(parent, ["get://assets/**"],
+                           kind=TokenKind.EPHEMERAL, prefix="app",
+                           renew=RenewPolicy(allowed=True, max_duration=10,
+                                             max_expires_at=time.time() + 50))
+        info = sec.lookup(child)
+        assert info is not None and info.renew.allowed is True
+
+    def test_eternal_parent_accepts_unbounded(self):
+        sec = SecurityManager()
+        child = sec.derive(_root(sec), ["get://assets/**"],
+                           kind=TokenKind.PERSISTENT, prefix="browse",
+                           renew=RenewPolicy(allowed=True, max_duration=60))
+        info = sec.lookup(child)
+        assert info is not None and info.renew.max_expires_at == 0.0
+
+
+class TestExpiredCleanup:
+    """过期清理只在启动时统一做一次；运行期查 / 鉴权只摘内存。"""
+
+    def test_lookup_drops_memory_without_writing(self, tmp_path):
+        path = tmp_path / "tokens.json"
+        sec = SecurityManager(persist_path=path)
+        tok = sec.derive(_root(sec), ["get://content/**"],
+                         kind=TokenKind.PERSISTENT, prefix="browse", ttl=0.01)
+        stamped = path.read_text(encoding="utf-8")
+        time.sleep(0.05)
+
+        assert sec.lookup(tok) is None
+        assert path.read_text(encoding="utf-8") == stamped   # 未因此写盘
+
+    def test_check_drops_memory_without_writing(self, tmp_path):
+        path = tmp_path / "tokens.json"
+        sec = SecurityManager(persist_path=path)
+        tok = sec.derive(_root(sec), ["get://content/**"],
+                         kind=TokenKind.PERSISTENT, prefix="browse", ttl=0.01)
+        stamped = path.read_text(encoding="utf-8")
+        time.sleep(0.05)
+
+        denial = sec.check(tok, "get://content/x")
+        assert denial is not None and denial.code == ERROR_CODE_UNAUTHORIZED
+        assert path.read_text(encoding="utf-8") == stamped
+
+    def test_purge_counts_and_keeps_valid(self, tmp_path):
+        path = tmp_path / "tokens.json"
+        sec = SecurityManager(persist_path=path)
+        dead = sec.derive(_root(sec), ["get://content/**"],
+                          kind=TokenKind.PERSISTENT, prefix="dead", ttl=0.01)
+        alive = sec.derive(_root(sec), ["get://content/**"],
+                           kind=TokenKind.PERSISTENT, prefix="live", ttl=600)
+        time.sleep(0.05)
+
+        assert sec.purge_expired() == 1
+        assert sec.lookup(alive) is not None
+        assert str(dead.digest()) not in path.read_text(encoding="utf-8")
+
+    def test_persist_drops_expired_entries(self, tmp_path):
+        """落盘不把已过期条目写回文件（哪怕内存里还留着）。"""
+        path = tmp_path / "tokens.json"
+        sec = SecurityManager(persist_path=path)
+        dead = sec.derive(_root(sec), ["get://content/**"],
+                          kind=TokenKind.PERSISTENT, prefix="dead", ttl=0.01)
+        time.sleep(0.05)
+        live = sec.derive(_root(sec), ["get://content/**"],
+                          kind=TokenKind.PERSISTENT, prefix="live", ttl=600)
+
+        raw = path.read_text(encoding="utf-8")
+        assert str(live.digest()) in raw
+        assert str(dead.digest()) not in raw
+
+    def test_legacy_file_without_renew_is_not_renewable(self, tmp_path):
+        """旧盘没有 renew 键 → 读回即"不可续期"，且不影响启动。"""
+        import json
+
+        path = tmp_path / "tokens.json"
+        sec = SecurityManager(persist_path=path)
+        tok = _renewable(sec)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for item in data:
+            item.pop("renew", None)
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+        sec2 = SecurityManager(persist_path=path)
+        got = sec2.lookup(tok)
+        assert got is not None and got.renew == RenewPolicy()
+        assert sec2.renew(tok) is None
+
+    def test_negative_renew_values_are_clamped(self, tmp_path):
+        import json
+
+        path = tmp_path / "tokens.json"
+        sec = SecurityManager(persist_path=path)
+        tok = _renewable(sec)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data[0]["renew"] = {"allowed": True, "max_duration": -5,
+                            "max_expires_at": -1}
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+        sec2 = SecurityManager(persist_path=path)          # 不炸
+        got = sec2.lookup(tok)
+        assert got is not None
+        assert got.renew.allowed is True
+        assert got.renew.max_duration == 0.0               # 夹紧到 0
+        assert got.renew.max_expires_at == 0.0
+        assert sec2.renew(tok) is None                     # 单次时长为 0 → 不续
+
+    def test_junk_renew_field_falls_back_to_default(self, tmp_path):
+        import json
+
+        path = tmp_path / "tokens.json"
+        sec = SecurityManager(persist_path=path)
+        tok = _renewable(sec)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data[0]["renew"] = "junk"                          # 类型不符
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+        sec2 = SecurityManager(persist_path=path)
+        got = sec2.lookup(tok)
+        assert got is not None and got.renew == RenewPolicy()
+        assert sec2.renew(tok) is None

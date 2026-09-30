@@ -76,10 +76,10 @@ import re
 import secrets
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
-from typing import Iterable, NotRequired, Optional, Protocol, TypedDict
+from typing import Any, Iterable, NotRequired, Optional, Protocol, TypedDict
 
 from .resource.types import ERROR_CODE_UNAUTHENTICATED, ERROR_CODE_UNAUTHORIZED
 
@@ -293,6 +293,28 @@ class Denial:
     message: str
 
 
+@dataclass(frozen=True)
+class RenewPolicy:
+    """token 续期策略（落盘字段 ``renew``）。
+
+    - ``allowed``：是否允许续期。**默认关闭** —— 只有显式授予的 token 能续，
+      未授予的一律拒绝（fail-closed）；
+    - ``max_duration``：**单次**续期最多"从现在起再活多少秒"（滑动窗口）；
+    - ``max_expires_at``：绝对上限时间戳（0 = 无上限），到点后不再续。
+
+    字段名即落盘序列化键名；负数在构造期就拒绝（读盘路径先夹紧再构造）。
+    """
+    allowed: bool = False
+    max_duration: float = 0.0
+    max_expires_at: float = 0.0
+
+    def __post_init__(self) -> None:
+        if self.max_duration < 0 or self.max_expires_at < 0:
+            raise ValueError(
+                f"续期策略不接受负值：max_duration={self.max_duration!r} "
+                f"max_expires_at={self.max_expires_at!r}")
+
+
 @dataclass
 class TokenInfo:
     """token 的服务端元数据（按 digest 存储；不含 data 明文）。"""
@@ -304,6 +326,14 @@ class TokenInfo:
     issued_at: float = 0.0
     expires_at: float = 0.0                   # 0 = 不过期
     parent: Optional[TokenDigest] = None      # 父 token 的 digest（root 无父）
+    renew: RenewPolicy = field(default_factory=RenewPolicy)
+
+
+class PersistedRenew(TypedDict, total=False):
+    """持久化记录里的 ``renew`` 子对象。"""
+    allowed: bool
+    max_duration: float
+    max_expires_at: float
 
 
 class PersistedToken(TypedDict):
@@ -316,6 +346,25 @@ class PersistedToken(TypedDict):
     issued_at: NotRequired[float]
     expires_at: NotRequired[float]
     parent: NotRequired[str]
+    renew: NotRequired[PersistedRenew]
+
+
+def _parse_renew(raw: Any) -> RenewPolicy:
+    """落盘 / 外部数据 → :class:`RenewPolicy`（宽容：不合规即"不可续期"）。
+
+    旧文件没有 ``renew`` 键 → 默认策略；坏数据（非对象 / 负数 / 类型不符）
+    也不能把启动搞崩。
+    """
+    if not isinstance(raw, dict):
+        return RenewPolicy()
+    try:
+        return RenewPolicy(
+            allowed=bool(raw.get("allowed")),
+            max_duration=max(0.0, float(raw.get("max_duration") or 0.0)),
+            max_expires_at=max(0.0, float(raw.get("max_expires_at") or 0.0)),
+        )
+    except (TypeError, ValueError):
+        return RenewPolicy()
 
 # --------------------------------------------------------------------------- #
 # gitignore 风格通配符（权限模式的匹配语义）
@@ -478,17 +527,21 @@ class SecurityManager:
                kind: TokenKind = TokenKind.RUNTIME,
                prefix: str = DEFAULT_TOKEN_PREFIX,
                ttl: Optional[float] = None,
-               note: str = "") -> Token:
+               note: str = "",
+               renew: Optional[RenewPolicy] = None) -> Token:
         """由已有 token 派生子 token（唯一发放入口）。
 
         ``permissions`` 是 gitignore 风格通配符模式列表；``prefix`` 是
-        token 文本里的分区段（zone），不是权限。
+        token 文本里的分区段（zone），不是权限；``renew`` 是子 token 的
+        续期策略（``None`` = 不可续期）。
 
         约束（对 root 同样成立 —— 它只是持有通配符授权的普通 token）：
         - ``kind=root`` 禁止（ROOT 只经 :meth:`take_root` 一次性取得，
           不存在"再造一枚 root"的途径），否则 ``ValueError``；
         - 授权模式必须是父集合的子集（通配符匹配），否则 ``ValueError``；
-        - TTL 不得晚于父 token 的过期时间，否则 ``ValueError``。
+        - TTL 不得晚于父 token 的过期时间，否则 ``ValueError``；
+        - 续期上限同样不得晚于父 token 的过期时间（``0`` = 无上限视为
+          越界），否则 ``ValueError``。
         """
         if kind is TokenKind.ROOT:
             raise ValueError("ROOT 是启动级凭证（take_root 一次性取得），"
@@ -523,13 +576,20 @@ class SecurityManager:
         elif ttl is not None and ttl <= 0:
             raise ValueError(f"ttl 必须为正数：{ttl!r}")
 
+        # 续期上限同样不得超过父：父有期限时，子的绝对上限必须落在父的
+        # 期限之内（``0`` = 无上限 = 越界）—— 与 ttl 同一条"派生不得放大"。
+        if renew is not None and p_info.expires_at > 0:
+            if not renew.max_expires_at or renew.max_expires_at > p_info.expires_at:
+                raise ValueError("续期上限不得晚于父 token")
+
         # 父的否定权限随派生继承：子 token 不能借"重新派生"把父的限制甩掉
         inherit = tuple(p for p in p_info.permissions if p.startswith("!"))
         merged = tuple(dict.fromkeys(norm + tuple(
             p for p in inherit if p not in norm)))
 
         return self._register(merged, kind=kind, prefix=prefix,
-                              ttl=ttl, note=note, parent=p_digest)
+                              ttl=ttl, note=note, parent=p_digest,
+                              renew=renew)
 
     def granted_subset(self, parent: "TokenLike | None",
                        permissions: Iterable[str]) -> tuple[str, ...]:
@@ -619,9 +679,60 @@ class SecurityManager:
                 info = None
             return info
 
+    def renew(self, token: "TokenLike | None") -> Optional[TokenInfo]:
+        """按续期策略延长 token；不可续 / 已过期 / 到上限 → ``None``。
+
+        新过期时间 = ``min(max(旧 expires_at, now + max_duration),
+        max_expires_at)``：单次续期是"从现在起再活 max_duration"的滑动
+        窗口，**永远不缩短**原有有效期；``max_expires_at``（0 = 无上限）
+        是绝对终点，到点后一律拒绝。成功时落盘一次（persistent），
+        返回续期后的元数据快照。
+
+        拒绝矩阵：未携带 / 未识别 / ``kind=root`` / 未授予 ``allowed`` /
+        ``max_duration`` 非正 / 已过期 / 已达绝对上限。
+        """
+        digest = _digest(token)
+        if digest is None:
+            return None
+        with self._lock:
+            info = self._tokens.get(digest)
+            if info is None or info.kind is TokenKind.ROOT:
+                return None
+            policy = info.renew
+            if not policy.allowed or policy.max_duration <= 0:
+                return None
+            now = time.time()
+            if self._expired(info):          # 过期不续（与 lookup 同口径：只摘内存）
+                del self._tokens[digest]
+                return None
+            if policy.max_expires_at and now >= policy.max_expires_at:
+                return None
+            expires = max(info.expires_at, now + policy.max_duration)
+            if policy.max_expires_at:
+                expires = min(expires, policy.max_expires_at)
+            info.expires_at = expires
+            snapshot = replace(info)
+        self._persist()
+        return snapshot
+
     def is_empty(self) -> bool:
         with self._lock:
             return not self._tokens
+
+    def purge_expired(self) -> int:
+        """清掉全部**已过期** token（内存 + 落盘），返回清理条数。
+
+        只由 :meth:`_load_persisted` 在**启动时**调用一次（外加显式调用）：
+        过期条目需要清理，但运行期每次查 / 鉴权都顺带落盘太贵 —— 启动那次
+        统一收干净，运行期只从内存里摘（见 :meth:`lookup` / :meth:`check`）。
+        """
+        with self._lock:
+            gone = [d for d, info in self._tokens.items() if self._expired(info)]
+            for d in gone:
+                del self._tokens[d]
+        if gone:
+            self._persist()
+        return len(gone)
 
     # ---- 检查（fail-closed，无开关） ---- #
 
@@ -692,7 +803,8 @@ class SecurityManager:
 
     def _register(self, permissions: Iterable[str], *, kind: TokenKind,
                   prefix: str, ttl: Optional[float] = None, note: str = "",
-                  parent: Optional[TokenDigest] = None) -> Token:
+                  parent: Optional[TokenDigest] = None,
+                  renew: Optional[RenewPolicy] = None) -> Token:
         zone = (prefix or "").strip().strip("/")
         if not zone or ".." in zone.split("/"):
             raise ValueError(f"token 分区前缀非法：{prefix!r}")
@@ -706,6 +818,7 @@ class SecurityManager:
             digest=tok.digest(), prefix=zone,
             permissions=self._norm_all(permissions), kind=kind, note=note,
             issued_at=time.time(), expires_at=expires_at, parent=parent,
+            renew=renew or RenewPolicy(),
         )
         with self._lock:
             self._tokens[info.digest] = info
@@ -766,8 +879,11 @@ class SecurityManager:
         if self._persist_path is None:
             return
         with self._lock:
+            # 顺手剔除已过期条目：内存里可能还留着（等启动清理），但绝不能让
+            # 它们回到文件里、下次启动又被加载 —— 死 token 不该看起来还有效。
             items = [info for info in self._tokens.values()
-                     if info.kind is TokenKind.PERSISTENT]
+                     if info.kind is TokenKind.PERSISTENT
+                     and not self._expired(info)]
             payload = [
                 {
                     "digest": str(i.digest), "prefix": i.prefix,
@@ -776,6 +892,11 @@ class SecurityManager:
                     "issued_at": i.issued_at,
                     "expires_at": i.expires_at,
                     "parent": str(i.parent or ""),
+                    "renew": {
+                        "allowed": i.renew.allowed,
+                        "max_duration": i.renew.max_duration,
+                        "max_expires_at": i.renew.max_expires_at,
+                    },
                 }
                 for i in items
             ]
@@ -819,6 +940,7 @@ class SecurityManager:
                     issued_at=float(item.get("issued_at") or 0.0),
                     expires_at=float(item.get("expires_at") or 0.0),
                     parent=TokenDigest(parent_raw) if parent_raw else None,
+                    renew=_parse_renew(item.get("renew")),
                 )
             except (KeyError, ValueError):
                 continue
@@ -826,11 +948,7 @@ class SecurityManager:
 
         # 启动即清掉已过期的记录并回写：否则文件里会一直留着死条目
         # （撤销过 / 过期过的 token 都不该继续出现在盘上，免得看起来"还有效"）。
-        stale = [d for d, info in self._tokens.items() if self._expired(info)]
-        if stale:
-            for d in stale:
-                self._tokens.pop(d, None)
-            self._persist()
+        self.purge_expired()
 
 
 # --------------------------------------------------------------------------- #
@@ -871,7 +989,7 @@ def reset_default_security() -> None:
 
 __all__ = [
     "TokenKind", "Token", "TokenStr", "TokenDigest", "TokenLike",
-    "TokenInfo", "Denial",
+    "TokenInfo", "RenewPolicy", "Denial",
     "DEFAULT_PERMISSIONS", "DEFAULT_TOKEN_PREFIX", "ROOT_PERMISSIONS",
     "SecurityManager",
     "get_default_security", "reset_default_security",
