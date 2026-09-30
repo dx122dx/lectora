@@ -396,9 +396,8 @@ builtin`）执行时经 `run_steps` 收到 **`PluginContext` 收窄门面**，�
     spec / params / work_dir / source_ns / source_name
 
 访问 `ctx.vfs` / `ctx.http` / `ctx.lock_dir` / `ctx.out_dir` → `AttributeError`。
-即「插件只用 URI」从约定变成执行层面的边界（审计 `plugin_resource_audit.md`
-§4.4 L0）。**这是防误用，不是安全边界** —— 进程内插件仍可 `import src`
-绕过（真隔离见该审计 §4.2 的 L1/L2/L3）。
+即「插件只用 URI」从约定变成执行层面的边界。**这是防误用，不是安全边界** ——
+进程内插件仍可 `import src` 绕过。
 
 ## url-bases 的语义约束
 
