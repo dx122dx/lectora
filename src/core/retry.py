@@ -2,7 +2,7 @@
 """重试策略与执行器：manifest 默认 + source.method.params.retry 覆盖。
 
 ``RetryPolicy`` 只描述策略；:func:`retry_call` 是唯一执行器 ——
-此前 fetch / scan 各自手写 ``for i in range(attempts)`` 循环（审计 B5）。
+此前 fetch / scan 各自手写 ``for i in range(attempts)`` 循环。
 """
 from __future__ import annotations
 

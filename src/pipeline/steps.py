@@ -134,7 +134,7 @@ def run_steps(steps: list[tuple[Module, dict]], ctx: ModuleContext,
                         f"{out_kind} 校验失败: " + "; ".join(verrs))
         except BaseException:
             # 失败 / Ctrl-C：当前 bundle 的临时目录（mkdtemp）必须就地回收，
-            # 否则管线不会再有"下一位"来 dispose 它（审计 §3.4）。
+            # 否则管线不会再有"下一位"来 dispose 它。
             if isinstance(bundle, Bundle):
                 bundle.cleanup()
             raise

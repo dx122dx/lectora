@@ -96,7 +96,7 @@ def test_link_kind_mismatch_raises():
 
 
 # --------------------------------------------------------------------------- #
-# run_steps：失败 / 中断回收 bundle 临时目录（审计 §3.4）
+# run_steps：失败 / 中断回收 bundle 临时目录
 # --------------------------------------------------------------------------- #
 
 def _steps_ctx(tmp_path):
@@ -192,7 +192,7 @@ class TestEnsureExportFiles:
 
 
 class TestPluginView:
-    """插件模块只拿收窄视图；内置模块拿完整 ctx（审计 §4.4 L0）。"""
+    """插件模块只拿收窄视图；内置模块拿完整 ctx。"""
 
     def test_plugin_sees_narrow_view(self, tmp_path):
         from src.pipeline.steps import run_steps

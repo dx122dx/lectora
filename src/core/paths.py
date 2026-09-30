@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """路径工具：包含性判定与 ``..`` 检查（core 层，零内部依赖）。
 
-审计 B1：同一条「根包含性」不变式此前在 origins / asset / vfs / webview
-各写一份，且写法已分叉（``root not in path.parents`` 与 ``is_relative_to``
-在 ``path == root`` 时结论不同）。此处是唯一实现。
+同一条「根包含性」不变式此前在 origins / asset / vfs / webview 各写一份，
+且写法已分叉（``root not in path.parents`` 与 ``is_relative_to`` 在
+``path == root`` 时结论不同）。此处是唯一实现。
 """
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ def is_hidden_name(name: str) -> bool:
 
 # 危险文件名字符：路径分隔符 + Windows 非法字符 + 控制字符。
 # 「落盘前清洗」（pipeline.naming.safe_name）与「入参校验」（webview /
-# export-files）共用这一份集合（审计 B3）。
+# export-files）共用这一份集合。
 DANGEROUS_FILENAME_CHARS = frozenset('/\\:*?"<>|') | frozenset(
     chr(c) for c in range(32))
 

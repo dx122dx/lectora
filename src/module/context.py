@@ -32,7 +32,7 @@ class ModuleContext:
 
     插件模块执行时拿到的是 :class:`PluginContext` 门面 —— 只暴露
     ``uri`` / 进度 / 日志 / retry / params / 源信息，``vfs`` / ``http`` /
-    ``lock_dir`` / ``out_dir`` 这些 core 层对象不下发（审计 §4.4 L0）。
+    ``lock_dir`` / ``out_dir`` 这些 core 层对象不下发（防误用，非安全边界）。
     """
 
     vfs: VFS
@@ -115,10 +115,10 @@ class PluginContext:
     插件模块（``manifest.namespace != builtin``）执行时拿到的是本对象：
     ``vfs`` / ``http`` / ``lock_dir`` / ``out_dir`` 这类 core 层对象不下发，
     模块访问资源一律经 ``ctx.uri``（内部 URI + 自己的 token）。这样
-    "插件只用 URI"从约定变成执行层面的边界（审计 §4.4 L0）。
+    "插件只用 URI"从约定变成执行层面的边界。
 
     注意：这是**防误用**，不是安全边界 —— 进程内的插件仍可 ``import src``
-    绕过（真隔离见审计 §4.2 的 L1/L2/L3）。
+    绕过。
     """
 
     __slots__ = ("_ctx",)

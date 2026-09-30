@@ -4,7 +4,7 @@
 用本机慢速 HTTP server 验证：
 - 分块读取按到达速率逐块返回（不是一次性缓冲）；
 - ``timeout`` 是**每次读 / 低速**语义 —— 慢但持续的传输不会被掐断；
-- 长时间无数据才失败（与 urllib 语义对齐，见审计 §8 实测）。
+- 长时间无数据才失败（与 urllib 语义对齐）。
 """
 from __future__ import annotations
 
@@ -123,7 +123,7 @@ class TestTransportErrors:
 
 
 class TestOutboundUrlPolicy:
-    """出站地址策略：禁自动重定向 + 逐跳校验（2026-09-30 /cr 评审）。"""
+    """出站地址策略：禁自动重定向 + 逐跳校验。"""
 
     def test_allowed_hosts(self):
         from src.core.http import _is_allowed_url

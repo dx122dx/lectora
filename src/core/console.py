@@ -16,7 +16,7 @@
 
 rich 是**硬依赖**（``requirements.txt``；本模块顶层 import ``rich.console``），
 因此不存在"无 rich 的手写降级"分支：取不到 hub 即装配错误，
-由 :func:`require_rich_hub` 显式报错（旧 ``ConsoleSink`` 已删除，审计 A2）。
+由 :func:`require_rich_hub` 显式报错（旧 ``ConsoleSink`` 已删除）。
 
 命名沿用旧名以最大程度减少下游改动。
 """

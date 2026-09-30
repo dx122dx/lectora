@@ -16,7 +16,7 @@
 复用缓存**必须有凭据**：分包序号 ``p`` 不足以标识内容（站点重新分包 /
 章节范围变化后同序号的分包内容完全不同）。每次复用都要与上次落盘的
 ``identity``（URL + 标签 + 章节范围）和 ``bytes`` 交叉校验，三者一致才算
-命中（审计 §3.6）。
+命中。
 
 ``<cache>`` 是**本源私有的 assets 区**（URI：``get|open://assets/sources/
 <ns>:<name>/cache/``），**跨多次 update 留存** —— 中断或限速失败后再跑一次，
@@ -86,7 +86,7 @@ def part_identity(part: dict) -> str:
     """分包的身份指纹：URL + 标签 + 章节范围。
 
     缓存键不能只看序号 ``p`` —— 站点重新分包后，同序号的分包内容会完全
-    不同（审计 §3.6）。指纹与上次的 meta 记录不一致 → 视为未命中。
+    不同。指纹与上次的 meta 记录不一致 → 视为未命中。
     """
     rng = part.get("range")
     rng_txt = f"{rng[0]}-{rng[1]}" if rng else "-"
@@ -228,7 +228,7 @@ class TitleSplitter:
     ``feed(chunk)`` 可任意切块（含把一行切成两半、CRLF 跨块）；
     ``finish()`` 返回 ``{toc 下标: 原始行列表}``。语义与旧的一次性
     ``split_lines(text, ...)`` 完全一致，但峰值内存从「全文 + 全文行表」
-    降到「单包 + 当前章缓冲」（审计 §3.7）。
+    降到「单包 + 当前章缓冲」。
     """
 
     def __init__(self, titles: list[str], covered: list[int]) -> None:
@@ -496,7 +496,7 @@ def _run_split_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
 
     titles = [str(x.get("title") or "") for x in toc]
     # 逐包喂入流式切分器：不把整本拼成一个大字符串再 split（旧实现
-    # 峰值 ≈ 全文 ×3：chunks + join + 行表）—— 审计 §3.7。
+    # 峰值 ≈ 全文 ×3：chunks + join + 行表）。
     splitter = TitleSplitter(titles, covered)
     for d in sorted(downloaded, key=lambda x: int(x.get("p") or 0)):
         f = root / str(d["file"])

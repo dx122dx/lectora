@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""跨模块文本工具：HTML 纯文本抽取、相对链接解析（审计 B7/B10）。
+"""跨模块文本工具：HTML 纯文本抽取、相对链接解析。
 
 此前 ``_strip_tags`` 在 scan / transform / fetch 各写一份（前两份逐字相同），
 ``_cp_resolve_url`` 与 ``_scrap_resolve_url`` 近乎逐字相同 —— 此处是唯一实现。
@@ -21,7 +21,7 @@ def front_matter(data: dict) -> str:
 
     加不加引号、多行字符串、``:``/``[`` 开头等特殊字符全交给 PyYAML 按规范
     决定：手写版本（``_yaml_quote``）不转义 ``\\n``，标题里的换行会被 YAML
-    折叠成空格（静默变形，见 docs/src_reinvention_audit.md A7）。
+    折叠成空格（静默变形，PyYAML 会正确转义）。
     """
     text = yaml.safe_dump(data, allow_unicode=True, sort_keys=False,
                           default_flow_style=False, indent=2).rstrip("\n")

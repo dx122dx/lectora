@@ -81,8 +81,7 @@ def _download_once(url: str, dest: Path, ctx) -> None:
           （镜像 / chunked 编码），首帧 0/0 会被 rich_sink 判定为 count
           模式并锁死 mode，导致后续"字节数"被当成"项数"显示；
         - ``timeout=_HANG_TIMEOUT``：curl 侧是"低速窗口"、urllib 侧是每次读
-          超时 —— 都只惩罚"长时间无数据"，不掐断慢速但持续的下载
-          （实测见 docs/src_reinvention_audit.md §8）。
+          超时 —— 都只惩罚"长时间无数据"，不掐断慢速但持续的下载。
     """
     _log.debug("单线程 GET %s → %s", url, dest)
     last_tick = 0.0
@@ -221,7 +220,7 @@ def _multipart(url: str, dest: Path, size: int, workers: int, ctx) -> None:
     pt.join(timeout=5)
     if errors:
         # 失败也要清分片：否则回退单线程成功后，part_dir 与半截分片
-        # 会永久留在临时目录（审计 / 评审 Issue）。
+        # 会永久留在临时目录。
         _cleanup_parts(parts, part_dir)
         raise RuntimeError(f"分块下载失败: {errors[0]}")
     with open(dest, "wb") as out:

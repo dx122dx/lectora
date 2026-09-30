@@ -957,7 +957,7 @@ class TestGetTxt:
             _txt.GET_TXT.run(bundle, _ctx(tmp_path))
         assert not (tmp_path / "content" / ".cache").exists()
 
-    # ---- 缓存凭据（审计 §3.6）：序号 p 不足以标识内容 ----
+    # ---- 缓存凭据：序号 p 不足以标识内容 ----
 
     def _counting(self, monkeypatch):
         calls: list[str] = []
@@ -1092,7 +1092,7 @@ class TestAddBook:
         _add_book.clear_cache("51", repo=tmp_path)
         assert not legacy.exists()
 
-    # ---- _safe：Windows 保留名 / 超长名（审计 §3.8） ----
+    # ---- _safe：Windows 保留名 / 超长名 ----
 
     def test_safe_handles_windows_reserved_names(self):
         assert _add_book._safe("CON") == "_CON"
@@ -1179,7 +1179,7 @@ class TestStreamToFile:
 
 
 # --------------------------------------------------------------------------- #
-# 经 run_steps（插件收窄视图）跑真实插件模块（审计 §4.4 L0 回归）
+# 经 run_steps（插件收窄视图）跑真实插件模块（回归）
 # --------------------------------------------------------------------------- #
 
 class TestRunStepsWithPluginModule:

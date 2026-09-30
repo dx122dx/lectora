@@ -108,7 +108,7 @@ src/
   module/           模块注册与 manifest
   static/           前端页面
 plugins/            站点插件（各带 sources.json 与模块）
-docs/               配置 / 内部 URI / 迁移 / 审计文档
+docs/               配置 / 内部 URI 规范
 tests/              pytest 测试
 data/ assets/ content/ exports/   运行期数据（不入 git）
 ```
