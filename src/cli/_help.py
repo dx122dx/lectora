@@ -14,7 +14,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from typing import IO, Optional
+from typing import Any
 
 from rich.console import Console
 from rich.table import Table
@@ -46,17 +46,21 @@ def _use_color() -> bool:
     )
 
 
-def _make_console(file: Optional[IO[str]] = None) -> Console:
+def _make_console(file: Any = None) -> Console:
     """构造帮助专用 Console。
 
-    输出流默认复用共享 Console 的流（stdout，或已切到 stderr 的日志流），
+    ``file=None`` 时复用共享 Console 的流（stdout，或已切到 stderr 的日志流）；
     但独立控制颜色与排版，避免受日志 / 进度条 Console 的运行期状态影响；
     ``width=10_000 + soft_wrap`` 保证 epilog 里靠空格对齐的列不被重排。
+
+    ``file`` 取 ``Any``：``print_help`` 的入参是 argparse 的
+    ``SupportsWrite[str]``，而 rich 的 ``Console`` 收 ``IO[str]``，两套协议
+    对不上，这里只做透传。
     """
     shared = get_output_console()
     color = _use_color()
     return Console(
-        file=file if file is not None else shared.file,
+        file=shared.file if file is None else file,
         force_terminal=color,
         color_system="standard" if color else None,
         no_color=not color,
@@ -73,7 +77,7 @@ class RichArgumentParser(argparse.ArgumentParser):
     因此各级帮助走同一条渲染管线。
     """
 
-    def print_help(self, file=None) -> None:  # noqa: D401 - 重写以走 Rich
+    def print_help(self, file: Any = None) -> None:  # noqa: D401 - 重写走 Rich
         self._render_help(_make_console(file))
 
     # -- 内部渲染 ----------------------------------------------------------- #

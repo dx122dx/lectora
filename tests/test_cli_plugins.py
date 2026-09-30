@@ -6,9 +6,9 @@
 """
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -50,7 +50,7 @@ def _make_broken(project: Path, folder: str) -> None:
 
 
 def _run(config: AppConfig, *, names=(), action="auto", check=False):
-    args = SimpleNamespace(names=list(names), action=action, check=check)
+    args = argparse.Namespace(names=list(names), action=action, check=check)
     cmd_plugins(args, config)
 
 
@@ -59,7 +59,7 @@ def _run_code(config: AppConfig, *, names=(), action="auto",
     """跑一次并取退出码（trust / untrust / check 是终态动作，用退出码表达结果）。"""
     with pytest.raises(SystemExit) as e:
         _run(config, names=names, action=action, check=check)
-    return e.value.code
+    return int(e.value.code or 0)
 
 
 def _table(config: AppConfig) -> dict:
