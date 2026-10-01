@@ -562,6 +562,11 @@ class AssetStore:
             return None
         return self._cache_asset(name)
 
+    def _inflight(self, url: str) -> bool:
+        """``url`` 是否**正在下载**（本次入队之外的另一条请求 / 预热的队）。"""
+        with self._dl_cond:
+            return url in self._dl_inflight
+
     def _cache_http(self, url: str, allow_download: bool) -> Optional[Asset]:
         name = _url_to_cache_name(url)
         if not name:
@@ -573,9 +578,17 @@ class AssetStore:
             return None
         # Issue 6：一个都没入队（非 http / 已缓存 / 已失败）时不必等待，
         # 否则每次都要等到超时才返回。
-        if self.submit([url]):
+        #
+        # 「别人正在下载」**必须等**：``submit`` 对在途 URL 返回 0（去重），
+        # 此时若直接判 ``asset.exists()``，读到的是「还在下载」的状态 →
+        # 同一张图被并发请求 / 预热刚入队时，先到的那条请求拿到 404（图片
+        # 加载失败时有时无的根源）。
+        if self.submit([url]) or self._inflight(url):
             self.wait([url])
-        return asset if asset.exists() else None
+        if not asset.exists():
+            _log.debug("图片未取到（下载失败 / 非图片 / 超时）url=%s", url)
+            return None
+        return asset
 
     # ------------------------------------------------------------------ #
     # 本地化入口

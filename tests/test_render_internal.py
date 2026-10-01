@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -175,6 +177,51 @@ class TestRenderMarkdown:
         out = render_markdown("![alt](data:image/png;base64,AAAA)",
                               env.store, env.token, stream=True)
         assert 'src="data:image/png;base64,AAAA"' in out
+
+
+class TestConcurrentFetch:
+    """同一张图被并发取用：后来的调用必须**等**在途下载，不能立刻判缺失。"""
+
+    class _GateHttp:
+        """卡在下载里的 http：进入下载即通知，收到放行信号才返回字节。"""
+
+        def __init__(self, inner):
+            self.inner = inner
+            self.entered = threading.Event()
+            self.release = threading.Event()
+
+        def get_bytes(self, url, timeout=30, headers=None, impersonate="chrome"):
+            self.entered.set()
+            self.release.wait(10)
+            return self.inner.get_bytes(url, timeout=timeout, headers=headers,
+                                        impersonate=impersonate)
+
+    def test_later_caller_waits_inflight_download(self, env):
+        """预热先入队后，浏览器再取同一张图 → 等到落盘，而不是 404。
+
+        旧行为：``submit`` 对在途 URL 返回 0 → 直接判 ``asset.exists()`` →
+        None（图片加载失败时有时无的根源）。
+        """
+        url = "http://a/x.png"
+        env.http.mapping[url] = PNG
+        gate = self._GateHttp(env.http)
+        env.store.http = gate
+
+        env.store.submit([url])                       # 模拟章节端点的异步预热
+        assert gate.entered.wait(5), "下载没有开始"
+        threading.Timer(0.3, gate.release.set).start()   # 0.3 秒后放行
+
+        got = env.store.local(url, env.token)         # 必须等到落盘
+        assert got is not None and got.exists()
+
+    def test_no_inflight_returns_immediately(self, env):
+        """没有在途下载（缓存已命中）时不该卡等。"""
+        url = "http://a/x.png"
+        env.http.mapping[url] = PNG
+        assert env.store.local(url, env.token) is not None
+        t0 = time.monotonic()
+        assert env.store.local(url, env.token) is not None   # 第二次：命中缓存
+        assert time.monotonic() - t0 < 1.0
 
 
 class TestHelpers:
