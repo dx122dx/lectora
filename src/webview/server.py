@@ -99,7 +99,7 @@ _COOKIE_NAME = "lgqm_token"
 
 # browse token 的单次有效期 / 续期绝对上限（秒）：环境缺失时的兜底默认值，
 # 与 config.py 的 server.auth.token-ttl / token-max-ttl 默认值一致。
-_AUTH_TTL_DEFAULT = 3600
+_AUTH_TTL_DEFAULT = 86400
 _AUTH_MAX_TTL_DEFAULT = 2592000
 
 # 人工核对码：位数由 server.auth.asking-code.length 决定

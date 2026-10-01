@@ -1265,7 +1265,7 @@ class TestApiAuthRenew:
         code, data = _json_dict(srv, "/api/auth/info", token=tok)
         assert code == 200
         assert data["renew"]["allowed"] is True
-        assert data["renew"]["max_duration"] == 3600.0     # token-ttl 默认
+        assert data["renew"]["max_duration"] == 86400.0    # token-ttl 默认
         assert data["renew"]["max_expires_at"] > 0         # 30 天绝对上限
         assert data["expires_at"] > 0                      # 短有效期
 

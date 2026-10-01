@@ -262,8 +262,9 @@ FIELDS: dict[str, Any] = {
                             "0 = 会话级（关浏览器即失效）；"
                             "token-max-ttl 生效时改由它决定 cookie 存活"),
             "token-ttl": Field(
-                "server_auth_token_ttl", "int", 3600,
-                description="browse token 单次有效期（秒）：页面会自动续期；"
+                "server_auth_token_ttl", "int", 86400,
+                description="browse token 单次有效期（秒）：页面会自动续期，"
+                            "默认 86400 = 24 小时；"
                             "0 = 不过期"),
             "token-max-ttl": Field(
                 "server_auth_token_max_ttl", "int", 2592000,

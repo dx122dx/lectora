@@ -335,7 +335,7 @@ class TestTokenTtl:
 
     def test_defaults(self, project: Path):
         cfg = AppConfig(root=project)
-        assert cfg.server_auth_token_ttl == 3600
+        assert cfg.server_auth_token_ttl == 86400      # 24 小时
         assert cfg.server_auth_token_max_ttl == 2592000
 
     def test_overrides(self, project: Path):
