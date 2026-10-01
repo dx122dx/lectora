@@ -161,3 +161,26 @@ def test_stream_resume_dedupe_and_count_wiring():
     assert "data.counts" in js
     assert "`${c} 篇`" in js                    # 目录行显示成「N 篇」
     assert '"counts"' in server                 # 服务端按 {"counts": {rel: N}} 回
+
+
+def test_tree_reveal_renders_rows_before_target():
+    """定位章节时**不能**靠跳 ``shown`` 抵达目标。
+
+    旧写法 ``feed.shown=idx+1`` 把「已渲染到第几条」直接跳到目标，但渲染
+    只从 ``shown`` 往后追加 → 目标之前的条目永远不会被渲染出来。现象：树
+    还没展开就打开 1001/0005，左侧只剩 1001/0006 之后的章节。
+    """
+    js = _read("app.js")
+    assert "function renderUpTo(" in js          # 补渲染的公共入口
+    assert "renderUpTo(feed,st," in js           # 定位走它，而不是跳 shown
+    assert "feed.shown=idx+1" not in js
+    assert "renderUpTo(f,st," in js              # 滚动续载也复用同一入口
+
+
+def test_expiry_chip_follows_max_ttl():
+    """过期徽标按**最大期限**显示（单次有效期会随自动续期不断前移）。"""
+    js = _read("app.js")
+    assert "function expChip(ts,cap)" in js
+    assert "renew.max_expires_at" in js          # 上限取自服务端续期策略
+    assert "最长 ${days} 日后" in js              # 可续期时的文案口径
+    assert "最长至: " in js                       # 悬停详情也给出绝对上限

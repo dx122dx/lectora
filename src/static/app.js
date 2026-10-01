@@ -369,17 +369,26 @@ function dropFeed(f){
   if(f.send) f.send.remove();
 }
 
+/* 把已收条目补渲染到 end（按批推进，逐批回调计数） */
+function renderUpTo(f,st,end){
+  const box=f.box();
+  if(!box||!box.isConnected) return;
+  while(f.shown<end&&f.shown<st.items.length){
+    const stop=Math.min(end,f.shown+f.batch);
+    let html='';
+    for(let i=f.shown;i<stop;i++) html+=f.row(st.items[i]);
+    f.send.insertAdjacentHTML('beforebegin',html);
+    f.shown=stop;
+    if(f.onBatch) f.onBatch(box);
+  }
+}
+
 function renderFeed(f){
   const st=NODE_CACHE.get(f.key);
   const box=f.box();
   if(!st||!box||!box.isConnected){ dropFeed(f); return; }
   if(f.shown<st.items.length&&isVisible(box)){
-    const end=Math.min(st.items.length,f.shown+f.batch);
-    let html='';
-    for(let i=f.shown;i<end;i++) html+=f.row(st.items[i]);
-    f.send.insertAdjacentHTML('beforebegin',html);
-    f.shown=end;
-    if(f.onBatch) f.onBatch(box);
+    renderUpTo(f,st,Math.min(st.items.length,f.shown+f.batch));
     if(f.onProgress) f.onProgress(st);
   }
   paintSentinel(f,st);
@@ -760,8 +769,12 @@ async function ensureChildNode(nodeEl,childPath){
   for(let i=0;i<400;i++){
     const idx=st.items.findIndex(x=>x.path===childPath);
     if(idx>=0){
-      if(feed&&feed.shown<idx+1){ feed.shown=idx+1; notifyFeed(); }
-      await nextFrame();
+      // 补渲染到目标：直接把 shown 跳到 idx+1 会**漏掉前面的条目**（左侧树
+      // 只剩目标之后的章节），这里按批补齐，逐批让出一帧免得卡住界面。
+      while(feed&&feed.shown<idx+1&&feed.shown<st.items.length){
+        renderUpTo(feed,st,Math.min(idx+1,feed.shown+feed.batch));
+        await nextFrame();
+      }
       const hit=findTreeNode(childPath);
       if(hit) return hit;
     }
@@ -1320,25 +1333,32 @@ function authInfoHtml(){
   const perms=AUTH_INFO.permissions||[];
   const kind=AUTH_INFO.kind||'token', prefix=AUTH_INFO.prefix||'';
   const token=kind+':'+(prefix?prefix+'/':'')+('*'.repeat(24));
+  const cap=(AUTH_INFO.renew&&AUTH_INFO.renew.max_expires_at)||0;
   const tip='kind: '+(AUTH_INFO.kind||'-')
     +'\nprefix: '+(AUTH_INFO.prefix||'-')
     +'\n签发: '+fmtTs(AUTH_INFO.issued_at)
-    +'\n过期: '+fmtTs(AUTH_INFO.expires_at);
+    +'\n单次过期: '+fmtTs(AUTH_INFO.expires_at)
+    +(cap?'\n最长至: '+fmtTs(cap):'')
+    +'\n（页面会自动续期，单次过期时刻随之前移）';
   const chips=['<span class="ai-chip ai-token" title="'+esc(tip)+'">'
                +esc(token)+'</span><br>',
                '<span class="ai-chip">'+perms.length+' 项权限</span>'];
-  const exp=expChip(AUTH_INFO.expires_at);
+  const exp=expChip(AUTH_INFO.expires_at,cap);
   if(exp) chips.push(exp);
   const rn=renewChip(AUTH_INFO.renew);
   if(rn) chips.push(rn);
   return chips.join('');
 }
 
-/* 有效期徽标：无过期时间 → 绿色「永不过期」；≤3 天转警示色 */
-function expChip(ts){
-  if(!ts) return '<span class="ai-chip ai-exp never">永不过期</span>';
-  const days=Math.round((ts*1000-Date.now())/86400000);
-  const label=days>0?`${days} 日后过期`:'即将过期';
+/* 有效期徽标：无过期时间 → 绿色「永不过期」；≤3 天转警示色。
+   可续期时**看绝对上限**（``cap`` = renew.max_expires_at）：单次有效期会随
+   自动续期不断前移，盯着它只会一直显示「快过期」。 */
+function expChip(ts,cap){
+  const byCap=!!cap&&(!ts||cap<ts);
+  const end=byCap?cap:ts;
+  if(!end) return '<span class="ai-chip ai-exp never">永不过期</span>';
+  const days=Math.round((end*1000-Date.now())/86400000);
+  const label=days>0?(byCap?`最长 ${days} 日后`:`${days} 日后过期`):'即将过期';
   return `<span class="ai-chip ai-exp${days<=3?' warn':''}">${label}</span>`;
 }
 
