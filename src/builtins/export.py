@@ -766,6 +766,19 @@ def _prepare_weasyprint() -> tuple[str, ...]:
 
 def _write_pdf(lib, groups: list[dict], opts: dict, target: Path,
                ctx=None) -> None:
+    """PDF 渲染：外层只负责收掉 GTK 从 C 层写进 stderr 的噪声。
+
+    那几行 ``GLib-GIO-WARNING`` 绕开 Python 与 rich，会把进度条的排版撕开
+    （接口细节见 :func:`..core.console.capture_foreign_stderr`）。
+    """
+    from ..core.console import capture_foreign_stderr
+
+    with capture_foreign_stderr():
+        return _write_pdf_inner(lib, groups, opts, target, ctx)
+
+
+def _write_pdf_inner(lib, groups: list[dict], opts: dict, target: Path,
+                     ctx=None) -> None:
     _prepare_weasyprint()
     try:
         from weasyprint import CSS as WeasyCSS

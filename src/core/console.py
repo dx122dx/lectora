@@ -377,6 +377,96 @@ def _ask_head(target: Console, title: str,
         _safe_print(target, str(line))
 
 
+#: C 层（GTK/GIO…）直接写进 stderr 的**噪声**特征：命中即整行丢弃。
+#: 只放确定没有信息量的（GLib 扫 UWP 应用那几行）；ERROR / CRITICAL 一律保留。
+_FOREIGN_NOISE_MARKERS = (
+    "GLib-GIO-WARNING",
+    "GLib-WARNING",
+    "GLib-GObject-WARNING",
+)
+
+
+@contextlib.contextmanager
+def capture_foreign_stderr(*, drop=_FOREIGN_NOISE_MARKERS, on_line=None):
+    """接管 **C 层**直接写进 fd 2 的输出（Windows 专用；其它平台空操作）。
+
+    GTK/GIO 用 C 层的 ``fprintf(stderr, …)`` 打 ``GLib-GIO-WARNING``，绕开
+    Python 与 rich —— Live 不知道有人写了裸字节，进度条 / 日志的排版会被
+    撕开。窗口期内把 fd 2 接到管道，由排放线程按行处理：
+
+    - 命中 ``drop`` → 丢弃；
+    - 其余 → 交给 ``on_line``（默认原样写回真实 stderr）。
+
+    只在**明确知道会有 C 层输出**的窗口里用（如 PDF 渲染），且越短越好：
+    期间 fd 2 上的一切都要过排放线程。日志若也走 stderr（``stream=stderr``）
+    就直接放弃接管 —— 那分不开 Python 侧与 C 侧。
+    """
+    if os.name != "nt" or getattr(get_output_console(), "stderr", False):
+        yield []
+        return
+
+    seen: list[str] = []
+
+    def _keep(line: str) -> None:
+        seen.append(line)
+        if on_line is not None:
+            on_line(line)
+
+    real = os.dup(2)
+    r_fd, w_fd = os.pipe()
+    try:
+        os.dup2(w_fd, 2)
+        # 写端只剩 fd 2：恢复 fd 2 即关闭写端 → 排放线程读到 EOF 退出
+        os.close(w_fd)
+    except OSError as e:                            # noqa: BLE001
+        os.close(r_fd)
+        os.close(real)
+        _log.debug("接管 stderr 失败（放弃过滤）：%s", e)
+        yield seen
+        return
+
+    def _drain() -> None:
+        buf = b""
+        while True:
+            try:
+                chunk = os.read(r_fd, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            buf += chunk
+            while b"\n" in buf:
+                raw, buf = buf.split(b"\n", 1)
+                _handle(raw)
+        _handle(buf)
+        os.close(r_fd)
+
+    def _handle(raw: bytes) -> None:
+        line = raw.decode("utf-8", "replace").strip()
+        if not line or any(m in line for m in drop):
+            return
+        _keep(line)
+        if on_line is None:
+            try:
+                os.write(real, (line + "\n").encode("utf-8", "replace"))
+            except OSError:                         # noqa: BLE001
+                pass
+
+    t = threading.Thread(target=_drain, name="lgqm-stderr-drain", daemon=True)
+    t.start()
+    try:
+        yield seen
+    finally:
+        try:
+            os.dup2(real, 2)        # 关掉管道写端 → 排放线程读到 EOF 退出
+        except OSError:             # noqa: BLE001
+            pass
+        # 先等排放线程写完（它还要用 ``real``），再关 —— 反过来看似更"干净"，
+        # 实际会把最后几行写进一个已关闭的 fd（静默丢日志）。
+        t.join(2.0)
+        os.close(real)
+
+
 @contextlib.contextmanager
 def _progress_paused():
     """询问期间收起 rich 进度条（没 hub / 本来没在跑 → 空操作）。
@@ -945,6 +1035,7 @@ __all__ = [
     "markup_escape", "tree_marker",
     "ask_code",
     "ask_confirm",
+    "capture_foreign_stderr",
     # 进度
     "Progress", "ProgressSink", "NullSink", "TeeSink",
     "as_sink", "default_sink",
