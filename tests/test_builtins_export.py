@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import os
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -617,3 +618,50 @@ class TestDocxOptions:
         assert near(sec.bottom_margin, 15)
         assert near(sec.left_margin, 20)
         assert near(sec.right_margin, 5)
+
+
+# --------------------------------------------------------------------------- #
+# Windows：weasyprint 的 GTK DLL 目录
+# （Python 3.8+ 起 DLL 依赖解析不看 PATH，只认 os.add_dll_directory 登记的目录）
+# --------------------------------------------------------------------------- #
+
+class TestWeasyprintDllDirs:
+    """``_prepare_weasyprint``：从环境变量 / PATH 认出 GTK 的 bin 目录。"""
+
+    @staticmethod
+    def _fake_gtk(tmp_path, monkeypatch, *, env_dir: bool) -> str:
+        monkeypatch.delenv("WEASYPRINT_DLL_DIRECTORIES", raising=False)
+        gtk = tmp_path / "gtk"
+        gtk.mkdir()
+        (gtk / "libgobject-2.0-0.dll").write_bytes(b"")   # 认目录只看它在不在
+        if env_dir:
+            monkeypatch.setenv("WEASYPRINT_DLL_DIRECTORIES", str(gtk))
+        else:
+            monkeypatch.setenv("PATH", str(gtk))
+        return str(gtk)
+
+    def test_from_env_var(self, tmp_path, monkeypatch):
+        if os.name != "nt":
+            pytest.skip("Windows 专属（os.add_dll_directory）")
+        from src.builtins.export import _prepare_weasyprint
+        assert self._fake_gtk(tmp_path, monkeypatch, env_dir=True) \
+            in _prepare_weasyprint()
+
+    def test_falls_back_to_path(self, tmp_path, monkeypatch):
+        """装了 GTK runtime 但没设环境变量时，从 PATH 里认。"""
+        if os.name != "nt":
+            pytest.skip("Windows 专属（os.add_dll_directory）")
+        from src.builtins.export import _prepare_weasyprint
+        assert self._fake_gtk(tmp_path, monkeypatch, env_dir=False) \
+            in _prepare_weasyprint()
+
+    def test_dir_without_dll_ignored(self, tmp_path, monkeypatch):
+        """目录里没有 GTK → 不登记（免得把无关目录塞进 DLL 搜索路径）。"""
+        if os.name != "nt":
+            pytest.skip("Windows 专属（os.add_dll_directory）")
+        from src.builtins.export import _prepare_weasyprint
+        empty = tmp_path / "empty"
+        empty.mkdir()
+        monkeypatch.delenv("WEASYPRINT_DLL_DIRECTORIES", raising=False)
+        monkeypatch.setenv("PATH", str(empty))
+        assert _prepare_weasyprint() == ()

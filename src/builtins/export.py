@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import html
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict
 
@@ -716,11 +717,66 @@ def _css_for_pdf(opts: dict, font_family: str, font_path: str) -> str:
     """
 
 
+#: ``os.add_dll_directory`` 的句柄：句柄被 GC 后目录会重新失效，必须留住。
+_DLL_DIR_HANDLES: list[Any] = []
+
+#: weasyprint 在 Windows 上要找的第一个 GTK DLL（用它的存在与否认目录）
+_GTK_PROBE_DLL = "libgobject-2.0-0.dll"
+
+
+def _prepare_weasyprint() -> tuple[str, ...]:
+    """Windows：给 weasyprint 的 GTK DLL 登记搜索目录（**必须在 import 前**）。
+
+    Python 3.8 起 Windows 的 DLL 依赖解析**不再看 PATH**（只认
+    ``os.add_dll_directory`` 登记过的目录），于是 cffi 能从 PATH 找到
+    ``libgobject-2.0-0.dll`` 本人、却找不到它依赖的 glib / intl / iconv →
+    ``OSError: cannot load library '...': error 0x7e``。
+
+    目录来源（依次）：
+
+    1. ``WEASYPRINT_DLL_DIRECTORIES``（weasyprint 自己也认这个环境变量）；
+    2. PATH 里**确实存在**该 DLL 的目录（装了 GTK runtime 但没设环境变量）。
+
+    非 Windows 直接返回空元组。
+    """
+    if os.name != "nt" or not hasattr(os, "add_dll_directory"):
+        return ()
+
+    def _candidates() -> list[str]:
+        env = str(os.environ.get("WEASYPRINT_DLL_DIRECTORIES") or "")
+        found = [d.strip() for d in env.split(os.pathsep) if d.strip()]
+        if found:
+            return found
+        return [d.strip() for d in str(os.environ.get("PATH") or "")
+                .split(os.pathsep) if d.strip()]
+
+    added: list[str] = []
+    for d in _candidates():
+        if not (Path(d) / _GTK_PROBE_DLL).is_file():
+            continue
+        try:
+            _DLL_DIR_HANDLES.append(os.add_dll_directory(d))
+            added.append(d)
+        except OSError as e:                       # noqa: PERF203 —— 登记失败不致命
+            _log.debug("add_dll_directory 失败 %s: %s", d, e)
+    if added:
+        _log.debug("weasyprint：已登记 GTK DLL 目录 %s", added)
+    return tuple(added)
+
+
 def _write_pdf(lib, groups: list[dict], opts: dict, target: Path,
                ctx=None) -> None:
-    from weasyprint import CSS as WeasyCSS
-    from weasyprint import HTML as WeasyHTML
-    from weasyprint.text.fonts import FontConfiguration
+    _prepare_weasyprint()
+    try:
+        from weasyprint import CSS as WeasyCSS
+        from weasyprint import HTML as WeasyHTML
+        from weasyprint.text.fonts import FontConfiguration
+    except OSError as e:                           # noqa: BLE001 —— GTK 没就位
+        raise RuntimeError(
+            "PDF 渲染需要 GTK 运行时（weasyprint 加载失败）："
+            f"{e}；Windows 上请把环境变量 WEASYPRINT_DLL_DIRECTORIES 指向 "
+            "GTK3 的 bin 目录（含 "
+            f"{_GTK_PROBE_DLL}）") from e
 
     from ..resource.render import render_markdown
 
