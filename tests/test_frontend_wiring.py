@@ -92,3 +92,72 @@ def test_legacy_markdown_contract_kept():
     assert "img-missing" in js                 # onerror 兜底仍在
     assert "a[data-vfs-path]" in js            # 站内跳转委托仍在
     assert "dataset.vfsPath" in js and "dataset.vfsKind" in js
+
+
+# --------------------------------------------------------------------------- #
+# 流式渲染链路（app.js ↔ server.py）
+#
+# 这一段守的是「有实现、但没人守」的部分：符号被改名 / 条件被写反 / 行协议与
+# 服务端脱节时，页面不会报错，只会表现为「列表转圈」「计数永远 pending」。
+# 本机无 node，只做文本级核对（符号存在 + 关键条件字符串存在），不解析 JS。
+# --------------------------------------------------------------------------- #
+
+def _server_src() -> str:
+    return (_STATIC.parent / "webview" / "server.py").read_text(
+        encoding="utf-8")
+
+
+#: 流式链路的骨架符号：少一个就是整块功能失效（缓存 / 续拉 / 视口 / 定位 / 计数）。
+_STREAM_SYMBOLS = (
+    "streamRows", "NODE_CACHE", "FEEDS", "FEED_IO", "TREE_FEEDS",
+    "FEED_BATCH", "nodeFeedKey", "nodeUrl", "ensureNodeStream",
+    "pumpStream", "notifyStream", "feedObserver", "renderFeed", "makeFeed",
+    "revealInTree", "ensureChildNode",
+    "makeCountWatcher", "scheduleCounts", "flushCounts",
+    "updateSelCount", "paintSelCount", "renderDirPage",
+)
+
+
+def test_stream_pipeline_symbols_exist():
+    js = _read("app.js")
+    missing = [name for name in _STREAM_SYMBOLS if name not in js]
+    assert not missing, f"app.js 缺少流式链路符号：{missing}"
+
+
+def test_stream_row_protocol_matches_server():
+    """逐行解析的判定键必须与 server.py 写出的行一致（head / 条目 / done / error）。"""
+    js, server = _read("app.js"), _server_src()
+
+    # 服务端：ndjson 内容类型 + 末行 done + 出错行（固定文案）
+    assert "application/x-ndjson" in server
+    assert '{"done": True}' in server
+    assert '{"error": "服务端内部错误"}' in server
+
+    # 前端：读行 → 出错行抛错 / done 跳过 / 首行（total|root）走 onHead
+    assert "r.body.getReader()" in js
+    assert "typeof obj.error==='string'" in js
+    assert "if(obj.done) continue;" in js
+    assert "obj.total!==undefined||obj.root!==undefined" in js
+    assert "cb.onHead" in js and "cb.onItem" in js
+
+
+def test_stream_resume_dedupe_and_count_wiring():
+    """续拉偏移 / 在途去重 / 视口续载 / 计数懒求值这四处的关键条件。"""
+    js, server = _read("app.js"), _server_src()
+
+    # 续传按「已收条数」当 offset；同一 key 在途时不并发第二条流
+    assert "st.build(st.items.length)" in js
+    assert "!st.done&&!st.running" in js
+    # 视口（滚动哨兵）触发下一批
+    assert "new IntersectionObserver" in js
+    assert "rootMargin:'400px 0px'" in js
+    # 根流与非根流的 URL 拼接（根必须是第一个查询参数）
+    assert "'/api/tree?offset='" in js
+    assert "'/api/node?path='+encodeURIComponent(path)+'&offset='" in js
+    # 计数懒求值：进视口才入队 → 120ms 合并 → 批量打 /api/count
+    assert '[data-count="pending"]' in js
+    assert "setTimeout(flushCounts,120)" in js
+    assert "'/api/count?'" in js and "paths=" in js
+    assert "data.counts" in js
+    assert "`${c} 篇`" in js                    # 目录行显示成「N 篇」
+    assert '"counts"' in server                 # 服务端按 {"counts": {rel: N}} 回

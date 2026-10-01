@@ -185,6 +185,33 @@ def test_iter_scan_abort_writes_no_cache(tmp_content: Path):
     assert "A" not in vfs._list_cache
 
 
+def test_iter_scan_error_midway_writes_no_cache(tmp_content: Path,
+                                                monkeypatch):
+    """迭代**中途抛异常**（不是消费方 close）→ 同样不留半份缓存。
+
+    与 ``test_iter_scan_abort_writes_no_cache`` 是两条路径：那条走 GeneratorExit
+    （消费方主动关），这条是生成器体内抛错 —— 缓存写入在 for 之后，两者都不该落。
+    """
+    vfs = VFS(tmp_content)
+    vfs.update("A/1", "x", force=True)
+    vfs.update("A/2", "x", force=True)
+    calls = {"n": 0}
+    orig = VFS._node_of
+
+    def boom(self, p, name, is_volume, rel):
+        calls["n"] += 1
+        if calls["n"] >= 2:
+            raise RuntimeError("front matter 损坏")
+        return orig(self, p, name, is_volume, rel)
+
+    monkeypatch.setattr(VFS, "_node_of", boom)
+    gen = vfs.iter_scan("A")
+    assert next(gen).name == "1"
+    with pytest.raises(RuntimeError):
+        next(gen)
+    assert "A" not in vfs._list_cache
+
+
 def test_count_children_matches_list(tmp_content: Path):
     """廉价计数与 list 的条目数一致（同一套过滤规则）。"""
     vfs = VFS(tmp_content)

@@ -173,6 +173,35 @@ class TestStreamProtocol:
         assert json.loads(body.decode("utf-8"))["error"]
 
 
+class TestStreamErrorLine:
+    """流**已经开写之后**才出错：已发的行保留，末尾补一行错误行。
+
+    与「写第一字节之前失败」（401/403/404 走普通 JSON，见 TestStreamProtocol）
+    是两条不同的路径：那时响应头还没发出去，现在只能靠一行 error 收尾。
+    """
+
+    def test_partial_output_then_error_line(self, env, monkeypatch):
+        srv, lib, _ = env
+        orig = Library._iter_nodes
+
+        def flaky(self, rel, offset=0, limit=0):
+            gen = orig(self, rel, offset, limit)
+            yield next(gen)                    # 先正常发一条
+            raise RuntimeError("boom")         # 第二条就炸
+
+        monkeypatch.setattr(Library, "_iter_nodes", flaky)
+        code, headers, lines = _stream(srv, f"/api/node?path={quote('卷A')}",
+                                       token=lib._test_token)
+
+        assert code == 200                     # 头已经发出去了，改不了状态码
+        assert headers.get("Content-Type", "").startswith(
+            "application/x-ndjson")
+        assert lines[0] == {"total": 3}        # 首行 total 出自 count_children
+        assert [x["path"] for x in lines[1:-1]] == ["卷A/1"]
+        assert lines[-1] == {"error": "服务端内部错误"}
+        assert {"done": True} not in lines     # 出错就没有 done 行
+
+
 class TestTreeStreamUrl:
     """根目录流走 ``/api/tree``，offset 是**第一个**查询参数。
 
