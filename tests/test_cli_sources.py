@@ -112,6 +112,12 @@ class TestInfo:
         _run(AppConfig(root=project), source=["demo-off"])
         out = capsys.readouterr().out
         assert "pipeline" in out and "get-repo" in out
+        assert "并行    : 否" in out               # 显式 false
+
+    def test_info_parallel_unset_is_auto(self, project, capsys):
+        """未写 parallel = 交给 pipeline 判定，不能显示成「否」。"""
+        _run(AppConfig(root=project), source=["demo-on"])
+        assert "并行    : 自动" in capsys.readouterr().out
 
     def test_unknown_name_exits_1(self, project):
         assert _code(AppConfig(root=project), source=["nope"]) == 1

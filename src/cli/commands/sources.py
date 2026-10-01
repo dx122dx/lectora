@@ -80,7 +80,10 @@ def _show_info(sources: list[SourceInfo]) -> None:
         console.print(f"  默认    : {'是' if s.default else '否'}")
         console.print(f"  描述    : {s.description}")
         console.print(f"  path    : [dim]{s.path}[/dim]")
-        console.print(f"  并行    : {'是' if s.parallel else '否'}")
+        # 未指定（None）= 交给 pipeline 判定（模块都支持并行才并行），不是「否」。
+        console.print(f"  并行    : "
+                      + ("自动" if s.parallel is None
+                         else ("是" if s.parallel else "否")))
         if s.pipeline:
             console.print(f"  pipeline: [dim]{s.pipeline}[/dim]")
 
