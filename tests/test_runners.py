@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -598,3 +599,53 @@ class TestTaskOrigin:
         assert not r.ok
         assert "任务不存在" in r.data["message"]
         origins.TASKS.pop("nosuchtask", None)
+
+
+# --------------------------------------------------------------------------- #
+# 导出子 token 的 TTL：不得晚于父（网页 token 是短有效期）
+# --------------------------------------------------------------------------- #
+
+class TestExportTokenTtl:
+    """网页导出由**浏览器 token** 派生子 token：父只有 10 分钟 / 24 小时，
+    固定 30 分钟的 TTL 会被 derive 拒掉（网页导出直接起不来）。"""
+
+    def test_clamped_to_parent_remaining(self, root_token):
+        from src.resource.origins import (_EXPORT_PERMISSIONS,
+                                          _derive_export_token)
+        from src.security import TokenKind, get_default_security
+
+        sec = get_default_security()
+        parent = sec.derive(root_token, _EXPORT_PERMISSIONS,
+                            kind=TokenKind.PERSISTENT, ttl=60, note="p")
+        child = _derive_export_token(parent, ttl=30 * 60.0)   # 比父的寿命长
+        assert child is not None, "父只剩 60 秒时也必须能派生（夹紧后）"
+        p_info, c_info = sec.lookup(parent), sec.lookup(child)
+        assert p_info is not None and c_info is not None
+        assert 0 < c_info.expires_at <= p_info.expires_at
+
+    def test_parent_without_expiry_keeps_ttl(self, root_token):
+        """父不过期（ROOT 口径）时保持原 TTL，不缩水。"""
+        import time
+
+        from src.resource.origins import (_EXPORT_PERMISSIONS,
+                                          _derive_export_token)
+        from src.security import get_default_security
+
+        sec = get_default_security()
+        child = _derive_export_token(root_token, ttl=30 * 60.0)
+        assert child is not None
+        info = sec.lookup(child)
+        assert info is not None
+        assert info.expires_at - time.time() > 25 * 60
+
+    def test_expired_parent_yields_none(self, root_token):
+        """父已过期：不派生（导出会以 401 失败），而不是抛 ValueError。"""
+        from src.resource.origins import (_EXPORT_PERMISSIONS,
+                                          _derive_export_token)
+        from src.security import TokenKind, get_default_security
+
+        sec = get_default_security()
+        parent = sec.derive(root_token, _EXPORT_PERMISSIONS,
+                            kind=TokenKind.PERSISTENT, ttl=0.01)
+        time.sleep(0.05)
+        assert _derive_export_token(parent, ttl=30 * 60.0) is None

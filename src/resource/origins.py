@@ -588,6 +588,11 @@ def _derive_export_token(token: "TokenLike | None", *,
 
     父未携带 / 未授权导出所需的任一权限 → ``None``（导出会以 401 失败，
     不越权）。
+
+    ``ttl`` 还会**夹紧到父 token 的剩余寿命**：网页 token 是短有效期
+    （``server.auth.token-ttl``），比它长的固定 TTL 会被 ``derive`` 拒掉
+    （「派生 token 的 TTL 不得晚于父 token」）—— 那正是网页导出起不来的
+    原因。父不过期（ROOT / 永不过期）时保持原 TTL。
     """
     if token is None:
         return None
@@ -597,6 +602,20 @@ def _derive_export_token(token: "TokenLike | None", *,
     if not grants:
         _log.warning("调用者 token 不具备导出所需权限，派生为空")
         return None
+    # ``granted_subset`` 只查授权范围（不判过期），过期的父要在这里挡掉：
+    # 否则 ``derive`` 会以「父 token 未识别」抛异常，导出起不来且看不出原因。
+    info = sec.lookup(token)
+    if info is None:
+        _log.warning("调用者 token 未识别或已过期，不派生导出 token")
+        return None
+    if info.expires_at > 0:
+        # 留 1 秒余量：``derive`` 内部会**重新读一次时钟**，夹紧到「正好等于
+        # 父截止」会因毫秒级推进再次越界（同一个错换个地方报）。
+        remain = info.expires_at - time.time() - 1.0
+        if remain <= 0:
+            _log.warning("调用者 token 已过期（或只剩不到 1 秒），不派生")
+            return None
+        ttl = min(ttl, remain)
     return sec.derive(token, grants, kind=TokenKind.EPHEMERAL,
                       prefix="export-tasks", ttl=ttl, note="export task")
 
