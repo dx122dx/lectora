@@ -177,6 +177,20 @@ def test_tree_reveal_renders_rows_before_target():
     assert "renderUpTo(f,st," in js              # 滚动续载也复用同一入口
 
 
+def test_export_status_label_follows_state():
+    """跑起来以后结果行要换成「正在导出…」。
+
+    旧行为：``正在创建导出任务…`` 一直挂到任务结束（进度条在动、文案却停在
+    「创建」），看起来像卡在创建阶段。
+    """
+    js = _read("app.js")
+    start = js.index("function pollExport(taskId)")
+    body = js[start:js.index("\n}\n", start)]
+    assert "正在创建导出任务…" not in body      # 创建文案只出现在发起处
+    assert "正在导出…" in body                  # 轮询到 running 就换掉它
+    assert "export-result" in body
+
+
 def test_expiry_chip_follows_max_ttl():
     """过期徽标按**最大期限**显示（单次有效期会随自动续期不断前移）。"""
     js = _read("app.js")

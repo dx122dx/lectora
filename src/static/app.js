@@ -1120,10 +1120,15 @@ async function doExport(){
 
 async function pollExport(taskId){
   return new Promise((resolve,reject)=>{
+    const res=$('export-result');
+    let running=false;
     const iv=setInterval(async()=>{
       try{
         const s=await (await apiFetch('/api/export/status?task='+taskId)).json();
         if(s.state==='running'){
+          // 第一次收到 running 就把结果行换成「正在导出」—— 还停在发起时
+          // 那句「创建中」的文案上，会让人以为任务卡在创建阶段。
+          if(!running){ running=true; res.textContent='正在导出…'; res.className=''; }
           const pct=s.total?s.done*100/s.total:0;
           $('exp-progress-fill').style.width=pct.toFixed(1)+'%';
           $('exp-progress-text').textContent=`正在导出 ${s.done}/${s.total}：${s.current||''}`;
