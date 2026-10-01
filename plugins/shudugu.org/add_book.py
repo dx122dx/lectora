@@ -13,7 +13,7 @@
     python plugins/shudugu.org/add_book.py --book-id 51 --clear-cache
 
     # 真正跑更新（脚本只负责配置；首次会要求重新确认插件信任）
-    python main.py update shudugu-51
+    python main.py sources --update shudugu-51
 
 脚本只改 ``sources.json``，**不碰 src/**。一条 source = 一本书。
 """
@@ -264,7 +264,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     print(f"  path = {entry['path']}")
     print(f"  book_id = {_source_book_id(entry)}")
     print("\n下一步（首次会要求重新确认插件信任）：")
-    print(f"  python main.py update {entry['name']}")
+    print(f"  python main.py sources --update {entry['name']}")
     return 0
 
 
