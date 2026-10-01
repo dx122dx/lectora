@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import contextlib
+
 import pytest
 
 from src.core import console as _c
@@ -105,6 +107,75 @@ class TestAskCodeShown:
         monkeypatch.setattr("builtins.input", fake_input)
         assert _c.ask_code("标题", [], "1234") is True
         assert "4 位数字" in prompts[0]
+
+
+class TestAskPausesProgress:
+    """询问期间必须收起 rich 进度条。
+
+    后台导出线程还在跑时，Live 每秒重绘几次会把刚打印的询问行盖掉 ——
+    用户看到的是「询问窗口被静默隐藏」（以为卡住了）。``print`` 钩子只在
+    打印那一刻收起，等输入的那段时间得整段暂停。
+    """
+
+    class _StubHub:
+        def __init__(self) -> None:
+            self.entered = 0
+            self.exited = 0
+
+        @contextlib.contextmanager
+        def paused(self):
+            self.entered += 1
+            try:
+                yield
+            finally:
+                self.exited += 1
+
+    @staticmethod
+    def _stub(monkeypatch) -> "_StubHub":
+        stub = TestAskPausesProgress._StubHub()
+        monkeypatch.setattr(_c, "get_rich_hub", lambda: stub)
+        return stub
+
+    def test_ask_code_pauses(self, tty, monkeypatch):
+        stub = self._stub(monkeypatch)
+        _feed(monkeypatch, CODE)
+        assert _c.ask_code("标题", [], CODE) is True
+        assert (stub.entered, stub.exited) == (1, 1)
+
+    def test_ask_confirm_pauses(self, tty, monkeypatch):
+        stub = self._stub(monkeypatch)
+        _feed(monkeypatch, "y")
+        assert _c.ask_confirm("继续？") is True
+        assert (stub.entered, stub.exited) == (1, 1)
+
+    def test_resumed_even_on_eof(self, tty, monkeypatch):
+        """输入被中断（EOF / Ctrl-C）也要把进度条放回去。"""
+        stub = self._stub(monkeypatch)
+
+        def boom(prompt=""):
+            raise EOFError
+
+        monkeypatch.setattr("builtins.input", boom)
+        assert _c.ask_code("标题", [], CODE) is False
+        assert stub.exited == 1
+
+    def test_no_hub_is_noop(self, tty, monkeypatch):
+        """没 hub（rich 不可用 / 尚未创建）时询问照常。"""
+        monkeypatch.setattr(_c, "get_rich_hub", lambda: None)
+        _feed(monkeypatch, CODE)
+        assert _c.ask_code("标题", [], CODE) is True
+
+    def test_hub_paused_roundtrip(self):
+        """真起一次 Live：进去收起、出来恢复。"""
+        hub = _c.RichHub()
+        with hub.paused():                     # 没在跑 → 空操作
+            assert hub._started is False
+        hub.report("t", _c.Progress(phase="scan", done=1, total=2))
+        assert hub._started is True
+        with hub.paused():
+            assert hub._started is False
+        assert hub._started is True
+        hub.stop()
 
 
 class TestAskBlockLayout:

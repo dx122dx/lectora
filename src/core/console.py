@@ -23,6 +23,7 @@ rich 是**硬依赖**（``requirements.txt``；本模块顶层 import ``rich.con
 from __future__ import annotations
 
 import atexit
+import contextlib
 import logging
 import os
 import sys
@@ -376,6 +377,21 @@ def _ask_head(target: Console, title: str,
         _safe_print(target, str(line))
 
 
+@contextlib.contextmanager
+def _progress_paused():
+    """询问期间收起 rich 进度条（没 hub / 本来没在跑 → 空操作）。
+
+    ``print`` 钩子只在**打印那一刻**收起 Live；``input()`` 等待期间后台线程
+    的重绘照样会盖掉询问行，所以这里整段暂停。
+    """
+    hub = get_rich_hub()
+    if hub is None:
+        yield
+        return
+    with hub.paused():
+        yield
+
+
 def ask_confirm(title: str, lines: Optional[list[str]] = None) -> bool:
     """通用 y/N 询问。非交互 stdin → False（fail-closed）。"""
     if not sys.stdin.isatty():
@@ -385,12 +401,13 @@ def ask_confirm(title: str, lines: Optional[list[str]] = None) -> bool:
     # 与日志 / 进度条同流：rich Live 的 print 钩子会先收起进度条再打印，
     # 避免询问与进度条互相覆盖（用别的 Console 会各写各的、排版错乱）。
     target = get_output_console()
-    _ask_head(target, title, lines)
-    try:
-        answer = input("是否继续？ [y/N] ").strip().lower()
-    except (EOFError, KeyboardInterrupt):
-        _safe_print(target)
-        return False
+    with _progress_paused():
+        _ask_head(target, title, lines)
+        try:
+            answer = input("是否继续？ [y/N] ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            _safe_print(target)
+            return False
     return answer in ("y", "yes")
 
 
@@ -409,23 +426,25 @@ def ask_code(title: str, lines: Optional[list[str]] = None,
         _safe_print(err_console,
                     f"[yellow]  ⚠ {title}（stdin 非交互，已拒绝）[/yellow]")
         return False
-    # 与日志 / 进度条同流（同 ask_confirm：避免与 rich Live 互相覆盖）
+    # 与日志 / 进度条同流（同 ask_confirm）；等待输入期间 Live 也保持收起
     target = get_output_console()
-    _ask_head(target, title, lines)
-    if shown:
-        _safe_print(target, "[bold]浏览器窗口显示的核对码："
-                           f"[cyan]{code}[/cyan][/bold]")
-    else:
-        _safe_print(target,
-                    "[dim]（核对码未在控制台显示，请看浏览器窗口）[/dim]")
-    try:
-        answer = input(f"请输入浏览器显示的 {len(code)} 位数字（n 取消）：").strip()
-    except (EOFError, KeyboardInterrupt):
-        _safe_print(target)
-        return False
-    if answer == code:
-        return True
-    _safe_print(target, "[yellow]  核对码不一致，已拒绝授权。[/yellow]")
+    with _progress_paused():
+        _ask_head(target, title, lines)
+        if shown:
+            _safe_print(target, "[bold]浏览器窗口显示的核对码："
+                               f"[cyan]{code}[/cyan][/bold]")
+        else:
+            _safe_print(target,
+                        "[dim]（核对码未在控制台显示，请看浏览器窗口）[/dim]")
+        try:
+            answer = input(
+                f"请输入浏览器显示的 {len(code)} 位数字（n 取消）：").strip()
+        except (EOFError, KeyboardInterrupt):
+            _safe_print(target)
+            return False
+        if answer == code:
+            return True
+        _safe_print(target, "[yellow]  核对码不一致，已拒绝授权。[/yellow]")
     return False
 
 
@@ -661,6 +680,35 @@ class RichHub:
             except Exception:
                 pass
             self._started = False
+
+    @contextlib.contextmanager
+    def paused(self):
+        """收起进度条一段时间（**询问 / 独占终端的输入**用）。
+
+        导出在后台线程跑着时，Live 每秒重绘几次会把刚打印的询问行盖掉 ——
+        表现为「询问窗口被静默隐藏」，用户以为卡住了。询问期间先把 Live
+        收起来，退出时按原样拉回去（本来就没在跑 → 收放都是空操作）。
+        """
+        with self._started_lock:
+            was_started = self._started
+            if was_started:
+                try:
+                    self._progress.stop()
+                except Exception:                  # noqa: BLE001 —— 收起失败也要继续
+                    pass
+                self._started = False
+        try:
+            yield
+        finally:
+            if was_started:
+                with self._started_lock:
+                    if not self._started:
+                        try:
+                            self._progress.start()
+                            self._started = True
+                        except Exception:          # noqa: BLE001
+                            _log.debug("进度条恢复失败（不阻塞询问结果）",
+                                       exc_info=True)
 
     def _maybe_stop_if_idle(self) -> None:
         with self._lock:
