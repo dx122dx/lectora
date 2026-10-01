@@ -10,8 +10,9 @@
 pip install -r requirements.txt
 
 python3 main.py browse                       # 启动 Web 阅读器 → http://127.0.0.1:8000
-python3 main.py update                        # 更新全部数据源
-python3 main.py update huijiwiki              # 只更新指定源
+python3 main.py sources                       # 查看数据源（默认只读）
+python3 main.py sources --update              # 更新全部默认源
+python3 main.py sources huijiwiki --update    # 只更新指定源
 python3 main.py list Halu/0004                # 列出目录
 python3 main.py read Halu/0004/0001           # 终端阅读单章
 python3 main.py export Halu/0004 -f builtin:epub
@@ -29,7 +30,7 @@ python3 main.py plugins --trust shudugu.org   # 信任插件（写入 data/lock/
 | `list [路径]` | 列出目录，省略 = 根 |
 | `read 路径 [--raw]` | 终端阅读单章，`--raw` 只输出正文 |
 | `export [目标 …]` | 导出（`-f` 格式，默认 `builtin:docx`；`-o` 输出目录、`--name`、`--override` 等） |
-| `update [源 …]` | 更新数据源（`-j` 并行度，默认 2；`--override` 临时覆盖参数） |
+| `sources [源 …] [--list\|--info\|--update]` | 数据源：默认只读（列全部源 / 给名字看详情）；`--update` 才真正更新（`-j` 并行度，默认 2；`--override` 临时覆盖参数），只有 `--update` 会触网 |
 | `plugins [名 …] [--list\|--info\|--trust\|--untrust] [--check]` | 插件诊断与信任：默认列出全部、给名字看详情；`--trust` / `--untrust` 读写信任表；`--check` 只做依赖检查（不执行插件代码），有缺失时退出码 1 |
 
 - 导出目标可为目录（整卷）、单章或范围（`Halu/0004/0001-0010`），逗号分隔多个；省略 = 全部。
@@ -68,7 +69,7 @@ python3 main.py -cserver.host=0.0.0.0 -cserver.port=9000 browse   # 局域网访
 | `lgqm.halu.lu` | 临高启明公开图书馆（正文 33 卷）、北朝旧贴 | `lzjluzijie`、`sc` |
 | `shudugu.org` | 速读谷单本小说（一条源 = 一本书） | 空数组，加书见 `plugins/shudugu.org/README.md` |
 
-- `python3 main.py update` 更新全部默认源，`update <源名>` 只更新指定源；插件自带的 `sources.json` 无需配置。
+- `python3 main.py sources` 查看数据源（默认只读），`sources --update` 更新全部默认源，`sources <源名> --update` 只更新指定源；插件自带的 `sources.json` 无需配置。旧名 `update` 已改名：跑它会给出提示并以退出码 2 结束，不再执行更新。
 - 本地新增源写 `data/sources.json`（`config.sources` 支持多文件）。
 - 插件首次加载需确认信任（记入 `data/lock/plugin-lock.json`）；无人值守可用 `-cplugin.trusted=true` 跳过询问，也可先用 `python3 main.py plugins --trust <插件>` 提前信任（显式命令即确认，不再询问）。
 

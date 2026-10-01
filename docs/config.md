@@ -281,7 +281,7 @@ export READER_TYPE_STRICT=true
 
 # 命令行（与 -c 键名同一套拼法，必须早于任何 src 子模块加载）
 python main.py -ctype.mode=trace browse
-python main.py --type-mode debug --type-strict update
+python main.py --type-mode debug --type-strict sources --update
 ```
 
 > 注意：`type.mode` 来自**配置文件**时，因 hook 已在 `src/__init__.py` 按
@@ -332,16 +332,16 @@ return merged
 
 ```bash
 # 命令行覆盖（最高优先级）
-python main.py -cplugin.trusted=true update
+python main.py -cplugin.trusted=true sources --update
 
 # 指定配置文件（忽略 data/config.json）
 python main.py --config my-config.json list
 
 # 分模块日志
-python main.py -clog-level=INFO,content.vfs=DEBUG update
+python main.py -clog-level=INFO,content.vfs=DEBUG sources --update
 
 # 文件日志
-python main.py -clog-file=logs/debug.log update
+python main.py -clog-file=logs/debug.log sources --update
 ```
 
 ## 依赖库
