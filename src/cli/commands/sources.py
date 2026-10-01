@@ -33,10 +33,12 @@ class SourceDict(TypedDict, total=False):
 
 
 def _resolve_targets(sources: list[SourceInfo], wanted: list[str]
-                     ) -> tuple[list[SourceInfo], list[str]]:
-    """把裸名 / ns:name 解析为 SourceInfo 列表。返回 (todo, missing)。
+                     ) -> tuple[list[SourceInfo], list[tuple[str, str]]]:
+    """把裸名 / ns:name 解析为 SourceInfo 列表。
 
-    ``missing`` 的每条都带「（原因）」，便于直接打印给用户。
+    返回 ``(todo, missing)``；``missing`` 的每项是 ``(输入名, 原因)`` —— 原因
+    交给调用方决定怎么显示（「未找到」这类与调用方前缀重复，不必重复一遍；
+    「同名多命名空间」「名字非法」才是用户真正要看的信息）。
     """
     tables: dict[str, dict[str, SourceInfo]] = {}
     for s in sources:
@@ -44,17 +46,25 @@ def _resolve_targets(sources: list[SourceInfo], wanted: list[str]
 
     todo: list[SourceInfo] = []
     seen: set = set()
-    missing: list[str] = []
+    missing: list[tuple[str, str]] = []
     for w in wanted:
         try:
             s = resolve(w, tables)
         except (IdentifierError, ValueError) as e:
-            missing.append(f"{w}（{e}）")
+            missing.append((w, str(e)))
             continue
         if id(s) not in seen:
             seen.add(id(s))
             todo.append(s)
     return todo, missing
+
+
+def _show_missing(missing: list[tuple[str, str]]) -> None:
+    """未命中的源：名字一行，原因只在能补充信息时才多印一行。"""
+    for name, reason in missing:
+        err_console.print(f"[red]未找到数据源: {name}[/red]")
+        if reason and not reason.startswith("未找到"):
+            err_console.print(f"[dim]  {reason}[/dim]")
 
 
 def _show_list(sources: list[SourceInfo]) -> None:
@@ -213,8 +223,7 @@ def cmd_sources(args: argparse.Namespace, config: AppConfig) -> None:
             _fail_usage("--info 不接受 --override / -j：它们只在 --update 生效")
         todo, missing = (_resolve_targets(sources, wanted)
                          if wanted else (sources, []))
-        for m in missing:
-            err_console.print(f"[red]未找到数据源: {m}[/red]")
+        _show_missing(missing)
         if missing:
             sys.exit(1)
         _show_info(todo)
@@ -224,8 +233,7 @@ def cmd_sources(args: argparse.Namespace, config: AppConfig) -> None:
     if wanted:
         todo, missing = _resolve_targets(sources, wanted)
         if missing:
-            err_console.print(
-                f"[red]未找到数据源: {', '.join(missing)}[/red]")
+            _show_missing(missing)
             err_console.print(
                 f"[dim]可用: "
                 f"{', '.join(s.qualified_name for s in sources)}[/dim]")

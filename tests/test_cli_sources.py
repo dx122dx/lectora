@@ -119,8 +119,19 @@ class TestInfo:
         _run(AppConfig(root=project), source=["demo-on"])
         assert "并行    : 自动" in capsys.readouterr().out
 
-    def test_unknown_name_exits_1(self, project):
+    def test_unknown_name_exits_1(self, project, capsys):
         assert _code(AppConfig(root=project), source=["nope"]) == 1
+        err = capsys.readouterr().err
+        assert "未找到数据源: nope" in err
+        assert err.count("未找到") == 1        # 原因与前缀重复，不再多印一遍
+
+    def test_ambiguous_bare_name_shows_reason(self, tmp_path, capsys):
+        """裸名撞多个命名空间：真正有信息量的原因要照常给出。"""
+        _write_sources(tmp_path, [{"name": "ns1:dup"}, {"name": "ns2:dup"}])
+        assert _code(AppConfig(root=tmp_path), source=["dup"]) == 1
+        err = capsys.readouterr().err
+        assert "未找到数据源: dup" in err
+        assert "多个命名空间" in err
 
     def test_no_sources_configured(self, tmp_path):
         (tmp_path / "data").mkdir()
