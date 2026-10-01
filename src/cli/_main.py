@@ -10,7 +10,7 @@ from ..core.config import AppConfig
 from ..core.console import err_console, get_logger, setup_logging
 from ..security import configure_security_store
 from ._overrides import _extract_config_file, _extract_overrides
-from ._parser import PROJECT_ROOT, build_parser
+from ._parser import LEGACY_SOURCES_CMD, PROJECT_ROOT, build_parser
 
 _log = get_logger("cli")
 
@@ -35,6 +35,17 @@ def main(argv: Optional[list[str]] = None) -> None:
     args = parser.parse_args(argv)
     args.config_overrides = overrides
     args.config_file = config_file
+
+    # 2.5) 旧命令名：只提示改名，不执行（也不读配置 / 不加载插件）。
+    # 必须在这里拦：插件加载在派发之前，放到子命令内部会被信任询问抢先。
+    if args.cmd == LEGACY_SOURCES_CMD:
+        err_console.print(
+            f"[red]`main.py {LEGACY_SOURCES_CMD}` 已改名为 "
+            f"`main.py sources`。[/red]")
+        err_console.print(
+            "[dim]查看数据源：main.py sources    "
+            "更新数据源：main.py sources --update[/dim]")
+        sys.exit(2)
 
     # 3) 构造 AppConfig
     try:

@@ -895,7 +895,7 @@ class TestGetTxt:
         assert (_cache_dir(tmp_path) / "part-0001.txt").stat().st_size == 0
 
     def test_resume_reuses_cache(self, tmp_path, monkeypatch, sdg_ctx):
-        """第二次 update：已缓存的分包直接跳过，不再发起下载。"""
+        """第二次 ``sources --update``：已缓存的分包直接跳过，不再发起下载。"""
         calls = []
 
         def _fake(url, dest, **_kw):

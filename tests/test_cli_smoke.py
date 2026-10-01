@@ -43,7 +43,7 @@ class TestHelp:
     def test_help(self):
         r = _run("--help")
         assert r.returncode == 0
-        for kw in ("update", "export", "browse", "plugins", "list", "read"):
+        for kw in ("sources", "export", "browse", "plugins", "list", "read"):
             assert kw in r.stdout, f"{kw!r} 未出现在 --help"
 
     def test_no_args_exits_nonzero(self):
@@ -246,14 +246,42 @@ class TestConfigOverride:
 class TestOverride:
     def test_bad_syntax(self):
         # 没有 : 或 $ 分隔符 → argparse type 报错
-        r = _run("update", "--override", "bad=value",
+        r = _run("sources", "--update", "--override", "bad=value",
                  "-cplugin.enabled=false")
         assert r.returncode != 0
 
     def test_unknown_source(self):
-        r = _run("update", "no-such-source",
+        r = _run("sources", "no-such-source", "--update",
                  "-cplugin.enabled=false")
         assert r.returncode != 0
+
+
+# --------------------------------------------------------------------------- #
+# 旧名 update（已改名 sources：只提示，不执行）
+# --------------------------------------------------------------------------- #
+
+class TestLegacyUpdateName:
+    def test_bare_name_refused(self):
+        r = _run("update")
+        assert r.returncode == 2
+        out = r.stdout + r.stderr
+        assert "已改名" in out and "sources" in out
+        assert "unrecognized arguments" not in out      # 别名吃掉了参数
+        assert "正在更新" not in out                     # 没有真的去更新
+
+    def test_trailing_args_absorbed(self):
+        """带任意尾随参数也只给改名提示：不出现 argparse 的用法错误噪声。"""
+        r = _run("update", "foo", "--override", "foo$bar=1", "-j", "4")
+        assert r.returncode == 2
+        out = r.stdout + r.stderr
+        assert "已改名" in out
+        assert "unrecognized arguments" not in out
+
+    def test_alias_help_points_to_new_name(self):
+        r = _run("update", "--help")
+        assert r.returncode == 0
+        assert "sources" in r.stdout
+        assert "--update" in r.stdout
 
 
 # --------------------------------------------------------------------------- #
@@ -282,10 +310,11 @@ class TestExportEncoding:
 # --------------------------------------------------------------------------- #
 
 class TestSubcommandHelp:
-    def test_update_help(self):
-        r = _run("update", "--help")
+    def test_sources_help(self):
+        r = _run("sources", "--help")
         assert r.returncode == 0
-        assert "--override" in r.stdout
+        for kw in ("--override", "--update", "--list", "--info", "--jobs"):
+            assert kw in r.stdout, f"{kw!r} 未出现在 sources --help"
 
     def test_export_help(self):
         r = _run("export", "--help")

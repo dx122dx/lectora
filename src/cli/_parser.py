@@ -13,11 +13,15 @@ from ._overrides import _override_type
 from .commands.browse import cmd_browse, cmd_list, cmd_read
 from .commands.export import cmd_export
 from .commands.plugins import cmd_plugins
-from .commands.update import cmd_update
+from .commands.sources import cmd_sources
 
 # 项目根：src/cli/_parser.py 的 parent 是 src/cli，parent.parent 是 src，
 # parent.parent.parent 是项目根。
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+
+#: 旧命令名（``sources`` 的前身）：注册成别名只是让 argparse 帮忙消化任意尾随
+#: 参数，真正的处理是「提示改名 + 退出 2、不执行」——见 ``cli/_main.py``。
+LEGACY_SOURCES_CMD = "update"
 
 
 def _encoding(value: str) -> str:
@@ -77,17 +81,20 @@ def _build_epilog() -> str:
         "  [cyan]main.py read Halu/0004/0001[/cyan]"
         "               [dim]# 阅读单章[/dim]",
         "",
-        "[bold cyan]更新[/bold cyan]：",
-        "  [cyan]main.py update[/cyan]"
-        "                            [dim]# 所有默认源[/dim]",
-        "  [cyan]main.py update lzjluzijie[/cyan]"
-        "                 [dim]# 裸名（内置优先）[/dim]",
-        "  [cyan]main.py update lgqm.halu.lu:lzjluzijie[/cyan]"
-        "    [dim]# 命名空间[/dim]",
-        "  [cyan]main.py update -j 4[/cyan]"
-        "                       [dim]# 并行度 4[/dim]",
-        "  [cyan]main.py update sc --override 'sc$max_workers=16'[/cyan]",
-        "  [cyan]main.py update --override 'lzjluzijie@builtin:get-repo$max_workers=16'[/cyan]",
+        "[bold cyan]数据源[/bold cyan]：",
+        "  [cyan]main.py sources[/cyan]"
+        "                           [dim]# 列出全部源（info，默认）[/dim]",
+        "  [cyan]main.py sources lzjluzijie[/cyan]"
+        "               [dim]# 裸名（内置优先）看详情[/dim]",
+        "  [cyan]main.py sources --list[/cyan]"
+        "                    [dim]# 只列全部源[/dim]",
+        "  [cyan]main.py sources --update[/cyan]"
+        "                  [dim]# 更新所有默认源[/dim]",
+        "  [cyan]main.py sources --update -j 4[/cyan]"
+        "             [dim]# 并行度 4[/dim]",
+        "  [cyan]main.py sources --update sc --override 'sc$max_workers=16'[/cyan]",
+        "  [cyan]main.py sources --update --override 'lzjluzijie@builtin:get-repo$max_workers=16'[/cyan]",
+        "  [dim]（旧名 main.py update 已改名：只提示，不执行）[/dim]",
         "",
         "[bold cyan]导出[/bold cyan]：",
         "  [cyan]main.py export Halu/0004 -f builtin:docx[/cyan]"
@@ -122,7 +129,7 @@ def _build_epilog() -> str:
 
 
 # --------------------------------------------------------------------------- #
-# --override 帮助文本（update / export 共用）
+# --override 帮助文本（sources / export 共用）
 # --------------------------------------------------------------------------- #
 
 _OVERRIDE_HELP = (
@@ -216,18 +223,31 @@ def build_parser() -> RichArgumentParser:
     )
     e.set_defaults(func=cmd_export)
 
-    # ---- update ----
-    u = sub.add_parser("update", help="更新数据源")
-    u.add_argument("sources_filter", nargs="*", metavar="[NS:]SOURCE",
-                   help="只更新指定源（裸名 / ns:name）；省略 = 所有默认源")
-    u.add_argument("-j", "--jobs", type=int, default=2,
-                   help="并行度（默认 2）")
+    # ---- sources ----
+    # 旧名 update 挂成别名：argparse 帮我们消化任意尾随参数，派发前统一拦截
+    # （见 cli/_main.py）——避免出现 "unrecognized arguments" 这类噪声。
+    u = sub.add_parser(
+        "sources", help="查看 / 更新数据源（默认信息查看）",
+        aliases=[LEGACY_SOURCES_CMD])
+    u.add_argument("source", nargs="*", metavar="[NS:]SOURCE",
+                   help="目标源（裸名 / ns:name）；省略 = 全部")
+    act = u.add_mutually_exclusive_group()
+    act.add_argument("--list", dest="action", action="store_const",
+                     const="list", help="列出全部已配置源（不接受 SOURCE）")
+    act.add_argument("--info", dest="action", action="store_const",
+                     const="info", help="显示源详情（默认，可按 SOURCE 过滤）")
+    act.add_argument("--update", dest="action", action="store_const",
+                     const="update", help="真正更新数据源（默认只查看）")
+    # 默认 None：要区分「用户显式传了 -j」与「没传」——后者在只读动作里是
+    # 用法错误，前者不是（更新路径再回落到 2）。
+    u.add_argument("-j", "--jobs", type=int, default=None,
+                   help="并行度（默认 2，仅 --update 生效）")
     u.add_argument(
         "--override", action="append", default=[],
         metavar="NAME[!|$|@MODS$]PATH=VALUE", type=_override_type,
-        help=_OVERRIDE_HELP,
+        help=_OVERRIDE_HELP + "（仅 --update 生效）",
     )
-    u.set_defaults(func=cmd_update)
+    u.set_defaults(func=cmd_sources, action="auto")
 
     # ---- plugins ----
     pl = sub.add_parser(
@@ -251,4 +271,4 @@ def build_parser() -> RichArgumentParser:
     return p
 
 
-__all__ = ["build_parser", "PROJECT_ROOT"]
+__all__ = ["LEGACY_SOURCES_CMD", "build_parser", "PROJECT_ROOT"]
