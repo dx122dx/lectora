@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict
 
@@ -11,7 +12,7 @@ from ..content.vfs import VFS
 from ..core import types as B
 from ..core.console import Progress, ProgressSink, default_sink, get_logger
 from ..core.http import default_http
-from ..core.log_scope import spawn
+from ..core.log_scope import spawn, tag_scope
 from ..core.retry import RetryPolicy
 from ..core.types import Bundle
 from ..module.context import ModuleContext
@@ -68,6 +69,12 @@ def download_source(source: dict[str, Any],
                     lock_dir: Optional[Path] = None,
                     registry: "PluginRegistry | None" = None,
                     ) -> tuple[int, int]:
+    """执行单个源，返回 ``(目录数, 章节数)``。
+
+    全程挂在该源的日志作用域里：装配（``build_steps``）、各模块内部，
+    以及本函数打的开始 / 完成 INFO，都带 ``[ns:name]`` 前缀 —— 多源并行
+    更新时每条日志都能看出出自哪个源。
+    """
     vfs = vfs_or_dir if isinstance(vfs_or_dir, VFS) else VFS(vfs_or_dir)
     # 已知键宽容校验（未知键放行；失败只记录、不改数据）
     from ..typecheck import check_meta
@@ -75,56 +82,62 @@ def download_source(source: dict[str, Any],
     pipeline_def = source.get("pipeline")
     if not pipeline_def:
         raise ValueError(f"源 {source.get('name')} 缺少 pipeline")
-    steps = build_steps(pipeline_def, registry=registry)
-
-    if sink is None:
-        sink = default_sink(f"源 {source.get('name', '?')}")
-
-    def _log_msg(msg: str) -> None:
-        sink(Progress(phase="info", message=msg))
-
-    _log.debug("download_source name=%s path=%s steps=%d",
-               source.get("name"), source.get("path"), len(steps))
 
     ns, name = _split_qualified(source)
+    with tag_scope(f"{ns}:{name}"):
+        steps = build_steps(pipeline_def, registry=registry)
 
-    # 每源一个 ephemeral token：能读 assets / content，能读写自己源的
-    # constants.json，能把 data URI 图片落进 cache；带 TTL，执行结束
-    # （finally）即吊销。由启动级 ROOT 派生（无父签发入口）。
-    from ..core.app_context import AppContext
-    from ..security import TokenKind, get_default_security
-    sec = get_default_security()
-    root = AppContext.current().root_token
-    if root is None:
-        raise RuntimeError("AppContext 未携带 ROOT token")
-    token = sec.derive(root, [
-        "get://assets/**",
-        "get://content/**",
-        "open://assets/cache/**",
-        f"json://assets/sources/{ns}:{name}/**",
-        f"open://assets/sources/{ns}:{name}/**",
-    ], kind=TokenKind.EPHEMERAL, prefix=f"sources/{ns}:{name}",
-        ttl=_SOURCE_TOKEN_TTL, note=f"update:{ns}:{name}")
+        if sink is None:
+            sink = default_sink(f"源 {source.get('name', '?')}")
 
-    ctx = ModuleContext(
-        vfs=vfs, http=default_http(),
-        progress=sink, retry=RetryPolicy(), log=_log_msg,
-        spec=dict(source), params={},
-        work_dir=str(source.get("path") or "").strip("/"),
-        lock_dir=lock_dir,
-        source_ns=ns,
-        source_name=name,
-        access_token=token,
-    )
-    initial = Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST})
-    try:
-        run_steps(steps, ctx, initial=initial)
-    finally:
-        get_default_security().revoke(token)
-        sink(Progress(phase="done", message=""))
+        def _log_msg(msg: str) -> None:
+            sink(Progress(phase="info", message=msg))
 
-    target = str(source.get("path") or "")
-    return vfs.count(target)
+        _log.debug("download_source path=%s steps=%d",
+                   source.get("path"), len(steps))
+
+        # 每源一个 ephemeral token：能读 assets / content，能读写自己源的
+        # constants.json，能把 data URI 图片落进 cache；带 TTL，执行结束
+        # （finally）即吊销。由启动级 ROOT 派生（无父签发入口）。
+        from ..core.app_context import AppContext
+        from ..security import TokenKind, get_default_security
+        sec = get_default_security()
+        root = AppContext.current().root_token
+        if root is None:
+            raise RuntimeError("AppContext 未携带 ROOT token")
+        token = sec.derive(root, [
+            "get://assets/**",
+            "get://content/**",
+            "open://assets/cache/**",
+            f"json://assets/sources/{ns}:{name}/**",
+            f"open://assets/sources/{ns}:{name}/**",
+        ], kind=TokenKind.EPHEMERAL, prefix=f"sources/{ns}:{name}",
+            ttl=_SOURCE_TOKEN_TTL, note=f"update:{ns}:{name}")
+
+        ctx = ModuleContext(
+            vfs=vfs, http=default_http(),
+            progress=sink, retry=RetryPolicy(), log=_log_msg,
+            spec=dict(source), params={},
+            work_dir=str(source.get("path") or "").strip("/"),
+            lock_dir=lock_dir,
+            source_ns=ns,
+            source_name=name,
+            access_token=token,
+        )
+        initial = Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST})
+        target = str(source.get("path") or "")
+        _log.info("开始更新 path=%r", target)
+        t0 = time.monotonic()
+        try:
+            run_steps(steps, ctx, initial=initial)
+        finally:
+            get_default_security().revoke(token)
+            sink(Progress(phase="done", message=""))
+
+        n_dir, n_md = vfs.count(target)
+        _log.info("更新完成 用时=%.1fs 目录=%d 章节=%d",
+                  time.monotonic() - t0, n_dir, n_md)
+        return n_dir, n_md
 
 
 # --------------------------------------------------------------------------- #
@@ -149,12 +162,21 @@ def update_sources(sources: list[dict[str, Any]],
                    lock_dir: Optional[Path] = None,
                    registry: "PluginRegistry | None" = None,
                    ) -> dict[str, tuple[int, int, Optional[Exception]]]:
+    """逐源更新（可并行的并发跑），返回 ``{源名: (目录数, 章节数, 异常)}``。
+
+    逐源失败不抛异常、不影响其它源；失败原因同时以 WARNING 上报（默认
+    INFO 级别即可见，无需开 debug），并在收尾的汇总 INFO 里点名。
+    """
     vfs = (content_dir_or_vfs if isinstance(content_dir_or_vfs, VFS)
            else VFS(content_dir_or_vfs))
     parallel: list[dict[str, Any]] = []
     serial: list[dict[str, Any]] = []
     for s in sources:
         (parallel if _can_parallel(s, registry=registry) else serial).append(s)
+
+    _log.info("批量更新开始：共 %d 个源（并行 %d / 串行 %d），并行度 %d",
+              len(sources), len(parallel), len(serial), jobs)
+    t0 = time.monotonic()
 
     results: dict[str, tuple[int, int, Optional[Exception]]] = {}
     lock = threading.Lock()
@@ -170,7 +192,8 @@ def update_sources(sources: list[dict[str, Any]],
             )
             return (n_dir, n_md, None)
         except Exception as e:
-            _log.debug("source %s 失败: %s", s.get("name"), e, exc_info=True)
+            _log.warning("源 %s 更新失败：%s", s.get("name"), e)
+            _log.debug("source %s 失败详情", s.get("name"), exc_info=True)
             return (0, 0, e)
 
     if parallel:
@@ -199,6 +222,10 @@ def update_sources(sources: list[dict[str, Any]],
     for s in serial:
         results[s["name"]] = _run_one(s)
 
+    failed = sorted(n for n, (_d, _m, e) in results.items() if e is not None)
+    _log.info("批量更新结束：成功 %d 失败 %d，用时 %.1fs%s",
+              len(results) - len(failed), len(failed), time.monotonic() - t0,
+              f"；失败源：{'、'.join(failed)}" if failed else "")
     return results
 
 

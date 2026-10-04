@@ -1,0 +1,132 @@
+# -*- coding: utf-8 -*-
+"""源更新的 INFO / WARNING 摘要（src/pipeline/source.py）。
+
+验证默认日志级别（INFO）下就能看出「谁在跑、跑完了没、哪些源失败」：
+
+- ``download_source``：开始 / 完成两条 INFO，且带 ``[ns:name]`` 前缀；
+- ``download_source`` 失败：只有开始，没有完成；
+- ``update_sources``：批次开始 / 收尾汇总（成功数、失败数、点名失败源），
+  失败源另有 WARNING。
+
+``build_steps`` / ``run_steps`` 替换为假实现：本文件只关心日志内容。
+"""
+from __future__ import annotations
+
+import logging
+from types import SimpleNamespace
+from typing import Any, Iterator
+
+import pytest
+
+from src.core.log_scope import install
+from src.pipeline.source import download_source, update_sources
+
+
+@pytest.fixture
+def logs() -> Iterator[list[logging.LogRecord]]:
+    """把 ``reader.*`` 的 INFO 及以上日志收进列表（挂 filter 后带标签前缀）。"""
+    captured: list[logging.LogRecord] = []
+
+    class _Collect(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            captured.append(record)
+
+    logger = logging.getLogger("reader")
+    handler = _Collect(level=logging.INFO)
+    prev = logger.level
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    install()                    # 让 handler 带上作用域标签
+    try:
+        yield captured
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(prev)
+
+
+def _texts(logs: list[logging.LogRecord], level: int) -> list[str]:
+    return [r.getMessage() for r in logs if r.levelno == level]
+
+
+@pytest.fixture
+def fake_pipeline(monkeypatch):
+    """``build_steps`` / ``run_steps`` 假实现；``fail_names`` 里的源名抛错。"""
+    import src.pipeline.source as mod
+
+    fail_names: set[str] = set()
+    ran: list[tuple[str, str]] = []
+
+    def _build(_pipeline_def, *, registry=None):
+        # 带 manifest 才能通过 ``_can_parallel`` 的 supports_parallel 检查
+        return [(SimpleNamespace(manifest=SimpleNamespace(
+            supports_parallel=True)), {})]
+
+    def _run(_steps, ctx, initial=None):
+        ran.append((ctx.source_ns, ctx.source_name))
+        if ctx.source_name in fail_names:
+            raise RuntimeError("接口 404")
+        return None
+
+    monkeypatch.setattr(mod, "build_steps", _build)
+    monkeypatch.setattr(mod, "run_steps", _run)
+    return SimpleNamespace(fail_names=fail_names, ran=ran)
+
+
+def _source(ns: str, name: str, path: str) -> dict[str, Any]:
+    return {"name": name, "namespace": ns, "path": path,
+            "pipeline": [{"module": "builtin:noop", "params": {}}]}
+
+
+def test_download_source_logs_begin_and_end(app_env, logs, fake_pipeline):
+    app_env()
+    n_dir, n_md = download_source(_source("ns", "src", "Demo"), _vfs())
+    assert (n_dir, n_md) == (0, 0)
+
+    infos = _texts(logs, logging.INFO)
+    assert any(m.startswith("[ns:src] 开始更新") for m in infos), infos
+    assert any(m.startswith("[ns:src] 更新完成") for m in infos), infos
+    # 标签在完成之后已退出，不泄漏到后续日志
+    assert not any(m.startswith("[ns:src]") and "批量" in m for m in infos)
+
+
+def test_download_source_failure_has_no_completion(app_env, logs, fake_pipeline):
+    app_env()
+    fake_pipeline.fail_names.add("src")
+    with pytest.raises(RuntimeError):
+        download_source(_source("ns", "src", "Demo"), _vfs())
+    infos = _texts(logs, logging.INFO)
+    assert any("开始更新" in m for m in infos)
+    assert not any("更新完成" in m for m in infos)
+
+
+def test_update_sources_summarizes(app_env, logs, fake_pipeline):
+    app_env()
+    fake_pipeline.fail_names.add("bad")
+    sources = [_source("ns", "good", "Good"), _source("ns", "bad", "Bad")]
+    results = update_sources(sources, _vfs(), jobs=2)
+
+    assert set(results) == {"good", "bad"}
+    assert results["bad"][2] is not None
+
+    infos = _texts(logs, logging.INFO)
+    assert any("批量更新开始：共 2 个源" in m for m in infos), infos
+    assert any("批量更新结束：成功 1 失败 1" in m for m in infos), infos
+    assert any("失败源：bad" in m for m in infos), infos
+
+    warns = _texts(logs, logging.WARNING)
+    assert any("bad" in m and "404" in m for m in warns), warns
+
+
+def test_update_sources_all_ok_has_no_failed_list(app_env, logs, fake_pipeline):
+    app_env()
+    update_sources([_source("ns", "a", "A")], _vfs(), jobs=1)
+    infos = _texts(logs, logging.INFO)
+    assert any("批量更新结束：成功 1 失败 0" in m for m in infos), infos
+    assert not any("失败源" in m for m in infos), infos
+
+
+def _vfs():
+    """content 目录（app_env 已建）对应的 VFS。"""
+    from src.core.app_context import AppContext
+
+    return AppContext.current().vfs
