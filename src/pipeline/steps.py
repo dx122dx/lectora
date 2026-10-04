@@ -42,6 +42,7 @@ class PipelineFileRaw(TypedDict, total=False):
     token: str
 from ..core.http import default_http
 from ..core.identifier import BUILTIN_NAMESPACE
+from ..core.log_scope import tag_scope
 from ..core.retry import RetryPolicy
 from ..core.retry import resolve as retry_resolve
 from ..core.types import Bundle, Chapter
@@ -92,8 +93,32 @@ def _dispose_prev(prev: Optional[Bundle], cur: Optional[Bundle]) -> None:
         _log.debug("dispose 失败（忽略）: %s", e)
 
 
+def _source_tag(ctx: ModuleContext) -> str:
+    """执行域身份 → 日志标签；身份不全 → 空串（= 不加层）。
+
+    命名空间为空按 ``builtin`` 算，与 ``ModuleContext`` 解析 constants
+    路径的口径一致。
+    """
+    name = (ctx.source_name or "").strip()
+    if not name:
+        return ""
+    ns = (ctx.source_ns or BUILTIN_NAMESPACE).strip() or BUILTIN_NAMESPACE
+    return f"{ns}:{name}"
+
+
 def run_steps(steps: list[tuple[Module, dict]], ctx: ModuleContext,
               initial: Optional[Bundle] = None) -> Optional[Bundle]:
+    """顺序执行 pipeline；全程挂在该执行域的日志作用域里。
+
+    因此模块内部（含内置与插件）的每条日志都带 ``[ns:name]`` 前缀 ——
+    多源并行更新时不必靠时间猜日志出自哪个源。
+    """
+    with tag_scope(_source_tag(ctx)):
+        return _run_steps(steps, ctx, initial=initial)
+
+
+def _run_steps(steps: list[tuple[Module, dict]], ctx: ModuleContext,
+               initial: Optional[Bundle] = None) -> Optional[Bundle]:
     bundle: Optional[Bundle] = initial
     n = len(steps)
 

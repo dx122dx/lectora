@@ -11,6 +11,7 @@ from ..content.vfs import VFS
 from ..core import types as B
 from ..core.console import Progress, ProgressSink, default_sink, get_logger
 from ..core.http import default_http
+from ..core.log_scope import spawn
 from ..core.retry import RetryPolicy
 from ..core.types import Bundle
 from ..module.context import ModuleContext
@@ -188,11 +189,9 @@ def update_sources(sources: list[dict[str, Any]],
                 with lock:
                     results[s["name"]] = res
 
-        threads = [threading.Thread(target=worker, daemon=True,
-                                    name=f"lgqm-src-{i}")
-                   for i in range(n)]
-        for t in threads:
-            t.start()
+        # spawn：worker 继承调用方的日志作用域（各 worker 内再压入自己的
+        # 源标签），线程之间互不影响。
+        threads = [spawn(worker, name=f"lgqm-src-{i}") for i in range(n)]
         for t in threads:
             while t.is_alive():
                 t.join(timeout=0.2)
