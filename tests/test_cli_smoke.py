@@ -83,6 +83,16 @@ class TestHelpRendering:
         assert "positional arguments" not in r.stdout
         assert "optional arguments" not in r.stdout
 
+    def test_help_config_table(self):
+        """「配置覆盖」表由 RichTable 渲染：关键列与内容不丢、不粘连。"""
+        r = _run("--help")
+        assert r.returncode == 0
+        for kw in ("KEY", "TYPE", "DEFAULT", "log.level",
+                   "data/sources.json", "type.mode"):
+            assert kw in r.stdout, f"{kw!r} 未出现在 --help"
+        # 旧手写空格表在超长 key 上会与 TYPE 粘连的回归守卫
+        assert "server.auth.cookie-daysint" not in r.stdout
+
 
 class TestParserClass:
     """结构不变量：子命令解析器由 add_subparsers 继承根 parser 的类。"""

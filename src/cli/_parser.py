@@ -6,6 +6,10 @@ import argparse
 import os
 from pathlib import Path
 
+from rich import box
+from rich.table import Table
+from rich.text import Text
+
 from ..core.config import ALL_FIELDS, AppConfig
 from ..core.text import validate_encoding
 from ._help import RichArgumentParser
@@ -32,26 +36,41 @@ def _encoding(value: str) -> str:
         raise argparse.ArgumentTypeError(str(e)) from e
 
 
-def _build_epilog() -> str:
-    """epilog 内容（rich markup 字符串）。表格部分保持纯文本以保列对齐。"""
-    lines = [
-        "[bold cyan]配置覆盖[/bold cyan]：[cyan]-cKEY=VALUE[/cyan]"
-        "（可出现在子命令之前或之后任意位置）",
-        "",
-        f"  {'KEY':<22}{'TYPE':<14}{'DEFAULT':<24}说明",
-        f"  {'-'*20}    {'-'*12}  {'-'*22}  {'-'*30}",
-    ]
+_CONFIG_INTRO = (
+    "[bold cyan]配置覆盖[/bold cyan]：[cyan]-cKEY=VALUE[/cyan]"
+    "（可出现在子命令之前或之后任意位置）"
+)
+"""「配置覆盖」表前的引言（rich markup）。"""
+
+
+def _build_config_table() -> Table:
+    """「配置覆盖」键表：KEY、TYPE、DEFAULT、说明。
+
+    宽字符与超长 key 由 RichTable 负责对齐；DEFAULT 超宽省略，
+    说明列按终端宽度折行。单元格一律包 ``Text``——描述里含
+    ``permission[]`` 这类方括号，避免被当 markup 解析。
+    """
+    table = Table(box=box.SIMPLE_HEAD, show_edge=False, padding=(0, 1),
+                  expand=False)
+    table.add_column("KEY", overflow="fold", style="cyan")
+    table.add_column("TYPE", no_wrap=True)
+    table.add_column("DEFAULT", no_wrap=True, overflow="ellipsis",
+                     max_width=18)
+    table.add_column("说明", overflow="fold")
     for path, f in ALL_FIELDS:
         key = ".".join(path)
         if isinstance(f.default, list):
             default_repr = os.pathsep.join(str(x) for x in f.default)
         else:
             default_repr = str(f.default)
-        if len(default_repr) > 22:
-            default_repr = default_repr[:19] + "..."
-        lines.append(
-            f"  {key:<22}{f.type:<14}{default_repr:<24}{f.description}"
-        )
+        table.add_row(Text(key), Text(f.type), Text(default_repr),
+                      Text(f.description))
+    return table
+
+
+def _build_epilog() -> str:
+    """「配置覆盖」表之后的文本段（rich markup 字符串）。"""
+    lines: list[str] = []
 
     lines += [
         "",
@@ -150,9 +169,10 @@ def build_parser() -> RichArgumentParser:
     p = RichArgumentParser(
         prog="main.py",
         description="临高启明本地阅读器。",
-        epilog=_build_epilog(),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    # 「配置覆盖」引言 + 键表（RichTable）+ 其余示例段
+    p.help_blocks = [_CONFIG_INTRO, _build_config_table(), _build_epilog()]
 
     sub = p.add_subparsers(dest="cmd", required=True)
 
