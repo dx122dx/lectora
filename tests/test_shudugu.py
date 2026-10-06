@@ -223,9 +223,9 @@ def sdg_ctx(tmp_path, app_env, root_token) -> ModuleContext:
 
 
 def _cache_dir(tmp_path) -> Path:
-    """本源的缓存区物理位置（URI ``assets/modules/shudugu.org:get-txt/shudugu-51``）。"""
+    """书籍缓存的物理位置（URI ``assets/modules/shudugu.org:get-txt/cache/51``，键为书籍 id）。"""
     return (Path(tmp_path) / "assets" / "local" / "modules"
-            / "shudugu.org" / "get-txt" / "shudugu-51")
+            / "shudugu.org" / "get-txt" / "cache" / "51")
 
 
 # --------------------------------------------------------------------------- #
@@ -794,6 +794,27 @@ class TestFillChapters:
 # get-txt：assets 缓存区（URI）/ 断点续传
 # --------------------------------------------------------------------------- #
 
+class TestCachePrefix:
+    """缓存键 = 书籍 id（不是源名）。"""
+
+    def test_keyed_by_book_id(self, tmp_path):
+        a = _txt.cache_prefix(
+            _ctx(tmp_path, source_ns="shudugu.org",
+                 source_name="shudugu-51"), "51")
+        b = _txt.cache_prefix(
+            _ctx(tmp_path, source_ns="shudugu.org",
+                 source_name="mydbook"), "51")
+        assert a == b == "assets/modules/shudugu.org:get-txt/cache/51"
+
+    def test_requires_book_id(self, tmp_path):
+        with pytest.raises(ValueError):
+            _txt.cache_prefix(_ctx(tmp_path, source_name="shudugu-51"), "")
+
+    def test_no_source_identity_falls_back(self, tmp_path):
+        got = _txt.cache_prefix(_ctx(tmp_path), "51")
+        assert got == "assets/cache/shudugu/51"
+
+
 class TestGetTxt:
     def _run(self, ctx, bundle, **params):
         ctx.params = params
@@ -823,7 +844,7 @@ class TestGetTxt:
         assert (cache / "part-0001.txt").stat().st_size == 4096
         assert (cache / "meta.json").is_file()
         assert not (tmp_path / "content" / ".cache").exists()
-        assert out.meta["cache"] == "assets/modules/shudugu.org:get-txt/shudugu-51"
+        assert out.meta["cache"] == "assets/modules/shudugu.org:get-txt/cache/51"
 
     def test_missing_part_falls_back(self, tmp_path, monkeypatch, sdg_ctx):
         def _fake(url, dest, **_kw):
@@ -1076,7 +1097,7 @@ class TestAddBook:
 
     def test_clear_cache(self, tmp_path, monkeypatch):
         cache = (tmp_path / "assets" / "local" / "modules"
-                 / "shudugu.org" / "get-txt" / "shudugu-51")
+                 / "shudugu.org" / "get-txt" / "cache" / "51")
         cache.mkdir(parents=True, exist_ok=True)
         (cache / "part-0001.txt").write_bytes(b"x")
         assert _add_book.clear_cache("51", repo=tmp_path) is True

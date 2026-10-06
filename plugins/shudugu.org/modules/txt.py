@@ -18,9 +18,10 @@
 ``identity``（URL + 标签 + 章节范围）和 ``bytes`` 交叉校验，三者一致才算
 命中。
 
-``<cache>`` 是**本源私有的 assets 区**（URI：``get|open://assets/sources/
-<ns>:<name>/cache/``），**跨多次 ``sources update`` 留存** —— 中断或限速失败
-后再跑一次，已下好的分包直接复用，只补缺包；``force: true`` 强制全量重下。
+``<cache>`` 是**本模块私有的 assets 区**（URI：``get|open://assets/modules/
+<ns>:get-txt/cache/<book_id>/``），**跨多次 ``sources update`` 留存** ——
+中断或限速失败后再跑一次，已下好的分包直接复用，只补缺包；
+``force: true`` 强制全量重下。
 
 所有缓存读写都经 ``ctx.uri``（用本插件自己的 token）：插件不拼 assets 路径、
 不写 content/，也没有指向任意目录的 ``cache_dir`` 逃生口。``split-txt`` 消费的
@@ -65,25 +66,27 @@ _FALLBACK_CACHE = "assets/cache/shudugu"
 # 缓存区（URI）：布局归 core —— 这里只给 assets 语义路径，不碰文件系统
 # --------------------------------------------------------------------------- #
 
-def cache_prefix(ctx: ModuleContext) -> str:
-    """本源中转缓存目录（assets 语义路径，不含 runner）。
+def cache_prefix(ctx: ModuleContext, book_id: str) -> str:
+    """书籍缓存目录（assets 语义路径，不含 runner）。
 
-    有来源信息 → **模块级私有区** ``assets/modules/<ns>:<模块>/<源名>``
-    （每源 token 的 ``open://assets/modules/<ns>:*/**`` 授权范围；每本书
-    一个子目录，多本书互不覆盖，如
-    ``assets/modules/shudugu.org:get-txt/shudugu-605``）；无来源信息
-    （测试 / 手工调用）→ 退回共享 ``assets/cache/shudugu``。
+    键是**站点书籍 id**（不是源名）：同一本书换源名 / 被多个源引用时，
+    缓存都接着用。有源身份 → 模块级私有区
+    ``assets/modules/<ns>:<模块>/cache/<book_id>``（每源 token 的
+    ``open://assets/modules/<ns>:*/**`` 授权范围）；无源身份（测试 /
+    手工调用）→ 共享区 ``assets/cache/shudugu/<book_id>``。
     """
-    name = (ctx.source_name or "").strip()
-    if not name:
-        return _FALLBACK_CACHE
-    ns = (ctx.source_ns or "builtin").strip() or "builtin"
-    return f"assets/modules/{ns}:{_MODULE_NAME}/{name}"
+    bid = str(book_id or "").strip()
+    if not bid:
+        raise ValueError("cache_prefix 需要 book_id（缓存按书籍 id 键控）")
+    ns = (ctx.source_ns or "").strip()
+    if not ns:
+        return f"{_FALLBACK_CACHE}/{bid}"
+    return f"assets/modules/{ns}:{_MODULE_NAME}/cache/{bid}"
 
 
-def cache_uri(ctx: ModuleContext, filename: str) -> str:
+def cache_uri(ctx: ModuleContext, book_id: str, filename: str) -> str:
     """缓存区里某个文件的 assets 语义路径（配合 runner 使用）。"""
-    return f"{cache_prefix(ctx)}/{filename}"
+    return f"{cache_prefix(ctx, book_id)}/{filename}"
 
 
 def part_identity(part: dict) -> str:
@@ -331,6 +334,7 @@ def _run_get_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
     params = ctx.params
     base = str(book.get("base_url") or "").rstrip("/")
     book_url = str(book.get("book_url") or "")
+    book_id = str(book.get("book_id") or "")
     toc = list(book.get("toc") or [])
     parts = list(book.get("parts") or [])
     if not toc:
@@ -354,9 +358,10 @@ def _run_get_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
     parts, all_known = resolve_part_ranges(parts, len(toc))
     total = len(parts)
 
-    # 模块级中转缓存区（URI）：跨多次 `sources update` 复用，失败的分包下次
-    # 只补缺包、不重下整本。读写全走 ctx.uri（本插件自己的 token）—— 不碰 content/。
-    cache = cache_prefix(ctx)
+    # 模块级中转缓存区（URI，键为书籍 id）：跨多次 `sources update` 复用，
+    # 失败的分包下次只补缺包、不重下整本。读写全走 ctx.uri（本插件自己的
+    # token）—— 不碰 content/。
+    cache = cache_prefix(ctx, book_id)
 
     downloaded: list[dict] = []
     missing: list[dict] = []
@@ -459,7 +464,7 @@ GET_TXT = Module(
     manifest=ModuleManifest(
         name="get-txt",
         io={BOOK_KIND: B.BUILTIN_DIRECTORIES},
-        description="逐包流式下载整本 TXT 到本源私有缓存区（assets 区，经 URI；串行 + 节流，支持缺包复用）",
+        description="逐包流式下载整本 TXT 到模块私有缓存区（assets 区，经 URI；串行 + 节流，支持缺包复用）",
         params_schema={
             "properties": {
                 "html_fallback": {"type": "boolean"},

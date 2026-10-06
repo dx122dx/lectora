@@ -180,27 +180,26 @@ def _assets_dir(repo: Path) -> Path:
 
 
 def source_name(book_id: str, name: Optional[str] = None) -> str:
-    """本源名（== sources.json 里的 name，也是缓存目录名）。"""
+    """本源名（== sources.json 里的 name）。"""
     return name or f"shudugu-{_book.resolve_book_id(book_id, BASE_URL)}"
 
 
-def cache_dir(book_id: str, repo: Path = _REPO,
-              name: Optional[str] = None) -> Path:
-    """本源中转缓存的物理位置（与 get-txt 的 URI 映射一致）：
+def cache_dir(book_id: str, repo: Path = _REPO) -> Path:
+    """书籍缓存的物理位置（与 get-txt 的 URI 映射一致，**按书籍 id 键控**）：
 
-    ``get://assets/modules/shudugu.org:get-txt/<name>``
-    → ``<assets>/local/modules/shudugu.org/get-txt/<name>``。
+    ``get://assets/modules/shudugu.org:get-txt/cache/<book_id>``
+    → ``<assets>/local/modules/shudugu.org/get-txt/cache/<book_id>``。
     """
+    bid = _book.resolve_book_id(book_id, BASE_URL)
     return (_assets_dir(Path(repo)) / "local" / "modules" / _SOURCE_NS
-            / "get-txt" / source_name(book_id, name))
+            / "get-txt" / "cache" / bid)
 
 
-def clear_cache(book_id: str, repo: Path = _REPO,
-                name: Optional[str] = None) -> bool:
+def clear_cache(book_id: str, repo: Path = _REPO) -> bool:
     """清空某本书的中转缓存（assets 区）—— 不影响已入库内容。"""
     bid = _book.resolve_book_id(book_id, BASE_URL)
     removed = False
-    cache = cache_dir(bid, repo, name)
+    cache = cache_dir(bid, repo)
     if cache.is_dir():
         shutil.rmtree(cache, ignore_errors=True)
         print(f"已清空中转缓存：{cache}")
@@ -238,8 +237,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = ap.parse_args(argv)
 
     if args.clear_cache:
-        return 0 if clear_cache(args.book_id or args.url,
-                                name=args.name) else 1
+        return 0 if clear_cache(args.book_id or args.url) else 1
 
     bid = args.book_id or args.url
     title = None if args.offline else _fetch_title(bid)

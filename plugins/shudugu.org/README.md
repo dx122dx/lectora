@@ -86,11 +86,11 @@ python plugins/shudugu.org/add_book.py --book-id 51 --dry-run
 **不支持 Range**。因此 `get-txt` 把分包落进一个**持久缓存区**并跨多次
 `sources update` 复用：
 
-- 缓存位置是**模块级的 assets 区**，URI：
-  `get://assets/modules/shudugu.org:get-txt/<源名>/`（物理位置
-  `<assets>/local/modules/shudugu.org/get-txt/<源名>/`，`<源名>` 默认
-  `shudugu-<book_id>`）。所有读写都经 URI 走本插件自己的 token ——
-  插件不写 `content/`，也不碰 assets 目录；
+- 缓存位置是**模块级的 assets 区**，键为**书籍 id**（不是源名——同一本书
+  换源名 / 被多个源引用时仍接着用同一份）：URI
+  `get://assets/modules/shudugu.org:get-txt/cache/<book_id>/`（物理位置
+  `<assets>/local/modules/shudugu.org/get-txt/cache/<book_id>/`）。所有读写都经
+  URI 走本插件自己的 token —— 插件不写 `content/`，也不碰 assets 目录；
 - 已下好的分包直接跳过，**中断或限速失败后再跑一次只会补缺包**，不重下整本；
 - 该缓存区**不会被管线清理**（`get-txt` 只把硬链接后的临时目录交给下游，
   管线销毁的是临时目录，缓存毫发无损），所以断点续传对「再次
