@@ -173,9 +173,9 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
     {"selector": "source/sc@get-repo$strategy", "value": "tarball"},
     {"selector": {"category": "source", "module": "shudugu.org:get-book"},
      "path": "base_url", "value": "https://suduguu.com/"},
-    {"selector": {"source": "lgqm.halu.lu:*", "module": "*"},
+    {"selector": {"identifier": "lgqm.halu.lu:*", "module": "*"},
      "path": "retry.max_times", "value": 100},
-    {"selector": {"category": "source", "source": "…", "module": "builtin:scan-html"},
+    {"selector": {"category": "source", "identifier": "…", "module": "builtin:scan-html"},
      "replace": {"name": "some:new-scan-html", "params": {"…": "…"}}}
 ]
 ```
@@ -185,12 +185,12 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
   - `@M1,M2` 指定模块（全数字 = pipeline 索引；省略 = 该目标的所有模块）；
   - `category/` 前缀、`NAME` 与 `@MODS` 三处都支持**逗号列表**；`$PATH` 内不拆逗号。
 - **对象**：`{"selector": 字符串或对象, "path": "…", "value": …}`
-  - selector 对象只认 `category` / `source` / `module`（字段可为字符串或数组）；
+  - selector 对象只认 `category` / `identifier` / `module`（字段可为字符串或数组）；
   - `path` **相对 `params`**（不要再写 `params.` 前缀）；
   - 或改用 `replace`（与 `path`/`value` 互斥）：`name` 覆盖 pipeline 项的
     `module`，`params` **整块替换**（不做深合并）。
 
-**category 从哪来**：显式（`category` 字段 / `category/` 前缀）> 带 `source`
+**category 从哪来**：显式（`category` 字段 / `category/` 前缀）> 带 `identifier`
 字段的对象规则推断为 `source`（其余省略即报错）。
 
 **匹配（NAME 与 module 通用）**：`*` 任意 / `ns:*` 按空间 /

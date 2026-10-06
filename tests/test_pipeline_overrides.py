@@ -81,7 +81,7 @@ def test_selector_str_bang_rejected():
 
 
 def test_selector_dict_infers_source():
-    sel = parse_selector({"source": "sc", "module": "get-repo"})
+    sel = parse_selector({"identifier": "sc", "module": "get-repo"})
     assert sel.categories == ("source",)
     assert sel.targets == ("sc",) and sel.modules == ("get-repo",)
 
@@ -97,7 +97,7 @@ def test_load_rules_requires_category(tmp_path: Path):
 
 def test_selector_dict_rejects_top_level_keys():
     with pytest.raises(OverrideError, match="属规则顶层"):
-        parse_selector({"source": "sc", "path": "base_url"})
+        parse_selector({"identifier": "sc", "path": "base_url"})
 
 
 def test_selector_dict_unknown_key():
@@ -162,23 +162,24 @@ def test_rule_object_unknown_key():
 
 
 def test_rule_replace_forms():
-    rule = parse_rule({"selector": {"category": "source", "source": "scan"},
+    rule = parse_rule({"selector": {"category": "source", "identifier": "scan"},
                        "replace": {"name": "new:scan",
                                    "params": {"a": 1}}})
     assert rule.replace == {"name": "new:scan", "params": {"a": 1}}
     assert rule.path is None
 
-    only_name = parse_rule({"selector": {"category": "source", "source": "x"},
+    only_name = parse_rule({"selector": {"category": "source",
+                                         "identifier": "x"},
                             "replace": {"name": "y"}})
     assert only_name.replace == {"name": "y"}
 
 
 def test_rule_replace_conflicts_and_unknown_keys():
     with pytest.raises(OverrideError, match="互斥"):
-        parse_rule({"selector": {"category": "source", "source": "x"},
+        parse_rule({"selector": {"category": "source", "identifier": "x"},
                     "replace": {"name": "y"}, "path": "a", "value": 1})
     with pytest.raises(OverrideError, match="只允许"):
-        parse_rule({"selector": {"category": "source", "source": "x"},
+        parse_rule({"selector": {"category": "source", "identifier": "x"},
                     "replace": {"mod": "y"}})
     with pytest.raises(OverrideError, match="不能再给 replace"):
         parse_rule({"selector": "source/sc@m$p", "replace": {"name": "y"}})
@@ -261,7 +262,8 @@ def test_apply_pipeline_all_modules():
 
 def test_apply_pipeline_replace():
     steps = [{"module": "builtin:scan-html", "params": {"url": "u"}}]
-    rules = [parse_rule({"selector": {"category": "pipeline", "source": "abc",
+    rules = [parse_rule({"selector": {"category": "pipeline",
+                                      "identifier": "abc",
                                       "module": "builtin:scan-html"},
                          "replace": {"name": "some:new", "params": {"x": 1}}})]
     out = apply_pipeline_rules(steps, rules, pipeline_name="abc",
@@ -367,7 +369,7 @@ def test_apply_source_rules_unknown_module_warns(caplog):
 
 def test_apply_source_rules_keeps_other_fields():
     src = _source("a", _pipeline_steps())
-    rules = [parse_rule({"selector": {"category": "source", "source": "a",
+    rules = [parse_rule({"selector": {"category": "source", "identifier": "a",
                                       "module": "builtin:get-repo"},
                          "replace": {"params": {"only": 1}}})]
     out = apply_source_rules([src], rules, all_names=["builtin:a"])
@@ -424,7 +426,7 @@ def test_load_rules_bad_json(tmp_path: Path):
 def test_load_rules_top_level_must_be_list(tmp_path: Path):
     d = tmp_path / "o"
     d.mkdir()
-    _write(d, "a.json", {"source": "x"})
+    _write(d, "a.json", {"a": 1})
     with pytest.raises(ConfigError, match="顶层必须是数组"):
         load_rules(d)
 

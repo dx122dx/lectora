@@ -24,9 +24,9 @@ pipeline-like，因此规则**只能修改 pipeline 内容**（pipeline 项的 `
 
     {"selector": {"category": "source", "module": "shugudu.org:get-book"},
      "path": "base_url", "value": "https://suduguu.com/"}
-    {"selector": {"source": "lgqm.halu.lu:*", "module": "*"},
+    {"selector": {"identifier": "lgqm.halu.lu:*", "module": "*"},
      "path": "retry.max_times", "value": 100}
-    {"selector": {"category": "source", "source": "…", "module": "…"},
+    {"selector": {"category": "source", "identifier": "…", "module": "…"},
      "replace": {"name": "some:new-mod", "params": {…}}}
 
 匹配形态（category / NAME / module 三处都支持逗号列表）：
@@ -241,7 +241,7 @@ def _parse_selector_str(text: str, *, prefix: str,
 
 def _parse_selector_dict(raw: dict[str, Any], *, prefix: str,
                          default_category: Optional[str]) -> Selector:
-    unknown = set(raw) - {"category", "source", "module"}
+    unknown = set(raw) - {"category", "identifier", "module"}
     if unknown:
         hint = "（path / value / replace 属规则顶层，不在 selector 内）" \
             if unknown & {"path", "value", "replace"} else ""
@@ -250,8 +250,8 @@ def _parse_selector_dict(raw: dict[str, Any], *, prefix: str,
 
     raw_cat = raw.get("category")
     if raw_cat is None:
-        # 带 source 字段的规则天然是 source 类别（唯一可推断的组合）
-        inferred = ("source",) if "source" in raw else None
+        # 带 identifier（目标名）的规则天然是 source 类别（唯一可推断的组合）
+        inferred = ("source",) if "identifier" in raw else None
         categories = _categories(inferred, prefix=prefix,
                                  default_category=default_category)
     else:
@@ -259,7 +259,7 @@ def _parse_selector_dict(raw: dict[str, Any], *, prefix: str,
 
     return Selector(
         categories=categories,
-        targets=_names(raw.get("source"), "source", prefix=prefix),
+        targets=_names(raw.get("identifier"), "identifier", prefix=prefix),
         modules=_names(raw.get("module"), "module", prefix=prefix),
     )
 
