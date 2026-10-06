@@ -247,12 +247,6 @@ FIELDS: dict[str, Any] = {
     },
 
     # -------- 网络 / 服务 -------- #
-    "wiki": {
-        "base": Field("wiki_base", "str",
-                      "https://lgqm.huijiwiki.com",
-                      description="章节外链重写使用的默认 wiki 域名"
-                                  "（按源覆盖）"),
-    },
     "server": {
         "host": Field("server_host", "str", "127.0.0.1",
                       description="browse 服务默认监听地址"),
@@ -681,7 +675,6 @@ class ConfigRaw(TypedDict, total=False):
     overrides: str                # overrides_dir：覆盖表目录（默认 data/overrides）
     plugin: dict[str, Any]
     log: dict[str, Any]
-    wiki: dict[str, Any]
     server: dict[str, Any]
     export: dict[str, Any]
     type: dict[str, Any]
@@ -942,7 +935,6 @@ class AppConfig:
     log_level: str
     log_file: Optional[Path]
     log_stream: str
-    wiki_base: str
     server_host: str
     server_port: int
     server_auth_cookie_days: int

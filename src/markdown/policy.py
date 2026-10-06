@@ -124,7 +124,8 @@ class LibraryLinks:
     2. 外链（``http(s)`` / ``//``）→ 原 href + ``target`` / ``rel``；
     3. 站内链接命中 VFS → ``href="#"`` + ``data-vfs-path`` / ``data-vfs-kind``
        （前端 JS 据此跳转，**这是要保留的旧协议**）；
-    4. 未命中但有 wiki 配置 → 拼成 wiki 绝对 URL + ``target`` / ``rel``。
+    4. 未命中且有 ``wiki_base`` / ``wiki_path`` → 拼成 wiki 绝对 URL
+       + ``target`` / ``rel``。
     """
 
     def __init__(self, vfs: Any, md_path: str = "", *,
@@ -149,7 +150,7 @@ class LibraryLinks:
             path, kind = hit
             return "#", {"data-vfs-path": path, "data-vfs-kind": kind}
 
-        if not self._wiki_path:
+        if not self._wiki_base or not self._wiki_path:
             return raw, {}
         url = (self._wiki_base + raw if raw.startswith("/")
                else urllib.parse.urljoin(self._wiki_base + self._wiki_path, raw))

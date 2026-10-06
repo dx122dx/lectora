@@ -36,10 +36,6 @@
     "file": null
   },
 
-  "wiki": {
-    "base": "https://lgqm.huijiwiki.com"
-  },
-
   "server": {
     "host": "127.0.0.1",
     "port": 8000,
@@ -80,7 +76,6 @@
 | `log.level` | `log-level` |
 | `log.file` | `log-file` |
 | `log.stream` | `log-stream` |
-| `wiki.base` | `wiki-base` |
 | `server.host` | `server-host` |
 | `server.port` | `server-port` |
 | `server.auth.cookie-days` | `server-auth-cookie-days` |
@@ -114,7 +109,6 @@
 | `log.level` | str | `INFO` | 日志级别（支持分模块） |
 | `log.file` | path_opt | `null` | 额外写入日志文件 |
 | `log.stream` | str | `stdout` | 日志/进度条输出流（`stdout` / `stderr`） |
-| `wiki.base` | str | `https://lgqm.huijiwiki.com` | 外链重写默认域名 |
 | `server.host` | str | `127.0.0.1` | browse 监听地址 |
 | `server.port` | int | `8000` | browse 监听端口 |
 | `server.auth.cookie-days` | int | `30` | 网页授权 cookie 有效天数（`0` = 会话级）；`token-max-ttl` 生效时改由它决定 cookie 存活 |

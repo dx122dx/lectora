@@ -220,18 +220,18 @@ class TestGetMdHtml:
                 'data-vfs-kind="md"') in html
         assert 'href="#" data-vfs-path="Halu/0001" data-vfs-kind="dir"' in html
 
-    def test_unresolved_falls_back_to_wiki(self, tmp_path, content_root):
+    def test_unresolved_without_wiki_base_left_alone(self, tmp_path,
+                                                     content_root):
+        # 只有 wiki_path 没有 wiki_base：不改写（base 只来自章节元数据）
         _write_chapter(content_root, "Halu/0001/0003",
                        "---\ntitle: 第三章\nwiki_path: /wiki/书\n---\n"
                        "[未命中](词条)\n")
         lib = Library(AppConfig(root=tmp_path))
-        base = lib.config.wiki_base.rstrip("/")
         html = _chapter_html(lib, "Halu/0001/0003")
-        assert (f'href="{base}/wiki/词条" target="_blank" rel="noopener"'
-                in html)
+        assert 'href="词条"' in html
+        assert "wiki/词条" not in html
 
-    def test_front_matter_wiki_base_overrides_config(self, tmp_path,
-                                                     content_root):
+    def test_front_matter_wiki_base_used(self, tmp_path, content_root):
         _write_chapter(content_root, "Halu/0001/0003",
                        "---\ntitle: 第三章\nwiki_base: https://wiki.example\n"
                        "wiki_path: /w/书\n---\n[未命中](词条)\n")

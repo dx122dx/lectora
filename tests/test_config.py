@@ -90,7 +90,7 @@ class TestConfigRawSection:
         """顶层段名须与 FIELDS 对齐（曾把 server 写成 serve）。"""
         from src.core.config import ConfigRaw
         known = set(ConfigRaw.__annotations__)
-        assert {"plugins", "plugin", "log", "wiki", "server",
+        assert {"plugins", "plugin", "log", "server",
                 "export", "type"} <= known
 
     def test_documented_shape_has_no_mismatch(self):
@@ -256,11 +256,6 @@ class TestFields:
         cfg = AppConfig(root=project,
                         overrides={"export.warm-images": "false"})
         assert cfg.export_warm_images is False
-
-    def test_str_wiki_base(self, project: Path):
-        cfg = AppConfig(root=project,
-                        overrides={"wiki.base": "https://x.example"})
-        assert cfg.wiki_base == "https://x.example"
 
     def test_path_optional_log_file(self, project: Path):
         cfg = AppConfig(root=project)

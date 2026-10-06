@@ -293,7 +293,7 @@ class Library:
         """
         links = LibraryLinks(
             self.vfs, rel,
-            wiki_base=str(meta.get("wiki_base") or self.config.wiki_base),
+            wiki_base=str(meta.get("wiki_base") or ""),
             wiki_path=str(meta.get("wiki_path") or ""),
         )
         return render_html(blocks, images=stream_image, links=links)
