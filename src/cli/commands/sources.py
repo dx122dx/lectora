@@ -16,10 +16,11 @@ from ...core.app_context import AppContext, install_app_context
 from ...core.config import AppConfig, SourceInfo
 from ...core.console import console, err_console, get_logger, get_rich_hub
 from ...core.identifier import IdentifierError, resolve
+from ...pipeline.overrides import apply_source_rules, match_names
 from ...pipeline.source import (ensure_root_index, update_sources,
                                 write_index_if_missing)
 from .._lib import load_lib
-from .._overrides import _apply_source_overrides, _group_overrides
+from .._overrides import cli_rules
 
 
 class SourceDict(TypedDict, total=False):
@@ -110,22 +111,20 @@ def _run_update(args: argparse.Namespace, config: AppConfig,
     # 更新会往 content 里写源目录 / 章节：根卷要先存在（只读动作不碰它）。
     ensure_root_index(config.vfs)
 
-    grouped = _group_overrides(getattr(args, "override", None) or [])
-    if grouped:
-        todo_names = {s.qualified_name for s in todo}
-        todo_names |= {s.name for s in todo}
-        unknown = set(grouped) - todo_names
-        if unknown:
-            err_console.print(
-                f"[yellow]提示：--override 引用了未参与本次更新的源："
-                f"{', '.join(sorted(unknown))}[/yellow]")
-        try:
-            todo = [_apply_source_overrides(
-                        s, grouped, registry=config.plugin_registry)
-                    for s in todo]
-        except ValueError as e:
-            err_console.print(f"[red]--override 应用失败：{e}[/red]")
-            sys.exit(1)
+    # --override：命令行层（类别由命令上下文补；只作用于本次更新的源）
+    rules = cli_rules(list(getattr(args, "override", None) or []), "source")
+    if rules:
+        todo_names = sorted({s.qualified_name for s in todo}
+                            | {s.name for s in todo})
+        for rule in rules:
+            hits, _reason = match_names(rule.selector.targets, todo_names)
+            if not hits:
+                err_console.print(
+                    f"[yellow]提示：--override 未作用于本次更新的任何源："
+                    f"{rule.text}[/yellow]")
+        todo = apply_source_rules(
+            todo, rules,
+            all_names=[s.qualified_name for s in config.sources()])
 
     src_dicts = [
         {

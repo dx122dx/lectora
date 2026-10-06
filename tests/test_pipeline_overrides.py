@@ -14,9 +14,9 @@ from pathlib import Path
 import pytest
 
 from src.core.config import ConfigError, SourceInfo
-from src.pipeline.overrides import (OverrideError, Selector, _match_names,
+from src.pipeline.overrides import (OverrideError, Selector,
                                     apply_format_rules, apply_pipeline_rules,
-                                    apply_source_rules, load_rules,
+                                    apply_source_rules, load_rules, match_names,
                                     parse_rule, parse_scalar, parse_selector,
                                     pipeline_names, reset_caches)
 
@@ -57,9 +57,10 @@ def test_selector_str_unknown_category():
         parse_selector("nope/sc")
 
 
-def test_selector_str_missing_category_without_context():
-    with pytest.raises(OverrideError, match="缺少 category"):
-        parse_selector("sc$k=1".partition("$")[0])
+def test_selector_without_category_is_unspecified():
+    """命令行可省类别（由命令上下文补）；文件形态由 ``load_rules`` 拒绝。"""
+    assert parse_selector("sc").categories == ()
+    assert parse_selector({"module": "m"}).categories == ()
 
 
 def test_selector_str_default_category():
@@ -85,9 +86,13 @@ def test_selector_dict_infers_source():
     assert sel.targets == ("sc",) and sel.modules == ("get-repo",)
 
 
-def test_selector_dict_requires_category():
-    with pytest.raises(OverrideError, match="缺少 category"):
-        parse_selector({"module": "m"})
+def test_load_rules_requires_category(tmp_path: Path):
+    d = tmp_path / "o"
+    d.mkdir()
+    _write(d, "a.json", [{"selector": {"module": "m"},
+                          "path": "k", "value": 1}])
+    with pytest.raises(ConfigError, match="category"):
+        load_rules(d)
 
 
 def test_selector_dict_rejects_top_level_keys():
@@ -195,27 +200,27 @@ _NAMES = ["lgqm.halu.lu:sc", "lgqm.halu.lu:lzjluzijie", "shudugu.org:605"]
 
 
 def test_match_all_and_wildcards():
-    assert _match_names(None, _NAMES) == (_NAMES, None)
-    assert _match_names(("*",), _NAMES)[0] == _NAMES
-    assert _match_names(("lgqm.halu.lu:*",), _NAMES)[0] == _NAMES[:2]
-    assert _match_names(("*:605",), _NAMES)[0] == ["shudugu.org:605"]
-    assert _match_names(("shudugu.org:605",), _NAMES)[0] == ["shudugu.org:605"]
+    assert match_names(None, _NAMES) == (_NAMES, None)
+    assert match_names(("*",), _NAMES)[0] == _NAMES
+    assert match_names(("lgqm.halu.lu:*",), _NAMES)[0] == _NAMES[:2]
+    assert match_names(("*:605",), _NAMES)[0] == ["shudugu.org:605"]
+    assert match_names(("shudugu.org:605",), _NAMES)[0] == ["shudugu.org:605"]
 
 
 def test_match_bare_unique_and_builtin_priority():
-    assert _match_names(("sc",), _NAMES)[0] == ["lgqm.halu.lu:sc"]
+    assert match_names(("sc",), _NAMES)[0] == ["lgqm.halu.lu:sc"]
     both = ["builtin:sc", "plug:sc"]
-    assert _match_names(("sc",), both)[0] == ["builtin:sc"]
+    assert match_names(("sc",), both)[0] == ["builtin:sc"]
 
 
 def test_match_bare_ambiguous_is_miss():
-    hits, reason = _match_names(("sc",), ["a:sc", "b:sc"])
+    hits, reason = match_names(("sc",), ["a:sc", "b:sc"])
     assert hits == []
     assert reason is not None and "命中多个" in reason
 
 
 def test_match_missing_reports_reason():
-    hits, reason = _match_names(("nope",), _NAMES)
+    hits, reason = match_names(("nope",), _NAMES)
     assert hits == []
     assert reason is not None and "未找到" in reason
 

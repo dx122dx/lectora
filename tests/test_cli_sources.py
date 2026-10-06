@@ -168,13 +168,13 @@ class TestUsageConflicts:
 
     @pytest.mark.parametrize("action", ["list", "info"])
     def test_readonly_rejects_override(self, project, action):
-        spec = _override_type("demo-on!path=sub")
+        spec = _override_type("demo-on$retry.max_times=3")
         assert _code(AppConfig(root=project), action=action,
                      override=[spec]) == 2
 
     def test_bare_run_rejects_override(self, project):
         """默认动作也是 info：裸跑带 --override 同样是用法错误。"""
-        spec = _override_type("demo-on!path=sub")
+        spec = _override_type("demo-on$retry.max_times=3")
         assert _code(AppConfig(root=project), override=[spec]) == 2
 
 
@@ -211,12 +211,17 @@ class TestUpdate:
         assert calls["index"] == ["builtin:demo-off"]  # 成功后补目录索引
 
     def test_override_is_applied(self, project, monkeypatch):
+        """`--override` 只改 pipeline 的 params（源级字段不再可覆盖）。"""
         calls: dict = {}
         _patch_update(monkeypatch, calls)
 
-        _run(AppConfig(root=project), source=["demo-on"], action="update",
-             override=[_override_type("demo-on!path=moved")])
-        assert calls["src_dicts"][0]["path"] == "moved"
+        _run(AppConfig(root=project), source=["demo-off"], action="update",
+             override=[_override_type(
+                 "demo-off@builtin:get-repo$strategy=tarball")])
+        (d,) = calls["src_dicts"]
+        assert d["pipeline"][0]["params"]["strategy"] == "tarball"
+        assert d["path"] == "sub"                   # 源级字段保持不变
+        assert d["parallel"] is False
 
     def test_unknown_name_exits_1(self, project, monkeypatch):
         _patch_update(monkeypatch, {})

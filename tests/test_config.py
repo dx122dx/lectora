@@ -7,12 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from src.cli._overrides import (_apply_format_overrides, _group_overrides,
-                                _override_type)
+from src.cli._overrides import _override_type, cli_rules
 from src.core.config import (ALL_FIELDS, ASKING_CODE_MAX_LEN, FIELD_BY_NAME,
                              FIELD_BY_PATH, AppConfig, FormatConfigError,
                              SourceConfigError, find_format, load_formats,
                              normalize_formats, source_from_item, split_key)
+from src.pipeline.overrides import apply_format_rules
 
 # --------------------------------------------------------------------------- #
 # 目录树 fixture
@@ -572,30 +572,31 @@ class TestOverrideNaming:
     """``-f`` 与 ``--override NAME$…`` 两处写同一个名字：按标识比较。"""
 
     @staticmethod
-    def _grouped(spec: str):
-        return _group_overrides([_override_type(spec)])
+    def _rules(spec: str):
+        """命令行口径：解析 + 按命令上下文补 export 类别。"""
+        return cli_rules([_override_type(spec)], "export")
 
     def test_module_ref_bare_in_pipeline(self):
         fmt = {"name": "builtin:docx", "pipeline": [
             {"module": "docx-render", "params": {}},
             {"module": "builtin:export-files", "params": {}}]}
-        out = _apply_format_overrides(
-            fmt, self._grouped("builtin:docx@docx-render$size_pt=10"),
-            registry=None)
+        out = apply_format_rules(
+            fmt, self._rules("builtin:docx@docx-render$size_pt=10"),
+            all_names=("builtin:docx",))
         assert out["pipeline"][0]["params"]["size_pt"] == 10
         assert fmt["pipeline"][0]["params"] == {}       # 不就地改
 
     def test_module_ref_qualified_in_pipeline(self):
         fmt = {"name": "builtin:docx", "pipeline": [
             {"module": "builtin:docx-render", "params": {}}]}
-        out = _apply_format_overrides(
-            fmt, self._grouped("builtin:docx@builtin:docx-render$size_pt=10"),
-            registry=None)
+        out = apply_format_rules(
+            fmt, self._rules("builtin:docx@builtin:docx-render$size_pt=10"),
+            all_names=("builtin:docx",))
         assert out["pipeline"][0]["params"]["size_pt"] == 10
 
     def test_group_key_bare_hits_qualified_format(self):
         fmt = {"name": "builtin:txt", "pipeline": [
             {"module": "builtin:txt-render", "params": {"encoding": "utf-8"}}]}
-        out = _apply_format_overrides(
-            fmt, self._grouped("txt$encoding=gbk"), registry=None)
+        out = apply_format_rules(fmt, self._rules("txt$encoding=gbk"),
+                                 all_names=("builtin:txt",))
         assert out["pipeline"][0]["params"]["encoding"] == "gbk"

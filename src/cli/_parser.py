@@ -133,12 +133,14 @@ def _build_epilog() -> str:
 # --------------------------------------------------------------------------- #
 
 _OVERRIDE_HELP = (
-    "临时覆盖源 / 格式配置。\n"
-    "  NAME!PATH=VALUE          改 NAME 对应 dict 的根\n"
+    "临时覆盖源 / 格式的 pipeline（只改 params）。\n"
+    "  [category/]NAME[@M1,M2]$PATH=VALUE\n"
     "  NAME$PATH=VALUE          改所有 module 的 params\n"
     "  NAME@M1,M2$PATH=VALUE    改指定 module 的 params\n"
+    "category ∈ source/export/pipeline（命令行可省，按命令上下文补）；\n"
     "PATH 支持 dot 与数字索引（a.0.b）；MOD 全数字 = pipeline 索引，\n"
-    "否则按 module 名（裸名走\"内置优先 + 唯一匹配\"）。"
+    "否则按 module 名（裸名走\"内置优先 + 唯一匹配\"）。\n"
+    "持久化覆盖见 data/overrides/*.json（docs/config.md）。"
 )
 
 
@@ -217,7 +219,7 @@ def build_parser() -> RichArgumentParser:
                    help="导出时不预热、不按需下载图片（缺图渲染为占位符）")
     e.add_argument(
         "--override", action="append", default=[],
-        metavar="NAME[!|$|@MODS$]PATH=VALUE", type=_override_type,
+        metavar="[category/]NAME[@MODS]$PATH=VALUE", type=_override_type,
         help="临时覆盖当前导出格式的 pipeline（NAME 须等于 -f 值）。\n"
              + _OVERRIDE_HELP,
     )
@@ -244,7 +246,7 @@ def build_parser() -> RichArgumentParser:
                    help="并行度（默认 2，仅 --update 生效）")
     u.add_argument(
         "--override", action="append", default=[],
-        metavar="NAME[!|$|@MODS$]PATH=VALUE", type=_override_type,
+        metavar="[category/]NAME[@MODS]$PATH=VALUE", type=_override_type,
         help=_OVERRIDE_HELP + "（仅 --update 生效）",
     )
     u.set_defaults(func=cmd_sources, action="auto")

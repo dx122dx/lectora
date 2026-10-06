@@ -82,7 +82,12 @@ class OverrideError(ValueError):
 
 @dataclass(frozen=True)
 class Selector:
-    """规则的匹配条件：类别 + 目标名 + 模块名。**不含 path。**"""
+    """规则的匹配条件：类别 + 目标名 + 模块名。**不含 path。**
+
+    ``categories`` 为空元组表示「类别未定」—— 只会出现在命令行解析
+    （``--override`` 的类别由命令上下文补齐）；文件形态由 ``load_rules``
+    拒绝空类别。
+    """
 
     categories: tuple[str, ...]
     targets: tuple[str, ...] | None    # None = "*"
@@ -163,8 +168,7 @@ def _categories(raw: Any, *, prefix: str,
     if raw is None:
         if default_category:
             return (default_category,)
-        raise OverrideError(
-            f"{prefix}缺少 category（可用：{', '.join(CATEGORIES)}）")
+        return ()          # 未定：命令行由上下文补齐；文件形态由 load_rules 拒绝
     out: list[str] = []
     for c in _as_values(raw, what="category", prefix=prefix):
         if c not in CATEGORIES:
@@ -414,9 +418,9 @@ def _resolve_bare(bare: str, names: list[str]) -> list[str] | None:
     return None
 
 
-def _match_names(patterns: tuple[str, ...] | None,
-                 names: Iterable[str]) -> tuple[list[str], Optional[str]]:
-    """按五形态匹配目标名；返回 ``(命中, 未命中原因)``。"""
+def match_names(patterns: tuple[str, ...] | None,
+                names: Iterable[str]) -> tuple[list[str], Optional[str]]:
+    """按五形态匹配目标名（category / NAME / module 通用）；返回 ``(命中, 未命中原因)``。"""
     pool = list(names)
     if patterns is None:
         return pool, None
@@ -482,7 +486,7 @@ def _select_items(items: list[dict[str, Any]],
             else:
                 reasons.append(f"pipeline 索引越界：{m}（共 {len(items)} 项）")
             continue
-        matched, reason = _match_names((m,), names)
+        matched, reason = match_names((m,), names)
         if reason:
             reasons.append(f"module {m!r}：{reason}")
             continue
@@ -619,7 +623,7 @@ def apply_source_rules(sources: list["SourceInfo"],
 
     raws: dict[str, dict[str, Any]] = {}
     for rule in active:
-        hits, reason = _match_names(rule.selector.targets, pool)
+        hits, reason = match_names(rule.selector.targets, pool)
         if reason:
             _warn(rule, reason)
         for n in hits:
@@ -651,7 +655,7 @@ def apply_format_rules(fmt: dict[str, Any], rules: Iterable[Rule], *,
     pool = list(all_names) if all_names is not None else [name]
     raw = copy.deepcopy(fmt)
     for rule in active:
-        hits, reason = _match_names(rule.selector.targets, pool)
+        hits, reason = match_names(rule.selector.targets, pool)
         if reason:
             _warn(rule, reason)
         if name not in hits:
@@ -676,7 +680,7 @@ def apply_pipeline_rules(steps: list[Any], rules: Iterable[Rule], *,
     out = copy.deepcopy(steps)
     items = [it for it in out if isinstance(it, dict)]
     for rule in active:
-        hits, reason = _match_names(rule.selector.targets, pool)
+        hits, reason = match_names(rule.selector.targets, pool)
         if reason:
             _warn(rule, reason)
         if pipeline_name not in hits:
@@ -725,9 +729,14 @@ def _load_file(path: Path) -> list[Rule]:
     rules: list[Rule] = []
     for i, item in enumerate(raw):
         try:
-            rules.append(parse_rule(item, where=f"{path.name}[{i}]"))
+            rule = parse_rule(item, where=f"{path.name}[{i}]")
         except OverrideError as e:
             raise ConfigError(str(e), path=path) from e
+        if not rule.selector.categories:
+            raise ConfigError(
+                f"{path.name}[{i}]：规则必须能推断出 category"
+                f"（写 {'/'.join(CATEGORIES)}，或带 source 字段）", path=path)
+        rules.append(rule)
     return rules
 
 
@@ -785,7 +794,7 @@ def reset_caches() -> None:
 
 __all__ = [
     "CATEGORIES", "DEFAULT_DIRNAME", "OverrideError", "Rule", "Selector",
-    "parse_selector", "parse_rule", "parse_scalar",
+    "parse_selector", "parse_rule", "parse_scalar", "match_names",
     "load_rules", "pipeline_names", "reset_caches",
     "apply_source_rules", "apply_format_rules", "apply_pipeline_rules",
 ]

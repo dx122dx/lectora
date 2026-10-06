@@ -9,12 +9,12 @@ from typing import TypedDict
 
 from ...content.library import Library
 from ...core.config import AppConfig, ConfigError
-from ...core.identifier import same_identifier
 from ...core.console import Progress as _Progress
 from ...core.console import console, err_console, get_logger, require_rich_hub
 from ...pipeline.export import export
+from ...pipeline.overrides import apply_format_rules, match_names
 from .._lib import app_runtime_token, load_lib
-from .._overrides import _apply_format_overrides, _group_overrides
+from .._overrides import cli_rules
 
 
 class ExportOpts(TypedDict, total=False):
@@ -101,22 +101,18 @@ def cmd_export(args: argparse.Namespace, config: AppConfig) -> None:
             f"[red]未知格式: {args.format}[/red]（可用: {names}）")
         sys.exit(1)
 
-    # --override：仅针对当前 -f 指定的格式
-    grouped = _group_overrides(getattr(args, "override", None) or [])
-    if grouped:
-        # ``-f`` 与 ``--override NAME`` 是同一个名字的两种写法（ns:bare ↔ 裸名）
-        wrong = {k for k in grouped if not same_identifier(k, args.format)}
-        if wrong:
-            err_console.print(
-                f"[red]--override 引用了非当前格式 "
-                f"{args.format}：{', '.join(sorted(wrong))}[/red]")
-            sys.exit(1)
-        try:
-            fmt = _apply_format_overrides(
-                fmt, grouped, registry=config.plugin_registry)
-        except ValueError as e:
-            err_console.print(f"[red]--override 应用失败：{e}[/red]")
-            sys.exit(1)
+    # --override：命令行层，仅作用于当前 -f 指定的格式
+    rules = cli_rules(list(getattr(args, "override", None) or []), "export")
+    if rules:
+        fmt_names = [str(f.get("name") or "") for f in config.formats()]
+        for rule in rules:
+            hits, _reason = match_names(rule.selector.targets, fmt_names)
+            if args.format not in hits:
+                err_console.print(
+                    f"[red]--override 引用了非当前格式 "
+                    f"{args.format}：{rule.text}[/red]")
+                sys.exit(1)
+        fmt = apply_format_rules(fmt, rules, all_names=fmt_names)
 
     targets = _expand_targets(lib, args.spec or [""])
     if not targets:
