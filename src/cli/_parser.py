@@ -19,8 +19,8 @@ from .commands.sources import cmd_sources
 # parent.parent.parent 是项目根。
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
-#: 旧命令名（``sources`` 的前身）：注册成别名只是让 argparse 帮忙消化任意尾随
-#: 参数，真正的处理是「提示改名 + 退出 2、不执行」——见 ``cli/_main.py``。
+#: 旧命令名（``sources`` 的前身）：处理是「提示改名 + 退出 2、不执行」，
+#: 由 ``cli/_main.py`` 在 argparse 之前按首个位置参数拦下。
 LEGACY_SOURCES_CMD = "update"
 
 
@@ -82,18 +82,18 @@ def _build_epilog() -> str:
         "               [dim]# 阅读单章[/dim]",
         "",
         "[bold cyan]数据源[/bold cyan]：",
-        "  [cyan]main.py sources[/cyan]"
-        "                           [dim]# 列出全部源（info，默认）[/dim]",
-        "  [cyan]main.py sources lzjluzijie[/cyan]"
-        "               [dim]# 裸名（内置优先）看详情[/dim]",
-        "  [cyan]main.py sources --list[/cyan]"
-        "                    [dim]# 只列全部源[/dim]",
-        "  [cyan]main.py sources --update[/cyan]"
+        "  [cyan]main.py sources list[/cyan]"
+        "                    [dim]# 列出全部源[/dim]",
+        "  [cyan]main.py sources info[/cyan]"
+        "                    [dim]# 全部源详情[/dim]",
+        "  [cyan]main.py sources info lzjluzijie[/cyan]"
+        "       [dim]# 裸名（内置优先）看详情[/dim]",
+        "  [cyan]main.py sources update[/cyan]"
         "                  [dim]# 更新所有默认源[/dim]",
-        "  [cyan]main.py sources --update -j 4[/cyan]"
+        "  [cyan]main.py sources update -j 4[/cyan]"
         "             [dim]# 并行度 4[/dim]",
-        "  [cyan]main.py sources --update sc --override 'sc$max_workers=16'[/cyan]",
-        "  [cyan]main.py sources --update --override 'lzjluzijie@builtin:get-repo$max_workers=16'[/cyan]",
+        "  [cyan]main.py sources update sc --override 'sc$max_workers=16'[/cyan]",
+        "  [cyan]main.py sources update --override 'lzjluzijie@builtin:get-repo$max_workers=16'[/cyan]",
         "  [dim]（旧名 main.py update 已改名：只提示，不执行）[/dim]",
         "",
         "[bold cyan]导出[/bold cyan]：",
@@ -225,31 +225,32 @@ def build_parser() -> RichArgumentParser:
     )
     e.set_defaults(func=cmd_export)
 
-    # ---- sources ----
-    # 旧名 update 挂成别名：argparse 帮我们消化任意尾随参数，派发前统一拦截
-    # （见 cli/_main.py）——避免出现 "unrecognized arguments" 这类噪声。
-    u = sub.add_parser(
-        "sources", help="查看 / 更新数据源（默认信息查看）",
-        aliases=[LEGACY_SOURCES_CMD])
-    u.add_argument("source", nargs="*", metavar="[NS:]SOURCE",
-                   help="目标源（裸名 / ns:name）；省略 = 全部")
-    act = u.add_mutually_exclusive_group()
-    act.add_argument("--list", dest="action", action="store_const",
-                     const="list", help="列出全部已配置源（不接受 SOURCE）")
-    act.add_argument("--info", dest="action", action="store_const",
-                     const="info", help="显示源详情（默认，可按 SOURCE 过滤）")
-    act.add_argument("--update", dest="action", action="store_const",
-                     const="update", help="真正更新数据源（默认只查看）")
-    # 默认 None：要区分「用户显式传了 -j」与「没传」——后者在只读动作里是
-    # 用法错误，前者不是（更新路径再回落到 2）。
-    u.add_argument("-j", "--jobs", type=int, default=None,
-                   help="并行度（默认 2，仅 --update 生效）")
-    u.add_argument(
+    # ---- sources（子命令式：list / info / update）----
+    # 旧名 update 不再挂别名：_main.py 在 argparse 之前按首个位置参数拦下
+    # （只提示、不执行）——避免出现 "unrecognized arguments" 这类噪声。
+    u = sub.add_parser("sources", help="查看 / 更新数据源")
+    ssub = u.add_subparsers(dest="sources_cmd", required=True,
+                            metavar="COMMAND")
+
+    ssub.add_parser("list", help="列出全部已配置源（不接受 NAME）") \
+        .set_defaults(func=cmd_sources, sources_cmd="list")
+
+    sinfo = ssub.add_parser("info", help="显示源详情（省略 NAME = 全部）")
+    sinfo.add_argument("names", nargs="*", metavar="[NS:]SOURCE",
+                       help="目标源（裸名 / ns:name）；省略 = 全部")
+    sinfo.set_defaults(func=cmd_sources, sources_cmd="info")
+
+    supd = ssub.add_parser("update", help="真正更新数据源（会触网 / 写盘）")
+    supd.add_argument("names", nargs="*", metavar="[NS:]SOURCE",
+                      help="目标源（裸名 / ns:name）；省略 = 全部默认源")
+    supd.add_argument("-j", "--jobs", type=int, default=None,
+                      help="并行度（默认 2）")
+    supd.add_argument(
         "--override", action="append", default=[],
         metavar="[category/]NAME[@MODS]$PATH=VALUE", type=_override_type,
-        help=_OVERRIDE_HELP + "（仅 --update 生效）",
+        help=_OVERRIDE_HELP,
     )
-    u.set_defaults(func=cmd_sources, action="auto")
+    supd.set_defaults(func=cmd_sources, sources_cmd="update")
 
     # ---- plugins（子命令式：list / info / check / trust / untrust / config）----
     pl = sub.add_parser(

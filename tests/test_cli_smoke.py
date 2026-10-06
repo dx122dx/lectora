@@ -247,18 +247,38 @@ class TestConfigOverride:
 
 
 # --------------------------------------------------------------------------- #
+# sources 子命令结构（对齐 plugins）
+# --------------------------------------------------------------------------- #
+
+class TestSourcesSubcommands:
+    def test_no_subcommand_exits_2(self):
+        """子命令式：必须给子命令（不再是「裸跑 = info」）。"""
+        assert _run("sources").returncode == 2
+
+    def test_option_style_removed(self):
+        """选项式（--list/--info/--update）已废弃。"""
+        assert _run("sources", "--update").returncode == 2
+
+    def test_list_rejects_name(self):
+        assert _run("sources", "list", "demo-on").returncode == 2
+
+    def test_info_rejects_jobs(self):
+        assert _run("sources", "info", "-j", "2").returncode == 2
+
+
+# --------------------------------------------------------------------------- #
 # override
 # --------------------------------------------------------------------------- #
 
 class TestOverride:
     def test_bad_syntax(self):
         # 没有 : 或 $ 分隔符 → argparse type 报错
-        r = _run("sources", "--update", "--override", "bad=value",
+        r = _run("sources", "update", "--override", "bad=value",
                  "-cplugin.enabled=false")
         assert r.returncode != 0
 
     def test_unknown_source(self):
-        r = _run("sources", "no-such-source", "--update",
+        r = _run("sources", "update", "no-such-source",
                  "-cplugin.enabled=false")
         assert r.returncode != 0
 
@@ -284,11 +304,12 @@ class TestLegacyUpdateName:
         assert "已改名" in out
         assert "unrecognized arguments" not in out
 
-    def test_alias_help_points_to_new_name(self):
+    def test_old_name_help_redirects(self):
+        """旧名不再提供帮助：直接给改名提示并退 2。"""
         r = _run("update", "--help")
-        assert r.returncode == 0
-        assert "sources" in r.stdout
-        assert "--update" in r.stdout
+        assert r.returncode == 2
+        out = r.stdout + r.stderr
+        assert "已改名" in out and "sources" in out
 
 
 # --------------------------------------------------------------------------- #
@@ -320,8 +341,14 @@ class TestSubcommandHelp:
     def test_sources_help(self):
         r = _run("sources", "--help")
         assert r.returncode == 0
-        for kw in ("--override", "--update", "--list", "--info", "--jobs"):
+        for kw in ("list", "info", "update"):
             assert kw in r.stdout, f"{kw!r} 未出现在 sources --help"
+
+    def test_sources_update_help(self):
+        r = _run("sources", "update", "--help")
+        assert r.returncode == 0
+        for kw in ("--override", "--jobs"):
+            assert kw in r.stdout, f"{kw!r} 未出现在 sources update --help"
 
     def test_export_help(self):
         r = _run("export", "--help")

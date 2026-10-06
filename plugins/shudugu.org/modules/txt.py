@@ -19,7 +19,7 @@
 命中。
 
 ``<cache>`` 是**本源私有的 assets 区**（URI：``get|open://assets/sources/
-<ns>:<name>/cache/``），**跨多次 ``sources --update`` 留存** —— 中断或限速失败
+<ns>:<name>/cache/``），**跨多次 ``sources update`` 留存** —— 中断或限速失败
 后再跑一次，已下好的分包直接复用，只补缺包；``force: true`` 强制全量重下。
 
 所有缓存读写都经 ``ctx.uri``（用本插件自己的 token）：插件不拼 assets 路径、
@@ -344,7 +344,7 @@ def _run_get_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
     parts, all_known = resolve_part_ranges(parts, len(toc))
     total = len(parts)
 
-    # 本源中转缓存区（URI）：跨多次 `sources --update` 复用，失败的分包下次
+    # 本源中转缓存区（URI）：跨多次 `sources update` 复用，失败的分包下次
     # 只补缺包、不重下整本。读写全走 ctx.uri（本插件自己的 token）—— 不碰 content/。
     cache = cache_prefix(ctx)
 

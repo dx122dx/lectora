@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""``sources`` 子命令：查看（默认）/ 列表 / 更新（直调 cmd_sources，不跑子进程）。
+"""``sources`` 子命令：list / info / update（直调 cmd_sources，不跑子进程）。
 
-关注点：只读动作不触网也不写盘、参数组合冲突 fail-fast（退出码 2）、
-``--update`` 与旧 ``update`` 等价（目标源 / 并行度 / override 一致）。
+关注点：只读动作不触网也不写盘；组合冲突（名字 / 选项放错子命令）由
+argparse 层拒绝，见 ``tests/test_cli_smoke.py`` 的子进程用例。
 """
 from __future__ import annotations
 
@@ -44,8 +44,8 @@ def _boom(*_a, **_kw):
     raise AssertionError("只读动作不该触网 / 不该写盘")
 
 
-def _run(config: AppConfig, *, source=(), action="auto", jobs=None, override=()):
-    args = argparse.Namespace(source=list(source), action=action,
+def _run(config: AppConfig, *, names=(), cmd="info", jobs=None, override=()):
+    args = argparse.Namespace(names=list(names), sources_cmd=cmd,
                               jobs=jobs, override=list(override))
     cmd_sources(args, config)
 
@@ -83,44 +83,44 @@ def _patch_update(monkeypatch, calls: dict) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# 默认动作 = 信息查看（只读）
+# info（只读）
 # --------------------------------------------------------------------------- #
 
 class TestInfo:
-    def test_bare_run_is_readonly(self, project, monkeypatch, capsys):
-        """裸跑只读配置：连更新 / 建根索引的入口都不许被碰到。"""
+    def test_info_is_readonly(self, project, monkeypatch, capsys):
+        """info 只读配置：连更新 / 建根索引的入口都不许被碰到。"""
         import src.cli.commands.sources as mod
         monkeypatch.setattr(mod, "update_sources", _boom)
         monkeypatch.setattr(mod, "ensure_root_index", _boom)
 
-        _run(AppConfig(root=project))
+        _run(AppConfig(root=project), cmd="info")
         out = capsys.readouterr().out
         assert "▸ builtin:demo-on" in out and "▸ builtin:demo-off" in out
         assert not (project / "content").exists()      # 没有顺手建目录
 
     def test_info_filters_by_name(self, project, capsys):
-        _run(AppConfig(root=project), source=["demo-off"])
+        _run(AppConfig(root=project), names=["demo-off"])
         out = capsys.readouterr().out
         assert "▸ builtin:demo-off" in out
         assert "demo-on" not in out
 
     def test_info_accepts_qualified_name(self, project, capsys):
-        _run(AppConfig(root=project), source=["builtin:demo-on"])
+        _run(AppConfig(root=project), names=["builtin:demo-on"])
         assert "▸ builtin:demo-on" in capsys.readouterr().out
 
     def test_info_shows_pipeline_and_parallel(self, project, capsys):
-        _run(AppConfig(root=project), source=["demo-off"])
+        _run(AppConfig(root=project), names=["demo-off"])
         out = capsys.readouterr().out
         assert "pipeline" in out and "get-repo" in out
         assert "并行    : 否" in out               # 显式 false
 
     def test_info_parallel_unset_is_auto(self, project, capsys):
         """未写 parallel = 交给 pipeline 判定，不能显示成「否」。"""
-        _run(AppConfig(root=project), source=["demo-on"])
+        _run(AppConfig(root=project), names=["demo-on"])
         assert "并行    : 自动" in capsys.readouterr().out
 
     def test_unknown_name_exits_1(self, project, capsys):
-        assert _code(AppConfig(root=project), source=["nope"]) == 1
+        assert _code(AppConfig(root=project), names=["nope"]) == 1
         err = capsys.readouterr().err
         assert "未找到数据源: nope" in err
         assert err.count("未找到") == 1        # 原因与前缀重复，不再多印一遍
@@ -128,23 +128,23 @@ class TestInfo:
     def test_ambiguous_bare_name_shows_reason(self, tmp_path, capsys):
         """裸名撞多个命名空间：真正有信息量的原因要照常给出。"""
         _write_sources(tmp_path, [{"name": "ns1:dup"}, {"name": "ns2:dup"}])
-        assert _code(AppConfig(root=tmp_path), source=["dup"]) == 1
+        assert _code(AppConfig(root=tmp_path), names=["dup"]) == 1
         err = capsys.readouterr().err
         assert "未找到数据源: dup" in err
         assert "多个命名空间" in err
 
     def test_no_sources_configured(self, tmp_path):
         (tmp_path / "data").mkdir()
-        assert _code(AppConfig(root=tmp_path)) == 1
+        assert _code(AppConfig(root=tmp_path), cmd="info") == 1
 
 
 # --------------------------------------------------------------------------- #
-# --list
+# list
 # --------------------------------------------------------------------------- #
 
 class TestList:
     def test_lists_all_with_marks(self, project, capsys):
-        _run(AppConfig(root=project), action="list")
+        _run(AppConfig(root=project), cmd="list")
         out = capsys.readouterr().out
         assert "已配置数据源（2 个）" in out
         assert "builtin:demo-on" in out and "builtin:demo-off" in out
@@ -152,34 +152,12 @@ class TestList:
         assert "path: ." in out and "path: sub" in out
 
 
-# --------------------------------------------------------------------------- #
-# 参数组合冲突：一律退出 2（fail-fast）
-# --------------------------------------------------------------------------- #
-
-class TestUsageConflicts:
-    def test_list_rejects_names(self, project):
-        assert _code(AppConfig(root=project), source=["demo-on"],
-                     action="list") == 2
-
-    @pytest.mark.parametrize("action", ["list", "info"])
-    def test_readonly_rejects_explicit_jobs(self, project, action):
-        """显式 ``-j 2`` 也算用法错误：只有 --update 吃并行度。"""
-        assert _code(AppConfig(root=project), action=action, jobs=2) == 2
-
-    @pytest.mark.parametrize("action", ["list", "info"])
-    def test_readonly_rejects_override(self, project, action):
-        spec = _override_type("demo-on$retry.max_times=3")
-        assert _code(AppConfig(root=project), action=action,
-                     override=[spec]) == 2
-
-    def test_bare_run_rejects_override(self, project):
-        """默认动作也是 info：裸跑带 --override 同样是用法错误。"""
-        spec = _override_type("demo-on$retry.max_times=3")
-        assert _code(AppConfig(root=project), override=[spec]) == 2
+# 组合冲突（list 带名字、info 带 -j 等）由 argparse 层拒绝：
+# 见 tests/test_cli_smoke.py 的子进程用例。
 
 
 # --------------------------------------------------------------------------- #
-# --update（与旧 update 等价）
+# update
 # --------------------------------------------------------------------------- #
 
 class TestUpdate:
@@ -188,7 +166,7 @@ class TestUpdate:
         _patch_update(monkeypatch, calls)
 
         config = AppConfig(root=project)
-        _run(config, action="update")
+        _run(config, cmd="update")
         assert calls["root_index"] is True
         assert [s["name"] for s in calls["src_dicts"]] == ["builtin:demo-on"]
         assert calls["jobs"] == 2                      # 未显式传 → 回落默认
@@ -199,7 +177,7 @@ class TestUpdate:
         calls: dict = {}
         _patch_update(monkeypatch, calls)
 
-        _run(AppConfig(root=project), source=["demo-off"], action="update",
+        _run(AppConfig(root=project), names=["demo-off"], cmd="update",
              jobs=4)
         (d,) = calls["src_dicts"]
         assert set(d) == {"name", "_bare_name", "description", "path",
@@ -215,7 +193,7 @@ class TestUpdate:
         calls: dict = {}
         _patch_update(monkeypatch, calls)
 
-        _run(AppConfig(root=project), source=["demo-off"], action="update",
+        _run(AppConfig(root=project), names=["demo-off"], cmd="update",
              override=[_override_type(
                  "demo-off@builtin:get-repo$strategy=tarball")])
         (d,) = calls["src_dicts"]
@@ -225,13 +203,13 @@ class TestUpdate:
 
     def test_unknown_name_exits_1(self, project, monkeypatch):
         _patch_update(monkeypatch, {})
-        assert _code(AppConfig(root=project), source=["nope"],
-                     action="update") == 1
+        assert _code(AppConfig(root=project), names=["nope"],
+                     cmd="update") == 1
 
     def test_all_non_default_exits_1(self, tmp_path, monkeypatch):
         _write_sources(tmp_path, [{"name": "off", "default": False}])
         _patch_update(monkeypatch, {})
-        assert _code(AppConfig(root=tmp_path), action="update") == 1
+        assert _code(AppConfig(root=tmp_path), cmd="update") == 1
 
     def test_reports_failure_per_source(self, project, monkeypatch, capsys):
         calls: dict = {}
@@ -242,6 +220,6 @@ class TestUpdate:
             lambda src, vfs, **kw: {s["name"]: (0, 0, RuntimeError("网络错误"))
                                     for s in src})
 
-        _run(AppConfig(root=project), action="update")
+        _run(AppConfig(root=project), cmd="update")
         err = capsys.readouterr().err
         assert "更新失败" in err and "网络错误" in err

@@ -49,9 +49,9 @@ def project(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def _run_sources(config: AppConfig, *, source=(), action="auto", jobs=None,
+def _run_sources(config: AppConfig, *, names=(), cmd="info", jobs=None,
                  override=()) -> None:
-    args = argparse.Namespace(source=list(source), action=action,
+    args = argparse.Namespace(names=list(names), sources_cmd=cmd,
                               jobs=jobs, override=list(override))
     cmd_sources(args, config)
 
@@ -84,7 +84,7 @@ def _patch_update(monkeypatch, calls: dict) -> None:
 def _pipeline_strategy(config: AppConfig, monkeypatch) -> object:
     calls: dict = {}
     _patch_update(monkeypatch, calls)
-    _run_sources(config, action="update")
+    _run_sources(config, cmd="update")
     (d,) = calls["src_dicts"]
     return d["pipeline"][0]["params"]
 
@@ -96,7 +96,7 @@ def _pipeline_strategy(config: AppConfig, monkeypatch) -> object:
 def test_file_override_visible_in_info(project: Path, capsys):
     _write_json(project / "data" / "overrides" / "tuning.json", [
         "source/demo@builtin:get-repo$strategy=tarball"])
-    _run_sources(AppConfig(root=project), source=["demo"])
+    _run_sources(AppConfig(root=project), names=["demo"])
     out = capsys.readouterr().out
     assert "tarball" in out
     assert "'strategy': 'api'" not in out
@@ -114,7 +114,7 @@ def test_cli_override_wins_over_file(project: Path, monkeypatch):
         "source/demo@builtin:get-repo$strategy=tarball"])
     calls: dict = {}
     _patch_update(monkeypatch, calls)
-    _run_sources(AppConfig(root=project), action="update",
+    _run_sources(AppConfig(root=project), cmd="update",
                  override=[_override_type(
                      "demo@builtin:get-repo$strategy=api2")])
     (d,) = calls["src_dicts"]

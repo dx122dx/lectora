@@ -30,22 +30,24 @@ def main(argv: Optional[list[str]] = None) -> None:
         argv = [a for a in argv if a != "--no-plugins"]
         overrides["plugin.enabled"] = "false"
 
-    # 2) 解析命令行
-    parser = build_parser()
-    args = parser.parse_args(argv)
-    args.config_overrides = overrides
-    args.config_file = config_file
-
-    # 2.5) 旧命令名：只提示改名，不执行（也不读配置 / 不加载插件）。
-    # 必须在这里拦：插件加载在派发之前，放到子命令内部会被信任询问抢先。
-    if args.cmd == LEGACY_SOURCES_CMD:
+    # 2) 旧命令名：只提示改名，不执行（也不读配置 / 不加载插件）。
+    # 在 argparse 之前按「首个位置参数」拦下：sources 已是子命令式，旧名
+    # 不再挂别名，若交给 argparse 只会得到 unrecognized 用法错误噪声。
+    first = next((a for a in argv if not a.startswith("-")), None)
+    if first == LEGACY_SOURCES_CMD:
         err_console.print(
             f"[red]`main.py {LEGACY_SOURCES_CMD}` 已改名为 "
             f"`main.py sources`。[/red]")
         err_console.print(
-            "[dim]查看数据源：main.py sources    "
-            "更新数据源：main.py sources --update[/dim]")
+            "[dim]列出数据源：main.py sources list    "
+            "更新数据源：main.py sources update[/dim]")
         sys.exit(2)
+
+    # 2.5) 解析命令行
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    args.config_overrides = overrides
+    args.config_file = config_file
 
     # 3) 构造 AppConfig
     try:

@@ -1,9 +1,8 @@
 # -*- coding: utf-8 -*-
-"""sources 子命令：查看 / 更新数据源。
+"""sources 子命令：``list``（列表）/ ``info``（详情）/ ``update``（更新）。
 
-默认动作 = 信息查看（``--info``）；``--list`` 只列全部源；``--update`` 才真正
-更新。旧名 ``update`` 已改名：别名仍可被 argparse 识别，但在派发前就被拦下
-（只提示、不执行，见 ``cli/_parser.py`` 与 ``cli/_main.py``）。
+旧名 ``update``（顶层命令）已改名：别名仍可被 argparse 识别，但在派发前就被
+拦下（只提示、不执行，见 ``cli/_parser.py`` 与 ``cli/_main.py``）。
 """
 from __future__ import annotations
 
@@ -98,12 +97,6 @@ def _show_info(sources: list[SourceInfo]) -> None:
                          else ("是" if s.parallel else "否")))
         if s.pipeline:
             console.print(f"  pipeline: [dim]{s.pipeline}[/dim]")
-
-
-def _fail_usage(msg: str) -> None:
-    """参数组合冲突：与 argparse 的用法错误同口径（退出码 2）。"""
-    err_console.print(f"[red]{msg}[/red]")
-    sys.exit(2)
 
 
 def _overridden_sources(config: AppConfig) -> list[SourceInfo]:
@@ -201,9 +194,9 @@ def _run_update(args: argparse.Namespace, config: AppConfig,
 
 def cmd_sources(args: argparse.Namespace, config: AppConfig) -> None:
     log = get_logger("cli.sources")
-    log.debug("cmd_sources action=%s source=%s jobs=%s override=%s",
-              getattr(args, "action", "auto"),
-              getattr(args, "source", None),
+    log.debug("cmd_sources cmd=%s names=%s jobs=%s override=%s",
+              getattr(args, "sources_cmd", None),
+              getattr(args, "names", None),
               getattr(args, "jobs", None),
               getattr(args, "override", None))
 
@@ -220,26 +213,14 @@ def cmd_sources(args: argparse.Namespace, config: AppConfig) -> None:
         err_console.print("[red]未配置任何数据源[/red]")
         sys.exit(1)
 
-    action = str(getattr(args, "action", "auto") or "auto")
-    if action == "auto":
-        action = "info"
-    wanted = list(getattr(args, "source", None) or [])
-    overrides = list(getattr(args, "override", None) or [])
-    jobs = getattr(args, "jobs", None)          # None = 用户没显式传 -j
-
-    # --list：只列全部源（不接受源名过滤，也不接受只对更新有意义的参数）
-    if action == "list":
-        if wanted:
-            _fail_usage("--list 不接受源名：要按名过滤请用 --info NAME")
-        if overrides or jobs is not None:
-            _fail_usage("--list 不接受 --override / -j：它们只在 --update 生效")
+    cmd = str(getattr(args, "sources_cmd", "") or "")
+    if cmd == "list":
         _show_list(sources)
         return
 
-    # --info（默认）：按源名过滤看详情
-    if action == "info":
-        if overrides or jobs is not None:
-            _fail_usage("--info 不接受 --override / -j：它们只在 --update 生效")
+    wanted = list(getattr(args, "names", None) or [])
+
+    if cmd == "info":
         todo, missing = (_resolve_targets(sources, wanted)
                          if wanted else (sources, []))
         _show_missing(missing)
@@ -248,7 +229,7 @@ def cmd_sources(args: argparse.Namespace, config: AppConfig) -> None:
         _show_info(todo)
         return
 
-    # --update：唯一会写盘 / 触网的路径
+    # update：唯一会写盘 / 触网的路径（list / info 的参数冲突由 argparse 拦）
     if wanted:
         todo, missing = _resolve_targets(sources, wanted)
         if missing:
@@ -272,6 +253,7 @@ def cmd_sources(args: argparse.Namespace, config: AppConfig) -> None:
         err_console.print("[yellow]没有需要更新的源[/yellow]")
         sys.exit(1)
 
+    jobs = getattr(args, "jobs", None)          # None = 用户没显式传 -j
     _run_update(args, config, todo, 2 if jobs is None else int(jobs))
 
 

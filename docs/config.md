@@ -68,26 +68,19 @@
 }
 ```
 
-嵌套形式与 `-cKEY=VALUE` 的扁平形式一一对应：
+`-c` 的 key 与嵌套路径**一一对应**（只按 `.` 拆分）：
 
-| 嵌套 key | 扁平 key |
+| 嵌套 key | `-c` 写法 |
 |---|---|
-| `plugin.enabled` | `plugin-enabled` 或 `plugin.enabled` |
-| `log.level` | `log-level` |
-| `log.file` | `log-file` |
-| `log.stream` | `log-stream` |
-| `server.host` | `server-host` |
-| `server.port` | `server-port` |
-| `server.auth.cookie-days` | `server-auth-cookie-days` |
-| `server.auth.token-ttl` | `server-auth-token-ttl` |
-| `server.auth.token-max-ttl` | `server-auth-token-max-ttl` |
-| `server.auth.groups` | `server-auth-groups`（JSON 文本） |
-| `server.auth.asking-code.length` | `server-auth-asking-code.length` |
-| `server.auth.asking-code.shown-in-console` | `server-auth-asking-code.shown-in-console` |
-| `export.warm-images` | `export-warm-images` |
+| `plugin.enabled` | `-cplugin.enabled=…` |
+| `log.level` | `-clog.level=…` |
+| `server.auth.token-max-ttl` | `-cserver.auth.token-max-ttl=…` |
+| `server.auth.groups` | `-cserver.auth.groups=…`（值 = JSON 文本） |
+| `export.warm-images` | `-cexport.warm-images=…` |
 
-命名规则：嵌套 key 用 `.` 分隔；顶层 key 若本身含 `-`，
-`-c` 形式保留 `-`，JSON 形式用 `.` 拆分。
+- **没有 kebab 别名**：`-clog-level=…` 不等于 `log.level`，会报「未知的 -c 键」并给出就近建议；
+- 顶层 key 本身含 `-` 的原样保留（`-cexport-config=…`）；
+- 引导 key：`-croot=PATH`（项目根）、`-cdata=PATH`（data 目录，含 config.json）。
 
 ## 完整字段表
 
@@ -355,7 +348,7 @@ export READER_TYPE_STRICT=true
 
 # 命令行（与 -c 键名同一套拼法，必须早于任何 src 子模块加载）
 python main.py -ctype.mode=trace browse
-python main.py --type-mode debug --type-strict sources --update
+python main.py --type-mode debug --type-strict sources update
 ```
 
 > 注意：`type.mode` 来自**配置文件**时，因 hook 已在 `src/__init__.py` 按
@@ -406,16 +399,16 @@ return merged
 
 ```bash
 # 命令行覆盖（最高优先级）
-python main.py -cplugin.trusted=true sources --update
+python main.py -cplugin.trusted=true sources update
 
 # 指定配置文件（忽略 data/config.json）
 python main.py --config my-config.json list
 
 # 分模块日志
-python main.py -clog-level=INFO,content.vfs=DEBUG sources --update
+python main.py -clog.level=INFO,content.vfs=DEBUG sources update
 
 # 文件日志
-python main.py -clog-file=logs/debug.log sources --update
+python main.py -clog.file=logs/debug.log sources update
 ```
 
 ## 依赖库

@@ -8,9 +8,9 @@
     python main.py list Halu/0004                # 列出某目录
     python main.py read Halu/0004/0001           # 终端阅读章节
     python main.py export Halu/0004 -f builtin:docx  # 导出
-    python main.py sources                       # 查看数据源（默认只读）
-    python main.py sources huijiwiki             # 看指定源详情
-    python main.py sources --update              # 更新全部默认源
+    python main.py sources list                  # 列出数据源
+    python main.py sources info huijiwiki        # 看指定源详情
+    python main.py sources update                # 更新全部默认源
 """
 from src.cli import main
 

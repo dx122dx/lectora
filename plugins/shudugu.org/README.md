@@ -56,7 +56,7 @@
 然后：
 
 ```bash
-python main.py sources --update shudugu-book
+python main.py sources update shudugu-book
 ```
 
 ## 快捷加书脚本
@@ -78,13 +78,13 @@ python plugins/shudugu.org/add_book.py --book-id 51 --dry-run
 ```
 
 脚本只改 `sources.json`，**不碰 `src/`**；按 `book_id` 去重（同 id 追加会变覆盖）。
-写入后照常 `python main.py sources --update <name>`。
+写入后照常 `python main.py sources update <name>`。
 
 ## 断点续传 / 缺包复用
 
 整本 TXT 限速明显（实测 25~35 KB/s），一次全量下载要十几分钟，且站点
 **不支持 Range**。因此 `get-txt` 把分包落进一个**持久缓存区**并跨多次
-`sources --update` 复用：
+`sources update` 复用：
 
 - 缓存位置是**本源私有的 assets 区**，URI：
   `get://assets/sources/shudugu.org:<源名>/cache/`（物理位置
@@ -94,7 +94,7 @@ python plugins/shudugu.org/add_book.py --book-id 51 --dry-run
 - 已下好的分包直接跳过，**中断或限速失败后再跑一次只会补缺包**，不重下整本；
 - 该缓存区**不会被管线清理**（`get-txt` 只把硬链接后的临时目录交给下游，
   管线销毁的是临时目录，缓存毫发无损），所以断点续传对「再次
-  `sources --update`」同样有效；
+  `sources update`」同样有效；
 - 失败的分包会被截断为 0 字节（不算缓存），下次自动补下；
 - 想无视缓存全量重下，在 `get-txt` 的 `params` 里加 `"force": true`（脚本
   用 `--force`）；
@@ -102,7 +102,7 @@ python plugins/shudugu.org/add_book.py --book-id 51 --dry-run
 
 > 旧版把缓存藏在 `<content>/.cache/shudugu/<book_id>/`；该位置已废弃，
 > 目录可以手动删掉（`--clear-cache` 也会顺手清理）。切换位置后第一次
-> `sources --update` 需要重新下载整本。
+> `sources update` 需要重新下载整本。
 
 注意：缓存只加速下载，最终切章仍以书籍页目录为准（`split-txt` 校验），
 缺失范围仍交给 `fill-chapters` 用单章 HTML 兜底。
