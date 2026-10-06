@@ -599,7 +599,11 @@ class Tick:
 
 def progress_bytes(progress: Callable, done: int, total: int,
                    got: int, current: str = "") -> None:
-    """下载类进度：用「分包数」驱动百分比（TXT 端点不给 Content-Length）。"""
+    """下载类进度：**用「分包数」驱动百分比**（TXT 端点不给 Content-Length）。
+
+    ``got`` 只是附带的已下载字节；进度条模式由 ``done`` / ``total`` 决定
+    （hub 的 count 优先与 ``Progress.percent`` 一致）。
+    """
     from src.core.console import Progress
     progress(Progress(phase="download", done=done, total=total,
                       bytes_done=got, current=current))

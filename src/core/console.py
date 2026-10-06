@@ -932,14 +932,18 @@ class RichHub:
                         pass
             self._current_phase[name] = phase
 
-        if p.bytes_total > 0 or p.bytes_done > 0:
-            mode = "bytes"
-            total: Optional[int] = p.bytes_total if p.bytes_total > 0 else None
-            completed: Optional[int] = p.bytes_done
-        elif p.total > 0 or p.done > 0:
+        # 与 Progress.percent / is_final 同一优先级：**有 count 计数就用
+        # count**，只给了 bytes 才用 bytes。「既报分包数又顺带报已下字节」
+        # 的调用方（TXT 分包下载：端点无 Content-Length）若被判成 bytes
+        # 模式，bytes_total 缺失 → 进度条 indeterminate、永不标记完成。
+        if p.total > 0 or p.done > 0:
             mode = "count"
-            total = p.total if p.total > 0 else None
-            completed = p.done
+            total: Optional[int] = p.total if p.total > 0 else None
+            completed: Optional[int] = p.done
+        elif p.bytes_total > 0 or p.bytes_done > 0:
+            mode = "bytes"
+            total = p.bytes_total if p.bytes_total > 0 else None
+            completed = p.bytes_done
         else:
             mode = "count"
             total = None

@@ -22,6 +22,20 @@ def tty(monkeypatch):
     monkeypatch.setattr(_c.sys.stdin, "isatty", lambda: True)
 
 
+@pytest.fixture(autouse=True)
+def _global_hub_first():
+    """先建全局 RichHub（真实 console），消除用例顺序依赖。
+
+    ``get_rich_hub()`` 是**惰性创建**：首次调用会用当时的
+    ``get_output_console()`` 构 rich ``Progress``。本文件多个用例把
+    ``get_output_console`` 换成假 console（``_Recorder`` / ``_GbkConsole``），
+    而 rich ``Progress`` 要 ``console.get_time`` —— 假 console 没有；若惰性
+    创建恰在那些用例里首次发生，就会 AttributeError（随机取决于 xdist 分片）。
+    这里先建好（真实 console），后续用例只复用这个单例。
+    """
+    _c.get_rich_hub()
+
+
 def _feed(monkeypatch, answer: str) -> None:
     monkeypatch.setattr("builtins.input", lambda prompt="": answer)
 
@@ -176,6 +190,44 @@ class TestAskPausesProgress:
             assert hub._started is False
         assert hub._started is True
         hub.stop()
+
+
+class TestHubProgressMode:
+    """进度条模式判定：**count（有计数）优先** —— 与 Progress.percent 一致。
+
+    回归守卫：曾以 bytes 优先，「既报分包总数又顺带报已下字节」的插件
+    （shudugu 的 TXT 分包下载，端点无 Content-Length）会被判成 bytes 模式：
+    bytes_total 缺失 → 进度条 indeterminate、永不标记完成。
+    """
+
+    def test_count_wins_when_both_present(self):
+        hub = _c.RichHub()
+        try:
+            hub.report("s", _c.Progress(phase="download", done=1, total=4,
+                                        bytes_done=1024))
+            assert hub._task_mode[("s", "download")] == "count"
+        finally:
+            hub.stop()
+
+    def test_bytes_only_still_bytes(self):
+        hub = _c.RichHub()
+        try:
+            hub.report("s", _c.Progress(phase="download", bytes_done=1024,
+                                        bytes_total=4096))
+            assert hub._task_mode[("s", "download")] == "bytes"
+        finally:
+            hub.stop()
+
+    def test_final_frame_marks_complete(self):
+        hub = _c.RichHub()
+        try:
+            hub.report("s", _c.Progress(phase="download", done=4, total=4,
+                                        bytes_done=1024))
+            tid = hub._tasks[("s", "download")]
+            task = hub._progress.tasks[tid]
+            assert task.completed == task.total == 4
+        finally:
+            hub.stop()
 
 
 class TestAskBlockLayout:
