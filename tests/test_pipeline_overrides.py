@@ -1,0 +1,440 @@
+# -*- coding: utf-8 -*-
+"""覆盖引擎（src/pipeline/overrides.py）：解析、匹配、应用、目录加载。
+
+覆盖计划里的全部要点：两种规则形态（点赋值 / replace）、category 解析与推断、
+逗号列表与切分、`!` 废弃、对象键校验、五形态匹配（含裸名唯一性）、三入口 apply、
+目录合并与签名缓存、告警去重、语法错 fail-fast。
+"""
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+
+import pytest
+
+from src.core.config import ConfigError, SourceInfo
+from src.pipeline.overrides import (OverrideError, Selector, _match_names,
+                                    apply_format_rules, apply_pipeline_rules,
+                                    apply_source_rules, load_rules,
+                                    parse_rule, parse_scalar, parse_selector,
+                                    pipeline_names, reset_caches)
+
+
+@pytest.fixture(autouse=True)
+def _clean_caches():
+    reset_caches()
+    yield
+    reset_caches()
+
+
+# --------------------------------------------------------------------------- #
+# 解析：selector
+# --------------------------------------------------------------------------- #
+
+def test_selector_str_basic():
+    sel = parse_selector("source/sc@get-repo")
+    assert sel == Selector(categories=("source",),
+                           targets=("sc",), modules=("get-repo",))
+
+
+def test_selector_str_commas_and_wildcards():
+    sel = parse_selector("source,pipeline/a,*:bare@m1,m2")
+    assert sel.categories == ("source", "pipeline")
+    assert sel.targets == ("a", "*:bare")
+    assert sel.modules == ("m1", "m2")
+
+
+def test_selector_str_star_means_unbounded():
+    sel = parse_selector("pipeline/*$x=1".partition("$")[0])
+    assert sel.targets is None
+    sel = parse_selector("pipeline/*@*")
+    assert sel.targets is None and sel.modules is None
+
+
+def test_selector_str_unknown_category():
+    with pytest.raises(OverrideError, match="未知 category"):
+        parse_selector("nope/sc")
+
+
+def test_selector_str_missing_category_without_context():
+    with pytest.raises(OverrideError, match="缺少 category"):
+        parse_selector("sc$k=1".partition("$")[0])
+
+
+def test_selector_str_default_category():
+    sel = parse_selector("sc", default_category="export")
+    assert sel.categories == ("export",)
+
+
+def test_selector_str_empty_item():
+    with pytest.raises(OverrideError, match="空项"):
+        parse_selector("source/a,,b")
+    with pytest.raises(OverrideError, match="空项"):
+        parse_selector("source/a,")
+
+
+def test_selector_str_bang_rejected():
+    with pytest.raises(OverrideError, match="不再支持"):
+        parse_selector("sc!path")
+
+
+def test_selector_dict_infers_source():
+    sel = parse_selector({"source": "sc", "module": "get-repo"})
+    assert sel.categories == ("source",)
+    assert sel.targets == ("sc",) and sel.modules == ("get-repo",)
+
+
+def test_selector_dict_requires_category():
+    with pytest.raises(OverrideError, match="缺少 category"):
+        parse_selector({"module": "m"})
+
+
+def test_selector_dict_rejects_top_level_keys():
+    with pytest.raises(OverrideError, match="属规则顶层"):
+        parse_selector({"source": "sc", "path": "base_url"})
+
+
+def test_selector_dict_unknown_key():
+    with pytest.raises(OverrideError, match="不认识的键"):
+        parse_selector({"category": "source", "sources": "sc"})
+
+
+# --------------------------------------------------------------------------- #
+# 解析：规则
+# --------------------------------------------------------------------------- #
+
+def test_rule_str_point_assign():
+    rule = parse_rule("source/sc@get-repo$strategy=tarball")
+    assert rule.path == ("strategy",)
+    assert rule.value == "tarball"
+    assert rule.selector.targets == ("sc",)
+
+
+def test_rule_str_commas_and_value_types():
+    rule = parse_rule("source,pipeline/a,*:bare$retry.max_times=100")
+    assert rule.selector.categories == ("source", "pipeline")
+    assert rule.selector.targets == ("a", "*:bare")
+    assert rule.selector.modules is None
+    assert rule.path == ("retry", "max_times")
+    assert rule.value == 100
+
+
+def test_rule_str_requires_dollar():
+    with pytest.raises(OverrideError, match=r"缺少 '\$'"):
+        parse_rule("source/sc=1")
+
+
+def test_rule_path_rejects_params_prefix():
+    with pytest.raises(OverrideError, match="params"):
+        parse_rule('{"selector": "source/sc@get-repo", '
+                   '"path": "params.strategy", "value": 1}')
+
+
+def test_rule_selector_str_with_top_value():
+    rule = parse_rule({"selector": "source/sc@get-repo$strategy",
+                       "value": "tarball"})
+    assert rule.path == ("strategy",)
+    assert rule.value == "tarball"
+
+
+def test_rule_path_given_twice():
+    with pytest.raises(OverrideError, match="两次"):
+        parse_rule({"selector": "source/sc$strategy", "path": "other",
+                    "value": 1})
+
+
+def test_rule_object_requires_path_or_replace():
+    with pytest.raises(OverrideError, match="需要 path"):
+        parse_rule({"selector": "source/sc@get-repo"})
+    with pytest.raises(OverrideError, match="需要 value"):
+        parse_rule({"selector": "source/sc$strategy"})
+
+
+def test_rule_object_unknown_key():
+    with pytest.raises(OverrideError, match="不认识的键"):
+        parse_rule({"selector": "source/sc$strategy", "value": 1, "extra": 2})
+
+
+def test_rule_replace_forms():
+    rule = parse_rule({"selector": {"category": "source", "source": "scan"},
+                       "replace": {"name": "new:scan",
+                                   "params": {"a": 1}}})
+    assert rule.replace == {"name": "new:scan", "params": {"a": 1}}
+    assert rule.path is None
+
+    only_name = parse_rule({"selector": {"category": "source", "source": "x"},
+                            "replace": {"name": "y"}})
+    assert only_name.replace == {"name": "y"}
+
+
+def test_rule_replace_conflicts_and_unknown_keys():
+    with pytest.raises(OverrideError, match="互斥"):
+        parse_rule({"selector": {"category": "source", "source": "x"},
+                    "replace": {"name": "y"}, "path": "a", "value": 1})
+    with pytest.raises(OverrideError, match="只允许"):
+        parse_rule({"selector": {"category": "source", "source": "x"},
+                    "replace": {"mod": "y"}})
+    with pytest.raises(OverrideError, match="不能再给 replace"):
+        parse_rule({"selector": "source/sc@m$p", "replace": {"name": "y"}})
+
+
+@pytest.mark.parametrize(("text", "want"), [
+    ("true", True), ("false", False), ("null", None), ("none", None),
+    ("16", 16), ("1.5", 1.5), ("tarball", "tarball"),
+])
+def test_parse_scalar(text, want):
+    assert parse_scalar(text) == want
+
+
+# --------------------------------------------------------------------------- #
+# 匹配五形态
+# --------------------------------------------------------------------------- #
+
+_NAMES = ["lgqm.halu.lu:sc", "lgqm.halu.lu:lzjluzijie", "shudugu.org:605"]
+
+
+def test_match_all_and_wildcards():
+    assert _match_names(None, _NAMES) == (_NAMES, None)
+    assert _match_names(("*",), _NAMES)[0] == _NAMES
+    assert _match_names(("lgqm.halu.lu:*",), _NAMES)[0] == _NAMES[:2]
+    assert _match_names(("*:605",), _NAMES)[0] == ["shudugu.org:605"]
+    assert _match_names(("shudugu.org:605",), _NAMES)[0] == ["shudugu.org:605"]
+
+
+def test_match_bare_unique_and_builtin_priority():
+    assert _match_names(("sc",), _NAMES)[0] == ["lgqm.halu.lu:sc"]
+    both = ["builtin:sc", "plug:sc"]
+    assert _match_names(("sc",), both)[0] == ["builtin:sc"]
+
+
+def test_match_bare_ambiguous_is_miss():
+    hits, reason = _match_names(("sc",), ["a:sc", "b:sc"])
+    assert hits == []
+    assert reason is not None and "命中多个" in reason
+
+
+def test_match_missing_reports_reason():
+    hits, reason = _match_names(("nope",), _NAMES)
+    assert hits == []
+    assert reason is not None and "未找到" in reason
+
+
+# --------------------------------------------------------------------------- #
+# 应用：pipeline
+# --------------------------------------------------------------------------- #
+
+def _pipeline_steps() -> list[dict]:
+    return [{"module": "builtin:get-repo", "params": {"strategy": "api"}},
+            {"module": "builtin:update-library", "params": {}}]
+
+
+def test_apply_pipeline_point_assign():
+    steps = _pipeline_steps()
+    rules = [parse_rule("pipeline/abc@builtin:get-repo$strategy=tarball")]
+    out = apply_pipeline_rules(steps, rules, pipeline_name="abc",
+                              all_names=("abc",))
+    assert out[0]["params"]["strategy"] == "tarball"
+    assert steps[0]["params"]["strategy"] == "api"      # 不改入参
+
+
+def test_apply_pipeline_digit_index_and_nesting():
+    steps = _pipeline_steps()
+    rules = [parse_rule("pipeline/abc@0$retry.max_times=100")]
+    out = apply_pipeline_rules(steps, rules, pipeline_name="abc",
+                              all_names=("abc",))
+    assert out[0]["params"]["retry"]["max_times"] == 100
+
+
+def test_apply_pipeline_all_modules():
+    steps = _pipeline_steps()
+    rules = [parse_rule("pipeline/abc$force=true")]
+    out = apply_pipeline_rules(steps, rules, pipeline_name="abc",
+                              all_names=("abc",))
+    assert all(it["params"]["force"] is True for it in out)
+
+
+def test_apply_pipeline_replace():
+    steps = [{"module": "builtin:scan-html", "params": {"url": "u"}}]
+    rules = [parse_rule({"selector": {"category": "pipeline", "source": "abc",
+                                      "module": "builtin:scan-html"},
+                         "replace": {"name": "some:new", "params": {"x": 1}}})]
+    out = apply_pipeline_rules(steps, rules, pipeline_name="abc",
+                              all_names=("abc",))
+    assert out[0]["module"] == "some:new"
+    assert out[0]["params"] == {"x": 1}
+
+
+def test_apply_pipeline_other_target_is_skip(caplog):
+    caplog.set_level(logging.WARNING, logger="reader.pipeline.overrides")
+    steps = _pipeline_steps()
+    rules = [parse_rule("pipeline/other@0$x=1")]
+    out = apply_pipeline_rules(steps, rules, pipeline_name="abc",
+                              all_names=("abc", "other"))
+    assert out[0]["params"] == {"strategy": "api"}
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_apply_pipeline_unknown_target_warns(caplog):
+    caplog.set_level(logging.WARNING, logger="reader.pipeline.overrides")
+    rules = [parse_rule("pipeline/nope@0$x=1")]
+    apply_pipeline_rules(_pipeline_steps(), rules, pipeline_name="abc",
+                         all_names=("abc",))
+    warns = [r for r in caplog.records if r.levelno == logging.WARNING
+             and r.name == "reader.pipeline.overrides"]
+    assert len(warns) == 1
+    assert "未找到" in warns[0].getMessage()
+
+
+def test_apply_pipeline_module_miss_warns(caplog):
+    caplog.set_level(logging.WARNING, logger="reader.pipeline.overrides")
+    rules = [parse_rule("pipeline/abc@nope$x=1")]
+    out = apply_pipeline_rules(_pipeline_steps(), rules, pipeline_name="abc",
+                               all_names=("abc",))
+    assert out[0]["params"] == {"strategy": "api"}
+    assert any("module" in r.getMessage()
+               for r in caplog.records if r.levelno == logging.WARNING)
+
+
+def test_warning_dedup(caplog):
+    caplog.set_level(logging.WARNING, logger="reader.pipeline.overrides")
+    rule = parse_rule("pipeline/abc@nope$x=1", where="t.json[0]")
+    for _ in range(3):
+        apply_pipeline_rules(_pipeline_steps(), [rule], pipeline_name="abc",
+                             all_names=("abc",))
+    warns = [r for r in caplog.records if r.levelno == logging.WARNING
+             and r.name == "reader.pipeline.overrides"]
+    assert len(warns) == 1
+
+
+# --------------------------------------------------------------------------- #
+# 应用：source / export
+# --------------------------------------------------------------------------- #
+
+def _source(name: str, pipeline: list, *, namespace: str = "builtin",
+            path: str = "") -> SourceInfo:
+    return SourceInfo(name=name, description="", path=path or name,
+                      method={}, pipeline=pipeline, parallel=None,
+                      default=True, namespace=namespace)
+
+
+def test_apply_source_rules_point_assign():
+    src = _source("sc", _pipeline_steps(), namespace="lgqm.halu.lu")
+    rules = [parse_rule(
+        "source/lgqm.halu.lu:sc@builtin:get-repo$strategy=tarball")]
+    out = apply_source_rules([src], rules, all_names=["lgqm.halu.lu:sc"])
+    assert out[0].pipeline[0]["params"]["strategy"] == "tarball"
+    assert src.pipeline[0]["params"]["strategy"] == "api"
+
+
+def test_apply_source_rules_namespace_wildcard():
+    a = _source("a", _pipeline_steps(), namespace="ns1")
+    b = _source("b", _pipeline_steps(), namespace="ns2")
+    rules = [parse_rule("source/ns1:*$force=true")]
+    out = apply_source_rules([a, b], rules)
+    assert out[0].pipeline[0]["params"]["force"] is True
+    assert out[1].pipeline[0]["params"] == {"strategy": "api"}
+
+
+def test_apply_source_rules_keeps_other_fields():
+    src = _source("a", _pipeline_steps())
+    rules = [parse_rule({"selector": {"category": "source", "source": "a",
+                                      "module": "builtin:get-repo"},
+                         "replace": {"params": {"only": 1}}})]
+    out = apply_source_rules([src], rules, all_names=["builtin:a"])
+    assert out[0].pipeline[0]["params"] == {"only": 1}
+    assert out[0].path == src.path and out[0].default is True
+
+
+def test_apply_format_rules_only_current():
+    fmt = {"name": "builtin:docx",
+           "pipeline": [{"module": "builtin:docx-render", "params": {}}]}
+    rules = [parse_rule("export/builtin:docx@builtin:docx-render$size_pt=10"),
+             parse_rule("export/builtin:epub@builtin:epub-render$x=1")]
+    out = apply_format_rules(fmt, rules,
+                             all_names=("builtin:docx", "builtin:epub"))
+    assert out["pipeline"][0]["params"] == {"size_pt": 10}
+    assert fmt["pipeline"][0]["params"] == {}
+
+
+# --------------------------------------------------------------------------- #
+# 目录加载
+# --------------------------------------------------------------------------- #
+
+def _write(dir_: Path, name: str, payload) -> Path:
+    p = dir_ / name
+    p.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    return p
+
+
+def test_load_rules_merges_sorted_files(tmp_path: Path):
+    d = tmp_path / "overrides"
+    d.mkdir()
+    _write(d, "b.json", ["source/x$k=2"])
+    _write(d, "a.json", ["source/x$k=1",
+                         {"selector": "source/x", "path": "m", "value": 3}])
+
+    rules = load_rules(d)
+    assert [r.origin for r in rules] == ["a.json[0]", "a.json[1]", "b.json[0]"]
+    assert rules[0].value == 1
+    assert rules[1].path == ("m",)
+
+
+def test_load_rules_missing_dir(tmp_path: Path):
+    assert load_rules(tmp_path / "nope") == []
+
+
+def test_load_rules_bad_json(tmp_path: Path):
+    d = tmp_path / "o"
+    d.mkdir()
+    (d / "bad.json").write_text("{ not json", encoding="utf-8")
+    with pytest.raises(ConfigError):
+        load_rules(d)
+
+
+def test_load_rules_top_level_must_be_list(tmp_path: Path):
+    d = tmp_path / "o"
+    d.mkdir()
+    _write(d, "a.json", {"source": "x"})
+    with pytest.raises(ConfigError, match="顶层必须是数组"):
+        load_rules(d)
+
+
+def test_load_rules_rule_syntax_error_is_config_error(tmp_path: Path):
+    d = tmp_path / "o"
+    d.mkdir()
+    _write(d, "a.json", ["source/x!m$k=1"])
+    with pytest.raises(ConfigError, match="不再支持"):
+        load_rules(d)
+
+
+def test_load_rules_caches_by_signature(tmp_path: Path, monkeypatch):
+    import src.pipeline.overrides as mod
+
+    d = tmp_path / "o"
+    d.mkdir()
+    p = _write(d, "a.json", [])
+    calls: list[str] = []
+    orig = mod.read_text_smart
+
+    def _count(name, data):
+        calls.append(name)
+        return orig(name, data)
+
+    monkeypatch.setattr(mod, "read_text_smart", _count)
+    load_rules(d)
+    load_rules(d)
+    assert calls == ["a.json"]                 # 命中缓存，不重复读盘
+
+    p.write_text('["source/x$k=1"]', encoding="utf-8")   # 内容变化 → 重读
+    assert len(load_rules(d)) == 1
+    assert len(calls) == 2
+
+
+def test_pipeline_names(tmp_path: Path):
+    d = tmp_path / "lock"
+    d.mkdir()
+    _write(d, "pipeline-abc.json", [])
+    _write(d, "other.json", [])
+    assert pipeline_names(d) == ("abc",)
+    assert pipeline_names(tmp_path / "nope") == ()
