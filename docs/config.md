@@ -80,7 +80,7 @@
 
 - **没有 kebab 别名**：`-clog-level=…` 不等于 `log.level`，会报「未知的 -c 键」并给出就近建议；
 - 顶层 key 本身含 `-` 的原样保留（`-cexport-config=…`）；
-- 引导 key：`-croot=PATH`（项目根）、`-cdata=PATH`（data 目录，含 config.json）。
+- 引导键（**`-D` 专用**，`-c` 不接受）：`-Droot=PATH`（项目根）、`-Ddata=PATH`（data 目录，含 config.json）、`-Dtype.mode=…`、`-Dtype.strict=…`。
 
 ## 完整字段表
 
@@ -346,14 +346,14 @@ reader 内置四级类型安全模式，由环境变量或命令行开关选择�
 export READER_TYPE_MODE=trace
 export READER_TYPE_STRICT=true
 
-# 命令行（与 -c 键名同一套拼法，必须早于任何 src 子模块加载）
-python main.py -ctype.mode=trace browse
-python main.py -ctype.mode=debug -ctype.strict=true browse
+# 命令行（-D 引导键，必须早于任何 src 子模块加载）
+python main.py -Dtype.mode=trace browse
+python main.py -Dtype.mode=debug -Dtype.strict=true browse
 ```
 
 > 注意：`type.mode` 来自**配置文件**时，因 hook 已在 `src/__init__.py` 按
 > env / CLI 安装完毕，无法追溯已导入的模块——此时内部运行时检查不会生效，
-> 仅边界校验立即生效。请改用 `-ctype.mode=` 或环境变量开启 `trace` / `debug`。
+> 仅边界校验立即生效。请改用 `-Dtype.mode=` 或环境变量开启 `trace` / `debug`。
 
 ## 值解析
 

@@ -9,7 +9,8 @@ from typing import Optional
 from ..core.config import AppConfig
 from ..core.console import err_console, get_logger, setup_logging
 from ..security import configure_security_store
-from ._overrides import _extract_config_file, _extract_overrides
+from ._overrides import (_extract_config_file, _extract_defines,
+                         _extract_overrides)
 from ._parser import LEGACY_SOURCES_CMD, PROJECT_ROOT, build_parser
 
 _log = get_logger("cli")
@@ -19,8 +20,10 @@ def main(argv: Optional[list[str]] = None) -> None:
     if argv is None:
         argv = sys.argv[1:]
 
-    # 1) 剥离 -cKEY=VALUE（独立于 argparse）
+    # 1) 剥离 -cKEY=VALUE 与 -DKEY=VALUE（都独立于 argparse；-D 只收引导键）
     overrides, argv = _extract_overrides(list(argv))
+    defines, argv = _extract_defines(argv)
+    overrides = {**defines, **overrides}
 
     # 1.5) 剥离 --config FILE / --config=FILE
     config_file, argv = _extract_config_file(argv)
@@ -43,17 +46,26 @@ def main(argv: Optional[list[str]] = None) -> None:
             "更新数据源：main.py sources update[/dim]")
         sys.exit(2)
 
-    # 2.5) 解析命令行
-    parser = build_parser()
+    # 2.5) 构造 AppConfig（一次）：-c / -D / --config 都在 argparse 之前
+    # 剥离，所以帮助文本（格式名列表）与命令执行共用同一份配置。
+    # 构造失败不立即退出：-h 仍应可用；执行命令前再报错。
+    config: Optional[AppConfig] = None
+    config_error: Optional[ValueError] = None
+    try:
+        config = AppConfig(root=PROJECT_ROOT, overrides=overrides,
+                           config_file=config_file)
+    except ValueError as e:
+        config_error = e
+
+    # 2.6) 解析命令行
+    parser = build_parser(config)
     args = parser.parse_args(argv)
     args.config_overrides = overrides
     args.config_file = config_file
 
-    # 3) 构造 AppConfig
-    try:
-        config = AppConfig.from_args(args, PROJECT_ROOT)
-    except ValueError as e:
-        err_console.print(f"[red]配置错误：{e}[/red]")
+    # 3) 配置错误在这里才退出（帮助已能正常显示）
+    if config is None:
+        err_console.print(f"[red]配置错误：{config_error}[/red]")
         sys.exit(2)
 
     # 3.5) 根据配置初始化日志

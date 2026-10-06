@@ -28,8 +28,20 @@ def test_resolve_mode_env():
 
 
 def test_resolve_mode_cli_short():
+    """``-c`` 形式保留为内部 / 直调能力。"""
     assert tc.resolve_mode(
         ["prog", "-ctype.mode=debug"], {}) == tc.Mode.DEBUG
+
+
+def test_resolve_mode_cli_define():
+    """``-D`` 是引导键的用户入口（``-c`` 不接受引导键）。"""
+    assert tc.resolve_mode(
+        ["prog", "-Dtype.mode=debug"], {}) == tc.Mode.DEBUG
+
+
+def test_resolve_strict_cli_define():
+    assert tc.resolve_strict(
+        ["prog", "-Dtype.strict=true"], {}) is True
 
 
 def test_resolve_mode_cli_long():

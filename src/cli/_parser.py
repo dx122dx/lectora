@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+from typing import Optional
 
 from rich import box
 from rich.table import Table
@@ -74,9 +75,12 @@ def _build_epilog() -> str:
 
     lines += [
         "",
-        "[bold cyan]特殊 key（--config 引导）[/bold cyan]：",
-        "  [cyan]-croot=PATH[/cyan]        项目根目录",
-        "  [cyan]-cdata=PATH[/cyan]        data 目录（含 config.json）",
+        "[bold cyan]引导键（-D，须早于 src 加载）[/bold cyan]：",
+        "  [cyan]-Droot=PATH[/cyan]        项目根目录",
+        "  [cyan]-Ddata=PATH[/cyan]        data 目录（含 config.json）",
+        "  [cyan]-Dtype.mode=MODE[/cyan]   类型检查模式（trace / debug /"
+        " productive / optimized）",
+        "  [cyan]-Dtype.strict=BOOL[/cyan] 边界校验失败是否抛错",
         "",
         "[bold cyan]命名空间[/bold cyan]：所有标识符"
         "（模块名 / 数据源名 / bundle kind）支持",
@@ -163,7 +167,12 @@ _OVERRIDE_HELP = (
 )
 
 
-def build_parser() -> RichArgumentParser:
+def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
+    """构造解析器；``config`` 仅用于帮助文本（``-f`` 的格式名列表）。
+
+    配置由调用方（``cli/_main.py``）构造一次后传入——解析器不再自己读配置
+    （那会重复构造 AppConfig，触发重复告警）。
+    """
     # epilog 直接给 rich markup：由 RichArgumentParser 原样交给 Rich 渲染
     # （不再预渲染成字符串——手写空格对齐的长表格在宽字符下会错位）。
     p = RichArgumentParser(
@@ -204,11 +213,13 @@ def build_parser() -> RichArgumentParser:
 
     # ---- export ----
     fmt_names = "（见 data/exports.json）"
-    try:
-        cfg = AppConfig.from_root(PROJECT_ROOT)
-        fmt_names = ", ".join(f["name"] for f in cfg.formats())
-    except Exception:
-        pass
+    if config is not None:
+        try:
+            names = [f["name"] for f in config.formats()]
+            if names:
+                fmt_names = ", ".join(names)
+        except Exception:
+            pass
 
     e = sub.add_parser("export", help="导出章节为指定格式")
     e.add_argument("spec", nargs="*", default=[],

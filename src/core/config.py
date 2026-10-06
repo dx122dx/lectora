@@ -11,10 +11,10 @@ FIELDS 用**嵌套字典**表达层级（结构即层级）：
 默认值…）。``ALL_FIELDS`` 是预计算的 ``((key_path, Field), ...)`` 扁平
 视图。
 
-特殊字段（引导）：
-    - ``root``：项目根目录；不在 FIELDS 里，单独引导
-    - ``data``：data 目录；同样单独引导（要在它确定后才能找到
-      ``data/config.json``）；只从 ``-c`` 覆盖与默认值取
+引导键（不在 FIELDS 里，只能经 ``-D`` 传入；见 docs/config.md）：
+    - ``root``：项目根目录
+    - ``data``：data 目录（要在它确定后才能找到 ``data/config.json``）
+    - ``type.mode`` / ``type.strict``：必须早于 src 子模块加载与 hook 安装
 
 配置优先级（见 docs/config.md）：
     -cKEY=VALUE  >  --config FILE  >  data/config.json  >  内置默认
@@ -303,7 +303,7 @@ FIELDS: dict[str, Any] = {
                                   " / productive（默认，仅外部边界校验）"
                                   " / optimized（全部关闭）；"
                                   "hook 安装早于配置装配，改模式请用"
-                                  " -ctype.mode= 或环境变量 READER_TYPE_MODE"),
+                                  " -Dtype.mode= 或环境变量 READER_TYPE_MODE"),
         "strict": Field("type_strict", "bool", False,
                         description="外部边界校验失败是否抛错"
                                     "（默认只告警记录，不中断）"),
@@ -906,6 +906,11 @@ def load_config(
 _ROOT_KEY = "root"
 _DATA_KEY = "data"
 
+#: 引导键：只有 ``-D`` 能传（``cli/_overrides.py`` 的剥离阶段就把它们排除在
+#: ``-c`` 之外——不认识、交 argparse 报错）。``type.mode`` / ``type.strict``
+#: 必须早于 hook 安装点（``src/__init__.py``），取值与 ``typecheck`` 一致。
+_BOOT_KEYS = (_ROOT_KEY, _DATA_KEY, "type.mode", "type.strict")
+
 
 # =========================================================================== #
 # AppConfig
@@ -959,26 +964,26 @@ class AppConfig:
     ) -> None:
         ov: dict[str, str] = dict(overrides or {})
 
-        # 校验 -c key（允许 root / data / FIELDS 里的任意 path）
+        # 校验 key：接受引导键（只可能来自 -D）与 FIELDS 里的任意 path。
+        # 引导键不在「可用」提示里列（CLI 层不剥离 -c 的引导键）。
         all_keys = [".".join(p) for p, _ in ALL_FIELDS]
-        choices = all_keys + [_ROOT_KEY, _DATA_KEY]
+        hint_keys = [k for k in all_keys if k not in _BOOT_KEYS]
         for k in ov:
             path = split_key(k)
             if not path:
                 raise ValueError(
                     f"空的 -c 键：{k!r}"
                     f"（正确形式：-cKEY=VALUE）")
-            if len(path) == 1 and path[0] in (_ROOT_KEY, _DATA_KEY):
+            if len(path) == 1 and path[0] in _BOOT_KEYS:
                 continue
             if path not in FIELD_BY_PATH:
                 sugg = difflib.get_close_matches(
-                    k, choices, n=3, cutoff=0.5)
+                    k, hint_keys, n=3, cutoff=0.5)
                 hint = (f"；是否想输入：{' 或 '.join(sugg)}"
                         if sugg else "")
                 raise ValueError(
                     f"未知的 -c 键：{k}{hint}\n"
-                    f"    可用：{', '.join(all_keys)}"
-                    f"、{_ROOT_KEY}、{_DATA_KEY}")
+                    f"    可用：{', '.join(hint_keys)}")
 
         # ---- 1) root ----
         self.project_root = self._resolve_root(ov, root)
@@ -1071,7 +1076,7 @@ class AppConfig:
     def _resolve_data_dir(self, ov: dict) -> Path:
         """确定 data_dir 用于定位 data/config.json。
 
-        只接受 ``-cdata=...`` 覆盖与内置默认（**不**从 data/config.json
+        只接受 ``-Ddata=...`` 与内置默认（**不**从 data/config.json
         里读 data —— 那会形成引导循环）。
         """
         raw = ov.get(_DATA_KEY)

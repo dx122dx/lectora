@@ -595,3 +595,22 @@ class TestOverrideNaming:
         out = apply_format_rules(fmt, self._rules("txt$encoding=gbk"),
                                  all_names=("builtin:txt",))
         assert out["pipeline"][0]["params"]["encoding"] == "gbk"
+
+
+class TestBootKeys:
+    """引导键（`-D` 专用）：`-c` 的「可用」提示里不列它们。"""
+
+    def test_unknown_key_hint_excludes_boot_keys(self, project: Path):
+        with pytest.raises(ValueError) as ei:
+            AppConfig(root=project, overrides={"log.levels": "DEBUG"})
+        msg = str(ei.value)
+        assert "未知的 -c 键" in msg
+        assert "type.mode" not in msg          # 引导键不进「可用」列表
+        assert "、root" not in msg and "、data" not in msg
+
+    def test_boot_keys_align_with_typecheck(self):
+        """引导键清单必须与 typecheck 一致（防两处漂移）。"""
+        from src.core.config import _BOOT_KEYS
+        from src.typecheck import CLI_MODE_KEY, CLI_STRICT_KEY
+        assert set(_BOOT_KEYS) == {"root", "data",
+                                   CLI_MODE_KEY, CLI_STRICT_KEY}

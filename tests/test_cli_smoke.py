@@ -12,6 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 _PY = sys.executable
 _TIMEOUT = 60
@@ -254,6 +256,32 @@ class TestConfigOverride:
     def test_config_missing_file(self):
         r = _run("list", "--config", "no-such.json")
         assert r.returncode != 0
+
+
+# --------------------------------------------------------------------------- #
+# 引导键（-D）
+# --------------------------------------------------------------------------- #
+
+class TestBootKeys:
+    """`-D` 引导键：`-c` 不接受（交 argparse 报未知选项）；`-D` 只收引导键。"""
+
+    @pytest.mark.parametrize("arg", [
+        "-croot=.", "-cdata=.", "-ctype.mode=debug", "-ctype.strict=true",
+    ])
+    def test_c_rejects_boot_keys(self, arg):
+        r = _run("list", "-cplugin.enabled=false", arg)
+        assert r.returncode == 2, arg
+        assert "unrecognized" in (r.stdout + r.stderr).lower()
+
+    def test_d_accepts_boot_key(self):
+        r = _run("-Dtype.mode=debug", "list", "-cplugin.enabled=false")
+        assert r.returncode == 0
+        assert "unrecognized" not in (r.stdout + r.stderr).lower()
+
+    def test_d_rejects_other_keys(self):
+        r = _run("-Dlog.level=DEBUG", "list", "-cplugin.enabled=false")
+        assert r.returncode == 2
+        assert "-D 只接受引导键" in r.stdout + r.stderr
 
 
 # --------------------------------------------------------------------------- #

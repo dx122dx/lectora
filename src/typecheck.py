@@ -166,12 +166,19 @@ _TRUE = ("1", "true", "yes", "on")
 
 
 def _scan_cli(argv: Sequence[str], key: str, long_name: str) -> Optional[str]:
-    """从原始 argv 里扫出 ``-c<key>=V`` / ``--<long> V`` / ``--<long>=V``。
+    """从原始 argv 里扫出 ``-D<key>=V`` / ``-c<key>=V`` /
+    ``--<long> V`` / ``--<long>=V``。
 
-    与 ``src/cli/_overrides.py`` 的 ``-c`` 拼法保持一致；这里只是**预扫描**
-    （hook 安装早于 AppConfig 装配，读不到配置对象）。
+    用户入口是 ``-D``（``-c`` 不接受引导键，见 ``cli/_overrides.BOOT_KEYS``）；
+    ``-c`` 与长选项分支保留为内部 / 直调能力。这里只是**预扫描**——hook
+    安装早于 AppConfig 装配，读不到配置对象。
     """
     for i, arg in enumerate(argv):
+        if arg.startswith("-D") and "=" in arg:
+            k, _, v = arg[2:].partition("=")
+            if k.strip() == key:
+                return v.strip()
+            continue
         if arg.startswith("-c") and "=" in arg:
             k, _, v = arg[2:].partition("=")
             if k.strip() == key:
@@ -259,21 +266,27 @@ def configure(argv: Optional[Sequence[str]] = None,
     return _mode
 
 
+_config_warned = False
+
+
 def apply_config(mode: Any = None, strict: Optional[bool] = None) -> Mode:
     """供 ``AppConfig`` 在装配完成后回填（配置文件里的 ``type.*``）。
 
     hook 在 ``src/__init__.py`` 就已按 env / CLI 安装完毕，配置文件里的
     ``type.mode`` **无法追溯已导入的模块** —— 此时若要求装 hook 会告警提示
-    改用 ``-ctype.mode=`` / 环境变量。边界校验（trycast）则立即生效。
+    改用 ``-Dtype.mode=`` / 环境变量。边界校验（trycast）则立即生效。
+    告警同一进程只报一次（AppConfig 可能被构造多次）。
     """
+    global _config_warned
     if mode is not None:
         set_mode(mode)
     if strict is not None:
         set_strict(strict)
-    if _mode.internal and _hook is None:
+    if _mode.internal and _hook is None and not _config_warned:
+        _config_warned = True
         _log.warning(
             "type.mode=%s 来自配置文件，晚于 import hook 安装点；"
-            "内部运行时检查不会生效。请改用 -c%s=%s 或环境变量 %s。",
+            "内部运行时检查不会生效。请改用 -D%s=%s 或环境变量 %s。",
             _mode.value, CLI_MODE_KEY, _mode.value, ENV_MODE)
     return _mode
 
@@ -288,11 +301,12 @@ def autoinstall(argv: Optional[Sequence[str]] = None,
 
 def reset() -> None:
     """恢复默认状态（仅供测试）。"""
-    global _mode, _strict, _hook
+    global _mode, _strict, _hook, _config_warned
     uninstall()
     _mode = DEFAULT_MODE
     _strict = DEFAULT_STRICT
     _hook = None
+    _config_warned = False
     clear_records()
     _RESOLVE_CACHE.clear()
 
