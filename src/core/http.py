@@ -17,6 +17,10 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable, Iterator, Optional
 
+from .console import get_logger
+
+_log = get_logger("core.http")
+
 _BROWSER_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -308,10 +312,16 @@ class HttpHelper:
             except AttributeError:
                 pass
 
-    def _disable_curl(self) -> None:
+    def _disable_curl(self, reason: object = "") -> None:
+        """关闭 curl 后端（TLS 栈级错误）；首次降级打一条日志。"""
+        first = False
         with self._lock:
-            self._curl_disabled = True
+            if not self._curl_disabled:
+                self._curl_disabled = True
+                first = True
         self._clear_session()
+        if first and reason:
+            _log.warning("curl 后端不可用（%s），后续请求改用 urllib", reason)
 
     def reset_session(self) -> None:
         """清空当前线程的 session（重试前调用，避免残留 cookie/连接）。"""
@@ -343,7 +353,7 @@ class HttpHelper:
                 return r.content or b""
             except Exception as e:
                 if _is_tls_stack_error(e):
-                    self._disable_curl()
+                    self._disable_curl(e)
                 else:
                     raise
 
@@ -382,15 +392,24 @@ class HttpHelper:
                     lambda: _quiet_close(r))
             except Exception as e:
                 if _is_tls_stack_error(e):
-                    self._disable_curl()
+                    self._disable_curl(e)
                 else:
                     raise
 
         resp = _urllib_open(url, timeout=timeout, headers=h)
-        reader = getattr(resp, "read1", None) or resp.read
+        read = getattr(resp, "read1", None) or resp.read
+
+        def _iter(size: int) -> Iterator[bytes]:
+            """逐块读取（``chunks()`` 的契约是**迭代器**，不是单次读取结果）。"""
+            while True:
+                chunk = read(size)
+                if not chunk:
+                    return
+                yield chunk
+
         return StreamResponse(int(getattr(resp, "status", 0) or 0),
                               _headers_to_lower_dict(resp.headers),
-                              reader, lambda: _quiet_close(resp))
+                              _iter, lambda: _quiet_close(resp))
 
     # ---- 响应头探测 ---- #
 
@@ -407,7 +426,7 @@ class HttpHelper:
                 return _headers_to_lower_dict(r.headers)
             except Exception as e:
                 if _is_tls_stack_error(e):
-                    self._disable_curl()
+                    self._disable_curl(e)
                 else:
                     raise
 
@@ -441,7 +460,7 @@ class HttpHelper:
                 return 0, False
             except Exception as e:
                 if _is_tls_stack_error(e):
-                    self._disable_curl()
+                    self._disable_curl(e)
 
         try:
             with _urllib_open(url, timeout=timeout, headers=h) as resp:

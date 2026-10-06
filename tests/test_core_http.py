@@ -74,6 +74,35 @@ def slow_server():
     srv.shutdown()
 
 
+class TestUrllibFallback:
+    """curl 被禁用后的 urllib 回退：``chunks`` 仍必须是**字节块迭代器**。
+
+    回归守卫：回退分支曾把 ``_make`` 设为 ``resp.read1``（单次读取函数），
+    ``for chunk in resp.chunks(n)`` 于是逐字节迭代出 int → 写盘报
+    ``TypeError: a bytes-like object is required, not 'int'``。
+    """
+
+    @staticmethod
+    def _urllib_only(monkeypatch) -> HttpHelper:
+        http = HttpHelper()
+        monkeypatch.setattr(http, "_curl_disabled", True)
+        return http
+
+    def test_chunks_yields_bytes(self, slow_server, monkeypatch):
+        http = self._urllib_only(monkeypatch)
+        with http.open_stream(f"{slow_server}/2", timeout=5) as resp:
+            pieces = list(resp.chunks(64))
+        assert pieces, "回退路径没有产出任何块"
+        assert all(isinstance(p, (bytes, bytearray)) for p in pieces), \
+            "chunks 产出了非字节块（被逐字节迭代成 int）"
+        assert b"".join(pieces) == 2 * CHUNK
+
+    def test_empty_body(self, slow_server, monkeypatch):
+        http = self._urllib_only(monkeypatch)
+        with http.open_stream(f"{slow_server}/empty", timeout=5) as resp:
+            assert list(resp.chunks(64)) == []
+
+
 class TestStreamResponse:
     def test_pieces_arrive_incrementally(self, slow_server):
         """第 1 块立即到达、第 2 块要等 1s → 不是"等全部到达再返回"。"""
