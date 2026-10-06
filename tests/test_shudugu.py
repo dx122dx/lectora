@@ -223,9 +223,9 @@ def sdg_ctx(tmp_path, app_env, root_token) -> ModuleContext:
 
 
 def _cache_dir(tmp_path) -> Path:
-    """本源的缓存区物理位置（URI ``assets/sources/shudugu.org:shudugu-51/cache``）。"""
-    return (Path(tmp_path) / "assets" / "local" / "sources"
-            / "shudugu.org" / "shudugu-51" / "cache")
+    """本源的缓存区物理位置（URI ``assets/modules/shudugu.org:get-txt/shudugu-51``）。"""
+    return (Path(tmp_path) / "assets" / "local" / "modules"
+            / "shudugu.org" / "get-txt" / "shudugu-51")
 
 
 # --------------------------------------------------------------------------- #
@@ -398,13 +398,13 @@ class TestGetBook:
         def _fake_fetch(url, **_kw):
             u = url.rstrip("/")
             if u == f"{base}/51":
-                return GETBOOK_P1.encode("utf-8")
+                return GETBOOK_P1.encode("utf-8"), url
             if u == f"{base}/51/p-2.html":
-                return GETBOOK_P2.encode("utf-8")
+                return GETBOOK_P2.encode("utf-8"), url
             if u == f"{base}/51/txt.html":
-                return TXT_PAGE.encode("utf-8")
+                return TXT_PAGE.encode("utf-8"), url
             raise _common.FetchError(f"未预期的 URL {url}")
-        monkeypatch.setattr(_book, "fetch_bytes", _fake_fetch)
+        monkeypatch.setattr(_common, "fetch_page", _fake_fetch)
         monkeypatch.setattr(_book, "decode_bytes", lambda b: b.decode("utf-8"))
         ctx = _ctx(tmp_path, params={"book_id": "51"})
         out = _book.GET_BOOK.run(None, ctx)
@@ -696,9 +696,9 @@ class TestFillChapters:
 
         def _fake(url, *, policy, referer=None, **_kw):
             seen.append(url)
-            return pages[url]
+            return pages[url], url
 
-        monkeypatch.setattr(_chapters, "fetch_bytes", _fake)
+        monkeypatch.setattr(_common, "fetch_page", _fake)
         monkeypatch.setattr(_chapters, "decode_bytes", lambda b: b.decode(
             "utf-8"))
 
@@ -733,9 +733,9 @@ class TestFillChapters:
 
         def _fake(url, *, policy, referer=None, **_kw):
             seen.append(url)
-            return pages[url]
+            return pages[url], url
 
-        monkeypatch.setattr(_chapters, "fetch_bytes", _fake)
+        monkeypatch.setattr(_common, "fetch_page", _fake)
         monkeypatch.setattr(_chapters, "decode_bytes", lambda b: b.decode(
             "utf-8"))
 
@@ -768,9 +768,9 @@ class TestFillChapters:
         def _fake(url, *, policy, referer=None, **_kw):
             if url.endswith("/92-2.html"):
                 raise _common.FetchError("被限流")
-            return pages[url]
+            return pages[url], url
 
-        monkeypatch.setattr(_chapters, "fetch_bytes", _fake)
+        monkeypatch.setattr(_common, "fetch_page", _fake)
         monkeypatch.setattr(_chapters, "decode_bytes", lambda b: b.decode(
             "utf-8"))
 
@@ -807,7 +807,7 @@ class TestGetTxt:
             dest.write(b"x" * 4096)      # dest 是 URI 句柄（open://…?mode=wb）
             return 4096
 
-        monkeypatch.setattr(_txt, "stream_to_file", _fake)
+        monkeypatch.setattr(_common, "stream_to_file", _fake)
         bundle = _book_bundle(n_parts=1, toc_len=3)
         out = self._run(sdg_ctx, bundle)
         handoff = out.data
@@ -823,7 +823,7 @@ class TestGetTxt:
         assert (cache / "part-0001.txt").stat().st_size == 4096
         assert (cache / "meta.json").is_file()
         assert not (tmp_path / "content" / ".cache").exists()
-        assert out.meta["cache"] == "assets/sources/shudugu.org:shudugu-51/cache"
+        assert out.meta["cache"] == "assets/modules/shudugu.org:get-txt/shudugu-51"
 
     def test_missing_part_falls_back(self, tmp_path, monkeypatch, sdg_ctx):
         def _fake(url, dest, **_kw):
@@ -832,7 +832,7 @@ class TestGetTxt:
             dest.write(b"x" * 4096)
             return 4096
 
-        monkeypatch.setattr(_txt, "stream_to_file", _fake)
+        monkeypatch.setattr(_common, "stream_to_file", _fake)
         bundle = _book_bundle(n_parts=2, toc_len=3)
         out = self._run(sdg_ctx, bundle, html_fallback=True)
         meta = json.loads((out.data / "meta.json").read_text(encoding="utf-8"))
@@ -848,7 +848,7 @@ class TestGetTxt:
             dest.write(b"x" * 4096)
             return 4096
 
-        monkeypatch.setattr(_txt, "stream_to_file", _fake)
+        monkeypatch.setattr(_common, "stream_to_file", _fake)
         bundle = _book_bundle(n_parts=2, toc_len=3)
         with pytest.raises(_common.FetchError):
             self._run(sdg_ctx, bundle, html_fallback=False)
@@ -862,7 +862,7 @@ class TestGetTxt:
             dest.write(b"x" * 4096)
             return 4096
 
-        monkeypatch.setattr(_txt, "stream_to_file", _fail)
+        monkeypatch.setattr(_common, "stream_to_file", _fail)
         bundle = _book_bundle(n_parts=2, toc_len=3)
         self._run(sdg_ctx, bundle, html_fallback=True)
         cache = _cache_dir(tmp_path)
@@ -876,7 +876,7 @@ class TestGetTxt:
             dest.write(b"y" * 16)
             return 16
 
-        monkeypatch.setattr(_txt, "stream_to_file", _ok)
+        monkeypatch.setattr(_common, "stream_to_file", _ok)
         self._run(sdg_ctx, bundle, html_fallback=True)
         assert len(calls) == 1 and "p=2" in calls[0]
 
@@ -886,7 +886,7 @@ class TestGetTxt:
             dest.write(b"half")
             raise KeyboardInterrupt
 
-        monkeypatch.setattr(_txt, "stream_to_file", _boom)
+        monkeypatch.setattr(_common, "stream_to_file", _boom)
         bundle = _book_bundle(n_parts=1, toc_len=3)
         with pytest.raises(KeyboardInterrupt):
             self._run(sdg_ctx, bundle)
@@ -901,7 +901,7 @@ class TestGetTxt:
             dest.write(b"x" * 4096)
             return 4096
 
-        monkeypatch.setattr(_txt, "stream_to_file", _fake)
+        monkeypatch.setattr(_common, "stream_to_file", _fake)
         bundle = _book_bundle(n_parts=2, toc_len=3)
         self._run(sdg_ctx, bundle)
         assert len(calls) == 2
@@ -917,7 +917,7 @@ class TestGetTxt:
             dest.write(b"x" * 4096)
             return 4096
 
-        monkeypatch.setattr(_txt, "stream_to_file", _fake)
+        monkeypatch.setattr(_common, "stream_to_file", _fake)
         bundle = _book_bundle(n_parts=2, toc_len=3)
         self._run(sdg_ctx, bundle)
         calls.clear()
@@ -930,7 +930,7 @@ class TestGetTxt:
             dest.write(b"x" * 4096)
             return 4096
 
-        monkeypatch.setattr(_txt, "stream_to_file", _fake)
+        monkeypatch.setattr(_common, "stream_to_file", _fake)
         bundle = _book_bundle(n_parts=2, toc_len=3)
         out = self._run(sdg_ctx, bundle)
         handoff = out.data
@@ -949,7 +949,7 @@ class TestGetTxt:
         """无环境 / 无 token：拒绝写缓存（fail-closed），不退回 content/。"""
         def _fake(url, dest, **_kw):       # 不该被调用
             raise AssertionError("无 token 时不应发起下载")
-        monkeypatch.setattr(_txt, "stream_to_file", _fake)
+        monkeypatch.setattr(_common, "stream_to_file", _fake)
         bundle = _book_bundle(n_parts=1, toc_len=3)
         with pytest.raises(RuntimeError, match="缓存不可写"):
             _txt.GET_TXT.run(bundle, _ctx(tmp_path))
@@ -965,7 +965,7 @@ class TestGetTxt:
             dest.write(b"x" * 4096)
             return 4096
 
-        monkeypatch.setattr(_txt, "stream_to_file", _fake)
+        monkeypatch.setattr(_common, "stream_to_file", _fake)
         return calls
 
     def test_repackaged_part_not_reused(self, tmp_path, monkeypatch, sdg_ctx):
@@ -1075,8 +1075,8 @@ class TestAddBook:
             {"51", "99"}
 
     def test_clear_cache(self, tmp_path, monkeypatch):
-        cache = (tmp_path / "assets" / "local" / "sources"
-                 / "shudugu.org" / "shudugu-51" / "cache")
+        cache = (tmp_path / "assets" / "local" / "modules"
+                 / "shudugu.org" / "get-txt" / "shudugu-51")
         cache.mkdir(parents=True, exist_ok=True)
         (cache / "part-0001.txt").write_bytes(b"x")
         assert _add_book.clear_cache("51", repo=tmp_path) is True
@@ -1124,6 +1124,74 @@ class TestAddBook:
 # --------------------------------------------------------------------------- #
 # 网络层（file:// 打底，不联网）
 # --------------------------------------------------------------------------- #
+
+# --------------------------------------------------------------------------- #
+# SiteResolver：域名候选 / 自愈 / 缓存
+# --------------------------------------------------------------------------- #
+
+class TestSiteResolver:
+    def test_candidates_order(self, tmp_path, sdg_ctx, monkeypatch):
+        """候选顺序：生效域名、配置、缓存、默认（去重保序）。"""
+        monkeypatch.setattr(_common, "load_known_urls",
+                            lambda ctx: ["https://cached.example"])
+        monkeypatch.setattr(sdg_ctx, "settings",
+                            {"base_url": "https://cfg.example/"})
+        r = _common.SiteResolver(sdg_ctx)
+        assert r.origins() == ["https://cfg.example",
+                               "https://cached.example", _common.BASE_URL]
+        r.adopt("https://start.example/")
+        assert r.origins()[0] == "https://start.example"
+
+    def test_final_origin_adopted_and_cached(self, tmp_path, monkeypatch,
+                                             sdg_ctx):
+        """终点 origin 与起点不同 → 纠正生效域名 + 写回网址缓存。"""
+        def _fake(url, **_kw):
+            return b"<html/>", "https://new.example/51/"
+
+        monkeypatch.setattr(_common, "fetch_page", _fake)
+        r = _common.SiteResolver(sdg_ctx)
+        r.page("/51/")
+        assert r.base == "https://new.example"
+        assert _common.load_known_urls(sdg_ctx)[0] == "https://new.example"
+
+    def test_falls_back_to_next_candidate(self, tmp_path, monkeypatch,
+                                          sdg_ctx):
+        """首个候选致命失败 → 换下一个候选；命中的被记住。"""
+        tried: list[str] = []
+
+        def _fake(url, **_kw):
+            tried.append(url)
+            if "bad.example" in url:
+                raise _common.FetchError("HTTP 404")
+            return b"<html/>", url
+
+        monkeypatch.setattr(_common, "fetch_page", _fake)
+        r = _common.SiteResolver(sdg_ctx)
+        r.adopt("https://bad.example")
+        r.page("/51/")
+        assert tried[0].startswith("https://bad.example")
+        assert tried[1].startswith(_common.BASE_URL)
+        assert r.base == _common.BASE_URL
+
+    def test_all_candidates_fail_lists_tried(self, tmp_path, monkeypatch,
+                                             sdg_ctx):
+        def _boom(url, **_kw):
+            raise _common.FetchError("HTTP 404")
+
+        monkeypatch.setattr(_common, "fetch_page", _boom)
+        r = _common.SiteResolver(sdg_ctx)
+        with pytest.raises(_common.FetchError) as ei:
+            r.page("/51/")
+        assert "所有候选域名都失败" in str(ei.value)
+        assert "/51/" in str(ei.value)
+
+    def test_urls_cache_roundtrip(self, tmp_path, sdg_ctx):
+        """plugin assets 的 urls 缓存：写后读回（去重、保序）。"""
+        _common.save_known_urls(sdg_ctx, ["https://a.example",
+                                          "https://b.example"])
+        assert _common.load_known_urls(sdg_ctx) == ["https://a.example",
+                                                    "https://b.example"]
+
 
 class TestThrottle:
     def test_min_interval_respected(self):
@@ -1192,7 +1260,7 @@ class TestRunStepsWithPluginModule:
             dest.write(b"x" * 4096)
             return 4096
 
-        monkeypatch.setattr(_txt, "stream_to_file", _fake)
+        monkeypatch.setattr(_common, "stream_to_file", _fake)
         src = _txt.GET_TXT
         mod = Module(
             manifest=ModuleManifest(name=src.manifest.name,

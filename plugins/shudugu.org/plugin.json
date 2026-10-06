@@ -2,7 +2,7 @@
   "name": "shudugu.org",
   "version": "1.0.0",
   "api_version": 1,
-  "description": "速读谷（www.shudugu.org）单本小说数据源：整本 TXT 分包为主，缺失章节回退单页 HTML",
+  "description": "速读谷（www.suduguu.com）单本小说数据源：整本 TXT 分包为主，缺失章节回退单页 HTML",
   "modules": {
     "get-book": "modules.book:GET_BOOK",
     "get-txt": "modules.txt:GET_TXT",

@@ -7,7 +7,7 @@
 
 | 用途 | URL 形态 |
 | --- | --- |
-| 书籍页 | `https://www.shudugu.org/<bookid>/` |
+| 书籍页 | `https://www.suduguu.com/<bookid>/`（旧域名 301 到现行域名） |
 | 章节页 | `/<bookid>/<chapterid>.html`（长章另有 `-2.html` 分页） |
 | TXT 索引 | `/<bookid>/txt.html` → 列出 `/txt/?id=<bookid>&p=<n>`（每 500 章一包） |
 | 搜索 | `/i/so.aspx` → GET `/i/sor.aspx?key=<关键字>` |
@@ -23,7 +23,7 @@
 
 把下面这一段加进 `plugins/shudugu.org/sources.json`（数组里的一项），
 改掉 `name` / `path` / `book_id` 即可。`book_id` 是书籍页 URL 里的数字，
-例如 `https://www.shudugu.org/51/` → `"51"`。
+例如 `https://www.suduguu.com/51/` → `"51"`。
 
 ```json
 {
@@ -65,7 +65,7 @@ python main.py sources update shudugu-book
 
 ```bash
 # 自动联网取书名，生成默认 name/path 并写入 sources.json（1 个请求）
-python plugins/shudugu.org/add_book.py --url https://www.shudugu.org/51/
+python plugins/shudugu.org/add_book.py --url https://www.suduguu.com/51/
 
 # 离线：不联网，用 book_id 当 name
 python plugins/shudugu.org/add_book.py --book-id 51 --offline
@@ -86,9 +86,9 @@ python plugins/shudugu.org/add_book.py --book-id 51 --dry-run
 **不支持 Range**。因此 `get-txt` 把分包落进一个**持久缓存区**并跨多次
 `sources update` 复用：
 
-- 缓存位置是**本源私有的 assets 区**，URI：
-  `get://assets/sources/shudugu.org:<源名>/cache/`（物理位置
-  `<assets>/local/sources/shudugu.org/<源名>/cache/`，`<源名>` 默认
+- 缓存位置是**模块级的 assets 区**，URI：
+  `get://assets/modules/shudugu.org:get-txt/<源名>/`（物理位置
+  `<assets>/local/modules/shudugu.org/get-txt/<源名>/`，`<源名>` 默认
   `shudugu-<book_id>`）。所有读写都经 URI 走本插件自己的 token ——
   插件不写 `content/`，也不碰 assets 目录；
 - 已下好的分包直接跳过，**中断或限速失败后再跑一次只会补缺包**，不重下整本；
@@ -135,7 +135,7 @@ python plugins/shudugu.org/add_book.py --book-id 51 --dry-run
 | 参数（写在 `params` 里） | 默认 | 含义 |
 | --- | --- | --- |
 | `book_id` | — | 必填。书籍 id（`51`）或完整书籍页 URL |
-| `base_url` | `https://www.shudugu.org` | 换域名时用 |
+| `base_url` | `https://www.suduguu.com` | 起点域名；其余候选与自愈见下 |
 | `min_interval` | `2.0` | 同站点两次请求的最小间隔（秒） |
 | `jitter` | `0.6` | 在间隔上叠加 `[0, jitter]` 的随机抖动的抖动上界（秒） |
 | `read_timeout` | `30` | 单次读超时（秒）；慢速下载靠它判死连接 |

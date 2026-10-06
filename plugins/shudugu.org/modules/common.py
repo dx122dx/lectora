@@ -283,8 +283,9 @@ def stream_to_file(url: str, dest: Any, *, policy,
 
 _URLS_MAX = 8
 
-_URLS_READ = f"json://assets/plugins/{PLUGIN_NS}/urls.json$urls"
-_URLS_WRITE = f"open://assets/plugins/{PLUGIN_NS}/urls.json"
+#: 网址缓存的 assets 语义路径（``ctx.uri.send`` 收 runner + 路径，不带 scheme）
+_URLS_PATH = f"assets/plugins/{PLUGIN_NS}/urls.json"
+_URLS_KEY = "urls"
 
 
 def _origin_of(url: str) -> str:
@@ -304,7 +305,7 @@ def load_known_urls(ctx: Any) -> list[str]:
     缺失 / 损坏 / 非列表 → ``[]``（缓存不是功能必需，读失败不致命）。
     """
     try:
-        resp = ctx.uri.send("get", _URLS_READ)
+        resp = ctx.uri.send("get", f"{_URLS_PATH}${_URLS_KEY}")
     except Exception:                            # noqa: BLE001（缓存读失败）
         return []
     if not resp.ok or not isinstance(resp.data, list):
@@ -322,7 +323,7 @@ def save_known_urls(ctx: Any, urls: list[str]) -> None:
     payload = json.dumps({"urls": urls}, ensure_ascii=False,
                          indent=2).encode("utf-8")
     try:
-        resp = ctx.uri.send("open", _URLS_WRITE, mode="wb")
+        resp = ctx.uri.send("open", _URLS_PATH, mode="wb")
         if not resp.ok:
             info = resp.data if isinstance(resp.data, dict) else {}
             raise RuntimeError(str(info.get("message") or "open 失败"))
@@ -380,6 +381,14 @@ class SiteResolver:
         add(BASE_URL)
         return out
 
+    # ---- 生效域名 ---- #
+
+    def adopt(self, origin: str) -> None:
+        """采用上游确认过的域名（探测结果随 bundle 传递时用）。"""
+        got = _origin_of(origin)
+        if got:
+            self._base = got
+
     # ---- 取数 ---- #
 
     def page(self, path: str, *, referer: str = "") -> tuple[bytes, str]:
@@ -402,6 +411,14 @@ class SiteResolver:
             return raw, final
         raise FetchError(
             f"所有候选域名都失败（{len(tried)} 个）：{'、'.join(tried)}：{last}")
+
+    def page_abs(self, url: str, *, referer: str = "") -> tuple[bytes, str]:
+        """抓绝对 URL（只取 path 与 query；域名仍按候选解析）。"""
+        parts = urlsplit(url)
+        path = parts.path or "/"
+        if parts.query:
+            path = f"{path}?{parts.query}"
+        return self.page(path, referer=referer)
 
     def download(self, path: str, dest: Any, *,
                  on_bytes: Optional[Callable[[int], None]] = None,

@@ -4,7 +4,7 @@
 用法（在 reader 根目录，用项目 venv 运行）::
 
     # 自动抓书名，生成默认 name/path，写入 sources.json
-    python plugins/shudugu.org/add_book.py --url https://www.shudugu.org/51/
+    python plugins/shudugu.org/add_book.py --url https://www.suduguu.com/51/
 
     # 离线（不联网）：用 book_id 当 name
     python plugins/shudugu.org/add_book.py --book-id 51 --offline
@@ -188,11 +188,11 @@ def cache_dir(book_id: str, repo: Path = _REPO,
               name: Optional[str] = None) -> Path:
     """本源中转缓存的物理位置（与 get-txt 的 URI 映射一致）：
 
-    ``get://assets/sources/shudugu.org:<name>/cache``
-    → ``<assets>/local/sources/shudugu.org/<name>/cache``。
+    ``get://assets/modules/shudugu.org:get-txt/<name>``
+    → ``<assets>/local/modules/shudugu.org/get-txt/<name>``。
     """
-    return (_assets_dir(Path(repo)) / "local" / "sources" / _SOURCE_NS
-            / source_name(book_id, name) / "cache")
+    return (_assets_dir(Path(repo)) / "local" / "modules" / _SOURCE_NS
+            / "get-txt" / source_name(book_id, name))
 
 
 def clear_cache(book_id: str, repo: Path = _REPO,
@@ -220,7 +220,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         description="速读谷快捷加书：把一本书追加进 sources.json")
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--book-id", help="书籍 id，如 51")
-    src.add_argument("--url", help="书籍页 URL，如 https://www.shudugu.org/51/")
+    src.add_argument("--url", help="书籍页 URL，如 https://www.suduguu.com/51/")
     ap.add_argument("--name", help="源名（默认 shudugu-<book_id>；也是缓存目录名）")
     ap.add_argument("--path", help="VFS 落库目录，默认 Shudugu/<书名>/")
     ap.add_argument("--no-html-fallback", action="store_true")

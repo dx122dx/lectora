@@ -45,13 +45,16 @@ from src.module.module import Module, ModuleManifest
 
 from .book import BOOK_KIND, parse_part_range
 from .common import (DEFAULT_JITTER, DEFAULT_MIN_INTERVAL,
-                     DEFAULT_READ_TIMEOUT, FetchError, clean_text,
-                     decode_bytes, progress_bytes, stream_to_file,
-                     strip_edges)
+                     DEFAULT_READ_TIMEOUT, FetchError, SiteResolver,
+                     clean_text, decode_bytes, progress_bytes, strip_edges)
 
 _META_NAME = "meta.json"
 _PART_NAME = "part-%04d.txt"
 _TICK_SEC = 0.05
+
+#: 模块级缓存区的模块名（module assets：``assets/modules/<ns>:<name>``；
+#: 写者与读者都在本模块，与每源 token 的 ``modules/<ns>:*/**`` 授权对齐）
+_MODULE_NAME = "get-txt"
 
 # 无来源信息时的兜底缓存区（测试 / 手工调用；与每源 token 的
 # ``open://assets/cache/**`` 授权对齐）
@@ -65,16 +68,17 @@ _FALLBACK_CACHE = "assets/cache/shudugu"
 def cache_prefix(ctx: ModuleContext) -> str:
     """本源中转缓存目录（assets 语义路径，不含 runner）。
 
-    有来源信息 → **本源私有区** ``assets/sources/<ns>:<name>/cache``
-    （``<ns>:<name>`` 即每源 token 的授权范围，如
-    ``assets/sources/shudugu.org:shudugu-605/cache``）；无来源信息（测试 /
-    手工调用）→ 退回共享 ``assets/cache/shudugu``。
+    有来源信息 → **模块级私有区** ``assets/modules/<ns>:<模块>/<源名>``
+    （每源 token 的 ``open://assets/modules/<ns>:*/**`` 授权范围；每本书
+    一个子目录，多本书互不覆盖，如
+    ``assets/modules/shudugu.org:get-txt/shudugu-605``）；无来源信息
+    （测试 / 手工调用）→ 退回共享 ``assets/cache/shudugu``。
     """
     name = (ctx.source_name or "").strip()
     if not name:
         return _FALLBACK_CACHE
     ns = (ctx.source_ns or "builtin").strip() or "builtin"
-    return f"assets/sources/{ns}:{name}/cache"
+    return f"assets/modules/{ns}:{_MODULE_NAME}/{name}"
 
 
 def cache_uri(ctx: ModuleContext, filename: str) -> str:
@@ -339,12 +343,18 @@ def _run_get_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
     read_timeout = float(params.get("read_timeout") or DEFAULT_READ_TIMEOUT)
     html_fallback = bool(params.get("html_fallback", True))
     force_all = bool(params.get("force", False))
-    policy = ctx.retry
+
+    # 域名候选：采用上游 get-book 命中的域名（随 bundle 传递），失败时按
+    # 配置 / 缓存 / 默认依次兜底。
+    resolver = SiteResolver(ctx, min_interval=min_interval, jitter=jitter,
+                            read_timeout=read_timeout)
+    if base:
+        resolver.adopt(base)
 
     parts, all_known = resolve_part_ranges(parts, len(toc))
     total = len(parts)
 
-    # 本源中转缓存区（URI）：跨多次 `sources update` 复用，失败的分包下次
+    # 模块级中转缓存区（URI）：跨多次 `sources update` 复用，失败的分包下次
     # 只补缺包、不重下整本。读写全走 ctx.uri（本插件自己的 token）—— 不碰 content/。
     cache = cache_prefix(ctx)
 
@@ -396,11 +406,9 @@ def _run_get_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
                     f"缓存不可写（{uri}）：{resp.data['message']}")
             # 直接流式写进 URI 句柄：不落本地中转文件，缓存只在 assets 区
             with resp.data as fh:
-                got = stream_to_file(
-                    base + part["url"], fh, policy=policy,
-                    referer=book_url or (base + "/"),
-                    min_interval=min_interval, jitter=jitter,
-                    read_timeout=read_timeout, on_bytes=_on_progress)
+                got = resolver.download(
+                    str(part["url"]), fh, referer=book_url or "",
+                    on_bytes=_on_progress)
         except FetchError as e:
             _truncate(ctx, uri)
             if not html_fallback:

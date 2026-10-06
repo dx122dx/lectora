@@ -22,9 +22,9 @@ from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
 
 from .common import (DEFAULT_JITTER, DEFAULT_MIN_INTERVAL,
-                     DEFAULT_READ_TIMEOUT, FetchError, Tick, anchors,
-                     clean_text, decode_bytes, div_by_class, div_region,
-                     fetch_bytes, strip_tags)
+                     DEFAULT_READ_TIMEOUT, FetchError, SiteResolver, Tick,
+                     anchors, clean_text, decode_bytes, div_by_class,
+                     div_region, strip_tags)
 from .txt import build_chapter
 
 _P_RE = re.compile(r"<p\b[^>]*>(.*?)</p>", re.DOTALL | re.IGNORECASE)
@@ -85,10 +85,8 @@ def is_page_of(href: str, current: str) -> bool:
     return a.group(1) == b.group(1) and a.group(2) == b.group(2)
 
 
-def fetch_chapter_pages(url: str, *, policy, referer: str,
-                        min_interval: float, jitter: float,
-                        read_timeout: float, max_pages: int
-                        ) -> list[list[str]]:
+def fetch_chapter_pages(url: str, *, resolver: SiteResolver, referer: str,
+                        max_pages: int) -> list[list[str]]:
     """抓一章的全部页（首页 + 后续分页），返回每页的段落列表。
 
     长章会被切成 ``-<n>.html`` 多页；这里跟随到下一章为止。翻页过程中：
@@ -106,10 +104,7 @@ def fetch_chapter_pages(url: str, *, policy, referer: str,
             break
         seen.add(cur)
         try:
-            html = decode_bytes(fetch_bytes(
-                cur, policy=policy, referer=referer,
-                min_interval=min_interval, jitter=jitter,
-                read_timeout=read_timeout))
+            html = decode_bytes(resolver.page_abs(cur, referer=referer)[0])
         except FetchError:
             if first or not pages:
                 raise
@@ -156,7 +151,10 @@ def _run_fill_chapters(bundle: Optional[Bundle],
     min_interval = float(params.get("min_interval") or DEFAULT_MIN_INTERVAL)
     jitter = float(params.get("jitter") or DEFAULT_JITTER)
     read_timeout = float(params.get("read_timeout") or DEFAULT_READ_TIMEOUT)
-    policy = ctx.retry
+    resolver = SiteResolver(ctx, min_interval=min_interval, jitter=jitter,
+                            read_timeout=read_timeout)
+    if base:
+        resolver.adopt(base)
 
     ctx.log(f"{len(missing)} 章改用单页 HTML 回退")
     tick = Tick("download", len(missing))
@@ -169,9 +167,8 @@ def _run_fill_chapters(bundle: Optional[Bundle],
         url = base + href if href.startswith("/") else urljoin(base + "/", href)
         title = str(entry.get("title") or chapters[idx].title or "")
         pages = fetch_chapter_pages(
-            url, policy=policy, referer=book_url or (base + "/"),
-            min_interval=min_interval, jitter=jitter,
-            read_timeout=read_timeout, max_pages=max_pages)
+            url, resolver=resolver, referer=book_url or (base + "/"),
+            max_pages=max_pages)
         if not pages:
             raise RuntimeError(f"单页回退失败：{title}（{url}）取不到正文")
         body = "\n\n".join(p for page in pages for p in page)

@@ -31,8 +31,8 @@ from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
 
 from .common import (BASE_URL, DEFAULT_JITTER, DEFAULT_MIN_INTERVAL,
-                     DEFAULT_READ_TIMEOUT, anchors, clean_text, decode_bytes,
-                     div_by_class, div_by_id, fetch_bytes)
+                     DEFAULT_READ_TIMEOUT, SiteResolver, anchors, clean_text,
+                     decode_bytes, div_by_class, div_by_id)
 
 BOOK_KIND = "shudugu.org:book"
 
@@ -199,7 +199,7 @@ def parse_part_range(label: str) -> Optional[tuple[int, int]]:
 
 
 def resolve_book_id(value: Any, base_url: str = BASE_URL) -> str:
-    """``"51"`` / ``51`` / ``"https://www.shudugu.org/51/"`` → ``"51"``。"""
+    """``"51"`` / ``51`` / ``"https://www.suduguu.com/51/"`` → ``"51"``。"""
     raw = str(value or "").strip()
     if not raw:
         raise ValueError("get-book 缺少 book_id")
@@ -221,35 +221,32 @@ def resolve_book_id(value: Any, base_url: str = BASE_URL) -> str:
 
 def _run_get_book(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
     params = ctx.params
-    base = str(params.get("base_url") or BASE_URL).rstrip("/")
     min_interval = float(params.get("min_interval") or DEFAULT_MIN_INTERVAL)
     jitter = float(params.get("jitter") or DEFAULT_JITTER)
     read_timeout = float(params.get("read_timeout") or DEFAULT_READ_TIMEOUT)
-    policy = ctx.retry
 
-    book_id = resolve_book_id(params.get("book_id"), base)
+    # 站点域名候选（配置 / 缓存 / 默认）：params.base_url（覆盖表）只作为
+    # 起点；命中的**终点 origin** 写进 bundle，供后续步骤直接复用。
+    resolver = SiteResolver(ctx, min_interval=min_interval, jitter=jitter,
+                            read_timeout=read_timeout)
+    start = str(params.get("base_url") or "").rstrip("/")
+    if start:
+        resolver.adopt(start)
+
+    book_id = resolve_book_id(params.get("book_id"), start or BASE_URL)
+    ctx.log(f"读取书籍页：{book_id}")
+    page = decode_bytes(resolver.page(f"/{book_id}/")[0])
+    base = (resolver.base or start or BASE_URL).rstrip("/")
     book_url = f"{base}/{book_id}/"
-    txt_url = f"{base}/{book_id}/txt.html"
-
-    ctx.log(f"读取书籍页 {book_url}")
-    page = decode_bytes(fetch_bytes(
-        book_url, policy=policy, referer=f"{base}/",
-        min_interval=min_interval, jitter=jitter,
-        read_timeout=read_timeout))
 
     info = parse_book_page(page)
     toc = collect_toc(
         page, book_url,
-        fetch_page=lambda u: decode_bytes(fetch_bytes(
-            u, policy=policy, referer=book_url,
-            min_interval=min_interval, jitter=jitter,
-            read_timeout=read_timeout)))
+        fetch_page=lambda u: decode_bytes(resolver.page_abs(u)[0]))
     ctx.log(f"《{info['title']}》{len(toc)} 章")
 
-    parts = parse_txt_parts(decode_bytes(fetch_bytes(
-        txt_url, policy=policy, referer=book_url,
-        min_interval=min_interval, jitter=jitter,
-        read_timeout=read_timeout)), book_id)
+    parts = parse_txt_parts(
+        decode_bytes(resolver.page(f"/{book_id}/txt.html")[0]), book_id)
     ctx.log(f"TXT 分包 {len(parts)} 个")
 
     data: dict[str, Any] = {
@@ -281,7 +278,7 @@ GET_BOOK = Module(
                 "retry":        {"type": "object"},
             },
         },
-        user_params=["book_id"],
+        user_params=["book_id", "base_url"],
         supports_parallel=False,
         retry=RetryPolicy(max_times=4, delay=3.0),
     ),
