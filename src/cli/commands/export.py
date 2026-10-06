@@ -12,7 +12,8 @@ from ...core.config import AppConfig, ConfigError
 from ...core.console import Progress as _Progress
 from ...core.console import console, err_console, get_logger, require_rich_hub
 from ...pipeline.export import export
-from ...pipeline.overrides import apply_format_rules, match_names
+from ...pipeline.overrides import (apply_format_rules, load_rules,
+                                   match_names)
 from .._lib import app_runtime_token, load_lib
 from .._overrides import cli_rules
 
@@ -101,10 +102,19 @@ def cmd_export(args: argparse.Namespace, config: AppConfig) -> None:
             f"[red]未知格式: {args.format}[/red]（可用: {names}）")
         sys.exit(1)
 
-    # --override：命令行层，仅作用于当前 -f 指定的格式
+    # 覆盖链：文件覆盖表 → 命令行 --override（后者为准）；都只作用于 -f 格式
+    fmt_names = [str(f.get("name") or "") for f in config.formats()]
+    try:
+        file_rules = load_rules(config.overrides_dir)
+    except ConfigError as e:
+        err_console.print(f"[red]覆盖表错误：{e}[/red]")
+        err_console.print(f"[dim]请检查覆盖目录：{config.overrides_dir}[/dim]")
+        sys.exit(1)
+    if file_rules:
+        fmt = apply_format_rules(fmt, file_rules, all_names=fmt_names)
+
     rules = cli_rules(list(getattr(args, "override", None) or []), "export")
     if rules:
-        fmt_names = [str(f.get("name") or "") for f in config.formats()]
         for rule in rules:
             hits, _reason = match_names(rule.selector.targets, fmt_names)
             if args.format not in hits:
@@ -150,7 +160,7 @@ def cmd_export(args: argparse.Namespace, config: AppConfig) -> None:
         # token = CLI 进程的应用身份（导出线程再按最小权限派生自己的子 token）
         files = export(lib, targets, args.format, opts, out_dir,
                        name=args.name or "", progress=sink,
-                       fmt_override=fmt if grouped else None,
+                       fmt_override=fmt if (file_rules or rules) else None,
                        token=app_runtime_token())
     except KeyboardInterrupt:
         err_console.print("\n[yellow]导出已中断。[/yellow]")

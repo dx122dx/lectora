@@ -13,10 +13,11 @@ from typing import Optional, TypedDict
 
 from ...content.library import Library
 from ...core.app_context import AppContext, install_app_context
-from ...core.config import AppConfig, SourceInfo
+from ...core.config import AppConfig, ConfigError, SourceInfo
 from ...core.console import console, err_console, get_logger, get_rich_hub
 from ...core.identifier import IdentifierError, resolve
-from ...pipeline.overrides import apply_source_rules, match_names
+from ...pipeline.overrides import (apply_source_rules, load_rules,
+                                   match_names)
 from ...pipeline.source import (ensure_root_index, update_sources,
                                 write_index_if_missing)
 from .._lib import load_lib
@@ -103,6 +104,24 @@ def _fail_usage(msg: str) -> None:
     """参数组合冲突：与 argparse 的用法错误同口径（退出码 2）。"""
     err_console.print(f"[red]{msg}[/red]")
     sys.exit(2)
+
+
+def _overridden_sources(config: AppConfig) -> list[SourceInfo]:
+    """源的最终列表：本地 / 插件配置 ← 覆盖表（命令行 ``--override`` 更晚应用）。
+
+    覆盖表语法错 = 配置错误（退出 1）；写错目标名由引擎记 WARNING，不中断。
+    """
+    sources = config.sources()
+    try:
+        rules = load_rules(config.overrides_dir)
+    except ConfigError as e:
+        err_console.print(f"[red]覆盖表错误：{e}[/red]")
+        err_console.print(f"[dim]请检查覆盖目录：{config.overrides_dir}[/dim]")
+        sys.exit(1)
+    if not rules:
+        return sources
+    return apply_source_rules(
+        sources, rules, all_names=[s.qualified_name for s in sources])
 
 
 def _run_update(args: argparse.Namespace, config: AppConfig,
@@ -195,7 +214,8 @@ def cmd_sources(args: argparse.Namespace, config: AppConfig) -> None:
         err_console.print(f"[dim]请检查配置文件：{files}[/dim]")
         sys.exit(1)
 
-    sources = config.sources()
+    # 覆盖表先于命令行 --override 生效（三条路径都看覆盖后的最终值）
+    sources = _overridden_sources(config)
     if not sources:
         err_console.print("[red]未配置任何数据源[/red]")
         sys.exit(1)

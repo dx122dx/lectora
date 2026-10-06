@@ -211,6 +211,10 @@ FIELDS: dict[str, Any] = {
                            ["data/exports.json"],
                            relative=True,
                            description="导出格式配置文件（os.pathsep 分隔）"),
+    "overrides": Field("overrides_dir", "path", "data/overrides",
+                       relative=True,
+                       description="覆盖表目录（*.json 合并；"
+                                   "source / export / pipeline）"),
 
     # -------- 插件 -------- #
     "plugins": Field("plugins_dir", "path", "plugins",
@@ -674,6 +678,7 @@ class ConfigRaw(TypedDict, total=False):
     """data/config.json 顶层结构的已知键（其余键放行）。"""
 
     plugins: str                  # plugins_dir：路径字符串（见 docs/config.md）
+    overrides: str                # overrides_dir：覆盖表目录（默认 data/overrides）
     plugin: dict[str, Any]
     log: dict[str, Any]
     wiki: dict[str, Any]
@@ -929,6 +934,7 @@ class AppConfig:
     assets_dir: Path
     sources_files: list[Path]
     export_config_files: list[Path]
+    overrides_dir: Path
     plugins_dir: Path
     plugin_enabled: bool
     plugin_trusted: bool
