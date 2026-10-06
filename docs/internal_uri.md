@@ -67,6 +67,8 @@
 | path 首段 | category | 物理路径 |
 |---|---|---|
 | `sources/<ns>:<name>/<rel>` | sources | `assets/local/sources/<ns>/<name>/<rel>` |
+| `plugins/<ns>/<rel>` | plugins | `assets/local/plugins/<ns>/<rel>` |
+| `modules/<ns>:<name>/<rel>` | modules | `assets/local/modules/<ns>/<name>/<rel>` |
 | `shared/<name>/<rel>` | shared | `assets/shared/<name>/<rel>` |
 | `cache/<rel>` | cache | `assets/cache/<rel>` |
 | `local/<rel>` | local | `assets/local/<rel>` |
@@ -297,8 +299,15 @@ cookie 带 `Max-Age`（`server.auth.cookie-days`，0 = 会话级）—— 服务
     open://assets/cache/
     json://assets/sources/<ns>:<name>/
     open://assets/sources/<ns>:<name>/
+    json://assets/plugins/<ns>/
+    open://assets/plugins/<ns>/
+    json://assets/modules/<ns>:*/
+    open://assets/modules/<ns>:*/
 
-`json://` / `open://` 限定在本源自己的 `constants.json` 目录下（`assets/local/sources/<ns>/<name>/`）。
+`json://` / `open://` 限定在本源自己的三个区域（都落在 `assets/local/` 下）：
+`sources/<ns>:<name>/`（constants 等）、`plugins/<ns>/`（插件级共享，如站点域名列表）、
+`modules/<ns>:*/`（本插件各模块区，如分包缓存；段内 `*` 匹配模块名——模块 URI 的
+`<ns>:<name>` 是一整段，写成 `modules/<ns>/**` 匹配不到）；跨插件写入不给权限。
 
 ## 归一化（pick-content）
 
@@ -365,6 +374,8 @@ cookie 带 `Max-Age`（`server.auth.cookie-days`，0 = 会话级）—— 服务
     assets/
       cache/                            远程 / 内部 bytes 缓存（含 data URI 落盘）
       local/sources/{ns}/{name}/constants.json
+      local/plugins/{ns}/               插件级数据（如站点域名列表）
+      local/modules/{ns}/{name}/        模块级数据（如分包缓存）
       shared/{name}/                    插件间共享数据（可选）
     data/
       lock/plugin-lock.json
@@ -383,7 +394,7 @@ cookie 带 `Max-Age`（`server.auth.cookie-days`，0 = 会话级）—— 服务
 | 搜索标题索引 | 跳过隐藏目录 / 文件（`Library._ensure_title_index`） |
 
 因此「阅读器看不见、导出却包含」不会发生；反之，**不要把隐藏目录当作
-插件的数据容器** —— 缓存一律走 URI（见 `assets/local/sources/...`）。
+插件的数据容器** —— 缓存一律走 URI（见 `assets/local/{sources,plugins,modules}/...`）。
 
 ## 模块执行上下文：core 视图 / 插件视图
 

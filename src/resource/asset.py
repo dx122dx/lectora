@@ -8,7 +8,7 @@ AppContext 提供。）
 
 物理路径：
     assets/cache/{hash}.ext            远程 / 内部 bytes 缓存
-    assets/local/{rel}                 content/ 内本地图镜像
+    assets/local/{rel}                 本地镜像（sources / plugins / modules 三类）
 
 常驻下载器：
     submit(urls)   入队 + 立即返回；返回实际入队数
