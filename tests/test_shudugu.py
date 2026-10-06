@@ -393,13 +393,15 @@ GETBOOK_P2 = """
 
 class TestGetBook:
     def test_follows_toc_pagination(self, tmp_path, monkeypatch):
+        base = _common.BASE_URL
+
         def _fake_fetch(url, **_kw):
             u = url.rstrip("/")
-            if u == "https://www.shudugu.org/51":
+            if u == f"{base}/51":
                 return GETBOOK_P1.encode("utf-8")
-            if u == "https://www.shudugu.org/51/p-2.html":
+            if u == f"{base}/51/p-2.html":
                 return GETBOOK_P2.encode("utf-8")
-            if u == "https://www.shudugu.org/51/txt.html":
+            if u == f"{base}/51/txt.html":
                 return TXT_PAGE.encode("utf-8")
             raise _common.FetchError(f"未预期的 URL {url}")
         monkeypatch.setattr(_book, "fetch_bytes", _fake_fetch)

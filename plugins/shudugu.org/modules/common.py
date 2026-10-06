@@ -1,10 +1,15 @@
 # -*- coding: utf-8 -*-
-"""速读谷（www.shudugu.org）插件：请求层。
+"""速读谷（www.suduguu.com）插件：请求层 + 站点域名候选。
 
 **为什么不用 core 的 ``HttpHelper``**：它基于 curl_cffi，其 ``timeout`` 是
 **总时长**；本站 TXT 端点服务端限速（实测 25~35 KB/s），单个分包 10MB+ 要下
 好几分钟，必然超时。这里自带 urllib 流式下载 —— urllib 的 ``timeout`` 是
 **每次读**的超时，天然适配慢速流。
+
+站点域名多次迁移（sudugu.net → shudugu.org → suduguu.com）：页面类路径的
+301 保留路径（urllib 自动跟随可用），但 **TXT 直链的 301 会丢查询参数**。
+:class:`SiteResolver` 因此按「配置 > 缓存 > 默认」的候选域名探测，并采用
+重定向终点域名；发现过的域名落进 plugin assets 的网址缓存。
 
 同时，站点相关的请求头 / 节流默认值一律留在插件内，不改动 ``src/``。
 """
@@ -12,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import html as _html
+import json
 import random
 import re
 import socket
@@ -21,8 +27,12 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Generator, Optional
+from urllib.parse import urlsplit
 
-BASE_URL = "https://www.shudugu.org"
+BASE_URL = "https://www.suduguu.com"
+
+#: 本插件的命名空间：plugin / module assets 区的目录名（自报家门）。
+PLUGIN_NS = "shudugu.org"
 
 _USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -157,12 +167,18 @@ def _backoff(attempt: int, policy, exc: Optional[BaseException]) -> float:
     return delay
 
 
-def fetch_bytes(url: str, *, policy, referer: Optional[str] = None,
-                extra_headers: Optional[dict[str, str]] = None,
-                min_interval: float = DEFAULT_MIN_INTERVAL,
-                jitter: float = DEFAULT_JITTER,
-                read_timeout: float = DEFAULT_READ_TIMEOUT) -> bytes:
-    """取回整页字节（页面 < 1MB 用这个）。失败抛 :class:`FetchError`。"""
+def fetch_page(url: str, *, policy, referer: Optional[str] = None,
+               extra_headers: Optional[dict[str, str]] = None,
+               min_interval: float = DEFAULT_MIN_INTERVAL,
+               jitter: float = DEFAULT_JITTER,
+               read_timeout: float = DEFAULT_READ_TIMEOUT
+               ) -> tuple[bytes, str]:
+    """取回整页字节 + **重定向终点 URL**（urllib 自动跟随后 ``geturl()``）。
+
+    页面类路径的 301 通常保留路径 —— 终点 URL 就是新域名；调用方据此把
+    后续请求切到新域名（见 :class:`SiteResolver`）。失败抛
+    :class:`FetchError`。
+    """
     attempts = policy.max_attempts()
     last: Optional[BaseException] = None
     for i in range(1, attempts + 1):
@@ -171,7 +187,7 @@ def fetch_bytes(url: str, *, policy, referer: Optional[str] = None,
             with _open_response(
                     url, referer=referer, extra_headers=extra_headers,
                     read_timeout=read_timeout) as resp:
-                return resp.read()
+                return resp.read(), str(resp.geturl() or url)
         except FetchError:
             raise
         except KeyboardInterrupt:
@@ -181,6 +197,18 @@ def fetch_bytes(url: str, *, policy, referer: Optional[str] = None,
             if i < attempts:
                 time.sleep(_backoff(i, policy, e))
     raise FetchError(f"抓取失败（{attempts} 次尝试）{url}：{last}")
+
+
+def fetch_bytes(url: str, *, policy, referer: Optional[str] = None,
+                extra_headers: Optional[dict[str, str]] = None,
+                min_interval: float = DEFAULT_MIN_INTERVAL,
+                jitter: float = DEFAULT_JITTER,
+                read_timeout: float = DEFAULT_READ_TIMEOUT) -> bytes:
+    """取回整页字节（页面 < 1MB 用这个）。失败抛 :class:`FetchError`。"""
+    return fetch_page(
+        url, policy=policy, referer=referer, extra_headers=extra_headers,
+        min_interval=min_interval, jitter=jitter,
+        read_timeout=read_timeout)[0]
 
 
 @contextlib.contextmanager
@@ -247,6 +275,180 @@ def stream_to_file(url: str, dest: Any, *, policy,
             if i < attempts:
                 time.sleep(_backoff(i, policy, e))
     raise FetchError(f"下载失败（{attempts} 次尝试）{url}：{last}")
+
+
+# --------------------------------------------------------------------------- #
+# 站点候选（域名自愈）
+# --------------------------------------------------------------------------- #
+
+_URLS_MAX = 8
+
+_URLS_READ = f"json://assets/plugins/{PLUGIN_NS}/urls.json$urls"
+_URLS_WRITE = f"open://assets/plugins/{PLUGIN_NS}/urls.json"
+
+
+def _origin_of(url: str) -> str:
+    """``https://h/p?q`` → ``https://h``；非 http(s) / 缺 host → 空串。"""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return ""
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        return ""
+    return f"{parts.scheme}://{parts.netloc}"
+
+
+def load_known_urls(ctx: Any) -> list[str]:
+    """读 plugin assets 的网址缓存（``{"urls": [...]}``）。
+
+    缺失 / 损坏 / 非列表 → ``[]``（缓存不是功能必需，读失败不致命）。
+    """
+    try:
+        resp = ctx.uri.send("get", _URLS_READ)
+    except Exception:                            # noqa: BLE001（缓存读失败）
+        return []
+    if not resp.ok or not isinstance(resp.data, list):
+        return []
+    out: list[str] = []
+    for u in resp.data:
+        origin = _origin_of(str(u or ""))
+        if origin and origin not in out:
+            out.append(origin)
+    return out[:_URLS_MAX]
+
+
+def save_known_urls(ctx: Any, urls: list[str]) -> None:
+    """写回网址缓存；失败只告警（缓存不是功能必需）。"""
+    payload = json.dumps({"urls": urls}, ensure_ascii=False,
+                         indent=2).encode("utf-8")
+    try:
+        resp = ctx.uri.send("open", _URLS_WRITE, mode="wb")
+        if not resp.ok:
+            info = resp.data if isinstance(resp.data, dict) else {}
+            raise RuntimeError(str(info.get("message") or "open 失败"))
+        with resp.data as fh:
+            fh.write(payload)
+    except Exception as e:                       # noqa: BLE001（写失败不中断）
+        ctx.log(f"⚠ 网址缓存写入失败（忽略）：{e}")
+
+
+class SiteResolver:
+    """站点请求入口：按候选域名尝试，命中后收敛到重定向终点。
+
+    候选顺序（去重保序）：当前生效域名 > 插件配置 ``base_url`` > 网址缓存 >
+    :data:`BASE_URL`。首个请求即自然完成「探测」；某请求**致命失败**（如
+    404）时换下一候选重试该请求 —— 全部失败才抛错（本站「书不存在」也是
+    404，单候选失败不足以下结论）。
+
+    命中后：采用终点 origin 作为生效域名（换域名时记日志），并把成功者
+    写回网址缓存（置顶、去重、上限 :data:`_URLS_MAX`）。
+    """
+
+    def __init__(self, ctx: Any, *,
+                 min_interval: float = DEFAULT_MIN_INTERVAL,
+                 jitter: float = DEFAULT_JITTER,
+                 read_timeout: float = DEFAULT_READ_TIMEOUT) -> None:
+        self._ctx = ctx
+        settings = getattr(ctx, "settings", None) or {}
+        self._config = _origin_of(str(settings.get("base_url") or ""))
+        self._urls = load_known_urls(ctx)
+        self._base = ""
+        self.min_interval = min_interval
+        self.jitter = jitter
+        self.read_timeout = read_timeout
+
+    # ---- 只读视图 ---- #
+
+    @property
+    def base(self) -> str:
+        """当前生效域名（尚未命中任何请求时为空串）。"""
+        return self._base
+
+    def origins(self) -> list[str]:
+        """候选域名（去重保序：生效 > 配置 > 缓存 > 默认）。"""
+        out: list[str] = []
+
+        def add(u: str) -> None:
+            u = (u or "").rstrip("/")
+            if u and u not in out:
+                out.append(u)
+
+        add(self._base)
+        add(self._config)
+        for u in self._urls:
+            add(u)
+        add(BASE_URL)
+        return out
+
+    # ---- 取数 ---- #
+
+    def page(self, path: str, *, referer: str = "") -> tuple[bytes, str]:
+        """抓一个小页面，返回 ``(bytes, 终点 URL)``；按候选依次尝试。"""
+        tried: list[str] = []
+        last: Optional[BaseException] = None
+        for origin in self.origins():
+            url = origin + _as_path(path)
+            tried.append(url)
+            try:
+                raw, final = fetch_page(
+                    url, policy=self._ctx.retry,
+                    referer=referer or (origin + "/"),
+                    min_interval=self.min_interval, jitter=self.jitter,
+                    read_timeout=self.read_timeout)
+            except FetchError as e:
+                last = e
+                continue
+            self._accept(origin, final)
+            return raw, final
+        raise FetchError(
+            f"所有候选域名都失败（{len(tried)} 个）：{'、'.join(tried)}：{last}")
+
+    def download(self, path: str, dest: Any, *,
+                 on_bytes: Optional[Callable[[int], None]] = None,
+                 referer: str = "") -> int:
+        """流式下载分包到 ``dest``，按候选依次尝试；返回字节数。"""
+        tried: list[str] = []
+        last: Optional[BaseException] = None
+        for origin in self.origins():
+            url = origin + _as_path(path)
+            tried.append(url)
+            try:
+                got = stream_to_file(
+                    url, dest, policy=self._ctx.retry,
+                    referer=referer or (origin + "/"),
+                    min_interval=self.min_interval, jitter=self.jitter,
+                    read_timeout=self.read_timeout, on_bytes=on_bytes)
+            except FetchError as e:
+                last = e
+                continue
+            self._accept(origin, url)
+            return got
+        raise FetchError(
+            f"所有候选域名都失败（{len(tried)} 个）：{'、'.join(tried)}：{last}")
+
+    # ---- 命中收敛 ---- #
+
+    def _accept(self, origin: str, final_url: str) -> None:
+        """请求成功：采用终点 origin（可能与起点不同），更新生效域名与缓存。"""
+        final = _origin_of(final_url) or _origin_of(origin) or origin
+        if final != self._base:
+            if self._base:
+                self._ctx.log(f"域名已纠正：{self._base} → {final}")
+            self._base = final
+        self._remember(final)
+
+    def _remember(self, origin: str) -> None:
+        """成功者置顶写回缓存；已在首位则不写盘（避免每次请求都落盘）。"""
+        if not origin or self._urls[:1] == [origin]:
+            return
+        self._urls = [origin] + [u for u in self._urls if u != origin]
+        self._urls = self._urls[:_URLS_MAX]
+        save_known_urls(self._ctx, self._urls)
+
+
+def _as_path(path: str) -> str:
+    """相对路径补前导 ``/``（``51/txt.html`` → ``/51/txt.html``）。"""
+    return path if path.startswith("/") else f"/{path}"
 
 
 # --------------------------------------------------------------------------- #
@@ -381,10 +583,11 @@ def progress_bytes(progress: Callable, done: int, total: int,
 
 
 __all__ = [
-    "BASE_URL", "DEFAULT_MIN_INTERVAL", "DEFAULT_JITTER",
+    "BASE_URL", "PLUGIN_NS", "DEFAULT_MIN_INTERVAL", "DEFAULT_JITTER",
     "DEFAULT_READ_TIMEOUT", "FetchError",
     "throttle", "reset_throttle", "request_headers",
-    "fetch_bytes", "stream_to_file",
+    "fetch_page", "fetch_bytes", "stream_to_file",
+    "SiteResolver", "load_known_urls", "save_known_urls",
     "strip_tags", "clean_text", "strip_edges", "decode_bytes",
     "div_region", "div_by_id", "div_by_class", "anchors",
     "Tick", "progress_bytes",
