@@ -446,12 +446,18 @@ class SiteResolver:
     # ---- 命中收敛 ---- #
 
     def _accept(self, origin: str, final_url: str) -> None:
-        """请求成功：采用终点 origin（可能与起点不同），更新生效域名与缓存。"""
+        """请求成功：采用终点 origin（可能与起点不同），更新生效域名与缓存。
+
+        日志两种：请求被**重定向换了域名**（起点 → 终点，含首请求探测），
+        或**切换候选**（成功域名与上一个生效域名不同）。
+        """
+        prev = self._base
         final = _origin_of(final_url) or _origin_of(origin) or origin
-        if final != self._base:
-            if self._base:
-                self._ctx.log(f"域名已纠正：{self._base} → {final}")
-            self._base = final
+        if final != origin:
+            self._ctx.log(f"域名已纠正：{origin} → {final}")
+        elif prev and prev != final:
+            self._ctx.log(f"站点域名切换：{prev} → {final}")
+        self._base = final
         self._remember(final)
 
     def _remember(self, origin: str) -> None:

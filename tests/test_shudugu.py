@@ -1144,7 +1144,10 @@ class TestSiteResolver:
 
     def test_final_origin_adopted_and_cached(self, tmp_path, monkeypatch,
                                              sdg_ctx):
-        """终点 origin 与起点不同 → 纠正生效域名 + 写回网址缓存。"""
+        """终点 origin 与起点不同 → 纠正生效域名 + 记日志 + 写回网址缓存。"""
+        logs: list[str] = []
+        monkeypatch.setattr(sdg_ctx, "log", logs.append)
+
         def _fake(url, **_kw):
             return b"<html/>", "https://new.example/51/"
 
@@ -1152,7 +1155,22 @@ class TestSiteResolver:
         r = _common.SiteResolver(sdg_ctx)
         r.page("/51/")
         assert r.base == "https://new.example"
+        assert any("域名已纠正" in m for m in logs)
         assert _common.load_known_urls(sdg_ctx)[0] == "https://new.example"
+
+    def test_same_origin_is_quiet(self, tmp_path, monkeypatch, sdg_ctx):
+        """起点即终点（无需纠正）→ 不产生纠正日志。"""
+        logs: list[str] = []
+        monkeypatch.setattr(sdg_ctx, "log", logs.append)
+
+        def _fake(url, **_kw):
+            return b"<html/>", url
+
+        monkeypatch.setattr(_common, "fetch_page", _fake)
+        r = _common.SiteResolver(sdg_ctx)
+        r.page("/51/")
+        assert r.base == _common.BASE_URL
+        assert not any("纠正" in m for m in logs)
 
     def test_falls_back_to_next_candidate(self, tmp_path, monkeypatch,
                                           sdg_ctx):
