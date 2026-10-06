@@ -530,14 +530,21 @@ def _set_path(target: dict[str, Any], path: list[str], value: Any) -> None:
             cur[idx] = value
 
 
-def _apply_rule_to_items(items: list[dict[str, Any]], rule: Rule) -> None:
-    """把一条规则作用到 pipeline 项列表（就地修改）。"""
+def _apply_rule_to_items(items: list[dict[str, Any]], rule: Rule, *,
+                         warn_missing: bool = True) -> None:
+    """把一条规则作用到 pipeline 项列表（就地修改）。
+
+    ``warn_missing=False``：模块未命中不告警（调用方已按**目标全集**判过
+    一次 —— 同一规则会套用到多个目标，单个目标没有某模块是正常的）。
+    """
     if not items:
-        _warn(rule, "目标没有可覆盖的 pipeline 内容")
+        if warn_missing:
+            _warn(rule, "目标没有可覆盖的 pipeline 内容")
         return
     hits, reasons = _select_items(items, rule.selector.modules)
-    for reason in reasons:
-        _warn(rule, reason)
+    if warn_missing:
+        for reason in reasons:
+            _warn(rule, reason)
     for it in hits:
         if rule.replace is not None:
             if "name" in rule.replace:
@@ -596,13 +603,27 @@ def _source_from_raw(source: "SourceInfo", raw: dict[str, Any]) -> "SourceInfo":
     )
 
 
-def _apply_rule_to_container(raw: dict[str, Any], rule: Rule) -> None:
+def _apply_rule_to_container(raw: dict[str, Any], rule: Rule, *,
+                             warn_missing: bool = True) -> None:
     pipeline = raw.get("pipeline")
     if not isinstance(pipeline, list) or not pipeline:
-        _warn(rule, "目标没有可覆盖的 pipeline 内容")
+        if warn_missing:
+            _warn(rule, "目标没有可覆盖的 pipeline 内容")
         return
     items = [it for it in pipeline if isinstance(it, dict)]
-    _apply_rule_to_items(items, rule)
+    _apply_rule_to_items(items, rule, warn_missing=warn_missing)
+
+
+def _warn_missing_modules(rule: Rule, module_pool: list[str]) -> None:
+    """按目标全集判定模块名/索引是否写得出来（写错 → 一条 WARNING）。"""
+    for m in rule.selector.modules or ():
+        if m == "*":
+            continue
+        if m.isdigit():
+            continue                    # 索引是目标相关的，无法按全集判定
+        _hits, reason = match_names((m,), module_pool)
+        if reason:
+            _warn(rule, f"module {m!r}：{reason}")
 
 
 def apply_source_rules(sources: list["SourceInfo"],
@@ -621,11 +642,19 @@ def apply_source_rules(sources: list["SourceInfo"],
         by_name.setdefault(s.qualified_name, s)
         by_name.setdefault(s.name, s)
 
+    # 模块名存在性按「源的并集」判定一次：一条规则会套用到多个源，
+    # 单个源没有某模块是正常的（静默跳过），名字写错才值得报警。
+    module_pool = sorted({str(it.get("module") or "")
+                          for s in sources
+                          for it in (s.pipeline or [])
+                          if isinstance(it, dict)} - {""})
+
     raws: dict[str, dict[str, Any]] = {}
     for rule in active:
         hits, reason = match_names(rule.selector.targets, pool)
         if reason:
             _warn(rule, reason)
+        _warn_missing_modules(rule, module_pool)
         for n in hits:
             s = by_name.get(n)
             if s is None:
@@ -634,7 +663,7 @@ def apply_source_rules(sources: list["SourceInfo"],
             if raw is None:
                 raw = _source_raw(s)
                 raws[s.qualified_name] = raw
-            _apply_rule_to_container(raw, rule)
+            _apply_rule_to_container(raw, rule, warn_missing=False)
 
     out: list["SourceInfo"] = []
     for s in sources:

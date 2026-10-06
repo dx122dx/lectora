@@ -341,6 +341,30 @@ def test_apply_source_rules_namespace_wildcard():
     assert out[1].pipeline[0]["params"] == {"strategy": "api"}
 
 
+def test_apply_source_rules_module_miss_is_silent(caplog):
+    """单个源没有该模块是正常的：静默跳过（模块存在性按源集合判定）。"""
+    caplog.set_level(logging.WARNING, logger="reader.pipeline.overrides")
+    a = _source("a", [{"module": "builtin:get-repo", "params": {}}],
+                namespace="ns")
+    b = _source("b", [{"module": "shudugu.org:get-book", "params": {}}],
+                namespace="ns")
+    rules = [parse_rule("source/ns:*@shudugu.org:get-book$book_id=1")]
+    out = apply_source_rules([a, b], rules)
+    assert out[0].pipeline[0]["params"] == {}            # a 没有该模块 → 跳过
+    assert out[1].pipeline[0]["params"] == {"book_id": 1}
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_apply_source_rules_unknown_module_warns(caplog):
+    """模块名在源集合里都不存在（写错了）→ WARNING。"""
+    caplog.set_level(logging.WARNING, logger="reader.pipeline.overrides")
+    a = _source("a", [{"module": "builtin:get-repo", "params": {}}],
+                namespace="ns")
+    apply_source_rules([a], [parse_rule("source/ns:a@nope$x=1")])
+    assert any("module" in r.getMessage()
+               for r in caplog.records if r.levelno == logging.WARNING)
+
+
 def test_apply_source_rules_keeps_other_fields():
     src = _source("a", _pipeline_steps())
     rules = [parse_rule({"selector": {"category": "source", "source": "a",
