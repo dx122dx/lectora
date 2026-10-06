@@ -5,8 +5,8 @@
   命令行 ``--override`` 后于文件覆盖（同 path 命令行胜）；覆盖表语法错 → 退出 1。
 - **export**：文件覆盖 → 命令行覆盖；``fmt_override`` 只在有覆盖时传给
   ``export()``（无覆盖传 None）。
-
-（pipeline 链的端到端见 ``load_pipeline_file`` 接线后的用例。）
+- **pipeline**：``load_pipeline_file`` 叠加 pipeline 覆盖（hash 精确 / 通配 /
+  其它目标 skip）；覆盖目录优先取 ``AppContext.config.overrides_dir``。
 """
 from __future__ import annotations
 
@@ -22,6 +22,8 @@ from src.cli._overrides import _override_type
 from src.cli.commands.export import cmd_export
 from src.cli.commands.sources import cmd_sources
 from src.core.config import AppConfig
+from src.core.types import Chapter
+from src.pipeline.steps import load_pipeline_file
 
 
 # --------------------------------------------------------------------------- #
@@ -210,3 +212,77 @@ def test_export_without_overrides_passes_none(project: Path, monkeypatch):
     _patch_export(monkeypatch, calls)
     cmd_export(_export_args(), AppConfig(root=project))
     assert calls["fmt_override"] is None
+
+
+# --------------------------------------------------------------------------- #
+# pipeline 链（占位符）
+# --------------------------------------------------------------------------- #
+
+def _write_pipeline(data_dir: Path, name: str, steps: list) -> None:
+    _write_json(data_dir / "lock" / name, steps)
+
+
+def _chapter(name: str) -> Chapter:
+    return Chapter(rel="", meta={"pipeline": f"lock/{name}"})
+
+
+def test_pipeline_override_applied(tmp_path: Path):
+    data_dir = tmp_path / "data"
+    _write_pipeline(data_dir, "pipeline-abc.json",
+                    [{"module": "builtin:get-repo",
+                      "params": {"strategy": "api"}}])
+    _write_json(data_dir / "overrides" / "p.json", [
+        "pipeline/abc@builtin:get-repo$strategy=tarball"])
+
+    pf = load_pipeline_file(_chapter("pipeline-abc.json"), data_dir)
+    assert pf.steps[0]["params"]["strategy"] == "tarball"
+
+
+def test_pipeline_override_wildcard(tmp_path: Path):
+    data_dir = tmp_path / "data"
+    _write_pipeline(data_dir, "pipeline-abc.json",
+                    [{"module": "builtin:get-repo", "params": {}}])
+    _write_json(data_dir / "overrides" / "p.json", ["pipeline/*$force=true"])
+
+    pf = load_pipeline_file(_chapter("pipeline-abc.json"), data_dir)
+    assert pf.steps[0]["params"]["force"] is True
+
+
+def test_pipeline_override_other_target_skipped(tmp_path: Path):
+    data_dir = tmp_path / "data"
+    _write_pipeline(data_dir, "pipeline-abc.json",
+                    [{"module": "builtin:get-repo", "params": {}}])
+    _write_pipeline(data_dir, "pipeline-zzz.json",
+                    [{"module": "builtin:get-repo", "params": {}}])
+    _write_json(data_dir / "overrides" / "p.json", ["pipeline/zzz$force=true"])
+
+    pf = load_pipeline_file(_chapter("pipeline-abc.json"), data_dir)
+    assert pf.steps[0]["params"] == {}                 # 目标存在但不匹配 → skip
+
+
+def test_pipeline_override_uses_appctx_dir(tmp_path: Path, app_env):
+    """覆盖目录优先取 ``AppContext.config.overrides_dir``。"""
+    data_dir = tmp_path / "data"
+    _write_pipeline(data_dir, "pipeline-abc.json",
+                    [{"module": "builtin:get-repo", "params": {}}])
+    _write_json(data_dir / "overrides" / "p.json", ["pipeline/abc$force=false"])
+    alt = tmp_path / "alt-overrides"
+    _write_json(alt / "p.json", ["pipeline/abc$force=true"])
+
+    config = AppConfig(root=tmp_path)
+    config.overrides_dir = alt
+    app_env(config=config, content=tmp_path / "content",
+            data=data_dir, assets=tmp_path / "assets")
+
+    pf = load_pipeline_file(_chapter("pipeline-abc.json"), data_dir)
+    assert pf.steps[0]["params"]["force"] is True      # alt 目录生效
+
+
+def test_pipeline_override_broken_file_raises(tmp_path: Path):
+    data_dir = tmp_path / "data"
+    _write_pipeline(data_dir, "pipeline-abc.json",
+                    [{"module": "builtin:get-repo", "params": {}}])
+    _write_json(data_dir / "overrides" / "p.json", {"bad": "shape"})
+
+    with pytest.raises(Exception, match="顶层必须是数组"):
+        load_pipeline_file(_chapter("pipeline-abc.json"), data_dir)

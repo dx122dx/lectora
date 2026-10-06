@@ -51,6 +51,8 @@ from ..module.module import Module
 from ..module.pipeline import link_modules, normalize_pipeline, parse_pipeline
 from ..module.registry import get_module
 from ..security import TokenLike, TokenStr
+from .overrides import (DEFAULT_DIRNAME, apply_pipeline_rules, load_rules,
+                        pipeline_names)
 
 if TYPE_CHECKING:
     from ..plugin.registry import PluginRegistry
@@ -209,6 +211,25 @@ def _load_raw(ph_file: Path) -> Any:
         raise ValueError(f"pipeline 读取失败: {e}") from e
 
 
+def _overrides_dir(data_dir: Path) -> Path:
+    """覆盖目录：优先 ``AppContext.config.overrides_dir``，无环境退回默认位置。"""
+    from ..core.app_context import AppContext
+    ctx = AppContext.maybe_current()
+    cfg = getattr(ctx, "config", None) if ctx is not None else None
+    configured = getattr(cfg, "overrides_dir", None)
+    return Path(configured) if configured else Path(data_dir) / DEFAULT_DIRNAME
+
+
+def _pipeline_name(rel: str) -> str:
+    """``lock/pipeline-<hash>.json`` → ``<hash>``；非该形态时取文件名主干。"""
+    stem = Path(rel).name
+    if stem.endswith(".json"):
+        stem = stem[: -len(".json")]
+    if stem.startswith("pipeline-"):
+        stem = stem[len("pipeline-"):]
+    return stem
+
+
 def load_pipeline_file(chapter: Chapter, data_dir: Path) -> PipelineFile:
     """读占位符 pipeline 文件，返回 ``PipelineFile(steps, token)``。
 
@@ -244,6 +265,15 @@ def load_pipeline_file(chapter: Chapter, data_dir: Path) -> PipelineFile:
     patch = chapter.meta.get("pipeline_params")
     if patch is not None:
         _merge_pipeline_params(pipeline_def, patch)
+
+    # 覆盖表（category=pipeline）：叠加在写盘值与章节 patch 之上
+    rules = load_rules(_overrides_dir(data_root))
+    if rules:
+        pipeline_def = apply_pipeline_rules(
+            pipeline_def, rules,
+            pipeline_name=_pipeline_name(rel),
+            all_names=pipeline_names(data_root / "lock"))
+
     _log.debug("load_pipeline_file rel=%s steps=%d token=%s patch=%s",
                rel, len(pipeline_def), bool(token), patch)
     return PipelineFile(steps=pipeline_def, token=token)
