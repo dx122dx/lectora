@@ -100,9 +100,11 @@ def download_source(source: dict[str, Any],
         # constants.json，能把 data URI 图片落进 cache；带 TTL，执行结束
         # （finally）即吊销。由启动级 ROOT 派生（无父签发入口）。
         from ..core.app_context import AppContext
+        from ..plugin.settings import load_settings
         from ..security import TokenKind, get_default_security
         sec = get_default_security()
-        root = AppContext.current().root_token
+        app_ctx = AppContext.current()
+        root = app_ctx.root_token
         if root is None:
             raise RuntimeError("AppContext 未携带 ROOT token")
         token = sec.derive(root, [
@@ -123,6 +125,7 @@ def download_source(source: dict[str, Any],
             source_ns=ns,
             source_name=name,
             access_token=token,
+            settings=load_settings(app_ctx.data_dir, ns),
         )
         initial = Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST})
         target = str(source.get("path") or "")

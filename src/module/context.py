@@ -51,6 +51,9 @@ class ModuleContext:
     source_ns: str = ""
     source_name: str = ""
 
+    # 插件配置（data/plugins/<ns>.json；由 pipeline 层注入，插件只读）
+    settings: dict[str, Any] = field(default_factory=dict)
+
     # 本次执行持有的 URI 访问 token（由 ROOT 派生；无 → None）
     access_token: Optional["TokenLike"] = None
 
@@ -128,7 +131,7 @@ class PluginContext:
         "uri", "constants", "save_image",
         "progress", "retry", "log",
         "spec", "params", "work_dir",
-        "source_ns", "source_name",
+        "source_ns", "source_name", "settings",
     })
 
     def __init__(self, ctx: ModuleContext) -> None:
