@@ -108,34 +108,48 @@ def _gc_tasks() -> None:
 class AssetRef:
     """assets 资源的语义引用。
 
-    category -> 物理布局（``<assets_dir>/...``）：
+    ``key`` 是 URI 里的**定位段原文**，形态按 category 定；拆解与校验
+    集中在 :meth:`_join`（唯一映射点）：
 
-        sources -> ``local/sources/<ns>/<name>/<rel>``  （identifier = ns:name）
-        shared  -> ``shared/<name>/<rel>``              （identifier = ":name"）
-        cache   -> ``cache/<rel>``
-        local   -> ``local/<rel>``
-        raw     -> ``<rel>``                            （老 API 兼容）
+        sources -> ``local/sources/<ns>/<name>/<rel>``  key = ``ns:name``
+        plugins -> ``local/plugins/<ns>/<rel>``         key = ``ns``（单段）
+        modules -> ``local/modules/<ns>/<name>/<rel>``  key = ``ns:name``
+        shared  -> ``shared/<name>/<rel>``              key = ``name``（单段）
+        cache   -> ``cache/<rel>``                      key = None
+        local   -> ``local/<rel>``                      key = None
+        raw     -> ``<rel>``                            key = None（老 API 兼容）
     """
-    category: str                       # sources / shared / cache / local / raw
-    identifier: Optional[Identifier]    # sources: ns:name；shared: :name
-    rel: str                            # 相对 category root 的路径
+    category: str               # sources / plugins / modules / shared / cache / local / raw
+    key: Optional[str]          # 定位段原文（sources / modules 为 ns:name）
+    rel: str                    # 相对 category root 的路径
     dot_path: tuple[str, ...] = ()
 
+    def _two(self) -> list[str]:
+        """``ns:name`` → 两级目录名。"""
+        ns, sep, name = (self.key or "").partition(":")
+        if not sep or not ns or not name:
+            raise ResourceError(
+                f"{self.category} 的 key 应为 ns:name：{self.key!r}",
+                code=ERROR_CODE_MALFORMED)
+        return [ns, name]
+
+    def _one(self) -> str:
+        """单段定位名。"""
+        if not self.key:
+            raise ResourceError(f"{self.category} 必须有 key",
+                                code=ERROR_CODE_MALFORMED)
+        return self.key
+
     def _join(self, root: Path) -> Path:
-        """category + rel -> 拼接结果（**不含**任何包含性检查）。"""
+        """category + key + rel → 拼接结果（**不含**任何包含性检查）。"""
         if self.category == "sources":
-            ident = self.identifier
-            if ident is None:
-                raise ResourceError("sources 必须有 identifier",
-                                    code=ERROR_CODE_MALFORMED)
-            return (root / "local" / "sources"
-                    / ident.namespace / ident.name / self.rel)
+            return root.joinpath("local", "sources", *self._two(), self.rel)
+        if self.category == "plugins":
+            return root.joinpath("local", "plugins", self._one(), self.rel)
+        if self.category == "modules":
+            return root.joinpath("local", "modules", *self._two(), self.rel)
         if self.category == "shared":
-            ident = self.identifier
-            if ident is None:
-                raise ResourceError("shared 必须有 name",
-                                    code=ERROR_CODE_MALFORMED)
-            return root / "shared" / ident.name / self.rel
+            return root.joinpath("shared", self._one(), self.rel)
         if self.category == "cache":
             return root / "cache" / self.rel
         if self.category == "local":
@@ -262,7 +276,33 @@ def _parse_assets_path(path: str) -> AssetRef:
         ident = Identifier.parse(ident_str, default_namespace="builtin")
         file_rel, dot_path = parse_resource(rel_str)
         _no_dotdot(file_rel)
-        return AssetRef(category="sources", identifier=ident,
+        return AssetRef(category="sources", key=ident.qualified,
+                        rel=file_rel, dot_path=dot_path)
+
+    if head == "plugins":
+        ns_str, _, rel_str = tail.partition("/")
+        if not ns_str or not rel_str:
+            raise ResourceError(f"plugins 缺少 ns/rel：{raw!r}",
+                                code=ERROR_CODE_MALFORMED)
+        ident = Identifier.parse(ns_str)          # 裸名校验（保留字）
+        if not ident.is_bare:
+            raise ResourceError(f"plugins 的 ns 不能含 ':'：{raw!r}",
+                                code=ERROR_CODE_MALFORMED)
+        _no_dotdot(ident.name)
+        file_rel, dot_path = parse_resource(rel_str)
+        _no_dotdot(file_rel)
+        return AssetRef(category="plugins", key=ident.name,
+                        rel=file_rel, dot_path=dot_path)
+
+    if head == "modules":
+        ident_str, _, rel_str = tail.partition("/")
+        if not ident_str or not rel_str:
+            raise ResourceError(f"modules 缺少 identifier/rel：{raw!r}",
+                                code=ERROR_CODE_MALFORMED)
+        ident = Identifier.parse(ident_str, default_namespace="builtin")
+        file_rel, dot_path = parse_resource(rel_str)
+        _no_dotdot(file_rel)
+        return AssetRef(category="modules", key=ident.qualified,
                         rel=file_rel, dot_path=dot_path)
 
     if head == "shared":
@@ -272,20 +312,19 @@ def _parse_assets_path(path: str) -> AssetRef:
                                 code=ERROR_CODE_MALFORMED)
         file_rel, dot_path = parse_resource(rel_str)
         _no_dotdot(file_rel)
-        return AssetRef(category="shared",
-                        identifier=Identifier("", name),
+        return AssetRef(category="shared", key=name,
                         rel=file_rel, dot_path=dot_path)
 
     if head in ("cache", "local"):
         file_rel, dot_path = parse_resource(tail)
         _no_dotdot(file_rel)
-        return AssetRef(category=head, identifier=None,
+        return AssetRef(category=head, key=None,
                         rel=file_rel, dot_path=dot_path)
 
     # 任意路径：category="raw"，rel=raw
     file_rel, dot_path = parse_resource(raw)
     _no_dotdot(file_rel)
-    return AssetRef(category="raw", identifier=None,
+    return AssetRef(category="raw", key=None,
                     rel=file_rel, dot_path=dot_path)
 
 

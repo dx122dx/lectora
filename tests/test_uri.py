@@ -118,36 +118,44 @@ class TestIsLegal:
 class TestAssetRefLocate:
 
     def test_sources(self, tmp_path):
-        from src.core.identifier import Identifier
-        ref = AssetRef(category="sources",
-                       identifier=Identifier("ns", "src"),
+        ref = AssetRef(category="sources", key="ns:src",
                        rel="constants.json")
         got = ref.locate(tmp_path)
         assert got == (tmp_path / "local" / "sources"
                        / "ns" / "src" / "constants.json")
 
     def test_shared(self, tmp_path):
-        from src.core.identifier import Identifier
-        ref = AssetRef(category="shared",
-                       identifier=Identifier("", "foo"),
-                       rel="constants.json")
+        ref = AssetRef(category="shared", key="foo", rel="constants.json")
         assert ref.locate(tmp_path) == (
             tmp_path / "shared" / "foo" / "constants.json")
 
+    def test_plugins(self, tmp_path):
+        ref = AssetRef(category="plugins", key="shudugu.org",
+                       rel="urls.json")
+        assert ref.locate(tmp_path) == (
+            tmp_path / "local" / "plugins" / "shudugu.org" / "urls.json")
+
+    def test_modules(self, tmp_path):
+        ref = AssetRef(category="modules", key="shudugu.org:get-txt",
+                       rel="meta.json")
+        assert ref.locate(tmp_path) == (
+            tmp_path / "local" / "modules" / "shudugu.org" / "get-txt"
+            / "meta.json")
+
     def test_cache(self, tmp_path):
-        ref = AssetRef(category="cache", identifier=None, rel="abc.png")
+        ref = AssetRef(category="cache", key=None, rel="abc.png")
         assert ref.locate(tmp_path) == tmp_path / "cache" / "abc.png"
 
     def test_local(self, tmp_path):
-        ref = AssetRef(category="local", identifier=None, rel="a/b.png")
+        ref = AssetRef(category="local", key=None, rel="a/b.png")
         assert ref.locate(tmp_path) == tmp_path / "local" / "a" / "b.png"
 
     def test_raw(self, tmp_path):
-        ref = AssetRef(category="raw", identifier=None, rel="legacy/x.bin")
+        ref = AssetRef(category="raw", key=None, rel="legacy/x.bin")
         assert ref.locate(tmp_path) == tmp_path / "legacy" / "x.bin"
 
     def test_unknown(self, tmp_path):
-        ref = AssetRef(category="xxx", identifier=None, rel="x")
+        ref = AssetRef(category="xxx", key=None, rel="x")
         with pytest.raises(ValueError):
             ref.locate(tmp_path)
 

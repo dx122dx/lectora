@@ -81,6 +81,8 @@ class TestIsContained:
 class TestAssetRefLocate:
     @pytest.mark.parametrize("path", [
         "sources/ns:src/../../../../secret.txt",   # raw 之外的标准 category
+        "plugins/shudugu.org/../../secret.txt",
+        "modules/ns:mod/../../secret.txt",
         "cache/../../../secret.txt",
         "local/../../../secret.txt",
         "shared/foo/../../../secret.txt",
@@ -94,16 +96,26 @@ class TestAssetRefLocate:
     def test_locate_stays_inside(self, env):
         """正常路径不受影响：返回值仍是拼接结果。"""
         ref = AssetRef(category="sources",
-                       identifier=_parse_assets_path(
-                           "sources/ns:src/constants.json").identifier,
+                       key=_parse_assets_path(
+                           "sources/ns:src/constants.json").key,
                        rel="constants.json")
         got = ref.locate(env.assets)
         assert got == (env.assets / "local" / "sources" / "ns"
                        / "src" / "constants.json")
 
+    def test_locate_plugins_and_modules(self, env):
+        """新类别映射：plugins/<ns> 与 modules/<ns>:<name> 各拆两级目录。"""
+        plugins = _parse_assets_path("plugins/shudugu.org/urls.json")
+        assert plugins.locate(env.assets) == (
+            env.assets / "local" / "plugins" / "shudugu.org" / "urls.json")
+        mods = _parse_assets_path("modules/shudugu.org:get-txt/meta.json")
+        assert mods.locate(env.assets) == (
+            env.assets / "local" / "modules" / "shudugu.org"
+            / "get-txt" / "meta.json")
+
     def test_locate_escape_rejected(self, env):
         """绕过 _parse_assets_path 直接构造出越界 ref 也必须被拒。"""
-        ref = AssetRef(category="cache", identifier=None,
+        ref = AssetRef(category="cache", key=None,
                        rel="../../../secret.txt")
         with pytest.raises(Exception) as ei:
             ref.locate(env.assets)
@@ -111,7 +123,7 @@ class TestAssetRefLocate:
 
     def test_locate_absolute_rel_rejected(self, env):
         """绝对路径 rel：Windows/Linux 都不允许逃出根目录。"""
-        ref = AssetRef(category="raw", identifier=None,
+        ref = AssetRef(category="raw", key=None,
                        rel=str(env.assets.parent / "secret.txt"))
         with pytest.raises(Exception) as ei:
             ref.locate(env.assets)
@@ -148,7 +160,7 @@ class TestResolveContainment:
             link.symlink_to(target)
         except (OSError, NotImplementedError):
             pytest.skip("当前环境无法创建符号链接")
-        ref = AssetRef(category="raw", identifier=None, rel="escape")
+        ref = AssetRef(category="raw", key=None, rel="escape")
         with pytest.raises(Exception) as ei:
             ref.locate(env.assets)
         assert "越界" in str(ei.value)
