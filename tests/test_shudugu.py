@@ -57,6 +57,7 @@ from src.core.retry import RetryPolicy               # noqa: E402
 from src.core.types import Bundle                    # noqa: E402
 from src.module.context import ModuleContext         # noqa: E402
 from src.module.module import Module                 # noqa: E402
+from src.pipeline.source import source_permissions   # noqa: E402
 
 
 # --------------------------------------------------------------------------- #
@@ -199,14 +200,9 @@ def _book_bundle(*, book_id: str = "51", toc_len: int = 3,
     })
 
 
-# 本源身份 / 授权（口径同 ``src/pipeline/source.py::download_source`` 的派生）
+# 本源身份 / 授权：直接取 src 的唯一实现（避免测试复刻漂移）
 _QUALIFIED = "shudugu.org:shudugu-51"
-_SOURCE_PERMISSIONS = [
-    "get://assets/**",
-    "get://content/**",
-    "open://assets/cache/**",
-    f"open://assets/sources/{_QUALIFIED}/**",
-]
+_SOURCE_PERMISSIONS = list(source_permissions("shudugu.org", "shudugu-51"))
 
 
 @pytest.fixture

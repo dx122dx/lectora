@@ -40,6 +40,34 @@ class SourceSpec(TypedDict, total=False):
 _SOURCE_TOKEN_TTL = 6 * 3600.0
 
 
+def source_permissions(ns: str, name: str) -> tuple[str, ...]:
+    """源执行期（ephemeral token）的授权模式。
+
+    读：``assets`` / ``content`` 全域；``cache`` 可写（data URI 落盘）。
+
+    写限定在**本源自己的三个区域**（都落在 ``assets/local/`` 下）：
+
+    - ``sources/<ns>:<name>/``：本源私有数据（constants 等）；
+    - ``plugins/<ns>/``：插件级共享（跨源，如站点域名列表）；
+    - ``modules/<ns>:*/``：本插件各模块区（如分包缓存）。模块 URI 的
+      ``<ns>:<name>`` 是**一整段**，模式必须写 ``<ns>:*``——写成
+      ``modules/<ns>/**`` 会因 ``<ns>`` 后多要求一个 ``/`` 而匹配不到。
+
+    跨插件写入不给；调用点收敛在 ``download_source``。
+    """
+    return (
+        "get://assets/**",
+        "get://content/**",
+        "open://assets/cache/**",
+        f"json://assets/sources/{ns}:{name}/**",
+        f"open://assets/sources/{ns}:{name}/**",
+        f"json://assets/plugins/{ns}/**",
+        f"open://assets/plugins/{ns}/**",
+        f"json://assets/modules/{ns}:*/**",
+        f"open://assets/modules/{ns}:*/**",
+    )
+
+
 def _split_qualified(source: dict[str, Any]) -> tuple[str, str]:
     """从 source dict 拆出 ``(ns, name)``。
 
@@ -96,9 +124,9 @@ def download_source(source: dict[str, Any],
         _log.debug("download_source path=%s steps=%d",
                    source.get("path"), len(steps))
 
-        # 每源一个 ephemeral token：能读 assets / content，能读写自己源的
-        # constants.json，能把 data URI 图片落进 cache；带 TTL，执行结束
-        # （finally）即吊销。由启动级 ROOT 派生（无父签发入口）。
+        # 每源一个 ephemeral token：能读 assets / content，能写本源三区
+        # （sources / plugins / modules，见 source_permissions）与 cache；
+        # 带 TTL，执行结束（finally）即吊销。由启动级 ROOT 派生。
         from ..core.app_context import AppContext
         from ..plugin.settings import load_settings
         from ..security import TokenKind, get_default_security
@@ -107,14 +135,10 @@ def download_source(source: dict[str, Any],
         root = app_ctx.root_token
         if root is None:
             raise RuntimeError("AppContext 未携带 ROOT token")
-        token = sec.derive(root, [
-            "get://assets/**",
-            "get://content/**",
-            "open://assets/cache/**",
-            f"json://assets/sources/{ns}:{name}/**",
-            f"open://assets/sources/{ns}:{name}/**",
-        ], kind=TokenKind.EPHEMERAL, prefix=f"sources/{ns}:{name}",
-            ttl=_SOURCE_TOKEN_TTL, note=f"update:{ns}:{name}")
+        token = sec.derive(root, list(source_permissions(ns, name)),
+                           kind=TokenKind.EPHEMERAL,
+                           prefix=f"sources/{ns}:{name}",
+                           ttl=_SOURCE_TOKEN_TTL, note=f"update:{ns}:{name}")
 
         ctx = ModuleContext(
             vfs=vfs, http=default_http(),
@@ -270,4 +294,5 @@ def ensure_root_index(content_dir_or_vfs: VFS | str | Path) -> None:
 __all__ = [
     "download_source", "update_sources",
     "write_index_if_missing", "ensure_root_index",
+    "source_permissions",
 ]
