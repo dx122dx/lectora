@@ -348,7 +348,7 @@ export READER_TYPE_STRICT=true
 
 # 命令行（与 -c 键名同一套拼法，必须早于任何 src 子模块加载）
 python main.py -ctype.mode=trace browse
-python main.py --type-mode debug --type-strict sources update
+python main.py -ctype.mode=debug -ctype.strict=true browse
 ```
 
 > 注意：`type.mode` 来自**配置文件**时，因 hook 已在 `src/__init__.py` 按

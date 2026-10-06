@@ -39,7 +39,8 @@ python3 main.py plugins trust shudugu.org     # 信任插件（写入 data/lock/
 - 正文按 Markdown 结构渲染：标题 / 列表 / 引用 / 代码块 / 表格 / 脚注（文末注区）/ 任务列表；原始 HTML 只放行基本行内标签，其余按字面文本显示。网页与导出（docx / pdf / epub / txt）读同一套解析结果。
 - TXT 有两套渲染：`builtin:txt-render`（结构化：列表标记、表格转制表符、脚注注区）与 `builtin:txt-render-legacy`（旧剥壳观感：表格与链接保持 Markdown 原文）；用哪个由 `data/exports.json` 的格式条目决定（示例见下）。
 - 数据源 / 格式 / 模块名统一 `命名空间:名字`；本地配置默认 `builtin:`，裸名等价（内置优先 + 插件唯一匹配）。
-- 全局选项（子命令前后均可）：`-cKEY=VALUE` 配置覆盖、`--config FILE`、`--no-plugins`、`--type-mode` / `--type-strict`。
+- 全局选项（子命令前后均可）：`-cKEY=VALUE` 配置覆盖、`--config FILE`、`--no-plugins`。
+- 类型检查模式用 `-ctype.mode=trace`、`-ctype.strict=true`（或环境变量 `READER_TYPE_MODE`、`READER_TYPE_STRICT`），须早于任何 src 子模块加载。
 - `python main.py --help` 打印全部键位表与更多示例。
 
 ## Web 阅读器与授权
