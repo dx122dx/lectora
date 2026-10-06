@@ -78,7 +78,7 @@ class TestHelpRendering:
 
     def test_group_titles_localized(self):
         r = _run("plugins", "--help")
-        assert "位置参数" in r.stdout
+        assert "命令" in r.stdout                 # subparsers 组（子命令式）
         assert "选项" in r.stdout
         assert "positional arguments" not in r.stdout
         assert "optional arguments" not in r.stdout
@@ -137,7 +137,7 @@ class TestHelpRenderer:
                 if isinstance(a, argparse._SubParsersAction)]
         buf = io.StringIO()
         subs[0].choices["plugins"].print_help(file=buf)
-        assert "--check" in buf.getvalue()
+        assert "config" in buf.getvalue()            # 子命令出现在帮助里
         assert capsys.readouterr().out == ""
 
 
@@ -180,41 +180,48 @@ class TestRead:
 # --------------------------------------------------------------------------- #
 
 class TestPlugins:
-    def test_plugins(self):
+    def test_no_subcommand_exits_2(self):
+        """子命令式：必须给子命令（不再是「裸跑 = list」）。"""
         r = _run("plugins")
-        assert r.returncode == 0
+        assert r.returncode == 2
 
     def test_plugins_check(self):
-        r = _run("plugins", "--check")
+        r = _run("plugins", "check")
         # 0（全 OK）或 1（依赖缺失）
         assert r.returncode in (0, 1)
 
     def test_plugins_list(self):
-        r = _run("plugins", "--list")
+        r = _run("plugins", "list")
         assert r.returncode == 0
 
     def test_plugins_info_by_name(self):
-        r = _run("plugins", "shudugu.org")
+        r = _run("plugins", "info", "shudugu.org")
         assert r.returncode == 0
         assert "shudugu.org" in r.stdout
 
     def test_trust_requires_name(self):
         """写操作必须点名：不给名字不是"全部信任"的意思。"""
-        r = _run("plugins", "--trust")
+        r = _run("plugins", "trust")
         assert r.returncode == 2
 
     def test_trust_unknown_name_makes_no_write(self):
-        r = _run("plugins", "--trust", "no-such-plugin")
+        r = _run("plugins", "trust", "no-such-plugin")
         assert r.returncode == 1
         assert "未找到插件" in r.stderr
 
     def test_list_rejects_name(self):
-        r = _run("plugins", "--list", "shudugu.org")
+        r = _run("plugins", "list", "shudugu.org")
         assert r.returncode == 2
 
-    def test_action_flags_are_mutually_exclusive(self):
-        r = _run("plugins", "--list", "--info")
+    def test_option_style_removed(self):
+        """选项式（--list/--info/…）已废弃。"""
+        r = _run("plugins", "--list")
         assert r.returncode == 2
+
+    def test_config_lists_plugins(self):
+        r = _run("plugins", "config")
+        assert r.returncode == 0
+        assert "插件配置" in r.stdout
 
 
 # --------------------------------------------------------------------------- #
@@ -330,7 +337,7 @@ class TestSubcommandHelp:
     def test_plugins_help(self):
         r = _run("plugins", "--help")
         assert r.returncode == 0
-        for kw in ("--check", "--list", "--info", "--trust", "--untrust"):
+        for kw in ("list", "info", "check", "trust", "untrust", "config"):
             assert kw in r.stdout
 
     def test_read_help(self):

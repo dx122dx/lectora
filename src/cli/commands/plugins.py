@@ -1,18 +1,27 @@
 # -*- coding: utf-8 -*-
-"""plugins 子命令：只读诊断 + 信任管理。
+"""plugins 子命令：只读诊断 + 信任管理 + 插件配置（子命令式）。
+
+形态：``plugins list | info NAME… | check [NAME…] | trust NAME… |
+untrust NAME… | config …``——不再使用 ``--list/--info/…`` 选项，也不做
+首位词特判（见 ``cli/_parser.py`` 的注册）。
 
 信任表读写复用 ``plugin.loader`` / ``plugin.trust`` 的既有入口（路径与
 loader 的查找键都取自那里），全程不 import 插件代码、不询问信任 ——
-显式执行 ``--trust`` 即为确认。
+显式执行 ``plugins trust`` 即为确认。插件配置同理：只读写
+``data/plugins/<ns>.json``，不加载插件代码。
 """
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+from typing import Any, Optional
 
-from ...core.config import AppConfig
+from ...core.config import AppConfig, ConfigError
 from ...core.console import console, err_console, get_logger
+from ...pipeline.overrides import parse_scalar
 from ...plugin.loader import PluginInfo, _trusted_path, discover_plugins
+from ...plugin.settings import load_settings, save_settings, settings_path
 from ...plugin.trust import load_trusted, make_trusted_entry, save_trusted
 
 
@@ -156,38 +165,177 @@ def _cmd_untrust(config: AppConfig, names: list[str],
     return 0
 
 
+# --------------------------------------------------------------------------- #
+# config：data/plugins/<ns>.json
+# --------------------------------------------------------------------------- #
+
+_MISSING = object()
+
+
+def _dot_parts(key: str) -> list[str]:
+    parts = [p.strip() for p in str(key or "").split(".") if p.strip()]
+    if not parts:
+        raise ValueError(f"键为空：{key!r}")
+    return parts
+
+
+def _dot_get(data: dict[str, Any], key: str) -> Any:
+    cur: Any = data
+    for p in _dot_parts(key):
+        if isinstance(cur, dict) and p in cur:
+            cur = cur[p]
+        else:
+            return _MISSING
+    return cur
+
+
+def _dot_set(data: dict[str, Any], key: str, value: Any) -> None:
+    cur = data
+    parts = _dot_parts(key)
+    for p in parts[:-1]:
+        nxt = cur.get(p)
+        if not isinstance(nxt, dict):
+            nxt = {}
+            cur[p] = nxt
+        cur = nxt
+    cur[parts[-1]] = value
+
+
+def _dot_unset(data: dict[str, Any], key: str) -> bool:
+    cur: Any = data
+    parts = _dot_parts(key)
+    for p in parts[:-1]:
+        if not isinstance(cur, dict) or p not in cur:
+            return False
+        cur = cur[p]
+    if isinstance(cur, dict) and parts[-1] in cur:
+        del cur[parts[-1]]
+        return True
+    return False
+
+
+def _hint_user_params(info: PluginInfo, key: str) -> None:
+    """插件（可选）声明过 ``user_params`` 时，键不在其中只提示、不阻塞。"""
+    manifest = info.manifest
+    declared = list(manifest.user_params) if manifest is not None else []
+    if not declared:
+        return
+    head = key.split(".", 1)[0]
+    if head in declared:
+        return
+    console.print(
+        f"[yellow]提示：{head!r} 不在插件声明的可配置项中"
+        f"（{', '.join(declared)}）[/yellow]")
+
+
+def _cmd_config(config: AppConfig, infos: list[PluginInfo],
+                args: argparse.Namespace) -> int:
+    """``plugins config [list] | get | set | unset``。"""
+    action = str(getattr(args, "config_cmd", None) or "list")
+
+    if action == "list":
+        if not infos:
+            console.print(f"[dim]插件目录：{config.plugins_dir}（无插件）[/dim]")
+            return 0
+        console.print(f"[bold]插件配置（{config.data_dir / 'plugins'}）[/bold]")
+        for info in infos:
+            path = settings_path(config.data_dir, info.name)
+            keys = ", ".join(sorted(load_settings(config.data_dir,
+                                                  info.name))) or "（空）"
+            mark = "" if path.is_file() else "[dim]（未创建）[/dim]"
+            console.print(f"  [cyan]{info.name}[/cyan]  {keys}  {mark}")
+        return 0
+
+    ns = str(getattr(args, "ns", "") or "").strip()
+    info = next((i for i in infos if i.name == ns), None)
+    if info is None:
+        err_console.print(f"[red]未找到插件：{ns}[/red]")
+        return 1
+
+    try:
+        if action == "get":
+            return _config_get(config, info, getattr(args, "key", None))
+        if action == "set":
+            return _config_set(config, info,
+                               str(getattr(args, "item", "") or ""))
+        if action == "unset":
+            return _config_unset(config, info,
+                                 str(getattr(args, "key", "") or ""))
+    except ConfigError as e:
+        err_console.print(f"[red]插件配置错误：{e}[/red]")
+        return 1
+    except ValueError as e:
+        err_console.print(f"[red]{e}[/red]")
+        return 2
+    err_console.print(f"[red]未知 config 动作：{action}[/red]")
+    return 2
+
+
+def _config_get(config: AppConfig, info: PluginInfo,
+                key: Optional[str]) -> int:
+    data = load_settings(config.data_dir, info.name)
+    if key:
+        value = _dot_get(data, key)
+        if value is _MISSING:
+            err_console.print(f"[red]未设置：{info.name}.{key}[/red]")
+            return 1
+        if isinstance(value, (dict, list)):
+            console.print(json.dumps(value, ensure_ascii=False, indent=2))
+        else:
+            console.print(str(value))
+        return 0
+    console.print(json.dumps(data, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _config_set(config: AppConfig, info: PluginInfo, item: str) -> int:
+    key, sep, raw = item.partition("=")
+    if not sep:
+        err_console.print("[red]set 需要 KEY=VALUE[/red]")
+        return 2
+    key = key.strip()
+    if not key:
+        err_console.print("[red]KEY 不能为空[/red]")
+        return 2
+
+    value = parse_scalar(raw)
+    data = load_settings(config.data_dir, info.name)
+    _dot_set(data, key, value)
+    path = save_settings(config.data_dir, info.name, data)
+    console.print(f"[green]已写入 {info.name}：{key} = {value!r}[/green]")
+    console.print(f"[dim]{path}[/dim]")
+    _hint_user_params(info, key)
+    return 0
+
+
+def _config_unset(config: AppConfig, info: PluginInfo, key: str) -> int:
+    data = load_settings(config.data_dir, info.name)
+    if not _dot_unset(data, key):
+        console.print(f"[yellow]未设置：{info.name}.{key}[/yellow]")
+        return 0
+    path = save_settings(config.data_dir, info.name, data)
+    console.print(f"[green]已删除 {info.name}：{key}[/green]")
+    console.print(f"[dim]{path}[/dim]")
+    return 0
+
+
 def cmd_plugins(args: argparse.Namespace, config: AppConfig) -> None:
-    """查看 / 管理插件：--list / --info / --trust / --untrust / --check。"""
+    """按子命令分派：list / info / check / trust / untrust / config。"""
     log = get_logger("cli.plugins")
     infos = discover_plugins(config)
-    log.debug("discover_plugins → %d 个", len(infos))
+    action = str(getattr(args, "plugins_cmd", "") or "")
+    names = list(getattr(args, "names", None) or [])
+    log.debug("plugins action=%s names=%r", action, names)
 
-    names: list[str] = list(getattr(args, "names", None) or [])
-    action: str = getattr(args, "action", "auto")
-    if action == "auto":
-        action = "info" if names else "list"
-    check = bool(getattr(args, "check", False))
-    log.debug("action=%s names=%r check=%s", action, names, check)
-
-    # --check 优先：只做依赖 / 解析检查并按结果返回退出码
-    if check:
-        targets, missing = _filter(infos, names)
-        for m in missing:
-            err_console.print(f"[red]未找到插件：{m}[/red]")
-        sys.exit(_cmd_check(targets))
-
-    # 写操作必须点名：不给名字 = 不是"全部信任"的意思
-    if action in ("trust", "untrust") and not names:
-        err_console.print(f"[red]错误：--{action} 需要插件名[/red]")
-        sys.exit(2)
-
-    if action == "list" and names:
-        err_console.print("[red]错误：--list 不接受 NAME 参数[/red]")
-        sys.exit(2)
+    if action == "config":
+        sys.exit(_cmd_config(config, infos, args))
 
     targets, missing = _filter(infos, names)
     for m in missing:
         err_console.print(f"[red]未找到插件：{m}[/red]")
+
+    if action == "check":
+        sys.exit(_cmd_check(targets))
     if missing:
         sys.exit(1)
 

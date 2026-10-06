@@ -30,6 +30,7 @@ class PluginManifestRaw(TypedDict):
     bundles: NotRequired[dict[str, str]]
     sources: NotRequired[list[str]]
     export_configs: NotRequired[list[str]]
+    user_params: NotRequired[list[str]]
 
 @dataclass
 class PluginManifest:
@@ -45,6 +46,8 @@ class PluginManifest:
     bundles: dict[str, str] = field(default_factory=dict)
     sources: list[str] = field(default_factory=list)
     export_configs: list[str] = field(default_factory=list)
+    # 可配置键的建议值（可选声明；plugins config set 用它做提示，不硬校验）
+    user_params: list[str] = field(default_factory=list)
 
 
 def parse_manifest(root: PluginRoot) -> PluginManifest:
@@ -110,9 +113,10 @@ def parse_manifest(root: PluginRoot) -> PluginManifest:
     modules = _ref_map(raw.get("modules"), "modules")
     bundles = _ref_map(raw.get("bundles"), "bundles")
 
-    # ---- sources / export_configs ---- #
+    # ---- sources / export_configs / user_params ---- #
     sources = _str_list(raw.get("sources"), "sources")
     export_configs = _str_list(raw.get("export_configs"), "export_configs")
+    user_params = _str_list(raw.get("user_params"), "user_params")
     for rel in (*sources, *export_configs):
         if ".." in rel or rel.startswith(("/", "\\")):
             raise ConfigError(
@@ -142,6 +146,7 @@ def parse_manifest(root: PluginRoot) -> PluginManifest:
         bundles=bundles,
         sources=sources,
         export_configs=export_configs,
+        user_params=user_params,
     )
 
 

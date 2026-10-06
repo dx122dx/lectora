@@ -23,6 +23,7 @@
   "sources": ["data/sources.json"],
   "export-config": ["data/exports.json"],
   "plugins": "plugins",
+  "overrides": "data/overrides",
 
   "plugin": {
     "enabled": true,
@@ -106,6 +107,7 @@
 | `sources` | path_list | `data/sources.json` | 数据源配置文件 |
 | `export-config` | path_list | `data/exports.json` | 导出格式配置 |
 | `plugins` | path | `plugins` | 插件目录 |
+| `overrides` | path | `data/overrides` | 覆盖表目录（`*.json` 合并；source / export / pipeline） |
 | `plugin.enabled` | bool | `true` | 是否加载插件 |
 | `plugin.trusted` | bool | `false` | 跳过信任询问 |
 | `plugin.strict` | bool | `false` | 加载失败是否终止 |
@@ -148,6 +150,84 @@
 | `builtin:txt-render-legacy` | 旧版剥壳渲染：Markdown 标记被剥掉，表格 / 链接保持原文观感 |
 
 想要旧观感的格式条目，把 pipeline 的 `module` 指向后者即可（两者参数一致）。
+
+## 覆盖表（高级用户）
+
+`data/overrides/`（字段 `overrides`）下的**全部 `*.json`** 按文件名字典序合并为
+一张规则表；每条规则 = 选择器（匹配谁）+ 动作（改什么）。**规则只能修改
+pipeline 内容**（模块名与模块参数），源与格式的其它字段不接受覆盖。
+
+三类目标（`category`）：
+
+| category | 目标 | 名字（`NAME`） |
+|---|---|---|
+| `source` | `data/sources.json` + 插件源 | 源名（`ns:bare` / 裸名） |
+| `export` | 导出格式 | 格式名（如 `builtin:docx`） |
+| `pipeline` | 占位符流水线（`data/lock/pipeline-<hash>.json`） | `<hash>`（支持 `pipeline/*`） |
+
+两种写法（等价）：
+
+```json
+[
+    "source/sc@get-repo$strategy=tarball",
+    {"selector": "source/sc@get-repo$strategy", "value": "tarball"},
+    {"selector": {"category": "source", "module": "shudugu.org:get-book"},
+     "path": "base_url", "value": "https://suduguu.com/"},
+    {"selector": {"source": "lgqm.halu.lu:*", "module": "*"},
+     "path": "retry.max_times", "value": 100},
+    {"selector": {"category": "source", "source": "…", "module": "builtin:scan-html"},
+     "replace": {"name": "some:new-scan-html", "params": {"…": "…"}}}
+]
+```
+
+- **字符串**：`[category/]NAME[,NAME...][@M1,M2]$PATH=VALUE`
+  - `$` 之后是**相对 `params`** 的 dot 路径（支持数字索引，如 `a.0.b`）；
+  - `@M1,M2` 指定模块（全数字 = pipeline 索引；省略 = 该目标的所有模块）；
+  - `category/` 前缀、`NAME` 与 `@MODS` 三处都支持**逗号列表**；`$PATH` 内不拆逗号。
+- **对象**：`{"selector": 字符串或对象, "path": "…", "value": …}`
+  - selector 对象只认 `category` / `source` / `module`（字段可为字符串或数组）；
+  - `path` **相对 `params`**（不要再写 `params.` 前缀）；
+  - 或改用 `replace`（与 `path`/`value` 互斥）：`name` 覆盖 pipeline 项的
+    `module`，`params` **整块替换**（不做深合并）。
+
+**category 从哪来**：显式（`category` 字段 / `category/` 前缀）> 带 `source`
+字段的对象规则推断为 `source`（其余省略即报错）。
+
+**匹配（NAME 与 module 通用）**：`*` 任意 / `ns:*` 按空间 /
+`*:bare` 同名跨空间（可多命中）/ `ns:bare` 精确 / 裸 `bare` 唯一匹配
+（内置优先；多义即未命中并提示改用 `ns:bare`）。
+
+**优先级**：命令行 `--override` > 覆盖表（`-cKEY=VALUE` 属配置体系，不参与）。
+`--override` 与文件共用同一套 selector，类别可省（按命令上下文补：
+`sources` → `source`，`export` → `export`）；`NAME!PATH=VALUE` 旧形态已废弃。
+
+**错误口径**：文件语法错 / 路径越界（写了 `params.` 前缀）/ 非法 category →
+立即报错（退出 1）；写错目标名或模块名只记 WARNING、不中断（同一告警进程内
+只报一次）。
+
+## 插件配置（plugins config）
+
+每插件一份 `data/plugins/<ns>.json`（顶层对象，键值自定）：
+
+```
+main.py plugins list                       # 列出全部插件
+main.py plugins info NAME…                 # 插件详情
+main.py plugins check [NAME…]              # 依赖检查（退出码 1 = 有缺失）
+main.py plugins trust NAME…                # 信任（写 data/lock/plugin-lock.json）
+main.py plugins untrust NAME…              # 取消信任
+main.py plugins config [list]              # 列出各插件已配置的键
+main.py plugins config get NS [KEY]        # 读整份 / 某个 dot 键
+main.py plugins config set NS KEY=VALUE    # 写（值按标量解析：true/整数/浮点/串）
+main.py plugins config unset NS KEY        # 删（dot 键）
+```
+
+插件侧**只读**读取：模块里用 `ctx.settings`（`dict`，无配置时为空 dict）。
+插件可在 `plugin.json` 里**可选**声明 `user_params`（建议的可配置键）；
+`config set` 遇到未声明的键只提示、不阻塞。
+
+分工：**覆盖表改 pipeline 内容**（模块参数，三类目标都覆盖）；
+**插件配置放插件自定设置**，由插件自己读。占位符流水线没有源身份，
+按源调整其行为请用 `category=pipeline` 的覆盖表。
 
 ## 网页权限组（server.auth.groups）
 

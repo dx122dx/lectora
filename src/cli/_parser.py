@@ -114,16 +114,16 @@ def _build_epilog() -> str:
         "  [cyan]main.py -cserver.host=0.0.0.0 -cserver.port=9000 browse[/cyan]",
         "",
         "[bold cyan]诊断[/bold cyan]：",
-        "  [cyan]main.py plugins[/cyan]"
-        "                           [dim]# 列插件（默认）[/dim]",
-        "  [cyan]main.py plugins --check[/cyan]"
-        "                   [dim]# 依赖检查（退出码 1 = 有缺失）[/dim]",
-        "  [cyan]main.py plugins NAME[/cyan]"
-        "                    [dim]# 单个插件详情[/dim]",
-        "  [cyan]main.py plugins --trust NAME[/cyan]"
-        "              [dim]# 信任（写 data/lock/plugin-lock.json）[/dim]",
-        "  [cyan]main.py plugins --untrust NAME[/cyan]"
-        "           [dim]# 取消信任[/dim]",
+        "  [cyan]main.py plugins list[/cyan]"
+        "                   [dim]# 列出全部插件[/dim]",
+        "  [cyan]main.py plugins info NAME[/cyan]"
+        "              [dim]# 插件详情[/dim]",
+        "  [cyan]main.py plugins check[/cyan]"
+        "                  [dim]# 依赖检查（退出码 1 = 有缺失）[/dim]",
+        "  [cyan]main.py plugins trust NAME[/cyan]"
+        "             [dim]# 信任（写 data/lock/plugin-lock.json）[/dim]",
+        "  [cyan]main.py plugins config set NS KEY=VALUE[/cyan]"
+        "  [dim]# 写插件配置[/dim]",
     ]
     return "\n".join(lines)
 
@@ -251,24 +251,65 @@ def build_parser() -> RichArgumentParser:
     )
     u.set_defaults(func=cmd_sources, action="auto")
 
-    # ---- plugins ----
+    # ---- plugins（子命令式：list / info / check / trust / untrust / config）----
     pl = sub.add_parser(
-        "plugins", help="查看 / 管理插件（诊断 + 信任）")
-    pl.add_argument("names", nargs="*", default=[], metavar="NAME",
-                    help="目标插件名（可多个）；省略 = 全部")
-    act = pl.add_mutually_exclusive_group()
-    act.add_argument("--list", dest="action", action="store_const",
-                     const="list", help="列出全部插件（不接受 NAME）")
-    act.add_argument("--info", dest="action", action="store_const",
-                     const="info", help="显示插件详情（默认，可指定 NAME）")
-    act.add_argument("--trust", dest="action", action="store_const",
-                     const="trust",
-                     help="信任指定插件（写入信任表，需能解析）")
-    act.add_argument("--untrust", dest="action", action="store_const",
-                     const="untrust", help="取消对指定插件的信任")
-    pl.add_argument("--check", action="store_true",
-                    help="只做依赖检查（不执行插件代码）；有缺失时退出码 1")
-    pl.set_defaults(func=cmd_plugins, action="auto")
+        "plugins", help="查看 / 管理插件（诊断 + 信任 + 配置）")
+    psub = pl.add_subparsers(dest="plugins_cmd", required=True,
+                             metavar="COMMAND")
+
+    psub.add_parser("list", help="列出全部插件（不接受 NAME）") \
+        .set_defaults(func=cmd_plugins, plugins_cmd="list")
+
+    pinfo = psub.add_parser("info", help="显示插件详情")
+    pinfo.add_argument("names", nargs="+", metavar="NAME",
+                       help="目标插件名（可多个）")
+    pinfo.set_defaults(func=cmd_plugins, plugins_cmd="info")
+
+    pcheck = psub.add_parser(
+        "check", help="只做依赖检查（不执行插件代码）；有缺失时退出码 1")
+    pcheck.add_argument("names", nargs="*", default=[], metavar="NAME",
+                        help="目标插件名（可多个）；省略 = 全部")
+    pcheck.set_defaults(func=cmd_plugins, plugins_cmd="check")
+
+    ptrust = psub.add_parser(
+        "trust", help="信任指定插件（写入信任表，需能解析）")
+    ptrust.add_argument("names", nargs="+", metavar="NAME",
+                        help="目标插件名（可多个）")
+    ptrust.set_defaults(func=cmd_plugins, plugins_cmd="trust")
+
+    puntrust = psub.add_parser("untrust", help="取消对指定插件的信任")
+    puntrust.add_argument("names", nargs="+", metavar="NAME",
+                          help="目标插件名（可多个）")
+    puntrust.set_defaults(func=cmd_plugins, plugins_cmd="untrust")
+
+    pconf = psub.add_parser(
+        "config", help="查看 / 修改插件配置（data/plugins/<ns>.json）")
+    pconf.set_defaults(func=cmd_plugins, plugins_cmd="config",
+                       config_cmd="list")
+    csub = pconf.add_subparsers(dest="config_cmd", metavar="ACTION")
+
+    csub.add_parser("list", help="列出全部插件与已配置的键") \
+        .set_defaults(func=cmd_plugins, plugins_cmd="config",
+                      config_cmd="list")
+
+    cget = csub.add_parser("get", help="读配置（整份，或某个 dot 键）")
+    cget.add_argument("ns", metavar="NS", help="插件命名空间")
+    cget.add_argument("key", nargs="?", default=None, metavar="KEY",
+                      help="dot 键（省略 = 整份）")
+    cget.set_defaults(func=cmd_plugins, plugins_cmd="config",
+                      config_cmd="get")
+
+    cset = csub.add_parser("set", help="写配置（值按标量解析：true/整数/浮点/串）")
+    cset.add_argument("ns", metavar="NS", help="插件命名空间")
+    cset.add_argument("item", metavar="KEY=VALUE")
+    cset.set_defaults(func=cmd_plugins, plugins_cmd="config",
+                      config_cmd="set")
+
+    cunset = csub.add_parser("unset", help="删除配置项（dot 键）")
+    cunset.add_argument("ns", metavar="NS", help="插件命名空间")
+    cunset.add_argument("key", metavar="KEY")
+    cunset.set_defaults(func=cmd_plugins, plugins_cmd="config",
+                        config_cmd="unset")
 
     return p
 
