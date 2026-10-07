@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Optional
 
 from ..core.config import SourceInfo
 from ..core.console import get_logger
@@ -34,12 +33,6 @@ class PluginRegistry:
     def add_module(self, namespace: str, name: str, module: Module) -> None:
         _log.debug("add_module ns=%s name=%s", namespace, name)
         self.modules.setdefault(namespace, {})[name] = module
-
-    def get_module(self, namespace: str, name: str) -> Optional[Module]:
-        table = self.modules.get(namespace)
-        if table is None:
-            return None
-        return table.get(name)
 
 
 __all__ = ["PluginRegistry"]
