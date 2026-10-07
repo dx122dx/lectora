@@ -1039,19 +1039,21 @@ class TestGetTxt:
 # 加书脚本（框架内脚本：经插件加载口径取，不再按文件路径 exec）
 # --------------------------------------------------------------------------- #
 
-def _script_module():
-    """按**插件加载口径**取脚本模块。
+def _script_modules():
+    """按**插件加载口径**取本插件的脚本模块（共享实现 + 两个入口）。
 
-    顺带就是「跨顶层包共享模块对象」的现场验证：``scripts.add_book`` 里
+    顺带就是「跨顶层包共享模块对象」的现场验证：``scripts.books`` 里的
     ``from modules import book`` 拿到的必须与 ref 直取同一份（见 plugin/root.py）。
     """
     from src.plugin.root import PluginRoot
 
-    return PluginRoot("shudugu.org", folder=_PLUG_DIR) \
-        .import_module("scripts.add_book")
+    root = PluginRoot("shudugu.org", folder=_PLUG_DIR)
+    return root, root.import_module("scripts.books"), \
+        root.import_module("scripts.add_book"), \
+        root.import_module("scripts.clear_cache")
 
 
-_add_book = _script_module()
+_ROOT, _books, _add_book, _clear_cache = _script_modules()
 
 
 class _Resp:
@@ -1063,11 +1065,15 @@ class _Resp:
 
 
 class _FakeCtx:
-    """脚本上下文替身：只记录 ``contribute`` / ``send``（ScriptContext 的用法面）。"""
+    """脚本上下文替身：只记录 ``contribute`` / ``send``（ScriptContext 的用法面）。
 
-    def __init__(self, *, ok: bool = True, data=None) -> None:
-        self.plugin = _common.PLUGIN_NS
-        self.settings: dict = {}
+    默认 ``title_fetch=False``：这些用例不该联网（要书名就 monkeypatch
+    ``books.fetch_title``）。
+    """
+
+    def __init__(self, *, ok: bool = True, data=None, settings=None) -> None:
+        self.plugin = _books.NS
+        self.settings = {"title_fetch": False, **(settings or {})}
         self.contrib: list = []
         self.sent: list = []
         self._ok = ok
@@ -1075,7 +1081,7 @@ class _FakeCtx:
 
     def contribute(self, kind, ident, data, *, description=""):
         self.contrib.append((kind, str(ident), dict(data)))
-        return Path("contributions.json")
+        return {"id": f"{self.plugin}:{ident}", "replaced": False}
 
     def send(self, operation, path, /, **kwargs):
         self.sent.append((operation, path, dict(kwargs)))
@@ -1083,41 +1089,78 @@ class _FakeCtx:
 
 
 class TestScriptRegistration:
-    """脚本注册点整条链：声明 → 类别表展开 → PluginScript。"""
+    """脚本注册点整条链：声明 → 类别表展开 → PluginScript（两个脚本各管一件事）。"""
 
-    def test_declared_and_expanded(self):
+    @staticmethod
+    def _expand(name: str):
         from src.plugin.contribution import KIND_SCRIPT
         from src.plugin.kinds import KIND_SPECS
         from src.plugin.manifest import parse_manifest
         from src.plugin.root import PluginRoot
 
         root = PluginRoot("shudugu.org", folder=_PLUG_DIR)
-        m = parse_manifest(root)
-        decl = m.declarations_of("script")[0]
-        assert (decl.name, decl.ref) == ("add-book", "scripts.add_book:SCRIPT")
+        decl = next(d for d in parse_manifest(root).declarations_of("script")
+                    if d.name == name)
         (c,) = KIND_SPECS[KIND_SCRIPT].expand(decl, root, "shudugu.org")
+        return decl, c
+
+    def test_add_book_declared(self):
+        decl, c = self._expand("add-book")
+        assert decl.ref == "scripts.add_book:SCRIPT"
         assert c.ident.qualified == "shudugu.org:add-book"
-        assert c.description                      # 描述写在声明里
-        script = c.data
-        assert script.manifest.usage              # 用法也写在声明里
-        assert script.manifest.uri_permissions == (
-            "delete://assets/modules/{ns}:get-txt/cache/**",)
-        assert script.manifest.resolve_uri_permissions("shudugu.org") == (
+        assert c.description and c.data.manifest.usage
+        # 最小权限：只声明它真正用的那一条（写自己 ns 的动态层）
+        assert c.data.manifest.resolve_uri_permissions("shudugu.org") == (
+            "get://contribution/dynamic/new/source/shudugu.org/*",)
+
+    def test_clear_cache_declared(self):
+        decl, c = self._expand("clear-cache")
+        assert decl.ref == "scripts.clear_cache:SCRIPT"
+        assert c.ident.qualified == "shudugu.org:clear-cache"
+        assert c.data.manifest.resolve_uri_permissions("shudugu.org") == (
             "delete://assets/modules/shudugu.org:get-txt/cache/**",)
 
+    def test_permissions_do_not_overlap(self):
+        """名字与功能严格对应：加书不能删缓存，清缓存也写不了条目。"""
+        a = set(self._expand("add-book")[1].data.manifest.uri_permissions)
+        b = set(self._expand("clear-cache")[1].data.manifest.uri_permissions)
+        assert not a & b
+
     def test_cross_top_package_shared(self):
-        """``scripts.add_book`` 里的 ``modules.*`` 与 ref 直取是同一份。"""
-        from src.plugin.root import PluginRoot
+        """``scripts.books`` 里的 ``modules.*`` 与 ref 直取是同一份。"""
+        assert _books._book is _ROOT.import_module("modules.book")
+        assert _books._common is _ROOT.import_module("modules.common")
 
-        root = PluginRoot("shudugu.org", folder=_PLUG_DIR)
-        assert _add_book._book is root.import_module("modules.book")
-        assert _add_book._common is root.import_module("modules.common")
 
+class TestKnobs:
+    """请求类旋钮走**插件配置**（``plugins config set`` / ``-cplugin:``），不堆 flag。"""
+
+    def test_defaults(self):
+        assert _books.knobs({}) == _books.DEFAULTS
+
+    def test_override(self):
+        got = _books.knobs({"min_interval": "2.5", "jitter": 1,
+                            "title_fetch": "false", "html_fallback": False})
+        assert got["min_interval"] == 2.5
+        assert got["jitter"] == 1.0
+        assert got["title_fetch"] is False
+        assert got["html_fallback"] is False
+
+    def test_string_false_is_false(self):
+        """字符串 ``"false"`` 不能因为 ``bool("false")`` 而变 True。"""
+        assert _books.knobs({"html_fallback": "false"})["html_fallback"] \
+            is False
+
+    def test_bad_value_falls_back(self, capsys):
+        got = _books.knobs({"min_interval": "abc", "title_fetch": "maybe"})
+        assert got["min_interval"] == 2.0
+        assert got["title_fetch"] is True
+        assert "无效" in capsys.readouterr().out
 
 
 class TestAddBook:
     def test_build_source_offline(self):
-        entry = _add_book.build_source("51", title=None)
+        entry = _books.build_source("51", title=None)
         assert entry["name"] == "shudugu-51"
         assert entry["path"] == "Shudugu/51/"
         assert entry["parallel"] is False
@@ -1129,25 +1172,24 @@ class TestAddBook:
         assert entry["pipeline"][0]["params"]["book_id"] == "51"
 
     def test_build_source_with_title(self):
-        entry = _add_book.build_source("51", title="测试书/外传")
+        entry = _books.build_source("51", title="测试书/外传")
         assert entry["name"] == "shudugu-51"
         # 路径里的非法字符被替换
         assert entry["path"] == "Shudugu/测试书_外传/"
 
     def test_force_flag(self):
-        entry = _add_book.build_source("51", force=True)
+        entry = _books.build_source("51", force=True)
         assert entry["pipeline"][1]["params"].get("force") is True
 
     def test_cache_rel(self):
-        assert _add_book.cache_rel("51") == (
+        assert _books.cache_rel("51") == (
             "assets/modules/shudugu.org:get-txt/cache/51")
 
-    def test_run_contributes_source(self, monkeypatch):
-        """加书走 ``ctx.contribute``（宿主落盘覆盖层）：不碰插件目录、不写文件。"""
+    def test_run_contributes_source(self):
+        """加书经 ``ctx.contribute``（= 贡献 URI），只读声明、不自己拼路径。"""
         ctx = _FakeCtx()
-        monkeypatch.setattr(_add_book, "_fetch_title", lambda *_a, **_k: None)
-        assert _add_book.run(ctx, ["--book-id", "51", "--offline"]) == 0
-        assert ctx.sent == []                       # 一次 URI 都没发
+        assert _add_book.run(ctx, ["51"]) == 0
+        assert ctx.sent == []                       # 加书不发 URI
         (kind, ident, data), = ctx.contrib
         assert (kind, ident) == ("source", "shudugu-51")
         assert data["path"] == "Shudugu/51/"
@@ -1157,69 +1199,96 @@ class TestAddBook:
             "shudugu.org:split-txt", "shudugu.org:fill-chapters",
             "builtin:update-library"]
 
-    def test_run_same_name_overwrites(self):
-        """默认源名由 book_id 派生 → 同名覆盖而不是追加（overlay 的 upsert）。"""
+    def test_run_positional_url(self):
+        """位置参数收完整 URL（自动识别 book_id）。"""
         ctx = _FakeCtx()
-        _add_book.run(ctx, ["--book-id", "51", "--offline"])
-        _add_book.run(ctx, ["--book-id", "51", "--offline"])
-        assert [c[1] for c in ctx.contrib] == ["shudugu-51", "shudugu-51"]
+        assert _add_book.run(ctx, ["https://www.suduguu.com/51/"]) == 0
+        assert ctx.contrib[0][1] == "shudugu-51"
 
-    def test_run_honours_explicit_name(self):
+    def test_run_honours_name_and_path(self):
         ctx = _FakeCtx()
-        _add_book.run(ctx, ["--book-id", "51", "--offline", "--name", "other"])
-        assert ctx.contrib[0][1] == "other"
+        _add_book.run(ctx, ["51", "--name", "other", "--path", "X/Y/"])
+        (_, ident, data), = ctx.contrib
+        assert ident == "other"
+        assert data["path"] == "X/Y/"
 
-    def test_run_clear_cache_uses_delete_uri(self):
-        """清缓存走 ``delete://``（声明里那唯一一条 URI 权限），不再自己删目录。"""
-        ctx = _FakeCtx()
-        assert _add_book.run(ctx, ["--book-id", "51", "--clear-cache"]) == 0
-        assert ctx.sent == [("delete",
-                             "assets/modules/shudugu.org:get-txt/cache/51",
-                             {"recursive": "1"})]
+    def test_run_requires_book(self):
+        with pytest.raises(SystemExit) as e:
+            _add_book.run(_FakeCtx(), [])
+        assert int(e.value.code or 0) == 2
 
-    def test_run_clear_cache_missing_exits_1(self, capsys):
-        """没东西可清 → 退出码 1（与旧脚本一致）。"""
-        ctx = _FakeCtx(ok=False, data={"code": "not_found",
-                                       "message": "文件不存在"})
-        assert _add_book.run(ctx, ["--book-id", "51", "--clear-cache"]) == 1
-        assert "没有可清空的缓存" in capsys.readouterr().out
+    def test_run_fetches_title_when_enabled(self, monkeypatch, capsys):
+        """``title_fetch=true``（缺省）才联网取书名；``--dry-run`` 不落盘。"""
+        monkeypatch.setattr(_books, "fetch_title", lambda *_a, **_k: "测试书")
+        ctx = _FakeCtx(settings={"title_fetch": True})
+        assert _add_book.run(ctx, ["51", "--dry-run"]) == 0
+        out = capsys.readouterr().out
+        assert "速读谷：测试书" in out
+        assert "Shudugu/测试书/" in out
+        assert "contributions.json" in out
+        assert ctx.contrib == []
 
-    def test_run_clear_cache_error_to_stderr(self, capsys):
-        ctx = _FakeCtx(ok=False, data={"code": "malformed",
-                                       "message": "需要 recursive"})
-        assert _add_book.run(ctx, ["--book-id", "51", "--clear-cache"]) == 1
-        assert "清缓存失败" in capsys.readouterr().err
+    def test_run_reports_replaced(self, capsys):
+        class _Replaced(_FakeCtx):
+            def contribute(self, kind, ident, data, *, description=""):
+                self.contrib.append((kind, str(ident), dict(data)))
+                return {"id": f"{self.plugin}:{ident}", "replaced": True}
+
+        assert _add_book.run(_Replaced(), ["51"]) == 0
+        assert "覆盖" in capsys.readouterr().out
 
     # ---- _safe：Windows 保留名 / 超长名 ----
 
     def test_safe_handles_windows_reserved_names(self):
-        assert _add_book._safe("CON") == "_CON"
-        assert _add_book._safe("nul.txt") == "_nul.txt"
-        assert _add_book._safe("COM1") == "_COM1"
-        assert _add_book._safe("普通书名") == "普通书名"
+        assert _books._safe("CON") == "_CON"
+        assert _books._safe("nul.txt") == "_nul.txt"
+        assert _books._safe("COM1") == "_COM1"
+        assert _books._safe("普通书名") == "普通书名"
 
     def test_safe_truncates_long_names(self):
         long = "长" * 200
-        out = _add_book._safe(long)
+        out = _books._safe(long)
         assert 0 < len(out) <= 80
-        assert out != _add_book._safe(long + "x")     # 截断后仍唯一
+        assert out != _books._safe(long + "x")     # 截断后仍唯一
 
     def test_safe_strips_trailing_dots(self):
-        assert _add_book._safe("书名...") == "书名"
+        assert _books._safe("书名...") == "书名"
 
     def test_build_source_reserved_title_path(self):
-        entry = _add_book.build_source("51", title="CON")
-        assert entry["path"] == "Shudugu/_CON/"
+        assert _books.build_source("51", title="CON")["path"] == "Shudugu/_CON/"
 
-    def test_run_dry_run_uses_fetched_title(self, monkeypatch, capsys):
-        monkeypatch.setattr(_add_book, "_fetch_title", lambda *_a, **_k: "测试书")
+
+class TestClearCache:
+    """清缓存是**独立脚本**（名字与功能严格对应）。"""
+
+    def test_uses_delete_uri(self):
         ctx = _FakeCtx()
-        assert _add_book.run(ctx, ["--book-id", "51", "--dry-run"]) == 0
-        out = capsys.readouterr().out
-        assert "速读谷：测试书" in out
-        assert "shudugu-51" in out
-        assert "contributions.json" in out
-        assert ctx.contrib == []                # 预览不落盘
+        assert _clear_cache.run(ctx, ["51"]) == 0
+        assert ctx.sent == [("delete",
+                             "assets/modules/shudugu.org:get-txt/cache/51",
+                             {"recursive": "1"})]
+
+    def test_accepts_url(self):
+        ctx = _FakeCtx()
+        _clear_cache.run(ctx, ["https://www.suduguu.com/51/"])
+        assert ctx.sent[0][1].endswith("/cache/51")
+
+    def test_requires_book(self):
+        with pytest.raises(SystemExit):
+            _clear_cache.run(_FakeCtx(), [])
+
+    def test_missing_exits_1(self, capsys):
+        """没东西可清 → 退出码 1（与旧脚本一致）。"""
+        ctx = _FakeCtx(ok=False, data={"code": "not_found",
+                                       "message": "文件不存在"})
+        assert _clear_cache.run(ctx, ["51"]) == 1
+        assert "没有可清空的缓存" in capsys.readouterr().out
+
+    def test_error_to_stderr(self, capsys):
+        ctx = _FakeCtx(ok=False, data={"code": "malformed",
+                                       "message": "需要 recursive"})
+        assert _clear_cache.run(ctx, ["51"]) == 1
+        assert "清缓存失败" in capsys.readouterr().err
 
 
 # --------------------------------------------------------------------------- #

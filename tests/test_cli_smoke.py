@@ -427,17 +427,25 @@ _TRUST = "-cplugin.trusted=true"       # 跳过首次信任询问（免交互）
 class TestScriptsCommand:
     """``scripts list / info / run`` 对仓内真插件的端到端行为。
 
-    ``run`` 一律带 ``--dry-run`` / ``--clear-cache`` 之外只读参数：这些用例
-    不该往 assets 里写东西。
+    ``run`` 一律带 ``--dry-run``（不落盘）+ ``-cplugin:shudugu.org:title_fetch=false``
+    （不联网，顺带把命令行覆盖打通到脚本）：这些用例不该写盘、不该发请求。
     """
 
-    def test_list_shows_declared_script(self):
+    _OFFLINE = "-cplugin:shudugu.org:title_fetch=false"
+
+    def test_list_shows_declared_scripts(self):
         r = _run(_TRUST, "scripts", "list")
         assert r.returncode == 0
         assert "shudugu.org:add-book" in r.stdout
+        assert "shudugu.org:clear-cache" in r.stdout
 
     def test_info_shows_usage_and_permissions(self):
+        """两个脚本各自的权限互相独立（加书不能删缓存，反之亦然）。"""
         r = _run(_TRUST, "scripts", "info", "shudugu.org:add-book")
+        assert r.returncode == 0
+        assert "get://contribution/dynamic/new/source/{ns}/*" in r.stdout
+
+        r = _run(_TRUST, "scripts", "info", "shudugu.org:clear-cache")
         assert r.returncode == 0
         assert "delete://assets/modules/{ns}:get-txt/cache/**" in r.stdout
 
@@ -446,28 +454,35 @@ class TestScriptsCommand:
         assert r.returncode == 0
         assert "shudugu.org:add-book" in r.stdout
 
-    def test_run_dry_run(self):
-        r = _run(_TRUST, "scripts", "run", "shudugu.org:add-book",
-                 "--book-id", "51", "--offline", "--dry-run")
+    def test_run_dry_run_positional(self):
+        r = _run(_TRUST, self._OFFLINE, "scripts", "run",
+                 "shudugu.org:add-book", "51", "--dry-run")
         assert r.returncode == 0, r.stdout + r.stderr
         assert '"book_id": "51"' in r.stdout
         assert "dry-run" in r.stdout
 
     def test_run_after_terminator_keeps_script_args(self):
         """``--`` 之后的参数原样给脚本（保留参数解析不再插手）。"""
-        r = _run(_TRUST, "scripts", "run", "shudugu.org:add-book", "--",
-                 "--book-id", "51", "--offline", "--dry-run")
+        r = _run(_TRUST, self._OFFLINE, "scripts", "run",
+                 "shudugu.org:add-book", "--", "51", "--dry-run")
         assert r.returncode == 0, r.stdout + r.stderr
         assert '"book_id": "51"' in r.stdout
+
+    def test_run_rejects_old_flags(self):
+        """旧 flag 形态（``--book-id``）已废弃：argparse 直接报错。"""
+        r = _run(_TRUST, "scripts", "run", "shudugu.org:add-book",
+                 "--book-id", "51")
+        assert r.returncode != 0
+        assert "--book-id" in r.stdout + r.stderr
 
     def test_run_unknown_script(self):
         r = _run(_TRUST, "scripts", "run", "no-such-script")
         assert r.returncode == 1
         assert "未找到脚本" in r.stdout + r.stderr
 
-    def test_plugins_info_lists_script(self):
+    def test_plugins_info_lists_scripts(self):
         """``plugins info`` 增列脚本声明（plugins 仍不加载插件代码）。"""
         r = _run("plugins", "info", "shudugu.org")
         assert r.returncode == 0
         assert "声明脚本" in r.stdout
-        assert "add-book" in r.stdout
+        assert "add-book" in r.stdout and "clear-cache" in r.stdout

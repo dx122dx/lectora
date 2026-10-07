@@ -1,8 +1,16 @@
 {
   "name": "shudugu.org",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "api_version": 2,
   "description": "速读谷（www.suduguu.com）单本小说数据源：整本 TXT 分包为主，缺失章节回退单页 HTML",
+  "user_params": [
+    "min_interval",
+    "jitter",
+    "read_timeout",
+    "html_fallback",
+    "title_fetch",
+    "base_url"
+  ],
   "provides": {
     "modules": {
       "get-book": "modules.book:GET_BOOK",
@@ -14,8 +22,16 @@
     "scripts": {
       "add-book": {
         "ref": "scripts.add_book:SCRIPT",
-        "description": "速读谷快捷加书：写入一条数据源 / 清理中转缓存",
-        "usage": "main.py scripts run shudugu.org:add-book --url https://www.suduguu.com/51/",
+        "description": "速读谷加书：写入一条数据源（可预览、可强制重下）",
+        "usage": "main.py scripts run shudugu.org:add-book 51 [--dry-run]",
+        "uri_permissions": [
+          "get://contribution/dynamic/new/source/{ns}/*"
+        ]
+      },
+      "clear-cache": {
+        "ref": "scripts.clear_cache:SCRIPT",
+        "description": "速读谷清中转缓存（不影响已入库内容）",
+        "usage": "main.py scripts run shudugu.org:clear-cache 51",
         "uri_permissions": [
           "delete://assets/modules/{ns}:get-txt/cache/**"
         ]

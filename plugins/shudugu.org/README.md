@@ -2,9 +2,9 @@
 
 `plugin.json` 的 `provides.sources` 指向插件自带的 `sources.json`（预置 2 条：
 `shudugu-605`《明朝败家子》、`shudugu-497`《希灵帝国》）。**使用者后加的书不写
-那里** —— 它们落在本地贡献覆盖层
-`assets/local/plugins/shudugu.org/contributions.json`（见「快捷加书」）。插件目录
-因此保持只读、内容指纹稳定：**加书不再需要重新确认插件信任**。
+那里** —— 它们落在本地动态层 `data/plugins/shudugu.org/contributions.json`
+（见「快捷加书」）。插件目录因此保持只读、内容指纹稳定：**加书不再需要重新确认
+插件信任**；而 `data/` 是「主体管理的明确文件」，可随配置一起备份。
 
 ## 站点事实（2026-09-24 实测）
 
@@ -28,18 +28,17 @@
 
 ```bash
 # 自动联网取书名，生成默认 name/path（1 个请求）
-python main.py scripts run shudugu.org:add-book --url https://www.suduguu.com/51/
-
-# 离线：不联网，用 book_id 当 name
-python main.py scripts run shudugu.org:add-book --book-id 51 --offline
-
-# 只清某本书的本地中转缓存（不影响已入库内容），重下整本前用它
-python main.py scripts run shudugu.org:add-book --book-id 51 --clear-cache
+python main.py scripts run shudugu.org:add-book 51
+python main.py scripts run shudugu.org:add-book https://www.suduguu.com/51/
 
 # 先看将要写入的条目、不落盘
-python main.py scripts run shudugu.org:add-book --book-id 51 --dry-run
+python main.py scripts run shudugu.org:add-book 51 --dry-run
 
-# 看它能做什么 / 需要哪些资源权限
+# 只清某本书的本地中转缓存（不影响已入库内容），重下整本前用它
+python main.py scripts run shudugu.org:clear-cache 51
+
+# 看它们能做什么 / 各自需要哪些资源权限
+python main.py scripts list
 python main.py scripts info shudugu.org:add-book
 ```
 
@@ -51,20 +50,30 @@ python main.py sources update shudugu-51
 
 要点：
 
-- 写入位置是**本地贡献覆盖层**（`assets/local/plugins/shudugu.org/contributions.json`），
-  插件目录**不被修改** —— 所以加书不会改变插件内容指纹，也不需要重新确认信任；
+- 两个脚本名字与功能严格对应：`add-book` **只加书**，`clear-cache` **只清缓存**；
+- 写入位置是**本地动态层** `data/plugins/shudugu.org/contributions.json`，插件目录
+  **不被修改** —— 所以加书不会改变插件内容指纹，也不需要重新确认信任；
 - 去重按**源名**：默认源名由 `book_id` 派生（`shudugu-<id>`），同名覆盖；想给
   同一本书建第二个源（例如换一份排版），显式 `--name` 即可；
+- **请求类旋钮走插件配置**（不堆 flag）：
+
+  ```bash
+  python main.py plugins config set shudugu.org min_interval=2.5   # 持久化
+  python main.py plugins config set shudugu.org title_fetch=false  # 不联网取书名
+  python main.py -cplugin:shudugu.org:min_interval=2.5 scripts run ...  # 只本次
+  ```
+
+  可用键：`min_interval` / `jitter` / `read_timeout` / `html_fallback` /
+  `title_fetch` / `base_url`（见 `plugin.json` 的 `user_params`）；
 - 脚本参数原样转交，遇到想写给脚本的 `-c…` / `--config` 这类保留参数时，
-  在首个 `--` 之后写（`--` 之后不再被 CLI 解析）；
-- 需要联网时就那一次抓书名，`--offline` 可关。
+  在首个 `--` 之后写（`--` 之后不再被 CLI 解析）。
 
 ## 手动加书（不推荐）
 
-只想手工写一份时，把条目加到**覆盖层**里（格式与 `plugin.json` 同构，只是取值是
+只想手工写一份时，把条目加到**动态层**里（格式与 `plugin.json` 同构，只是取值是
 **内联条目数组**而不是文件路径）：
 
-`assets/local/plugins/shudugu.org/contributions.json`
+`data/plugins/shudugu.org/contributions.json`
 
 ```json
 {
@@ -119,7 +128,9 @@ python main.py sources update shudugu-51
 - 失败的分包会被截断为 0 字节（不算缓存），下次自动补下；
 - 想无视缓存全量重下，在 `get-txt` 的 `params` 里加 `"force": true`（脚本
   用 `--force`）；
-- 清缓存用 `python main.py scripts run shudugu.org:add-book --book-id <id> --clear-cache`
+- 清缓存用 `python main.py scripts run shudugu.org:clear-cache <id>`（走
+  `delete://assets/modules/shudugu.org:get-txt/cache/<id>`，所需权限写在
+  `plugin.json` 的 `provides.scripts.clear-cache`）
   （走 `delete://` 删那个目录），或手动删。
 
 > 旧版把缓存藏在 `<content>/.cache/shudugu/<book_id>/`；该位置已废弃，脚本
