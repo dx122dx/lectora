@@ -12,13 +12,18 @@
 """
 from __future__ import annotations
 
+import argparse
 import json
 import time
 from pathlib import Path
 
 import pytest
 
-from src.core.config import ConfigError
+from src.cli._parser import build_parser
+from src.cli._reserved import extract_reserved
+from src.cli.commands.scripts import _script_argv, cmd_scripts
+from src.core.config import AppConfig, ConfigError
+from src.plugin.loader import load_plugins
 from src.core.identifier import Identifier
 from src.module.module import ModuleManifest
 from src.module.permissions import resolve_placeholders
@@ -345,3 +350,293 @@ class TestDeriveScriptToken:
     def test_bad_ttl_rejected(self, sec):
         with pytest.raises(ValueError, match="TTL"):
             derive_script_token(sec.take_root(), "plug", _script(), ttl=0)
+
+
+# --------------------------------------------------------------------------- #
+# 命令层：argv 透传
+# --------------------------------------------------------------------------- #
+
+class TestScriptArgv:
+    """``_script_argv`` 的透传重建（argparse 的 ``--`` 行为不一致，故以尾段为准）。"""
+
+    @staticmethod
+    def _args(argv, tail) -> argparse.Namespace:
+        return argparse.Namespace(argv=argv, reserved_tail=tail)
+
+    def test_no_separator(self):
+        assert _script_argv(self._args(["--url", "X"], None)) == ["--url", "X"]
+
+    def test_separator_eaten_by_argparse(self):
+        """``run t -- --url X``：argparse 把分隔符吃掉了，argv 就是答案。"""
+        assert _script_argv(self._args(["--url", "X"], ["--url", "X"])) == [
+            "--url", "X"]
+
+    def test_separator_left_in_remainder(self):
+        """``run t --force -- --url X``：分隔符留在 REMAINDER 里，按尾段重建。"""
+        assert _script_argv(self._args(["--force", "--", "--url", "X"],
+                                       ["--url", "X"])) == [
+            "--force", "--url", "X"]
+
+    def test_empty_tail(self):
+        assert _script_argv(self._args(["--"], [])) == []
+        assert _script_argv(self._args([], [])) == []
+        assert _script_argv(self._args(["--force", "--"], [])) == ["--force"]
+
+    def test_only_tail(self):
+        assert _script_argv(self._args(["--", "a"], ["a"])) == ["a"]
+
+    def test_fallback_appends(self):
+        assert _script_argv(self._args(["a"], ["b"])) == ["a", "b"]
+
+
+class TestScriptsParser:
+    """真实 parser：``run`` 之后（含 ``--`` 之后）的 token 必须是脚本的。"""
+
+    @staticmethod
+    def _parse(argv):
+        return build_parser().parse_args(argv)
+
+    @staticmethod
+    def _parse_like_main(raw: list):
+        """按 ``_main.py`` 的口径解析：先 extract_reserved，再注入尾段。"""
+        reserved = extract_reserved(raw)
+        args = build_parser().parse_args(reserved.argv)
+        args.reserved_tail = reserved.tail
+        return args
+
+    def test_run_captures_option_like_tokens(self):
+        args = self._parse(["scripts", "run", "plug:echo", "--force",
+                            "--url", "X"])
+        assert args.argv == ["--force", "--url", "X"]
+
+    def test_run_captures_reserved_like_tokens(self):
+        args = self._parse(["scripts", "run", "plug:echo", "-clog.level=W"])
+        assert args.argv == ["-clog.level=W"]
+
+    def test_terminator_is_stripped_from_script_argv(self):
+        """``--`` 之后的内容逐字交给脚本，分隔符本身不进 argv。"""
+        reserved = extract_reserved(["scripts", "run", "plug:echo", "--",
+                                     "-cx=y"])
+        assert reserved.tail == ["-cx=y"]
+        assert _script_argv(self._parse_like_main(
+            ["scripts", "run", "plug:echo", "--", "-cx=y"])) == ["-cx=y"]
+
+    def test_terminator_keeps_leading_tokens(self):
+        args = self._parse_like_main(["scripts", "run", "plug:echo", "--force",
+                                      "--", "-cx=y"])
+        assert _script_argv(args) == ["--force", "-cx=y"]
+
+    def test_stray_separator_is_dropped_without_tail(self):
+        """兜底：调用方绕过 _main.py 注入时，REMAINDER 里的分隔符不该漏给脚本。"""
+        assert _script_argv(argparse.Namespace(
+            argv=["--force", "--", "-cx=y"], reserved_tail=None)) == ["--force"]
+
+    def test_info_names(self):
+        assert self._parse(["scripts", "info", "a", "b"]).names == ["a", "b"]
+        assert self._parse(["scripts", "info"]).names == []
+
+    def test_list_rejects_name(self):
+        with pytest.raises(SystemExit) as e:
+            self._parse(["scripts", "list", "plug:echo"])
+        assert int(e.value.code or 0) == 2
+
+    def test_requires_subcommand(self):
+        with pytest.raises(SystemExit) as e:
+            self._parse(["scripts"])
+        assert int(e.value.code or 0) == 2
+
+
+# --------------------------------------------------------------------------- #
+# 命令层：list / info / run（合成插件）
+# --------------------------------------------------------------------------- #
+
+_ECHO_CODE = '''\
+from src.plugin.script import PluginScript, ScriptManifest
+
+
+def run(ctx, argv):
+    print("ARGV=" + "|".join(argv))
+    print("PLUGIN=" + str(ctx.plugin))
+    return 7
+
+
+SCRIPT = PluginScript(
+    manifest=ScriptManifest("echo", description="回显参数",
+                            uri_permissions=("get://assets/**",)),
+    run=run,
+)
+'''
+
+_BOOM_CODE = '''\
+from src.plugin.script import PluginScript, ScriptManifest
+
+
+def run(ctx, argv):
+    raise RuntimeError("炸了")
+
+
+SCRIPT = PluginScript(manifest=ScriptManifest("boom"), run=run)
+'''
+
+_CONTRIB_CODE = '''\
+from src.plugin.script import PluginScript, ScriptManifest
+
+
+def run(ctx, argv):
+    ctx.contribute("source", "book-1", {
+        "description": "脚本加的书",
+        "path": "T/book-1/",
+        "pipeline": [{"module": "plug:noop", "params": {}}],
+    })
+    return 0
+
+
+SCRIPT = PluginScript(manifest=ScriptManifest("add-book"), run=run)
+'''
+
+
+def _project(tmp_path: Path, scripts: dict, *,
+             trusted: bool = True) -> AppConfig:
+    """造一个带脚本声明的插件项目（插件目录 + 数据 / 内容 / 资源目录）。"""
+    for d in ("data", "content", "assets", "exports"):
+        (tmp_path / d).mkdir(parents=True, exist_ok=True)
+    plug = tmp_path / "plugins" / "plug"
+    (plug / "scripts").mkdir(parents=True, exist_ok=True)
+    for name, code in scripts.items():
+        (plug / "scripts" / f"{name}.py").write_text(code, encoding="utf-8")
+    (plug / "plugin.json").write_text(json.dumps({
+        "name": "plug", "version": "2.0.0", "api_version": 2,
+        "provides": {"scripts": {
+            name: f"scripts.{name}:SCRIPT" for name in scripts}},
+    }, ensure_ascii=False), encoding="utf-8")
+    overrides = {"plugin.trusted": "true"} if trusted else {}
+    return AppConfig(root=tmp_path, overrides=overrides)
+
+
+def _load(config: AppConfig) -> AppConfig:
+    config.plugin_registry = load_plugins(config)
+    return config
+
+
+def _run_code(config: AppConfig, action: str, **fields) -> int:
+    """跑一次 scripts 子命令并取退出码（``reserved_tail`` 由 _main.py 注入）。"""
+    args = argparse.Namespace(scripts_cmd=action, **fields)
+    with pytest.raises(SystemExit) as e:
+        cmd_scripts(args, config)
+    return int(e.value.code or 0)
+
+
+class TestCmdScriptsListInfo:
+    def test_list(self, tmp_path, capsys):
+        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        assert _run_code(config, "list") == 0
+        out = capsys.readouterr().out
+        assert "plug:echo" in out
+        assert "回显参数" in out
+
+    def test_list_without_scripts(self, tmp_path, capsys):
+        config = _load(_project(tmp_path, {}))
+        assert _run_code(config, "list") == 0
+        assert "没有插件提供脚本" in capsys.readouterr().out
+
+    def test_list_shows_untrusted_reason(self, tmp_path, capsys):
+        """未信任 → 列不出脚本，但要说明原因与下一步。"""
+        config = _load(_project(tmp_path, {"echo": _ECHO_CODE},
+                                trusted=False))
+        assert _run_code(config, "list") == 0
+        captured = capsys.readouterr()
+        assert "untrusted" in captured.err
+        assert "plugins trust plug" in captured.err
+
+    def test_list_when_plugins_disabled(self, tmp_path, capsys):
+        config = AppConfig(root=tmp_path,
+                           overrides={"plugin.enabled": "false"})
+        config.plugin_registry = None
+        assert _run_code(config, "list") == 0
+        assert "插件未启用" in capsys.readouterr().err
+
+    def test_info_all(self, tmp_path, capsys):
+        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        assert _run_code(config, "info", names=[]) == 0
+        out = capsys.readouterr().out
+        assert "plug:echo" in out
+        assert "get://assets/**" in out       # 所需权限
+        assert "plugin:plug" in out           # 来源
+
+    def test_info_by_name(self, tmp_path, capsys):
+        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        assert _run_code(config, "info", names=["plug:echo"]) == 0
+        assert "plug:echo" in capsys.readouterr().out
+
+    def test_info_bare_name(self, tmp_path, capsys):
+        """裸名走「内置优先 + 插件唯一匹配」。"""
+        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        assert _run_code(config, "info", names=["echo"]) == 0
+        assert "plug:echo" in capsys.readouterr().out
+
+    def test_info_missing_exits_1(self, tmp_path, capsys):
+        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        assert _run_code(config, "info", names=["nosuch"]) == 1
+        assert "未找到脚本" in capsys.readouterr().err
+
+
+class TestCmdScriptsRun:
+    def test_passthrough_and_exit_code(self, tmp_path, capsys):
+        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        code = _run_code(config, "run", name="plug:echo",
+                         argv=["--force", "--url", "X"], reserved_tail=None)
+        assert code == 7                       # 退出码 = 脚本返回值
+        out = capsys.readouterr().out
+        assert "ARGV=--force|--url|X" in out
+        assert "PLUGIN=plug" in out            # 上下文拿到了插件身份
+
+    def test_reserved_params_pass_through_after_terminator(self, tmp_path,
+                                                          capsys):
+        """``--`` 之后连 ``-c`` 形态都原样给脚本（不被保留参数解析吃掉）。"""
+        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        reserved = extract_reserved(["run", "plug:echo", "--", "-cx=y"])
+        args = argparse.Namespace(scripts_cmd="run", name="plug:echo")
+        args.argv = ["--", "-cx=y"]
+        args.reserved_tail = reserved.tail
+        with pytest.raises(SystemExit) as e:
+            cmd_scripts(args, config)
+        assert int(e.value.code or 0) == 7
+        assert "ARGV=-cx=y" in capsys.readouterr().out
+
+    def test_no_args(self, tmp_path, capsys):
+        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        assert _run_code(config, "run", name="plug:echo", argv=[],
+                         reserved_tail=None) == 7
+        assert "ARGV=" in capsys.readouterr().out
+
+    def test_missing_script_exits_1(self, tmp_path, capsys):
+        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        assert _run_code(config, "run", name="nosuch", argv=[],
+                         reserved_tail=None) == 1
+        assert "未找到脚本" in capsys.readouterr().err
+
+    def test_script_crash_is_reported(self, tmp_path, capsys):
+        config = _load(_project(tmp_path, {"boom": _BOOM_CODE}))
+        assert _run_code(config, "run", name="plug:boom", argv=[],
+                         reserved_tail=None) == 1
+        assert "脚本执行失败" in capsys.readouterr().err
+
+    def test_plugins_disabled_exits_1(self, tmp_path, capsys):
+        config = AppConfig(root=tmp_path,
+                           overrides={"plugin.enabled": "false"})
+        config.plugin_registry = None
+        assert _run_code(config, "run", name="plug:echo", argv=[],
+                         reserved_tail=None) == 1
+        assert "插件未启用" in capsys.readouterr().err
+
+    def test_contribute_writes_overlay(self, tmp_path, capsys):
+        """跑通整条链：脚本经 ctx.contribute 追加贡献 → 下次加载看得到。"""
+        config = _load(_project(tmp_path, {"add-book": _CONTRIB_CODE}))
+        assert _run_code(config, "run", name="plug:add-book", argv=[],
+                         reserved_tail=None) == 0
+
+        again = _load(AppConfig(root=tmp_path,
+                                overrides={"plugin.trusted": "true"}))
+        names = [c.qualified_name for c in again.plugin_registry.sources]
+        assert names == ["plug:book-1"]
+        assert again.plugin_registry.sources[0].description == "脚本加的书"

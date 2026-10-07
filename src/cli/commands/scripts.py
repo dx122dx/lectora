@@ -1,0 +1,243 @@
+# -*- coding: utf-8 -*-
+"""scripts 子命令：``list``（列表）/ ``info``（详情）/ ``run``（执行）。
+
+形态对齐 ``sources``：``list`` / ``info`` 只读声明就能展示，``run`` 才是会执行
+插件代码的路径。
+
+**为什么另立顶级命令、不挂在 ``plugins`` 下**：``plugins`` 承诺「不 import 插件
+代码」（只读诊断 + 信任管理 + 配置），而 ``run`` 必须加载并执行 —— 把执行塞进去
+会让那条不变式名存实亡。执行能力因此单独成命令，并沿用既有的插件信任流程
+（未信任的插件首次使用照旧在控制台询问，由 ``load_plugins`` 统一处理）。
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from typing import Optional
+
+from ...core.app_context import AppContext
+from ...core.config import AppConfig
+from ...core.console import console, err_console, get_logger
+from ...core.identifier import IdentifierError
+from ...plugin.contribution import KIND_SCRIPT, Contribution
+from ...plugin.script import PluginScript, ScriptContext, derive_script_token
+from ...plugin.settings import load_settings
+from .._lib import load_lib
+
+_log = get_logger("cli.scripts")
+
+
+# --------------------------------------------------------------------------- #
+# 取表 / 提示
+# --------------------------------------------------------------------------- #
+
+def _contributions(config: AppConfig):
+    """当前贡献登记表；插件被禁用 → ``None``。"""
+    reg = config.plugin_registry
+    return reg.contributions if reg is not None else None
+
+
+def _disabled_hint() -> None:
+    err_console.print(
+        "[yellow]插件未启用（--no-plugins / -cplugin.enabled=false）："
+        "脚本都由插件提供，没有可用的脚本。[/yellow]")
+
+
+def _show_unloaded(config: AppConfig) -> None:
+    """列出**没加载成功**的插件及原因 —— 脚本"找不到"时最该看的就是这几行。"""
+    reg = config.plugin_registry
+    if reg is None:
+        return
+    for ns in sorted(reg.status):
+        state = reg.status[ns]
+        if state == "ok":
+            continue
+        err_console.print(f"[yellow]未加载的插件 {ns}：{state}[/yellow]")
+        if state == "untrusted":
+            err_console.print(
+                f"[dim]  先信任它：main.py plugins trust {ns}[/dim]")
+
+
+def _resolve_script(table, name: str) -> Optional[Contribution]:
+    """按 ``ns:bare`` / 裸名解析脚本（裸名走内置优先 + 插件唯一匹配）。"""
+    try:
+        return table.resolve(KIND_SCRIPT, name)
+    except (IdentifierError, ValueError) as e:
+        err_console.print(f"[red]未找到脚本：{name}[/red]")
+        err_console.print(f"[dim]  {e}[/dim]")
+        return None
+
+
+def _script_argv(args: argparse.Namespace) -> list[str]:
+    """脚本 argv：``REMAINDER`` 结果 + 首个 ``--`` 之后的**逐字**尾段。
+
+    argparse 对 ``--`` 的处理不一致（尾段前没有别的 token 时它吃掉分隔符、有
+    token 时又把分隔符留在 REMAINDER 里），所以以 ``extract_reserved`` 给出的
+    逐字尾段为准重建：分隔符之前的部分取 REMAINDER，之后一律用尾段 ——
+    契约是「``--`` 之后写什么，脚本就收到什么」。
+    """
+    argv = [str(a) for a in (getattr(args, "argv", None) or [])]
+    raw_tail = getattr(args, "reserved_tail", None)
+    if raw_tail is None:
+        # 生产路径下 extract_reserved 已把首个裸 ``--`` 之后的 token 摘走，这里
+        # 本不该出现分隔符；出现了说明调用方绕过了 _main.py 的注入 —— 兜掉它
+        # （脚本要字面量 ``--`` 时尾段是 ``["--"]``，走的是下面那条分支）。
+        if "--" in argv:
+            _log.debug("REMAINDER 里出现分隔符但未注入尾段：%r", argv)
+            return argv[:argv.index("--")]
+        return argv
+    tail = [str(a) for a in raw_tail]
+    if "--" in argv:
+        return [*argv[:argv.index("--")], *tail]
+    if argv[len(argv) - len(tail):] == tail:
+        return argv                     # argparse 已把分隔符吃掉，argv 就是答案
+    return [*argv, *tail]
+
+
+# --------------------------------------------------------------------------- #
+# list / info
+# --------------------------------------------------------------------------- #
+
+def _cmd_list(config: AppConfig) -> int:
+    table = _contributions(config)
+    if table is None:
+        _disabled_hint()
+        return 0
+    items = table.list(KIND_SCRIPT)
+    if not items:
+        console.print("[dim]没有插件提供脚本。[/dim]")
+        _show_unloaded(config)
+        return 0
+    console.print(f"[bold]插件脚本（{len(items)} 个）：[/bold]")
+    for c in items:
+        usage = c.data.manifest.usage
+        console.print(f"  [cyan]{c.qualified_name}[/cyan]  {c.description}")
+        if usage:
+            console.print(f"    [dim]用法: {usage}[/dim]")
+    _show_unloaded(config)
+    return 0
+
+
+def _print_info(c: Contribution) -> None:
+    m = c.data.manifest
+    perms = m.uri_permissions
+    console.print(f"[cyan]▸ {c.qualified_name}[/cyan]")
+    console.print(f"  描述    : {c.description}")
+    console.print(f"  用法    : {m.usage or '（未声明）'}")
+    console.print("  所需权限: "
+                  + (", ".join(perms) if perms else "（无：碰不到任何资源）"))
+    console.print(f"  来源    : {c.source}")
+
+
+def _cmd_info(config: AppConfig, names: list[str]) -> int:
+    table = _contributions(config)
+    if table is None:
+        _disabled_hint()
+        return 1
+
+    picked: list[Contribution] = []
+    if names:
+        bad = False
+        for n in names:
+            c = _resolve_script(table, n)
+            if c is None:
+                bad = True
+                continue
+            picked.append(c)
+        if bad:
+            return 1
+    else:
+        picked = table.list(KIND_SCRIPT)
+
+    if not picked:
+        console.print("[dim]没有插件提供脚本。[/dim]")
+        _show_unloaded(config)
+        return 0
+    for c in picked:
+        _print_info(c)
+    return 0
+
+
+# --------------------------------------------------------------------------- #
+# run
+# --------------------------------------------------------------------------- #
+
+def _cmd_run(args: argparse.Namespace, config: AppConfig) -> int:
+    table = _contributions(config)
+    if table is None:
+        _disabled_hint()
+        return 1
+
+    target = str(getattr(args, "name", "") or "")
+    contrib = _resolve_script(table, target)
+    if contrib is None:
+        _show_unloaded(config)
+        return 1
+    script = contrib.data
+    if not isinstance(script, PluginScript):
+        err_console.print(
+            f"[red]{contrib.qualified_name} 不是可执行脚本[/red]")
+        return 1
+
+    ns = contrib.ident.namespace
+    argv = _script_argv(args)
+
+    # 装好运行环境（AppContext / origin / runner 就位）后由 ROOT 派生**最小权限**
+    # 凭证：脚本能碰到的资源 = 它在 uri_permissions 里声明的那几条。
+    load_lib(config)
+    env = AppContext.current()
+    token = derive_script_token(env.root_token, ns, script)
+    if token is None:
+        err_console.print(
+            f"[red]无法为 {contrib.qualified_name} 派生凭证："
+            f"环境缺少可用的 ROOT token[/red]")
+        return 1
+
+    from ...resource.uri import UriFacade, get_default_registry
+
+    ctx = ScriptContext(
+        uri=UriFacade(get_default_registry(), token),
+        ident=contrib.ident,
+        assets_dir=env.assets_dir,
+        settings=load_settings(config.data_dir, ns),
+    )
+    _log.info("脚本执行 %s argv=%r", contrib.qualified_name, argv)
+    try:
+        code = script.run(ctx, argv)
+    except Exception as e:  # noqa: BLE001（脚本是插件代码，异常不该打崩 CLI）
+        _log.exception("脚本 %s 执行异常", contrib.qualified_name)
+        err_console.print(f"[red]脚本执行失败：{type(e).__name__}: {e}[/red]")
+        err_console.print("[dim]加 -clog.level=DEBUG 可看完整堆栈[/dim]")
+        return 1
+    if code is None:
+        return 0
+    try:
+        return int(code)
+    except (TypeError, ValueError):
+        err_console.print(f"[red]脚本返回了非整数退出码：{code!r}[/red]")
+        return 1
+
+
+# --------------------------------------------------------------------------- #
+# 分派
+# --------------------------------------------------------------------------- #
+
+def cmd_scripts(args: argparse.Namespace, config: AppConfig) -> None:
+    """按子命令分派：``list`` / ``info`` / ``run``。
+
+    ``run`` 的退出码 = 脚本返回的退出码（便于串联）；``list`` / ``info`` 的退出
+    码只表达"查到了没有 / 参数对不对"。
+    """
+    action = str(getattr(args, "scripts_cmd", "") or "")
+    _log.debug("cmd_scripts action=%s", action)
+    if action == "list":
+        sys.exit(_cmd_list(config))
+    if action == "info":
+        sys.exit(_cmd_info(config, list(getattr(args, "names", None) or [])))
+    if action == "run":
+        sys.exit(_cmd_run(args, config))
+    err_console.print(f"[red]未知 scripts 动作：{action}[/red]")
+    sys.exit(2)
+
+
+__all__ = ["cmd_scripts"]

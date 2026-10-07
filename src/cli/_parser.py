@@ -18,6 +18,7 @@ from ._overrides import _override_type
 from .commands.browse import cmd_browse, cmd_list, cmd_read
 from .commands.export import cmd_export
 from .commands.plugins import cmd_plugins
+from .commands.scripts import cmd_scripts
 from .commands.sources import cmd_sources
 
 # 项目根：src/cli/_parser.py 的 parent 是 src/cli，parent.parent 是 src，
@@ -154,6 +155,16 @@ def _build_epilog() -> str:
         "             [dim]# 信任（写 data/lock/plugin-lock.json）[/dim]",
         "  [cyan]main.py plugins config set NS KEY=VALUE[/cyan]"
         "  [dim]# 写插件配置[/dim]",
+        "",
+        "[bold cyan]插件脚本[/bold cyan]：",
+        "  [cyan]main.py scripts list[/cyan]"
+        "                    [dim]# 列出全部脚本[/dim]",
+        "  [cyan]main.py scripts info NS:NAME[/cyan]"
+        "           [dim]# 脚本详情（用法 / 所需权限）[/dim]",
+        "  [cyan]main.py scripts run NS:NAME [args…][/cyan]"
+        "   [dim]# 执行；退出码即脚本退出码[/dim]",
+        "  [dim]  脚本参数原样转交；首个[/dim] [cyan]--[/cyan]"
+        " [dim]之后不再解析保留参数（-c / -D / --config）[/dim]",
     ]
     return "\n".join(lines)
 
@@ -349,6 +360,31 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
     cunset.add_argument("key", metavar="KEY")
     cunset.set_defaults(func=cmd_plugins, plugins_cmd="config",
                         config_cmd="unset")
+
+    # ---- scripts（子命令式：list / info / run）----
+    # 单独成命令而不是挂在 plugins 下：plugins 承诺「不 import 插件代码」，
+    # 而 run 必须加载并执行（见 cli/commands/scripts.py 的模块 docstring）。
+    scr = sub.add_parser(
+        "scripts", help="查看 / 执行插件提供的脚本")
+    ssub = scr.add_subparsers(dest="scripts_cmd", required=True,
+                              metavar="COMMAND")
+
+    ssub.add_parser("list", help="列出全部脚本（不接受 NAME）") \
+        .set_defaults(func=cmd_scripts, scripts_cmd="list")
+
+    sinfo = ssub.add_parser("info", help="显示脚本详情")
+    sinfo.add_argument("names", nargs="*", default=[],
+                       metavar="[NS:]NAME",
+                       help="目标脚本名（可多个）；省略 = 全部")
+    sinfo.set_defaults(func=cmd_scripts, scripts_cmd="info")
+
+    srun = ssub.add_parser(
+        "run", help="执行脚本（其后的参数原样转交脚本）")
+    srun.add_argument("name", metavar="[NS:]NAME", help="目标脚本名")
+    srun.add_argument("argv", nargs=argparse.REMAINDER,
+                      metavar="ARGS",
+                      help="原样转交脚本；首个 -- 之后不再解析保留参数")
+    srun.set_defaults(func=cmd_scripts, scripts_cmd="run")
 
     return p
 
