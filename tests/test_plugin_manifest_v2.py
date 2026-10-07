@@ -36,7 +36,7 @@ def _plugin(tmp_path: Path, manifest: dict,
 
 
 def _manifest(tmp_path: Path, **extra):
-    base = {"name": "plug", "version": "2.0.0", "api_version": 2}
+    base = {"id": "plug", "version": "2.0.0", "api_version": 2}
     base.update(extra)
     return parse_manifest(_plugin(tmp_path, base))
 
@@ -126,6 +126,51 @@ class TestSummarize:
 # 错误路径
 # --------------------------------------------------------------------------- #
 
+class TestIdentity:
+    """**插件 id 与 name 分开**：id 是命名空间 / 唯一身份，name 只是展示名。"""
+
+    def test_id_and_name(self, tmp_path: Path):
+        m = _manifest(tmp_path, id="plug", name="示例插件")
+        assert (m.id, m.name) == ("plug", "示例插件")
+        assert m.display_name == "示例插件"
+
+    def test_name_optional_falls_back_to_id(self, tmp_path: Path):
+        """``name`` 可省：展示层回落 id（数据层不拿 id 冒充 name）。"""
+        m = _manifest(tmp_path)
+        assert m.name == ""
+        assert m.display_name == "plug"
+
+    def test_explicit_null_name_falls_back(self, tmp_path: Path):
+        m = _manifest(tmp_path, name=None)
+        assert m.name == ""
+        assert m.display_name == "plug"
+
+    def test_folder_name_may_differ_from_id(self, tmp_path: Path):
+        """**目录名只是文件夹名**：与 id 不一致也正常加载（不再互相当身份）。"""
+        root = _plugin(
+            tmp_path, {"id": "plug", "version": "2.0.0", "api_version": 2},
+            name="folder-x")
+        m = parse_manifest(root)
+        assert (m.id, root.name) == ("plug", "folder-x")
+
+    def test_missing_id_rejected(self, tmp_path: Path):
+        with pytest.raises(ConfigError, match="缺少 id"):
+            parse_manifest(_plugin(tmp_path, {
+                "version": "2.0.0", "api_version": 2}))
+
+    def test_name_cannot_substitute_id(self, tmp_path: Path):
+        """``name`` 只是展示名，不能代替 id（否则身份会随展示名漂移）。"""
+        with pytest.raises(ConfigError, match="不能代替 id"):
+            parse_manifest(_plugin(tmp_path, {
+                "name": "示例插件", "version": "2.0.0", "api_version": 2}))
+
+    @pytest.mark.parametrize("bad", ["a/b", "a:b", "a!b", ".."])
+    def test_illegal_id_rejected(self, tmp_path: Path, bad):
+        with pytest.raises(ConfigError, match="id 非法|缺少 id"):
+            parse_manifest(_plugin(tmp_path, {
+                "id": bad, "version": "2.0.0", "api_version": 2}))
+
+
 class TestRejections:
     @pytest.mark.parametrize("key", ["modules", "bundles", "sources",
                                      "export_configs"])
@@ -139,7 +184,7 @@ class TestRejections:
     def test_api_version_1_rejected(self, tmp_path):
         with pytest.raises(ConfigError, match="不受支持"):
             parse_manifest(_plugin(tmp_path, {
-                "name": "plug", "version": "1.0.0", "api_version": 1}))
+                "id": "plug", "version": "1.0.0", "api_version": 1}))
 
     def test_unknown_category(self, tmp_path):
         with pytest.raises(ConfigError, match="未知类别"):

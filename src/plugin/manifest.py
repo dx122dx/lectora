@@ -3,20 +3,24 @@
 
 声明结构（详见 ``docs/config.md``）::
 
-    {
-      "name": "sudugu", "version": "2.0.0", "api_version": 2,
-      "description": "...", "author": "...",
-      "enabled": true, "priority": 100,
-      "user_params": ["base_url"],
-      "provides": {
-        "modules":  {"get-book": "modules.book:GET_BOOK"},
-        "sources":  ["sources.json"],
-        "scripts":  {"add-book": {"ref": "scripts.add_book:SCRIPT",
-                                  "description": "...", "usage": "..."}}
-      }
-    }
+   {
+     "id": "sudugu", "name": "速读谷", "version": "2.0.0", "api_version": 2,
+     "description": "...", "author": "...",
+     "enabled": true, "priority": 100,
+     "user_params": ["base_url"],
+     "provides": {
+       "modules":  {"get-book": "modules.book:GET_BOOK"},
+       "sources":  ["sources.json"],
+       "scripts":  {"add-book": {"ref": "scripts.add_book:SCRIPT",
+                                 "description": "...", "usage": "..."}}
+     }
+   }
 
-- **顶层只留元数据**。``user_params`` 是插件配置（``data/plugins/<ns>.json``）
+- **``id`` 是命名空间与唯一识别指标**：登记表的 ``Identifier.namespace``、信任表
+  键、``data/plugins/<id>/``、assets 命名空间段、脚本 token 前缀全用它。
+- **``name`` 只是展示名**（可省，省略时展示回落到 ``id``）—— 两者不互相顶替。
+- **目录名只是文件夹名**：不再校验「目录名 == 身份」（那是把两件事混成一件）。
+- **顶层只留元数据**。``user_params`` 是插件配置（``data/plugins/<id>/config.json``）
   的可配置键提示，**不是**贡献项，因此留在顶层；
 - **贡献项一律进 ``provides``**（类别 → 声明），由 ``plugin/kinds.py`` 的类别表
   驱动解析与展开 —— 新增类别只加一行，不再各写一条通道；
@@ -36,6 +40,8 @@ from typing import Any, NotRequired, TypedDict
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
 from ..core.config import ConfigError, read_text_smart
+from ..core.identifier import Identifier
+from ..core.paths import has_dotdot
 from .kinds import ContributionDecl, parse_provides
 from .root import PluginRoot
 
@@ -50,9 +56,12 @@ _LEGACY_CONTRIB_FIELDS = ("modules", "bundles", "sources", "export_configs")
 class PluginManifestRaw(TypedDict):
     """plugin.json 的已知键契约（未知键放行；详见 :class:`PluginManifest`）。"""
 
-    name: str
+    #: 命名空间 / 唯一识别指标（必填）
+    id: str
     version: str
     api_version: int
+    #: 展示名（可省；缺省展示回落到 id）
+    name: NotRequired[str]
     description: NotRequired[str]
     author: NotRequired[str]
     python: NotRequired[str]
@@ -66,9 +75,12 @@ class PluginManifestRaw(TypedDict):
 
 @dataclass
 class PluginManifest:
-    name: str
+    #: 命名空间 / 唯一识别指标（登记、信任、数据目录、token 前缀都用它）。
+    id: str
     version: str
     api_version: int = SUPPORTED_API_VERSIONS[0]
+    #: 展示名（可空 —— 空时**展示层**回落到 id，数据层不拿 id 冒充 name）。
+    name: str = ""
     description: str = ""
     author: str = ""
     python: str = ""
@@ -82,6 +94,11 @@ class PluginManifest:
     def declarations_of(self, kind: str) -> list[ContributionDecl]:
         """该 kind 的声明（保持声明顺序）。"""
         return [d for d in self.declarations if d.kind == kind]
+
+    @property
+    def display_name(self) -> str:
+        """展示名：``name`` 缺省时回落到 ``id``（**仅供展示**）。"""
+        return self.name or self.id
 
 
 def parse_manifest(root: PluginRoot) -> PluginManifest:
@@ -113,12 +130,25 @@ def parse_manifest(root: PluginRoot) -> PluginManifest:
     check_meta(raw, PluginManifestRaw, where="plugin.json")
 
     # ---- 必填字段 ---- #
-    name = str(raw.get("name") or "").strip()
-    if not name:
-        raise ConfigError("plugin.json 缺少 name")
-    if name != root.name:
-        raise ConfigError(
-            f"plugin.json 的 name={name!r} 与目录名 {root.name!r} 不一致")
+    # id 是命名空间与唯一识别指标：形态借 Identifier 的保留字校验（不新增命名规则）
+    ident_raw = str(raw.get("id") or "").strip()
+    if not ident_raw:
+        if raw.get("name"):
+            raise ConfigError(
+                "plugin.json 缺少 id（id 是命名空间与唯一识别指标；"
+                "name 只是展示名，不能代替 id）")
+        raise ConfigError("plugin.json 缺少 id")
+    try:
+        # 借 Identifier.parse 的保留字校验（不新增命名规则）；路径分隔符与
+        # ``..`` 另挡 —— 它们不是保留字，但 id 会变成 plugins/<id> 与
+        # data/plugins/<id>/ 这样的**目录名**。
+        Identifier.parse(f"{ident_raw}:x")
+        if "/" in ident_raw or has_dotdot(ident_raw):
+            raise ValueError("不能包含路径分隔符或 ..")
+    except ValueError as e:
+        raise ConfigError(f"plugin.json 的 id 非法：{ident_raw!r}（{e}）") from e
+
+    name = str(raw.get("name") or "").strip()   # 展示名，可省
 
     version = str(raw.get("version") or "").strip()
     if not version:
@@ -170,6 +200,7 @@ def parse_manifest(root: PluginRoot) -> PluginManifest:
         raise ConfigError("plugin.json 的 priority 必须是整数") from e
 
     return PluginManifest(
+        id=ident_raw,
         name=name,
         version=version,
         api_version=api_version,

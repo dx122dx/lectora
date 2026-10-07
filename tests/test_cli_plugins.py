@@ -45,8 +45,8 @@ def _make_plugin(project: Path, folder: str,
     """造一个可解析的最小插件（``plugin.json`` 是判定的唯一必需文件）。"""
     box = project / "plugins" / folder
     manifest = {
-        # name 必须与目录名一致（loader 会校验）
-        "name": folder, "version": "0.1.0", "api_version": 2,
+        # id = 命名空间 / 唯一身份；目录名只是文件夹名（loader 不再要求相等）
+        "id": folder, "version": "0.1.0", "api_version": 2,
     }
     manifest.update(extra or {})
     _write(box / "plugin.json", json.dumps(manifest))
@@ -75,7 +75,57 @@ def _table(config: AppConfig) -> dict:
 
 
 def _info(config: AppConfig, name: str):
-    return next(i for i in discover_plugins(config) if i.name == name)
+    """按 **id** 取发现结果（身份是 id，不是目录名）。"""
+    return next(i for i in discover_plugins(config) if i.id == name)
+
+
+class TestHandleIsIdOnly:
+    """``plugins NAME`` 只按 **id** 解析：目录名是文件夹名，与身份无关。
+
+    让目录名也能当 handle，等于承认同一插件有两个"名字" —— 身份就不唯一了
+    （信任表键、数据目录、token 前缀全都以 id 为准）。
+    """
+
+    def test_folder_name_is_not_a_handle(self, project, capsys):
+        _make_plugin(project, "folder-x", {"id": "plug"})
+        assert _run_code(AppConfig(root=project), "info",
+                         names=["folder-x"]) == 1
+        assert "未找到插件" in capsys.readouterr().err
+
+    def test_id_is_the_handle(self, project, capsys):
+        """按 id 能找到（``info`` 是只读动作，直接 return 0、不 sys.exit）。"""
+        _make_plugin(project, "folder-x", {"id": "plug"})
+        _run(AppConfig(root=project), "info", names=["plug"])
+        assert "plug" in capsys.readouterr().out
+
+    def test_trust_key_is_id_not_folder(self, project):
+        _make_plugin(project, "folder-x", {"id": "plug"})
+        config = AppConfig(root=project)
+        assert _run_code(config, "trust", names=["plug"]) == 0
+        assert set(_table(config)) == {"plug"}
+
+    def test_untrust_by_id(self, project):
+        _make_plugin(project, "folder-x", {"id": "plug"})
+        config = AppConfig(root=project)
+        assert _run_code(config, "trust", names=["plug"]) == 0
+        assert _run_code(config, "untrust", names=["plug"]) == 0
+        assert _table(config) == {}
+
+    def test_config_is_keyed_by_id(self, project):
+        """``plugins config`` 写 ``data/plugins/<id>/config.json``，与目录名无关。"""
+        _make_plugin(project, "folder-x", {"id": "plug"})
+        config = AppConfig(root=project)
+        assert _run_code(config, "config", names=["plug"], config_cmd="set",
+                         ns="plug", item="base_url=https://x/") == 0
+        assert load_settings(config.data_dir, "plug")["base_url"] == \
+            "https://x/"
+        assert not (config.data_dir / "plugins" / "folder-x").exists()
+
+    def test_config_rejects_folder_name(self, project, capsys):
+        _make_plugin(project, "folder-x", {"id": "plug"})
+        assert _run_code(AppConfig(root=project), "config", config_cmd="get",
+                         ns="folder-x", key="x") == 1
+        assert "未找到插件" in capsys.readouterr().err
 
 
 # --------------------------------------------------------------------------- #

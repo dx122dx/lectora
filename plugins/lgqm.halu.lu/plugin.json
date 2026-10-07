@@ -1,5 +1,6 @@
 {
-  "name": "lgqm.halu.lu",
+  "id": "lgqm.halu.lu",
+  "name": "临高启明公开图书馆",
   "version": "2.0.0",
   "api_version": 2,
   "description": "临高启明公开图书馆数据源（lzjluzijie / SC）",

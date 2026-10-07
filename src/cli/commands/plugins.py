@@ -8,7 +8,10 @@ untrust NAME… | config …``——不再使用 ``--list/--info/…`` 选项，
 信任表读写复用 ``plugin.loader`` / ``plugin.trust`` 的既有入口（路径与
 loader 的查找键都取自那里），全程不 import 插件代码、不询问信任 ——
 显式执行 ``plugins trust`` 即为确认。插件配置同理：只读写
-``data/plugins/<ns>.json``，不加载插件代码。
+``data/plugins/<id>/config.json``，不加载插件代码。
+
+``NAME`` **只会按插件 id 解析**（``plugin.json`` 的 ``id``：命名空间 / 唯一身份）。
+目录名只是文件夹名，与身份无关，不能当别名 —— 否则同一插件会有两个"名字"。
 """
 from __future__ import annotations
 
@@ -29,14 +32,19 @@ from ...plugin.trust import load_trusted, make_trusted_entry, save_trusted
 
 def _filter(infos: list[PluginInfo],
             names: list[str]) -> tuple[list[PluginInfo], list[str]]:
-    """按 names 过滤；返回 (命中列表, 未找到名列表)。"""
+    """按 names 过滤；返回 (命中列表, 未找到名列表)。
+
+    handle **只认插件 id**（``plugin.json`` 的 ``id``）：目录名只是文件夹名，
+    与身份无关 —— 拿目录名当别名会让同一插件有两个"名字"，身份就不唯一了。
+    想按目录名找，用 ``plugins list`` 看它对应的 id。
+    """
     if not names:
         return list(infos), []
-    by_name = {i.name: i for i in infos}
+    by_id = {i.id: i for i in infos}
     out: list[PluginInfo] = []
     missing: list[str] = []
     for n in names:
-        info = by_name.get(n)
+        info = by_id.get(n)
         if info is None:
             missing.append(n)
         else:
@@ -45,22 +53,27 @@ def _filter(infos: list[PluginInfo],
 
 
 def _trust_key(info: PluginInfo) -> str:
-    """信任表的键 = loader 的查找键（``manifest.name``）。
+    """信任表的键 = loader 的查找键（``manifest.id``）。
 
-    目录名（``info.name``）与 manifest 里的 name 可以不同，而
-    ``is_trusted(manifest.name, …)`` 是 loader 唯一的判定入口 —— 键写错了
+    目录名（``info.id``）与 manifest 里的 name 可以不同，而
+    ``is_trusted(manifest.id, …)`` 是 loader 唯一的判定入口 —— 键写错了
     就永远读不回来（表现为"信任了但每次都还问"）。
     """
-    return info.manifest.name if info.manifest is not None else info.name
+    return info.manifest.id if info.manifest is not None else info.id
 
 
 def _display(info: PluginInfo) -> None:
-    """打印单个插件的详情（list / info 共用）。"""
+    """打印单个插件的详情（list / info 共用）：名称做标题、标识单独一行。
+
+    名称缺失时回落 id（``display_name``）—— 不拿描述顶替。
+    """
     manifest = info.manifest
+    head = f"[cyan]▸ {info.display_name}[/cyan]"
     if manifest is not None:
-        console.print(f"[cyan]▸ {info.name}[/cyan]  v{manifest.version}")
+        console.print(f"{head}  v{manifest.version}")
+        console.print(f"  标识    : {manifest.id}")
     else:
-        console.print(f"[cyan]▸ {info.name}[/cyan]")
+        console.print(head)
 
     if info.parse_error:
         console.print(
@@ -84,7 +97,7 @@ def _display(info: PluginInfo) -> None:
     if info.root is not None:
         console.print(f"  路径    : [dim]{info.root.display_path()}[/dim]")
     else:
-        get_logger("cli.plugins").debug("插件 %s 无 root 对象", info.name)
+        get_logger("cli.plugins").debug("插件 %s 无 root 对象", info.id)
 
     if manifest is None:
         return
@@ -104,15 +117,15 @@ def _cmd_check(targets: list[PluginInfo]) -> int:
     for info in targets:
         if info.parse_error:
             err_console.print(
-                f"[red]{info.name}  解析失败：{info.parse_error}[/red]")
+                f"[red]{info.id}  解析失败：{info.parse_error}[/red]")
             bad += 1
         elif info.deps_missing:
             err_console.print(
-                f"[yellow]{info.name}  缺依赖："
+                f"[yellow]{info.id}  缺依赖："
                 f"{'; '.join(info.deps_missing)}[/yellow]")
             bad += 1
         else:
-            console.print(f"[green]{info.name}  OK[/green]")
+            console.print(f"[green]{info.id}  OK[/green]")
     return 1 if bad else 0
 
 
@@ -127,7 +140,7 @@ def _cmd_trust(config: AppConfig, targets: list[PluginInfo]) -> int:
         # 只会留下一条下次加载还得再解释一遍的脏记录。
         if info.parse_error or info.root is None or info.manifest is None:
             err_console.print(
-                f"[red]无法信任 {info.name}："
+                f"[red]无法信任 {info.id}："
                 f"{info.parse_error or '解析/加载失败'}[/red]")
             bad += 1
             continue
@@ -135,7 +148,7 @@ def _cmd_trust(config: AppConfig, targets: list[PluginInfo]) -> int:
                                                      info.manifest.version)
         changed = True
         console.print(
-            f"[green]已信任 {info.name}[/green]  "
+            f"[green]已信任 {info.id}[/green]  "
             f"[dim]指纹 {info.digest}[/dim]")
     if changed:
         save_trusted(trusted_path, table)
@@ -147,12 +160,9 @@ def _cmd_untrust(config: AppConfig, names: list[str],
     """取消信任，返回退出码（0 = 有记录被撤或本就不在表中）。"""
     trusted_path = _trusted_path(config)
     table = load_trusted(trusted_path)
-    # 用户给的是目录名，表里的键可能是 manifest.name：两边都撤。
-    keys = set(names)
-    for info in targets:
-        keys.add(info.name)
-        if info.manifest is not None:
-            keys.add(info.manifest.name)
+    # 键一律是插件 id —— 与 loader 的 is_trusted 同一处口径（表里存的就是它）。
+    # 只认 id 就不能再"目录名与 id 两边都撤"：那等于承认两个名字都能指同一个插件。
+    keys = {info.id for info in targets} or set(names)
 
     hit = 0
     for key in sorted(keys):
@@ -200,16 +210,16 @@ def _cmd_config(config: AppConfig, infos: list[PluginInfo],
             return 0
         console.print(f"[bold]插件配置（{config.data_dir / 'plugins'}）[/bold]")
         for info in infos:
-            path = settings_path(config.data_dir, info.name)
-            keys = ", ".join(sorted(load_settings(config.data_dir, info.name,
+            path = settings_path(config.data_dir, info.id)
+            keys = ", ".join(sorted(load_settings(config.data_dir, info.id,
                                                   with_overrides=False))) \
                 or "（空）"
             mark = "" if path.is_file() else "[dim]（未创建）[/dim]"
-            console.print(f"  [cyan]{info.name}[/cyan]  {keys}  {mark}")
+            console.print(f"  [cyan]{info.id}[/cyan]  {keys}  {mark}")
         return 0
 
     ns = str(getattr(args, "ns", "") or "").strip()
-    info = next((i for i in infos if i.name == ns), None)
+    info = next((i for i in infos if i.id == ns), None)
     if info is None:
         err_console.print(f"[red]未找到插件：{ns}[/red]")
         return 1
@@ -235,11 +245,11 @@ def _cmd_config(config: AppConfig, infos: list[PluginInfo],
 
 def _config_get(config: AppConfig, info: PluginInfo,
                 key: Optional[str]) -> int:
-    data = load_settings(config.data_dir, info.name, with_overrides=False)
+    data = load_settings(config.data_dir, info.id, with_overrides=False)
     if key:
         value = dot_get(data, key)
         if value is MISSING:
-            err_console.print(f"[red]未设置：{info.name}.{key}[/red]")
+            err_console.print(f"[red]未设置：{info.id}.{key}[/red]")
             return 1
         if isinstance(value, (dict, list)):
             console.print(json.dumps(value, ensure_ascii=False, indent=2))
@@ -262,22 +272,22 @@ def _config_set(config: AppConfig, info: PluginInfo, item: str) -> int:
 
     value = parse_scalar(raw)
     # 读**文件本身**（不带 -cplugin: 覆盖）：否则一次临时覆盖会被固化进盘
-    data = load_settings(config.data_dir, info.name, with_overrides=False)
+    data = load_settings(config.data_dir, info.id, with_overrides=False)
     dot_set(data, key, value)
-    path = save_settings(config.data_dir, info.name, data)
-    console.print(f"[green]已写入 {info.name}：{key} = {value!r}[/green]")
+    path = save_settings(config.data_dir, info.id, data)
+    console.print(f"[green]已写入 {info.id}：{key} = {value!r}[/green]")
     console.print(f"[dim]{path}[/dim]")
     _hint_user_params(info, key)
     return 0
 
 
 def _config_unset(config: AppConfig, info: PluginInfo, key: str) -> int:
-    data = load_settings(config.data_dir, info.name, with_overrides=False)
+    data = load_settings(config.data_dir, info.id, with_overrides=False)
     if not dot_unset(data, key):
-        console.print(f"[yellow]未设置：{info.name}.{key}[/yellow]")
+        console.print(f"[yellow]未设置：{info.id}.{key}[/yellow]")
         return 0
-    path = save_settings(config.data_dir, info.name, data)
-    console.print(f"[green]已删除 {info.name}：{key}[/green]")
+    path = save_settings(config.data_dir, info.id, data)
+    console.print(f"[green]已删除 {info.id}：{key}[/green]")
     console.print(f"[dim]{path}[/dim]")
     return 0
 

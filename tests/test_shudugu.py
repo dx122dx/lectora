@@ -237,7 +237,7 @@ class TestPluginWiring:
         from src.plugin.manifest import parse_manifest
         from src.plugin.root import PluginRoot
         m = parse_manifest(PluginRoot("sudugu", folder=_PLUG_DIR))
-        assert m.name == "sudugu"
+        assert m.id == "sudugu"
         assert m.api_version == 2
         assert sorted(d.name for d in m.declarations_of("module")) == [
             "fill-chapters", "get-book", "get-txt", "split-txt"]

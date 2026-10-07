@@ -583,7 +583,7 @@ def _project(tmp_path: Path, scripts: dict, *,
         decls[name] = (ref if not declared
                        else {"ref": ref, "uri_permissions": declared})
     (plug / "plugin.json").write_text(json.dumps({
-        "name": "plug", "version": "2.0.0", "api_version": 2,
+        "id": "plug", "version": "2.0.0", "api_version": 2,
         "provides": {"scripts": decls},
     }, ensure_ascii=False), encoding="utf-8")
     overrides = {"plugin.trusted": "true"} if trusted else {}

@@ -90,7 +90,7 @@ def ask_user(name: str, manifest: PluginManifest,
 
     console.print()
     console.print("[yellow]发现未信任的插件：[/yellow]")
-    console.print(f"  名称    : [cyan]{manifest.name}[/cyan]")
+    console.print(f"  名称    : [cyan]{manifest.id}[/cyan]")
     console.print(f"  版本    : {manifest.version}")
     console.print(f"  来源    : [dim]{root.display_path()}[/dim]")
     if hash_:

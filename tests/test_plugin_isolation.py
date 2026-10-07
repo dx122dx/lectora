@@ -29,7 +29,7 @@ def _write(rel: Path, text: str) -> None:
 def _make_plugin(folder: Path, *, marker: str = "x") -> Path:
     """造一个最小插件：``modules/{__init__,common,a,b}.py``。"""
     _write(folder / "plugin.json", json.dumps({
-        "name": folder.name, "version": "0.1.0", "api_version": 2,
+        "id": folder.name, "version": "0.1.0", "api_version": 2,
     }))
     mod = folder / "modules"
     _write(mod / "__init__.py", "")
@@ -141,7 +141,7 @@ class TestManifestEnabledBool:
     def test_quoted_false_is_disabled(self, tmp_path):
         folder = tmp_path / "plug"
         _write(folder / "plugin.json", json.dumps({
-            "name": "plug", "version": "0.1.0",
+            "id": "plug", "version": "0.1.0",
             "api_version": SUPPORTED_API_VERSIONS[0],
             "enabled": "false",
         }))
@@ -151,7 +151,7 @@ class TestManifestEnabledBool:
     def test_real_bool_untouched(self, tmp_path):
         folder = tmp_path / "plug"
         _write(folder / "plugin.json", json.dumps({
-            "name": "plug", "version": "0.1.0",
+            "id": "plug", "version": "0.1.0",
             "api_version": SUPPORTED_API_VERSIONS[0],
             "enabled": True,
         }))

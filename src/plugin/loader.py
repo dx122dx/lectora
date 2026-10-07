@@ -61,9 +61,9 @@ def load_plugins(config: "AppConfig") -> PluginRegistry:
             root = _make_root(entry)
             manifest = parse_manifest(root)
             if not manifest.enabled:
-                _log.debug("插件 %s 已禁用，跳过", manifest.name)
+                _log.debug("插件 %s 已禁用，跳过", manifest.id)
                 continue
-            found.append((manifest.priority, entry.name, entry,
+            found.append((manifest.priority, manifest.id, entry,
                           root, manifest))
         except Exception as e:
             _warn(f"插件 {entry.name} 解析失败：{_fmt(e)}")
@@ -71,7 +71,8 @@ def load_plugins(config: "AppConfig") -> PluginRegistry:
             if config.plugin_strict:
                 raise
 
-    # -------- 阶段 2：按 priority 升序（后者覆盖前者） -------- #
+    # -------- 阶段 2：按 priority 升序、同优先级按 **id**（后者覆盖前者） -------- #
+    # 同级次序用 id 而非目录名：加载顺序决定同名覆盖的胜负，不能取决于文件夹叫什么。
     found.sort(key=lambda x: (x[0], x[1]))
     _log.debug("发现 %d 个可用插件", len(found))
 
@@ -84,38 +85,38 @@ def load_plugins(config: "AppConfig") -> PluginRegistry:
 
             hash_ = compute_hash(root)
             if not config.plugin_trusted \
-                    and not is_trusted(manifest.name, hash_, trusted):
-                if not ask_user(manifest.name, manifest, root,
+                    and not is_trusted(manifest.id, hash_, trusted):
+                if not ask_user(manifest.id, manifest, root,
                                 not deps_missing, hash_=hash_):
-                    _warn(f"插件 {manifest.name} 未信任，跳过")
-                    registry.status[manifest.name] = "untrusted"
+                    _warn(f"插件 {manifest.id} 未信任，跳过")
+                    registry.status[manifest.id] = "untrusted"
                     continue
-                trusted[manifest.name] = make_trusted_entry(
+                trusted[manifest.id] = make_trusted_entry(
                     hash_, manifest.version)
                 trust_dirty = True
 
             _register(manifest, root, registry)
-            overlay_n = _merge_overlay(manifest.name, config.data_dir,
+            overlay_n = _merge_overlay(manifest.id, config.data_dir,
                                        registry)
-            registry.status[manifest.name] = "ok"
+            registry.status[manifest.id] = "ok"
             _log.debug(
                 "插件 %s 已加载（声明 %d 条 + 本地覆盖 %d 件：%s）",
-                manifest.name, len(manifest.declarations), overlay_n,
+                manifest.id, len(manifest.declarations), overlay_n,
                 ", ".join(f"{d.kind}={d.label}"
                           for d in manifest.declarations) or "-",
             )
 
             if deps_missing:
-                _warn(f"插件 {manifest.name} 依赖缺失（已忽略）："
+                _warn(f"插件 {manifest.id} 依赖缺失（已忽略）："
                       + "; ".join(deps_missing))
 
         except _Skip as e:
             _warn(f"插件 {entry.name} 跳过：{e}")
-            registry.status[manifest.name] = f"skip: {e}"
+            registry.status[manifest.id] = f"skip: {e}"
         except Exception as e:
             _warn(f"插件 {entry.name} 加载失败：{_fmt(e)}")
             _log.debug("插件 %s 加载异常", entry.name, exc_info=True)
-            registry.status[manifest.name] = f"error: {e}"
+            registry.status[manifest.id] = f"error: {e}"
             if config.plugin_strict:
                 raise
 
@@ -197,7 +198,7 @@ def _register(manifest: PluginManifest, root: PluginRoot,
     此前是四条平行分支（模块 / bundle / 数据源 / 导出格式），新增一类就要再写
     一条；现在每类别的解析与展开都在 ``KIND_SPECS`` 里（见 ``plugin/kinds.py``）。
     """
-    ns = manifest.name
+    ns = manifest.id
     for decl in manifest.declarations:
         spec = KIND_SPECS.get(decl.kind)
         if spec is None:               # parse_provides 已拦，防御性兜底
@@ -245,6 +246,8 @@ def _fmt(e: BaseException) -> str:
 class PluginInfo:
     """一次只读发现的结果（无任何副作用）。"""
 
+    #: **目录名**（文件夹名）：只用于发现、路径展示与「连 id 都读不出来」时的诊断，
+    #: **不是身份** —— 身份是 :attr:`id`。
     name: str
     entry: Path
     root: Optional[PluginRoot]
@@ -253,6 +256,21 @@ class PluginInfo:
     deps_missing: list[str] = field(default_factory=list)
     digest: str = ""
     trusted: bool = False
+
+    @property
+    def id(self) -> str:
+        """插件 id（命名空间 / 唯一识别指标）；解析失败时回落目录名**仅供诊断**。
+
+        目录名只是文件夹名 —— 身份来自声明（``plugin.json`` 的 ``id``）。
+        """
+        return self.manifest.id if self.manifest is not None else self.name
+
+    @property
+    def display_name(self) -> str:
+        """展示名：``manifest.name`` 缺省时回落 id（**仅展示**）。"""
+        if self.manifest is not None:
+            return self.manifest.display_name
+        return self.name
 
     @property
     def enabled(self) -> bool:
@@ -294,6 +312,6 @@ def discover_plugins(config) -> list[PluginInfo]:
         if manifest is not None and root is not None:
             info.deps_missing = check_requirements(root)
             info.digest = compute_hash(root)
-            info.trusted = is_trusted(manifest.name, info.digest, trusted)
+            info.trusted = is_trusted(manifest.id, info.digest, trusted)
         out.append(info)
     return out
