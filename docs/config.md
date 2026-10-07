@@ -125,9 +125,10 @@
 - 插件配置默认命名空间是插件名：裸名补成 `<插件>:…`；
 - `-f FORMAT` 与 `--override NAME$…` 按标识比较，`txt` 与 `builtin:txt`
   指同一个格式；
-- 模块支持的选项以模块 manifest 为唯一权威：`get://modules/<ns>:<bare>`
-  给出 `user_params` / `params_schema`（`enum` = 闭合取值，`examples` = 建议值），
-  导出面板按它显示选项。
+- 模块支持的选项以模块 manifest 为唯一权威：
+  `get://contribution/all/info/module/<ns>/<id>` 给出 `user_params` /
+  `params_schema`（`enum` = 闭合取值，`examples` = 建议值），导出面板按它显示选项
+  （旧 `get://modules/<ns>:<bare>` 已退役，见 `docs/internal_uri.md`）。
 
 内置 TXT 渲染有两个模块，选项相同、输出观感不同：
 

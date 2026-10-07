@@ -272,6 +272,62 @@ class TestDynamic:
 # 鉴权：必须显式声明才动得了
 # --------------------------------------------------------------------------- #
 
+class TestAllLayer:
+    """``all`` = 静态 + 动态**合并读**（同 id 动态覆盖静态），并支持字段下钻。
+
+    承接退役的 ``get://modules/<ns>:<bare>``：模块清单与能力视图都在这里。
+    """
+
+    def test_merges_static_and_dynamic(self, env, root_token):
+        assert _new(env, _token(root_token), name="book-2", data=dict(ITEM)).ok
+        resp = _resolve("get://contribution/all/list/source/plug", root_token)
+        assert [c["id"] for c in resp.data] == ["plug:book-1", "plug:book-2"]
+        assert [c["source"] for c in resp.data] == ["plugin:plug",
+                                                    "dynamic:plug"]
+
+    def test_dynamic_overrides_static(self, env, root_token):
+        """同 id 时动态层覆盖静态层 —— 与加载期 ``_merge_overlay`` 同一套语义。"""
+        assert _new(env, _token(root_token), name="book-1",
+                    data={"description": "本地覆盖"}).ok
+        resp = _resolve("get://contribution/all/list/source/plug", root_token)
+        assert [c["id"] for c in resp.data] == ["plug:book-1"]
+        assert (resp.data[0]["source"], resp.data[0]["desc"]) == (
+            "dynamic:plug", "本地覆盖")
+
+    def test_includes_builtins(self, env, root_token):
+        resp = _resolve("get://contribution/all/list", root_token)
+        ids = {c["id"] for c in resp.data}
+        assert ids >= {"builtin:update-library", "plug:book-1"}
+
+    def test_list_can_filter_by_ns(self, env, root_token):
+        resp = _resolve("get://contribution/all/list/module/builtin",
+                        root_token)
+        assert resp.data and all(c["ns"] == "builtin" for c in resp.data)
+
+    def test_info_drills_payload(self, env, root_token):
+        """字段下钻钻的是**载荷**（module → ModuleView），两种写法同义。
+
+        ``/a/b`` 逐段下钻；``$a.b`` 是**点路径**（与 task / json 面的老口径一致）。
+        """
+        r = _resolve("get://contribution/all/info/module/builtin/txt-render"
+                     "/user_params", root_token)
+        assert r.ok and r.data == ["encoding"]
+        d = _resolve("get://contribution/all/info/module/builtin/txt-render"
+                     "$params_schema.properties.encoding", root_token)
+        assert d.ok and d.data["type"] == "string"
+
+    def test_drill_only_for_info(self, env, root_token):
+        r = _resolve("get://contribution/all/list/module/builtin/extra/more",
+                     root_token)
+        assert not r.ok and r.data["code"] == "malformed"
+
+    def test_info_without_drill_is_the_view(self, env, root_token):
+        r = _resolve("get://contribution/all/info/module/builtin/txt-render",
+                     root_token)
+        assert r.ok and r.data["kind"] == KIND_MODULE
+        assert r.data["data"]["qualified_name"] == "builtin:txt-render"
+
+
 class TestAuthorization:
     def test_no_token(self, env):
         resp = _resolve("get://contribution/static/list/module")

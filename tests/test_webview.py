@@ -561,7 +561,7 @@ class TestApiFormats:
                           "export-files"]}])
         lib.config.reload()
         narrow = str(get_default_security().derive(
-            root_token, ["get://config/**", "get://modules/**"],
+            root_token, ["get://config/**", "get://contribution/all/**"],
             note="no-fonts"))
         code, data = _json_any(srv, "/api/formats", token=narrow)
         assert code == 200

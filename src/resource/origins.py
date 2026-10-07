@@ -420,50 +420,9 @@ def _resolve_fonts(path: str, params: dict,
 # modules：模块能力（manifest 视图）
 # =========================================================================== #
 
-def _resolve_modules(path: str, params: dict,
-                     token: "TokenLike | None" = None) -> Any:
-    """``modules/<ns>:<bare>[/<字段>...]`` → :class:`ModuleView` | 字段值。
-
-    - ``modules/builtin:docx-render`` → ``ModuleView``（TypedDict，见
-      :mod:`src.module.module`；dict 型内容，Runner 归为 ``content``）
-    - ``modules/builtin:docx-render/user_params`` → 字段值（列表）；多段逐级
-      下钻 ``.../params_schema/properties/font``（``$user_params`` 同义）
-    - 裸名按 ``builtin`` 解析（``modules/docx-render`` == ``builtin:docx-render``）
-
-    模块表由 config 层持有（插件模块在 ``plugin_registry`` 里）——与 config
-    origin 同源，本 origin 不自己维护第二份注册表。
-    """
-    raw = urllib.parse.unquote((path or "").strip().lstrip("/"))
-    if not raw:
-        raise ResourceError("modules path 为空", code=ERROR_CODE_MALFORMED)
-    main, _, dot_str = raw.partition("$")
-    segs = [s for s in main.split("/") if s]
-    if not segs:
-        raise ResourceError("modules path 为空", code=ERROR_CODE_MALFORMED)
-
-    try:
-        ident = Identifier.parse(segs[0], default_namespace=BUILTIN_NAMESPACE)
-    except ValueError as e:
-        raise ResourceError(f"模块名非法：{segs[0]!r}（{e}）",
-                            code=ERROR_CODE_MALFORMED) from e
-
-    cfg = _env().config
-    from ..module.registry import get_module
-    try:
-        mod = get_module(ident.qualified,
-                         registry=getattr(cfg, "plugin_registry", None))
-    except KeyError as e:
-        raise ResourceError(
-            f"未知模块：{ident.qualified}", code=ERROR_CODE_NOT_FOUND,
-            extra={"module": ident.qualified, "error": str(e)}) from e
-
-    parts = tuple(segs[1:])
-    if dot_str:
-        parts = parts + _split_dot(dot_str, what="'$' 后字段路径")
-    data = mod.manifest.view()
-    return _dig(data, parts) if parts else data
-
-
+# 退役（层 6）：``get://modules/<ns>:<bare>[/<字段>…]`` 并入
+# ``get://contribution/all/info/module/<ns>/<id>[/<字段>…]`` —— 模块清单与能力视图
+# 现在与其它登记项走同一张注册表、同一套三件套视图，不必再维护第二个 origin。
 # =========================================================================== #
 # task：item -> JsonFile / value / Path；new -> 创建并返回 URI
 # =========================================================================== #
@@ -933,9 +892,32 @@ def _resolve_security(path: str, params: dict,
 
 #: 层 → 允许的动作。静态层（内置 + 插件声明）只读；动态层（本地追加）可增删。
 _CONTRIB_VERBS: dict[str, tuple] = {
+    # all = 合并读（静态 + 动态，动态覆盖静态）；写动作只在 dynamic
+    "all": ("list", "info"),
     "static": ("list", "info"),
     "dynamic": ("list", "info", "new", "remove"),
 }
+
+
+def _payload_view(kind: str, data: Any) -> Any:
+    """视图里的 ``data``：换成能 JSON 化的形态（钻字段也钻它）。
+
+    - 模块：``Module`` → :meth:`ModuleManifest.view`（``ModuleView``，dict）；
+    - 脚本：``PluginScript`` → 它的 ``ScriptManifest``（``run`` 是函数，不能进 JSON）；
+    - 其余 dataclass（``SourceInfo`` / ``BundleManifest``）→ ``asdict``；
+    - 本来就是 dict / 其它 → 原样（解析 JSON 的路径天然可序列化）。
+    """
+    import dataclasses
+
+    from ..plugin.contribution import KIND_MODULE, KIND_SCRIPT
+
+    if kind == KIND_MODULE and hasattr(data, "manifest"):
+        return data.manifest.view()
+    if dataclasses.is_dataclass(data):
+        if kind == KIND_SCRIPT and hasattr(data, "manifest"):
+            return dataclasses.asdict(data.manifest)
+        return dataclasses.asdict(data)
+    return data
 
 
 def _contrib_view(c: Any, **extra: Any) -> dict:
@@ -951,6 +933,7 @@ def _contrib_view(c: Any, **extra: Any) -> dict:
         "kind": c.kind,
         "ns": c.ident.namespace,
         "source": c.source,
+        "data": _payload_view(c.kind, c.data),
         **extra,
     }
 
@@ -1034,14 +1017,35 @@ def _dynamic_contribs(ns: str, kinds: list) -> list[Any]:
     return out
 
 
+def _all_contribs(ns: str, kinds: list) -> list[Any]:
+    """合并读：静态 + 动态，按 ``(kind, ns, bare)`` 去重、**动态层覆盖静态层**。
+
+    与加载期 ``loader._merge_overlay`` 同一套覆盖语义（用户本地决定优先）；
+    差别是这里**现场读文件** —— 刚写进去的条目立刻看得到，不必重启。
+    """
+    merged: dict[tuple, Any] = {}
+    for c in _static_contribs(kinds):
+        if ns and c.ident.namespace != ns:
+            continue
+        merged[(c.kind, c.ident.namespace, c.ident.name)] = c
+    for c in _dynamic_contribs(ns, kinds):
+        merged[(c.kind, c.ident.namespace, c.ident.name)] = c
+    return sorted(merged.values(),
+                  key=lambda c: (c.kind, c.ident.namespace, c.ident.name))
+
+
 def _contrib_find(layer: str, spec: Any, ns: str, bare: str) -> Any:
     """按身份在某一层取一条（缺 ns/bare → malformed；没有 → not_found）。"""
     if spec is None or not ns or not bare:
         raise ResourceError(
             "需要完整形态：<layer>/<verb>/<kind>/<ns>/<bare>",
             code=ERROR_CODE_MALFORMED)
-    items = (_static_contribs([spec.kind]) if layer == "static"
-             else _dynamic_contribs(ns, [spec.kind]))
+    if layer == "static":
+        items = _static_contribs([spec.kind])
+    elif layer == "dynamic":
+        items = _dynamic_contribs(ns, [spec.kind])
+    else:
+        items = _all_contribs(ns, [spec.kind])
     for c in items:
         if c.ident.namespace == ns and c.ident.name == bare:
             return c
@@ -1156,12 +1160,14 @@ def _resolve_contribution(path: str, params: dict,
     """
     from ..plugin.kinds import KIND_SPECS
 
-    segs = [urllib.parse.unquote(s)
-            for s in (path or "").strip("/").split("/") if s]
-    if len(segs) < 2 or len(segs) > 5:
+    raw = (path or "").strip().lstrip("/")
+    main, _, dot_str = raw.partition("$")
+    dot_path = _split_dot(dot_str, what="'$' 后字段路径") if dot_str else ()
+    segs = [urllib.parse.unquote(s) for s in main.split("/") if s]
+    if len(segs) < 2:
         raise ResourceError(
-            "contribution 路径形态：<layer>/<verb>[/<kind>[/<ns>[/<bare>]]]",
-            code=ERROR_CODE_MALFORMED)
+            "contribution 路径形态：<layer>/<verb>[/<kind>[/<ns>[/<bare>"
+            "[/<字段>…]]]]", code=ERROR_CODE_MALFORMED)
     layer, verb = segs[0].lower(), segs[1].lower()
     allowed = _CONTRIB_VERBS.get(layer)
     if allowed is None:
@@ -1176,6 +1182,10 @@ def _resolve_contribution(path: str, params: dict,
     kind = segs[2] if len(segs) > 2 else ""
     ns = segs[3] if len(segs) > 3 else ""
     bare = segs[4] if len(segs) > 4 else ""
+    fields = tuple(segs[5:]) + dot_path          # info 的字段下钻（钻**载荷**）
+    if fields and verb != "info":
+        raise ResourceError("只有 info 支持字段下钻（/<字段>… 或 $点路径）",
+                            code=ERROR_CODE_MALFORMED)
     spec = None
     if kind:
         spec = KIND_SPECS.get(kind)
@@ -1187,13 +1197,20 @@ def _resolve_contribution(path: str, params: dict,
 
     if verb == "list":
         kinds = [spec.kind] if spec is not None else sorted(KIND_SPECS)
-        items = (_static_contribs(kinds) if layer == "static"
-                 else _dynamic_contribs(ns, kinds))
+        if layer == "static":
+            items = _static_contribs(kinds)
+        elif layer == "dynamic":
+            items = _dynamic_contribs(ns, kinds)
+        else:                        # all：静态 + 动态合并（动态层覆盖静态层）
+            items = _all_contribs(ns, kinds)
         return [_contrib_view(c) for c in items
                 if not ns or c.ident.namespace == ns]
 
     if verb == "info":
-        return _contrib_view(_contrib_find(layer, spec, ns, bare))
+        c = _contrib_find(layer, spec, ns, bare)
+        if fields:                   # 钻**载荷**（等价旧 get://modules/…/字段）
+            return _dig(_payload_view(c.kind, c.data), fields)
+        return _contrib_view(c)
 
     # ---- new / remove（动词表已保证只在动态层）---- #
     if not ns or not bare:
@@ -1242,7 +1259,7 @@ ORIGIN_RESOLVERS: dict[str, Any] = {
     "external": _resolve_external,  # -> str
     "config":   _resolve_config,    # -> JsonFile | value
     "fonts":    _resolve_fonts,     # -> list[FontFace]
-    "modules":  _resolve_modules,   # -> dict | value
+
     "task":     _resolve_task,      # -> JsonFile | value | Path | str
     "security": _resolve_security,  # -> str | dict | bool
     "contribution": _resolve_contribution,   # -> dict | list[dict]

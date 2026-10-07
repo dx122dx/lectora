@@ -578,19 +578,25 @@ def _collect_internal_uris(html: str) -> list[str]:
 
 
 def _module_view(name: str, tok: Optional[TokenLike]) -> Optional[ModuleView]:
-    """读一个模块的能力视图（``get://modules/<ns>:<bare>``）。
+    """读一个模块的能力视图（``get://contribution/all/info/module/<ns>/<id>``）。
 
     失败（无权限 / 未知模块）返回 ``None`` 并记 WARNING：调用方跳过该模块，
     不让整张格式表失败。
     """
+    # 身份拆两段 <ns>/<id>（裸名按 builtin，与旧 modules 面的默认口径一致）
+    ns, sep, bare = name.partition(":")
+    if not sep:
+        ns, bare = "builtin", name
     resp = get_default_registry().resolve(
-        f"get://modules/{quote(name, safe=':')}", token=tok)
+        f"get://contribution/all/info/module/{quote(ns, safe='')}"
+        f"/{quote(bare, safe='')}", token=tok)
     if not resp.ok:
         code, msg = _err_info(resp)
         _log.warning("模块能力不可用 name=%r code=%s: %s", name, code, msg)
         return None
-    # 内容由 modules origin 产出（ModuleView）；这里只做 dict 形态兜底
-    return cast(ModuleView, resp.data) if isinstance(resp.data, dict) else None
+    # 登记项视图的三件套在外层，能力信息在 data 里（模块载荷 = ModuleView）
+    payload = resp.data.get("data") if isinstance(resp.data, dict) else None
+    return cast(ModuleView, payload) if isinstance(payload, dict) else None
 
 
 def _examples_from(uri: str, tok: Optional[TokenLike]) -> list[str]:

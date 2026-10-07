@@ -45,7 +45,7 @@ class ParamsSchema(TypedDict, total=False):
 
 
 class ModuleView(TypedDict):
-    """模块**能力视图**：``get://modules/<ns>:<bare>`` 的产出（``dict``）。
+    """模块**能力视图**：``get://contribution/all/info/module/<ns>/<id>`` 的产出。
 
     与 :class:`ModuleManifest` 的区别：只含调用方要用的能力信息（可选参数 /
     io / 权限），不含 ``retry`` 之类运行期对象；可直接 JSON 化。
@@ -99,7 +99,7 @@ class ModuleManifest:
         return self.identifier.qualified
 
     def view(self) -> ModuleView:
-        """能力视图（``get://modules/<ns>:<bare>`` 的产出；唯一构造点）。"""
+        """能力视图（``get://contribution/all/info/module/<ns>/<id>``；唯一构造点）。"""
         return ModuleView(
             name=self.id,                   # 能力视图的 name 仍是裸名（对外契约不变）
             namespace=self.namespace,
