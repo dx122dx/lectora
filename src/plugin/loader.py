@@ -95,7 +95,7 @@ def load_plugins(config: "AppConfig") -> PluginRegistry:
                 trust_dirty = True
 
             _register(manifest, root, registry)
-            overlay_n = _merge_overlay(manifest.name, config.assets_dir,
+            overlay_n = _merge_overlay(manifest.name, config.data_dir,
                                        registry)
             registry.status[manifest.name] = "ok"
             _log.debug(
@@ -209,18 +209,18 @@ def _register(manifest: PluginManifest, root: PluginRoot,
     registry.manifests[ns] = manifest
 
 
-def _merge_overlay(ns: str, assets_dir: Path,
+def _merge_overlay(ns: str, data_dir: Path,
                    registry: PluginRegistry) -> int:
     """把本地覆盖层合并进贡献表，返回合并件数。
 
     必须在 ``_register`` **之后**：``contribute`` 是同名后写覆盖先写，顺序决定
     覆盖层优先于插件自带声明（用户本地决定优先）。
 
-    覆盖层是用户 / 脚本追加的数据型贡献（落点在 assets 的插件级数据目录），
-    插件目录因此保持只读、内容指纹稳定。解析失败按插件加载失败处理 ——
+    覆盖层是用户 / 脚本追加的数据型贡献（落点 ``data/plugins/<ns>/``，与插件配置
+    同目录），插件目录因此保持只读、内容指纹稳定。解析失败按插件加载失败处理 ——
     fail-loud：静默忽略的表现是「我加的那本书莫名不见了」。
     """
-    contributors = load_overlay(assets_dir, ns)
+    contributors = load_overlay(data_dir, ns)
     for c in contributors:
         registry.contributions.contribute(
             c.kind, c.ident, c.data, description=c.description,

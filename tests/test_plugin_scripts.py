@@ -198,7 +198,7 @@ class TestScriptContext:
     @staticmethod
     def _ctx(tmp_path, *, facade=None, settings=None) -> ScriptContext:
         return ScriptContext(uri=facade, ident=Identifier("plug", "add-book"),
-                             assets_dir=tmp_path, settings=settings)
+                             data_dir=tmp_path, settings=settings)
 
     def test_exposed_capabilities(self, tmp_path):
         facade = _FakeFacade()
@@ -245,7 +245,7 @@ class TestScriptContextContribute:
     @staticmethod
     def _ctx(tmp_path, ns="plug") -> ScriptContext:
         return ScriptContext(uri=None, ident=Identifier(ns, "add-book"),
-                             assets_dir=tmp_path)
+                             data_dir=tmp_path)
 
     ITEM = {"description": "测试源", "path": "T/b/",
             "pipeline": [{"module": "shudugu.org:get-book",
@@ -275,7 +275,7 @@ class TestScriptContextContribute:
                        {**self.ITEM, "name": "book-1"})
         ctx.contribute(KIND_SOURCE, "plug:book-1", self.ITEM)
         raw = json.loads(
-            (tmp_path / "local" / "plugins" / "plug"
+            (tmp_path / "plugins" / "plug"
              / "contributions.json").read_text(encoding="utf-8"))
         assert len(raw["sources"]) == 1              # 同标识 → 替换
 

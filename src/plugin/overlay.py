@@ -1,23 +1,28 @@
 # -*- coding: utf-8 -*-
 """本地贡献覆盖层：用户 / 脚本追加的**数据型**贡献。
 
-落点 ``assets/local/plugins/<ns>/contributions.json``（复用 ``AssetRef`` 的
-``plugins`` 类别 → ``local/plugins/<ns>/<rel>``，因此不需要新增 URI 类别、也不动
-资源寻址的安全边界；对应内部寻址形态 ``assets/plugins/<ns>/contributions.json``）。
+落点 ``data/plugins/<ns>/contributions.json``（与插件配置同目录，见
+``plugin/settings.py::plugin_dir`` —— 路径拼装与 ns 形态校验全仓只此一处）。
+
+**为什么落 data 而不是 assets**：判据是「谁管理、能不能重建」——``assets`` 是
+缓存 / 插件 / 模块多方管理的**可重建资源**（删了顶多重下），而「我要追加速读谷的
+第 3 本书」是**用户意图**，不可重建，属于 ``data``（主体管理的明确文件）。
 
 **为什么要有这一层**：脚本给插件「加一本书」（新增一条数据源）时不能写插件目录
 —— 插件目录是代码、参与信任指纹（``compute_hash``），写它会让每次操作都要求
-重新确认信任。数据型贡献因此落在独立的本地区：插件自带声明保持只读、指纹稳定，
-本地内容与插件内容在列表 / 详情里同样可见，并靠 ``source`` 标注区分来源。
+重新确认信任。数据型贡献因此落在插件自己的数据目录里：插件自带声明保持只读、
+指纹稳定，本地条目与插件自带条目在列表 / 详情里同样可见，靠 ``source`` 标注
+区分来源。
 
 **安全红线**：覆盖层是**数据文件**，只放行类别表里 ``overlay_safe`` 的类别
 （数据源 / 导出格式）。出现引用型类别（modules / bundles）或脚本一律
-``ConfigError`` —— 否则「往 assets 里放个 JSON」就等于往进程里注入可执行引用。
+``ConfigError`` —— 否则「放个 JSON 进去」就等于往进程里注入可执行引用。
 
 **与 ``provides`` 的差别**：键（复数类别名）与换算口径共用（同一个
 ``items_to_contributions``），但取值是**内联条目数组**而不是文件路径数组 ——
 覆盖层要能自包含，不再指向第二个文件。写入只经 :func:`upsert_overlay`
-（脚本上下文的唯一写入口），命名空间固定为所属插件、禁止跨命名空间写入。
+（由贡献 URI 面调用，见 ``resource/origins.py::_resolve_contribution``），
+命名空间固定为所属插件、禁止跨命名空间写入。
 """
 from __future__ import annotations
 
@@ -26,26 +31,22 @@ from pathlib import Path
 from typing import Any
 
 from ..core.config import ConfigError, write_json_atomic
-from ..core.paths import has_dotdot
-from ..resource.origins import AssetRef
 from .contribution import Contribution, source_overlay
 from .kinds import (KIND_SPECS, KIND_SPECS_BY_KEY, items_to_contributions,
                     overlay_keys)
+from .settings import plugin_dir
 
-#: 覆盖层文件名（位于插件的「插件级数据」目录下，与插件目录里的声明互不相干）。
+#: 覆盖层文件名（位于插件自己的数据目录下，与插件目录里的声明互不相干）。
 FILENAME = "contributions.json"
 
 
-def overlay_path(assets_dir: str | Path, ns: str) -> Path:
-    """``assets/local/plugins/<ns>/contributions.json``。
+def overlay_path(data_dir: str | Path, ns: str) -> Path:
+    """``<data_dir>/plugins/<ns>/contributions.json``。
 
-    走 ``AssetRef``（URI 语义 → FS 布局的唯一映射点）：目录布局与包含性检查都不
-    在本地重写一遍。``ns`` 另做一次形态校验 —— 这是个**可写**路径，纵深防御。
+    ``ns`` 形态由 :func:`..plugin.settings.plugin_dir` 唯一校验（拒绝空 / ``..`` /
+    路径分隔符）—— 这是个**可写**路径，不自己再写一遍拼装与校验。
     """
-    if not ns or has_dotdot(ns) or "/" in ns or "\\" in ns:
-        raise ConfigError(f"插件命名空间非法：{ns!r}")
-    return AssetRef(category="plugins", key=ns, rel=FILENAME).locate(
-        Path(assets_dir))
+    return plugin_dir(data_dir, ns) / FILENAME
 
 
 def _read_raw(path: Path) -> Any:
@@ -90,19 +91,19 @@ def parse_overlay(raw: Any, ns: str, *, where: str) -> list[Contribution]:
     return out
 
 
-def load_overlay(assets_dir: str | Path, ns: str) -> list[Contribution]:
+def load_overlay(data_dir: str | Path, ns: str) -> list[Contribution]:
     """读某插件的覆盖层贡献（文件不存在 → ``[]``）。
 
     失败**抛错不吞**：覆盖层是声明式数据，坏了必须让人看见 —— 静默忽略的表现
     是「我加的那本书莫名不见了」。调用方（loader）会把它记进插件状态。
     """
-    path = overlay_path(assets_dir, ns)
+    path = overlay_path(data_dir, ns)
     return parse_overlay(_read_raw(path), ns, where=f"overlay:{ns}")
 
 
-def upsert_overlay(assets_dir: str | Path, ns: str, kind: str,
+def upsert_overlay(data_dir: str | Path, ns: str, kind: str,
                    item: dict) -> Path:
-    """把一条内联条目写进覆盖层（脚本上下文的**唯一写入口**）。
+    """把一条内联条目写进覆盖层（贡献 URI 面的**唯一写入口**）。
 
     - 只接受数据型类别（白名单与读取同源）；
     - 条目换算出的标识必须落在 ``ns`` 里 —— 挡住 ``name: "other:x"`` 这类
@@ -130,7 +131,7 @@ def upsert_overlay(assets_dir: str | Path, ns: str, kind: str,
         raise ConfigError(
             f"覆盖层只能写本插件命名空间（{ns}）：条目标识是 {ident}")
 
-    path = overlay_path(assets_dir, ns)
+    path = overlay_path(data_dir, ns)
     raw = _read_raw(path)
     if not isinstance(raw, dict):
         raise ConfigError(f"覆盖层顶层必须是对象：{path}")

@@ -26,11 +26,18 @@ FIELDS 用**嵌套字典**表达层级（结构即层级）：
     data/exports.json             导出格式
     data/lock/plugin-lock.json    插件信任
     data/lock/pipeline-*.json     placeholder pipeline
+    data/plugins/<ns>/config.json           插件配置（plugins config get/set）
+    data/plugins/<ns>/contributions.json    本地贡献声明（脚本追加的数据型条目）
     assets/cache/images/          远程图片缓存
     assets/local/sources/         每源数据（constants 等）
-    assets/local/plugins/         插件级数据（域名列表等）
-    assets/local/plugins/<ns>/contributions.json  本地贡献覆盖层（脚本追加的数据型声明）
+    assets/local/plugins/         插件级运行期数据（域名缓存等，可重建）
     assets/local/modules/         模块级数据（分包缓存等）
+
+落盘判据 —— **data vs assets**：
+    data   只由**主体**（本进程）管理，是明确的、重要的、**不可重建**的文件
+           （配置、贡献声明、信任表）；丢了就是丢了。
+    assets 由缓存 / 插件 / 模块多方管理的资源，可能较大但非必须（删了可重建）。
+按这条判据选落点：**用户意图放 data，运行期产物放 assets**。
 """
 from __future__ import annotations
 

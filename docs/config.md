@@ -235,11 +235,13 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 ## 本地贡献覆盖层（contributions.json）
 
 脚本 / 用户追加的**数据型**贡献写在
-`assets/local/plugins/<ns>/contributions.json`（内部寻址形态
-`assets/plugins/<ns>/contributions.json`），与插件目录里的声明互不相干：
+`data/plugins/<ns>/contributions.json`，与插件目录里的声明互不相干：
 
+- 落 `data/`（不是 `assets/`）的依据是**谁管理、能不能重建**：`assets` 是缓存 /
+  插件 / 模块多方管理的可重建资源，而「我要追加速读谷的第 3 本书」是用户意图，
+  不可重建 —— 属于 `data`（主体管理的明确文件，见 `core/config.py` 的目录表）；
 - 插件目录是**代码**、参与信任指纹（`compute_hash`），写它会让每次操作都要求
-  重新确认信任；覆盖层落在 assets 的插件级数据区，插件自带声明因此保持只读；
+  重新确认信任；覆盖层落在插件自己的数据目录里，插件自带声明因此保持只读；
 - 同一标识**覆盖**插件自带的同名贡献（用户本地决定优先）；
 - 只放行数据型类别（`sources` / `formats`）。出现 `modules` / `bundles` 或脚本
   一律报错 —— 覆盖层是数据文件，绝不允许注入可执行引用；
@@ -264,11 +266,13 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 ```
 
 写入只经脚本上下文的 `contribute()`（宿主读-改-写 + 原子落盘），命名空间固定为
-脚本所属插件、禁止跨命名空间写入。
+脚本所属插件、禁止跨命名空间写入。旧布局的 `data/plugins/<ns>.json`（插件配置）
+在首次读取时**自动搬迁**到 `data/plugins/<ns>/config.json`，不会静默丢配置。
 
 ## 插件配置（plugins config）
 
-每插件一份 `data/plugins/<ns>.json`（顶层对象，键值自定）：
+每插件一份 `data/plugins/<ns>/config.json`（顶层对象，键值自定；旧布局
+`data/plugins/<ns>.json` 首次读取时自动搬迁）：
 
 ```
 main.py plugins list                       # 列出全部插件

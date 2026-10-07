@@ -74,14 +74,14 @@ class ScriptContext:
     自己的受限 token），追加贡献一律经 ``ctx.contribute``。
     """
 
-    __slots__ = ("_uri", "_ident", "_assets_dir", "_settings", "_log")
+    __slots__ = ("_uri", "_ident", "_data_dir", "_settings", "_log")
 
     def __init__(self, *, uri: "UriFacade", ident: Identifier,
-                 assets_dir: str | Path, settings: Optional[dict] = None,
+                 data_dir: str | Path, settings: Optional[dict] = None,
                  log: Optional[Callable[[str], None]] = None) -> None:
         self._uri = uri
         self._ident = ident
-        self._assets_dir = Path(assets_dir)
+        self._data_dir = Path(data_dir)
         self._settings = dict(settings or {})
         self._log = log or get_logger(f"plugin.script.{ident.namespace}").info
 
@@ -158,7 +158,7 @@ class ScriptContext:
         # 会在模块级成环，因此放在调用期。
         from .overlay import upsert_overlay
 
-        path = upsert_overlay(self._assets_dir, self._ident.namespace, kind,
+        path = upsert_overlay(self._data_dir, self._ident.namespace, kind,
                               {**data, "name": ident_obj.qualified})
         note = description or str(data.get("description") or "")
         _log.info("脚本 %s 追加贡献：%s %s%s", self._ident.qualified, kind,

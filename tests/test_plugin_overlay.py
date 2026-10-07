@@ -52,13 +52,20 @@ def _write(path: Path, raw) -> None:
 
 class TestPath:
     def test_layout(self, tmp_path):
+        """与插件配置同目录（``data/plugins/<ns>/``）—— 一个插件的数据只在一处。"""
         p = overlay_path(tmp_path, "shudugu.org")
-        assert p == (tmp_path / "local" / "plugins" / "shudugu.org" / FILENAME)
+        assert p == (tmp_path / "plugins" / "shudugu.org" / FILENAME)
+
+    def test_same_dir_as_config(self, tmp_path):
+        from src.plugin.settings import settings_path
+
+        assert overlay_path(tmp_path, "ns").parent == settings_path(
+            tmp_path, "ns").parent
 
     @pytest.mark.parametrize("ns", ["", "..", "a/../b", "a/b", "a\\b"])
     def test_bad_namespace_rejected(self, tmp_path, ns):
-        """这是个**可写**路径：ns 形态不合法直接拒（纵深防御）。"""
-        with pytest.raises(ConfigError):
+        """这是个**可写**路径：ns 形态不合法直接拒（校验实现与配置同源）。"""
+        with pytest.raises(ValueError):
             overlay_path(tmp_path, ns)
 
     def test_dotted_namespace_is_fine(self, tmp_path):
