@@ -7,12 +7,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
-from ..core.config import (normalize_formats, parse_json_list,
-                           source_from_item)
+from ..core.config import (format_identifier, normalize_formats,
+                           parse_json_list, source_from_item)
 from ..core.console import get_logger
+from ..core.identifier import Identifier
 from ..core.types import BundleManifest
 from ..core.types import register as register_bundle
 from ..module import Module
+from .contribution import (KIND_FORMAT, KIND_MODULE, KIND_SOURCE,
+                           source_plugin)
 from .deps import check_requirements
 from .manifest import PluginManifest, parse_manifest
 from .registry import PluginRegistry
@@ -208,7 +211,9 @@ def _register(manifest: PluginManifest, root: PluginRoot,
                 f"{obj.manifest.name!r} 不一致")
 
         obj.manifest.namespace = ns
-        registry.add_module(ns, mod_name, obj)
+        registry.contributions.contribute(
+            KIND_MODULE, Identifier(ns, mod_name), obj,
+            description=obj.manifest.description, source=source_plugin(ns))
 
     # ---- bundles ---- #
     for kind, ref in manifest.bundles.items():
@@ -231,9 +236,12 @@ def _register(manifest: PluginManifest, root: PluginRoot,
         except (OSError, ValueError, KeyError) as e:
             raise RuntimeError(f"读取 sources 文件 {rel} 失败：{e}") from e
         raw = parse_json_list(rel, text, kind="数据源")
-        registry.sources.extend(
-            source_from_item(item, namespace=ns) for item in raw
-        )
+        for item in raw:
+            # 身份取自条目自身（``name`` 可写 ns:bare，裸名按本插件命名空间）
+            info = source_from_item(item, namespace=ns)
+            registry.contributions.contribute(
+                KIND_SOURCE, Identifier(info.namespace, info.name), info,
+                description=info.description, source=source_plugin(ns))
 
     # ---- 导出格式 ---- #
     for rel in manifest.export_configs:
@@ -244,7 +252,11 @@ def _register(manifest: PluginManifest, root: PluginRoot,
                 f"读取 export config 文件 {rel} 失败：{e}") from e
         raw = parse_json_list(rel, text, kind="导出格式")
         # 插件格式的 name 归一成 ns:bare（裸名 = 本插件命名空间）
-        registry.formats.extend(normalize_formats(raw, namespace=ns))
+        for fmt in normalize_formats(raw, namespace=ns):
+            registry.contributions.contribute(
+                KIND_FORMAT, format_identifier(fmt), fmt,
+                description=str(fmt.get("description") or ""),
+                source=source_plugin(ns))
 
     registry.manifests[ns] = manifest
 

@@ -1,0 +1,156 @@
+# -*- coding: utf-8 -*-
+"""统一贡献登记模型：``Contribution`` + ``ContributionRegistry``。
+
+「插件能提供什么」此前按类别各有一套容器与解析分支（模块、捆绑类型、数据源、
+导出格式），新增一类就要再写一条通道。这里把每一件登记项收敛成同一个记录
+形状 —— **身份 + 一句话描述 + 载荷数据 + 来源**::
+
+    Contribution(kind, ident, data, description, source)
+
+``kind`` 是类别（词汇表见本模块的 ``KIND_*`` 常量），``source`` 标注"这条是
+谁加的"（:data:`SOURCE_BUILTIN` / :func:`source_plugin` / :func:`source_overlay`），
+供列表与详情显示 —— 排查「这条是谁加的」不必再去翻各插件的声明文件。
+
+裸名解析**复用** ``core.identifier.resolve``：内置优先 + 插件间唯一匹配、
+同名多命名空间明确报错；命名语义全仓只有一处实现，这里不新写一套匹配。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Optional
+
+from ..core.console import get_logger
+from ..core.identifier import Identifier, IdentifierError
+from ..core.identifier import resolve as resolve_ident
+
+_log = get_logger("plugin.contribution")
+
+# --------------------------------------------------------------------------- #
+# 类别词汇表（唯一一份；类别表驱动解析见 plugin/kinds.py）
+# --------------------------------------------------------------------------- #
+
+KIND_MODULE = "module"
+KIND_BUNDLE = "bundle"
+KIND_SOURCE = "source"
+KIND_FORMAT = "format"
+KIND_SCRIPT = "script"
+
+KINDS: tuple[str, ...] = (KIND_MODULE, KIND_BUNDLE, KIND_SOURCE,
+                          KIND_FORMAT, KIND_SCRIPT)
+
+# --------------------------------------------------------------------------- #
+# 来源标注（``Contribution.source`` 的取值约定）
+# --------------------------------------------------------------------------- #
+
+SOURCE_BUILTIN = "builtin"
+
+
+def source_plugin(ns: str) -> str:
+    """插件自带声明。"""
+    return f"plugin:{ns}"
+
+
+def source_overlay(ns: str) -> str:
+    """本地覆盖层（用户 / 脚本追加）。"""
+    return f"overlay:{ns}"
+
+
+@dataclass(frozen=True)
+class Contribution:
+    """一件登记项。
+
+    ``data`` 是类别各自的载荷（``Module`` / ``BundleManifest`` /
+    ``SourceInfo`` / 格式 dict / ``PluginScript``），登记表不解释它。
+    """
+
+    kind: str
+    ident: Identifier
+    data: Any = None
+    description: str = ""
+    source: str = ""
+
+    @property
+    def qualified_name(self) -> str:
+        """总是带命名空间的 ``ns:bare``（显示 / 报错用）。"""
+        return self.ident.qualified
+
+
+class ContributionRegistry:
+    """``kind`` → ``{namespace: {bare: Contribution}}``。
+
+    写入只发生在加载期（命令行启动时单线程），读取遍布运行期；因此读侧一律
+    返回**快照**（``list`` / 浅拷贝的 dict），不把内部容器暴露出去。
+    """
+
+    def __init__(self) -> None:
+        self._items: dict[str, dict[str, dict[str, Contribution]]] = {}
+
+    # ---- 写 ---- #
+
+    def contribute(self, kind: str, ident: Identifier, data: Any, *,
+                   description: str = "",
+                   source: str = "") -> Contribution:
+        """登记一件贡献；同 ``(kind, ns, bare)`` 后写**覆盖**先写。
+
+        覆盖是有意的：插件按 ``priority`` 升序加载（后者覆盖前者），本地覆盖
+        层又在全部插件之后合并（用户本地决定优先）。
+        """
+        item = Contribution(kind=kind, ident=ident, data=data,
+                            description=description, source=source)
+        self._items.setdefault(kind, {}).setdefault(
+            ident.namespace, {})[ident.name] = item
+        _log.debug("contribute kind=%s ident=%s source=%s",
+                   kind, ident.qualified, source or "-")
+        return item
+
+    # ---- 读 ---- #
+
+    def resolve(self, kind: str, spec: "Identifier | str") -> Contribution:
+        """按 ``ns:bare`` / 裸名解析（内置优先 + 插件间唯一匹配）。
+
+        未命中抛 :class:`..core.identifier.IdentifierError`；``spec`` 形态
+        非法抛 ``ValueError``（``Identifier.parse`` 的原样行为）。
+        """
+        return resolve_ident(spec, self.tables(kind))
+
+    def has(self, kind: str, spec: "Identifier | str") -> bool:
+        """是否登记了该标识（形态非法 / 未命中 → ``False``）。"""
+        try:
+            self.resolve(kind, spec)
+        except (IdentifierError, ValueError):
+            return False
+        return True
+
+    def list(self, kind: str, *,
+             namespace: Optional[str] = None) -> list[Contribution]:
+        """该 kind 的全部贡献（可按命名空间过滤）。
+
+        按 ``(ns, bare)`` 稳定排序 —— 此前顺序取决于插件加载顺序（
+        ``priority`` 可配），同一份配置两次运行可能拿到不同顺序。
+        """
+        out = [c for ns, items in (self._items.get(kind) or {}).items()
+               if namespace is None or ns == namespace
+               for c in items.values()]
+        out.sort(key=lambda c: (c.ident.namespace, c.ident.name))
+        return out
+
+    def kinds(self) -> tuple[str, ...]:
+        """已登记贡献的类别（字典序）。"""
+        return tuple(sorted(self._items))
+
+    def tables(self, kind: str) -> dict[str, dict[str, Contribution]]:
+        """``{ns: {bare: Contribution}}`` 快照（交 ``Identifier.resolve`` 下钻）。"""
+        return {ns: dict(items)
+                for ns, items in (self._items.get(kind) or {}).items()}
+
+    def data_tables(self, kind: str) -> dict[str, dict[str, Any]]:
+        """``{ns: {bare: data}}`` 快照（只读投影用，如模块表）。"""
+        return {ns: {bare: c.data for bare, c in items.items()}
+                for ns, items in (self._items.get(kind) or {}).items()}
+
+
+__all__ = [
+    "KIND_MODULE", "KIND_BUNDLE", "KIND_SOURCE", "KIND_FORMAT", "KIND_SCRIPT",
+    "KINDS", "SOURCE_BUILTIN", "source_plugin", "source_overlay",
+    "Contribution", "ContributionRegistry",
+]
