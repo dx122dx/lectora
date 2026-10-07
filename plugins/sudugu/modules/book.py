@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """``get-book``：抓书籍页 + TXT 分包索引。
 
-产出 ``shudugu.org:book`` bundle（data 是一个 dict）：
+产出 ``sudugu:book`` bundle（data 是一个 dict）：
 
     {
       "base_url", "book_id", "book_url",
@@ -34,7 +34,7 @@ from .common import (BASE_URL, DEFAULT_JITTER, DEFAULT_MIN_INTERVAL,
                      DEFAULT_READ_TIMEOUT, SiteResolver, anchors, clean_text,
                      decode_bytes, div_by_class, div_by_id)
 
-BOOK_KIND = "shudugu.org:book"
+BOOK_KIND = "sudugu:book"
 
 _H1_RE = re.compile(r"<h1[^>]*>(.*?)</h1>", re.DOTALL | re.IGNORECASE)
 _I_RE = re.compile(r"<i[^>]*>(.*?)</i>", re.DOTALL | re.IGNORECASE)

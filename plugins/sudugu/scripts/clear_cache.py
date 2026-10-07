@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""速读谷清中转缓存（``scripts run shudugu.org:clear-cache``）—— **只清缓存**。
+"""速读谷清中转缓存（``scripts run sudugu:clear-cache``）—— **只清缓存**。
 
 整本 TXT 服务端限速明显，想重下整本前先把它清掉::
 
-    python main.py scripts run shudugu.org:clear-cache 51
+    python main.py scripts run sudugu:clear-cache 51
 
-走 ``delete://assets/modules/shudugu.org:get-txt/cache/<id>``（目录删除需显式
+走 ``delete://assets/modules/sudugu:get-txt/cache/<id>``（目录删除需显式
 ``recursive`` —— 由脚本自己声明，不劳使用者操心）；所需权限声明在 ``plugin.json``
 的 ``provides.scripts.clear-cache``。**已入库内容不受影响**。
 
@@ -25,7 +25,7 @@ from . import books as _books
 
 def _parse_args(argv: list) -> argparse.Namespace:
     ap = argparse.ArgumentParser(
-        prog="scripts run shudugu.org:clear-cache",
+        prog="scripts run sudugu:clear-cache",
         description="速读谷清中转缓存（不影响已入库内容）")
     ap.add_argument("book", metavar="BOOK",
                     help="书籍 id（51）或完整书籍页 URL")

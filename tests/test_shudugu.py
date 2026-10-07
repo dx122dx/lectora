@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""``shudugu.org`` 插件离线测试。
+"""``sudugu`` 插件离线测试。
 
 目录名含 ``.``，不是合法包名 —— 用 importlib 挂到合成包 ``sdgmods`` 下加载，
 避免污染 ``sys.modules["modules"]``（真正的加载器会自己做隔离）。
@@ -18,11 +18,11 @@ from pathlib import Path
 import pytest
 
 _PLUG_DIR = (Path(__file__).resolve().parent.parent
-             / "plugins" / "shudugu.org")
+             / "plugins" / "sudugu")
 _MOD_DIR = _PLUG_DIR / "modules"
 _PKG = "sdgmods"
 
-# 让 `plugins.shudugu.org.add_book` 这类绝对导入可达（repo 根未必在 sys.path）
+# 让 `plugins.sudugu.add_book` 这类绝对导入可达（repo 根未必在 sys.path）
 _REPO_ROOT = _PLUG_DIR.parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
@@ -155,7 +155,7 @@ def _toc(n: int = 3) -> list[dict]:
 def _txt_bytes(titles: list[str], bodies: dict[str, str]) -> bytes:
     """拼一份与站点同格式的 TXT（UTF-8 + CRLF，封面块 + 全角缩进正文）。"""
     lines = ["《测试书》", "作者：某某", "来源：速读谷",
-             "网址：http://www.shudugu.org", ""]
+             "网址：http://www.sudugu", ""]
     for t in titles:
         if t not in bodies:
             continue
@@ -191,9 +191,9 @@ def _book_bundle(*, book_id: str = "51", toc_len: int = 3,
                       "label": f"x({s}-{e}章).txt",
                       "url": f"/txt/?id={book_id}&p={k + 1}"})
     return Bundle(data={
-        "base_url": "https://www.shudugu.org",
+        "base_url": "https://www.sudugu",
         "book_id": book_id,
-        "book_url": f"https://www.shudugu.org/{book_id}/",
+        "book_url": f"https://www.sudugu/{book_id}/",
         "title": "测试书", "author": "某某",
         "toc": _toc(toc_len),
         "parts": parts,
@@ -201,8 +201,8 @@ def _book_bundle(*, book_id: str = "51", toc_len: int = 3,
 
 
 # 本源身份 / 授权：直接取 src 的唯一实现（避免测试复刻漂移）
-_QUALIFIED = "shudugu.org:shudugu-51"
-_SOURCE_PERMISSIONS = list(source_permissions("shudugu.org", "shudugu-51"))
+_QUALIFIED = "sudugu:shudugu-51"
+_SOURCE_PERMISSIONS = list(source_permissions("sudugu", "shudugu-51"))
 
 
 @pytest.fixture
@@ -217,15 +217,15 @@ def sdg_ctx(tmp_path, app_env, root_token) -> ModuleContext:
     return ModuleContext(
         vfs=VFS(tmp_path / "content"), http=default_http(), params={},
         log=lambda _m: None, retry=RetryPolicy(max_times=1, delay=0.0),
-        source_ns="shudugu.org", source_name="shudugu-51",
+        source_ns="sudugu", source_name="shudugu-51",
         access_token=tok,
     )
 
 
 def _cache_dir(tmp_path) -> Path:
-    """书籍缓存的物理位置（URI ``assets/modules/shudugu.org:get-txt/cache/51``，键为书籍 id）。"""
+    """书籍缓存的物理位置（URI ``assets/modules/sudugu:get-txt/cache/51``，键为书籍 id）。"""
     return (Path(tmp_path) / "assets" / "local" / "modules"
-            / "shudugu.org" / "get-txt" / "cache" / "51")
+            / "sudugu" / "get-txt" / "cache" / "51")
 
 
 # --------------------------------------------------------------------------- #
@@ -236,8 +236,8 @@ class TestPluginWiring:
     def test_manifest_parseable(self):
         from src.plugin.manifest import parse_manifest
         from src.plugin.root import PluginRoot
-        m = parse_manifest(PluginRoot("shudugu.org", folder=_PLUG_DIR))
-        assert m.name == "shudugu.org"
+        m = parse_manifest(PluginRoot("sudugu", folder=_PLUG_DIR))
+        assert m.name == "sudugu"
         assert m.api_version == 2
         assert sorted(d.name for d in m.declarations_of("module")) == [
             "fill-chapters", "get-book", "get-txt", "split-txt"]
@@ -249,10 +249,10 @@ class TestPluginWiring:
         """``plugin.json`` 里的 ref 必须真能取到同名 Module。"""
         from src.plugin.manifest import parse_manifest
         from src.plugin.root import PluginRoot
-        m = parse_manifest(PluginRoot("shudugu.org", folder=_PLUG_DIR))
+        m = parse_manifest(PluginRoot("sudugu", folder=_PLUG_DIR))
         decl = next(d for d in m.declarations_of("module") if d.name == key)
         dotted, _, attr = decl.ref.partition(":")
-        obj = getattr(PluginRoot("shudugu.org", folder=_PLUG_DIR)
+        obj = getattr(PluginRoot("sudugu", folder=_PLUG_DIR)
                       .import_module(dotted), attr)
         assert isinstance(obj, Module)
         assert obj.manifest.name == key
@@ -338,7 +338,7 @@ class TestTocPagination:
         def fake(url):
             return TOC_P2 if url.rstrip("/").endswith("p-2.html") else TOC_P1
         got = _book.collect_toc(
-            TOC_P1, "https://www.shudugu.org/51/", fetch_page=fake)
+            TOC_P1, "https://www.sudugu/51/", fetch_page=fake)
         assert [x["title"] for x in got] == ["第一章", "第二章", "第三章"]
         assert [x["url"] for x in got] == ["/51/90.html", "/51/91.html",
                                            "/51/92.html"]
@@ -350,7 +350,7 @@ class TestTocPagination:
             return TOC_P2
         # 首屏没有分页导航 → 只取本页，绝不二次请求
         got = _book.collect_toc(
-            BOOK_PAGE, "https://www.shudugu.org/51/", fetch_page=fake)
+            BOOK_PAGE, "https://www.sudugu/51/", fetch_page=fake)
         assert [x["title"] for x in got] == ["第一章", "第二章", "第三章"]
         assert calls == []
 
@@ -359,7 +359,7 @@ class TestTocPagination:
         def fake(url):
             return TOC_P1  # 任何页都返回首屏
         got = _book.collect_toc(
-            TOC_P1, "https://www.shudugu.org/51/", fetch_page=fake)
+            TOC_P1, "https://www.sudugu/51/", fetch_page=fake)
         assert [x["title"] for x in got] == ["第一章", "第二章"]
 
 
@@ -447,8 +447,8 @@ class TestResolveBookId:
     @pytest.mark.parametrize("raw, want", [
         ("51", "51"),
         (51, "51"),
-        ("https://www.shudugu.org/51/", "51"),
-        ("https://www.shudugu.org/51", "51"),
+        ("https://www.sudugu/51/", "51"),
+        ("https://www.sudugu/51", "51"),
         ("/51/", "51"),
     ])
     def test_ok(self, raw, want):
@@ -612,8 +612,8 @@ def _make_tmp(tmp_path, *, toc, parts, downloaded, missing, all_known=True,
     for i, data in (chapters_text or {}).items():
         (root / ("part-%04d.txt" % i)).write_bytes(data)
     meta = {
-        "book": {"base_url": "https://www.shudugu.org",
-                 "book_url": "https://www.shudugu.org/51/",
+        "book": {"base_url": "https://www.sudugu",
+                 "book_url": "https://www.sudugu/51/",
                  "title": "测试书", "author": "某某", "toc": toc},
         "parts": parts,
         "downloaded": downloaded,
@@ -657,7 +657,7 @@ class TestSplitTxt:
                          missing=[])
         # 只有分包 1 被标成已下载，但「已覆盖」里 hardcode 成三章 → 对齐失败
         (root / "meta.json").write_text(json.dumps({
-            "book": {"base_url": "https://www.shudugu.org", "book_url": "",
+            "book": {"base_url": "https://www.sudugu", "book_url": "",
                      "title": "测试书", "author": "某某", "toc": toc},
             "parts": [], "downloaded": [{"p": 1, "file": "part-0001.txt",
                                          "range": (1, 2)}],
@@ -689,8 +689,8 @@ class TestFillChapters:
     def test_fills_from_html_pages(self, tmp_path, monkeypatch):
         """第 3 章缺正文 → 抓两页 HTML 合并成一章。"""
         pages = {
-            "https://www.shudugu.org/51/92.html": CHAP_PAGE_1.encode("utf-8"),
-            "https://www.shudugu.org/51/92-2.html": CHAP_PAGE_2.encode(
+            "https://www.sudugu/51/92.html": CHAP_PAGE_1.encode("utf-8"),
+            "https://www.sudugu/51/92-2.html": CHAP_PAGE_2.encode(
                 "utf-8"),
         }
         seen: list[str] = []
@@ -710,8 +710,8 @@ class TestFillChapters:
         bundle = Bundle(data=data,
                         meta={"kind": "builtin:chapters", "toc": toc,
                               "missing": [2],
-                              "base_url": "https://www.shudugu.org",
-                              "book_url": "https://www.shudugu.org/51/",
+                              "base_url": "https://www.sudugu",
+                              "book_url": "https://www.sudugu/51/",
                               "author": "某某"})
         got = _chapters.FILL_CHAPTERS.run(bundle, _ctx(tmp_path))
         assert got.meta["missing"] == []
@@ -724,10 +724,10 @@ class TestFillChapters:
     def test_fills_three_pages(self, tmp_path, monkeypatch):
         """长章被切成 3 页：跟到下一章才停，三页正文合并成一章。"""
         pages = {
-            "https://www.shudugu.org/51/92.html": CHAP_PAGE_1.encode("utf-8"),
-            "https://www.shudugu.org/51/92-2.html": CHAP_PAGE_2B.encode(
+            "https://www.sudugu/51/92.html": CHAP_PAGE_1.encode("utf-8"),
+            "https://www.sudugu/51/92-2.html": CHAP_PAGE_2B.encode(
                 "utf-8"),
-            "https://www.shudugu.org/51/92-3.html": CHAP_PAGE_3.encode(
+            "https://www.sudugu/51/92-3.html": CHAP_PAGE_3.encode(
                 "utf-8"),
         }
         seen: list[str] = []
@@ -747,8 +747,8 @@ class TestFillChapters:
         bundle = Bundle(data=data,
                         meta={"kind": "builtin:chapters", "toc": toc,
                               "missing": [2],
-                              "base_url": "https://www.shudugu.org",
-                              "book_url": "https://www.shudugu.org/51/",
+                              "base_url": "https://www.sudugu",
+                              "book_url": "https://www.sudugu/51/",
                               "author": "某某"})
         got = _chapters.FILL_CHAPTERS.run(bundle, _ctx(tmp_path))
         assert got.meta["missing"] == []
@@ -763,7 +763,7 @@ class TestFillChapters:
     def test_middle_page_failure_keeps_partial(self, tmp_path, monkeypatch):
         """长章中间某分页页抓失败：保留已抓页、不中止整本。"""
         pages = {
-            "https://www.shudugu.org/51/92.html": CHAP_PAGE_1.encode("utf-8"),
+            "https://www.sudugu/51/92.html": CHAP_PAGE_1.encode("utf-8"),
         }
 
         def _fake(url, *, policy, referer=None, **_kw):
@@ -782,8 +782,8 @@ class TestFillChapters:
         bundle = Bundle(data=data,
                         meta={"kind": "builtin:chapters", "toc": toc,
                               "missing": [2],
-                              "base_url": "https://www.shudugu.org",
-                              "book_url": "https://www.shudugu.org/51/",
+                              "base_url": "https://www.sudugu",
+                              "book_url": "https://www.sudugu/51/",
                               "author": "某某"})
         got = _chapters.FILL_CHAPTERS.run(bundle, _ctx(tmp_path))
         body = got.data[2].body
@@ -800,12 +800,12 @@ class TestCachePrefix:
 
     def test_keyed_by_book_id(self, tmp_path):
         a = _txt.cache_prefix(
-            _ctx(tmp_path, source_ns="shudugu.org",
+            _ctx(tmp_path, source_ns="sudugu",
                  source_name="shudugu-51"), "51")
         b = _txt.cache_prefix(
-            _ctx(tmp_path, source_ns="shudugu.org",
+            _ctx(tmp_path, source_ns="sudugu",
                  source_name="mydbook"), "51")
-        assert a == b == "assets/modules/shudugu.org:get-txt/cache/51"
+        assert a == b == "assets/modules/sudugu:get-txt/cache/51"
 
     def test_requires_book_id(self, tmp_path):
         with pytest.raises(ValueError):
@@ -845,7 +845,7 @@ class TestGetTxt:
         assert (cache / "part-0001.txt").stat().st_size == 4096
         assert (cache / "meta.json").is_file()
         assert not (tmp_path / "content" / ".cache").exists()
-        assert out.meta["cache"] == "assets/modules/shudugu.org:get-txt/cache/51"
+        assert out.meta["cache"] == "assets/modules/sudugu:get-txt/cache/51"
 
     def test_missing_part_falls_back(self, tmp_path, monkeypatch, sdg_ctx):
         def _fake(url, dest, **_kw):
@@ -1047,7 +1047,7 @@ def _script_modules():
     """
     from src.plugin.root import PluginRoot
 
-    root = PluginRoot("shudugu.org", folder=_PLUG_DIR)
+    root = PluginRoot("sudugu", folder=_PLUG_DIR)
     return root, root.import_module("scripts.books"), \
         root.import_module("scripts.add_book"), \
         root.import_module("scripts.clear_cache")
@@ -1098,27 +1098,27 @@ class TestScriptRegistration:
         from src.plugin.manifest import parse_manifest
         from src.plugin.root import PluginRoot
 
-        root = PluginRoot("shudugu.org", folder=_PLUG_DIR)
+        root = PluginRoot("sudugu", folder=_PLUG_DIR)
         decl = next(d for d in parse_manifest(root).declarations_of("script")
                     if d.name == name)
-        (c,) = KIND_SPECS[KIND_SCRIPT].expand(decl, root, "shudugu.org")
+        (c,) = KIND_SPECS[KIND_SCRIPT].expand(decl, root, "sudugu")
         return decl, c
 
     def test_add_book_declared(self):
         decl, c = self._expand("add-book")
         assert decl.ref == "scripts.add_book:SCRIPT"
-        assert c.ident.qualified == "shudugu.org:add-book"
+        assert c.ident.qualified == "sudugu:add-book"
         assert c.description and c.data.manifest.usage
         # 最小权限：只声明它真正用的那一条（写自己 ns 的动态层）
-        assert c.data.manifest.resolve_uri_permissions("shudugu.org") == (
-            "get://contribution/dynamic/new/source/shudugu.org/*",)
+        assert c.data.manifest.resolve_uri_permissions("sudugu") == (
+            "get://contribution/dynamic/new/source/sudugu/*",)
 
     def test_clear_cache_declared(self):
         decl, c = self._expand("clear-cache")
         assert decl.ref == "scripts.clear_cache:SCRIPT"
-        assert c.ident.qualified == "shudugu.org:clear-cache"
-        assert c.data.manifest.resolve_uri_permissions("shudugu.org") == (
-            "delete://assets/modules/shudugu.org:get-txt/cache/**",)
+        assert c.ident.qualified == "sudugu:clear-cache"
+        assert c.data.manifest.resolve_uri_permissions("sudugu") == (
+            "delete://assets/modules/sudugu:get-txt/cache/**",)
 
     def test_permissions_do_not_overlap(self):
         """名字与功能严格对应：加书不能删缓存，清缓存也写不了条目。"""
@@ -1166,16 +1166,18 @@ class TestAddBook:
         assert entry["parallel"] is False
         assert [s.get("module") if isinstance(s, dict) else s
                 for s in entry["pipeline"]] == [
-            "shudugu.org:get-book", "shudugu.org:get-txt",
-            "shudugu.org:split-txt", "shudugu.org:fill-chapters",
+            "sudugu:get-book", "sudugu:get-txt",
+            "sudugu:split-txt", "sudugu:fill-chapters",
             "builtin:update-library"]
         assert entry["pipeline"][0]["params"]["book_id"] == "51"
 
-    def test_build_source_with_title(self):
+    def test_path_uses_book_id_not_title(self):
+        """落库目录用 **book_id**：书名会变、还可能是保留名 / 超长串；
+        id 稳定且天然安全（同一本书重加一次仍落在同一目录）。"""
         entry = _books.build_source("51", title="测试书/外传")
         assert entry["name"] == "shudugu-51"
-        # 路径里的非法字符被替换
-        assert entry["path"] == "Shudugu/测试书_外传/"
+        assert entry["path"] == "Shudugu/51/"
+        assert entry["description"] == "速读谷：测试书/外传"   # 书名仍在描述里
 
     def test_force_flag(self):
         entry = _books.build_source("51", force=True)
@@ -1183,7 +1185,7 @@ class TestAddBook:
 
     def test_cache_rel(self):
         assert _books.cache_rel("51") == (
-            "assets/modules/shudugu.org:get-txt/cache/51")
+            "assets/modules/sudugu:get-txt/cache/51")
 
     def test_run_contributes_source(self):
         """加书经 ``ctx.contribute``（= 贡献 URI），只读声明、不自己拼路径。"""
@@ -1195,8 +1197,8 @@ class TestAddBook:
         assert data["path"] == "Shudugu/51/"
         assert [s.get("module") if isinstance(s, dict) else s
                 for s in data["pipeline"]] == [
-            "shudugu.org:get-book", "shudugu.org:get-txt",
-            "shudugu.org:split-txt", "shudugu.org:fill-chapters",
+            "sudugu:get-book", "sudugu:get-txt",
+            "sudugu:split-txt", "sudugu:fill-chapters",
             "builtin:update-library"]
 
     def test_run_positional_url(self):
@@ -1224,7 +1226,7 @@ class TestAddBook:
         assert _add_book.run(ctx, ["51", "--dry-run"]) == 0
         out = capsys.readouterr().out
         assert "速读谷：测试书" in out
-        assert "Shudugu/测试书/" in out
+        assert "Shudugu/51/" in out
         assert "contributions.json" in out
         assert ctx.contrib == []
 
@@ -1237,25 +1239,8 @@ class TestAddBook:
         assert _add_book.run(_Replaced(), ["51"]) == 0
         assert "覆盖" in capsys.readouterr().out
 
-    # ---- _safe：Windows 保留名 / 超长名 ----
-
-    def test_safe_handles_windows_reserved_names(self):
-        assert _books._safe("CON") == "_CON"
-        assert _books._safe("nul.txt") == "_nul.txt"
-        assert _books._safe("COM1") == "_COM1"
-        assert _books._safe("普通书名") == "普通书名"
-
-    def test_safe_truncates_long_names(self):
-        long = "长" * 200
-        out = _books._safe(long)
-        assert 0 < len(out) <= 80
-        assert out != _books._safe(long + "x")     # 截断后仍唯一
-
-    def test_safe_strips_trailing_dots(self):
-        assert _books._safe("书名...") == "书名"
-
-    def test_build_source_reserved_title_path(self):
-        assert _books.build_source("51", title="CON")["path"] == "Shudugu/_CON/"
+    # 书名清洗（_safe）随「path 改用 book_id」一起下线：目录名不再由书名生成
+    # ——书名会变，还可能是 Windows 保留名 / 超长串。
 
 
 class TestClearCache:
@@ -1265,7 +1250,7 @@ class TestClearCache:
         ctx = _FakeCtx()
         assert _clear_cache.run(ctx, ["51"]) == 0
         assert ctx.sent == [("delete",
-                             "assets/modules/shudugu.org:get-txt/cache/51",
+                             "assets/modules/sudugu:get-txt/cache/51",
                              {"recursive": "1"})]
 
     def test_accepts_url(self):
@@ -1384,7 +1369,7 @@ class TestSiteResolver:
 class TestThrottle:
     def test_min_interval_respected(self):
         _common.reset_throttle()
-        url = "https://www.shudugu.org/x"
+        url = "https://www.sudugu/x"
         _common.throttle(url, min_interval=0.25, jitter=0.0)
         t0 = time.monotonic()
         _common.throttle(url, min_interval=0.25, jitter=0.0)
@@ -1453,7 +1438,7 @@ class TestRunStepsWithPluginModule:
         mod = Module(
             manifest=ModuleManifest(name=src.manifest.name,
                                     io=dict(src.manifest.io),
-                                    namespace="shudugu.org"),
+                                    namespace="sudugu"),
             run=src.run)
         out = run_steps([(mod, {})], sdg_ctx,
                         initial=_book_bundle(n_parts=1, toc_len=3))

@@ -184,8 +184,8 @@ class TestEnsureExportFiles:
         assert ensure_export_files(pd) == pd
 
     def test_other_terminal_still_appended(self):
-        out = ensure_export_files(["shudugu.org:done"])
-        assert out == ["shudugu.org:done", "builtin:export-files"]
+        out = ensure_export_files(["sudugu:done"])
+        assert out == ["sudugu:done", "builtin:export-files"]
 
     def test_empty(self):
         assert ensure_export_files([]) == ["builtin:export-files"]
@@ -208,7 +208,7 @@ class TestPluginView:
             seen["uri"] = ctx.uri is not None
             return None
 
-        run_steps([(_ns_mod("plug", ns="shudugu.org", run=run), {"a": 1})],
+        run_steps([(_ns_mod("plug", ns="sudugu", run=run), {"a": 1})],
                   _steps_ctx(tmp_path))
         assert seen == {"type": "PluginContext", "vfs": False, "http": False,
                         "lock": False, "out": False, "params": {"a": 1},

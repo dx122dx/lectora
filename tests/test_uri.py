@@ -130,16 +130,16 @@ class TestAssetRefLocate:
             tmp_path / "shared" / "foo" / "constants.json")
 
     def test_plugins(self, tmp_path):
-        ref = AssetRef(category="plugins", key="shudugu.org",
+        ref = AssetRef(category="plugins", key="sudugu",
                        rel="urls.json")
         assert ref.locate(tmp_path) == (
-            tmp_path / "local" / "plugins" / "shudugu.org" / "urls.json")
+            tmp_path / "local" / "plugins" / "sudugu" / "urls.json")
 
     def test_modules(self, tmp_path):
-        ref = AssetRef(category="modules", key="shudugu.org:get-txt",
+        ref = AssetRef(category="modules", key="sudugu:get-txt",
                        rel="meta.json")
         assert ref.locate(tmp_path) == (
-            tmp_path / "local" / "modules" / "shudugu.org" / "get-txt"
+            tmp_path / "local" / "modules" / "sudugu" / "get-txt"
             / "meta.json")
 
     def test_cache(self, tmp_path):

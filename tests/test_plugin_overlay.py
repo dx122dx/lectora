@@ -30,7 +30,7 @@ def _source_item(name: str = "book-1", **extra) -> dict:
         "name": name,
         "description": "测试源",
         "path": f"T/{name}/",
-        "pipeline": [{"module": "shudugu.org:get-book",
+        "pipeline": [{"module": "sudugu:get-book",
                       "params": {"book_id": "1"}}],
     }
     item.update(extra)
@@ -53,8 +53,8 @@ def _write(path: Path, raw) -> None:
 class TestPath:
     def test_layout(self, tmp_path):
         """与插件配置同目录（``data/plugins/<ns>/``）—— 一个插件的数据只在一处。"""
-        p = overlay_path(tmp_path, "shudugu.org")
-        assert p == (tmp_path / "plugins" / "shudugu.org" / FILENAME)
+        p = overlay_path(tmp_path, "sudugu")
+        assert p == (tmp_path / "plugins" / "sudugu" / FILENAME)
 
     def test_same_dir_as_config(self, tmp_path):
         from src.plugin.settings import settings_path

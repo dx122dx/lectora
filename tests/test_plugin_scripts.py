@@ -259,7 +259,7 @@ class TestScriptContextContribute:
     """
 
     ITEM = {"description": "测试源", "path": "T/b/",
-            "pipeline": [{"module": "shudugu.org:get-book",
+            "pipeline": [{"module": "sudugu:get-book",
                           "params": {"book_id": "1"}}]}
     WRITE_PERM = "get://contribution/dynamic/new/source/plug/*"
 

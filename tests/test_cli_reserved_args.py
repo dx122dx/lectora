@@ -191,8 +191,8 @@ class TestPluginOverrides:
     """``-cplugin:<ns>:<key>=<value>``：本次运行的插件配置覆盖（不落盘）。"""
 
     def test_parsed_into_plugin_settings(self):
-        r = extract_reserved(["-cplugin:shudugu.org:min_interval=2.5"])
-        assert r.plugin_settings == {"shudugu.org": {"min_interval": 2.5}}
+        r = extract_reserved(["-cplugin:sudugu:min_interval=2.5"])
+        assert r.plugin_settings == {"sudugu": {"min_interval": 2.5}}
         assert r.overrides == {}                # 不混进核心配置
         assert r.argv == []                     # 也不留给 argparse
 

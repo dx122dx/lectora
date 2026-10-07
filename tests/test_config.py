@@ -511,8 +511,8 @@ class TestFormatNaming:
 
     def test_qualified_name_kept(self, tmp_path: Path):
         fmts = load_formats([_write_formats(
-            tmp_path, [{"name": "shudugu.org:book"}])])
-        assert fmts[0]["name"] == "shudugu.org:book"
+            tmp_path, [{"name": "sudugu:book"}])])
+        assert fmts[0]["name"] == "sudugu:book"
 
     def test_pipeline_normalized(self, tmp_path: Path):
         fmts = load_formats([_write_formats(
@@ -523,8 +523,8 @@ class TestFormatNaming:
     def test_normalize_uses_given_namespace(self):
         """插件格式：裸名按插件命名空间补齐。"""
         fmts = normalize_formats([{"name": "book", "pipeline": ["x"]}],
-                                 namespace="shudugu.org")
-        assert fmts[0]["name"] == "shudugu.org:book"
+                                 namespace="sudugu")
+        assert fmts[0]["name"] == "sudugu:book"
 
     def test_invalid_name(self, tmp_path: Path):
         with pytest.raises(FormatConfigError):
@@ -539,8 +539,8 @@ class TestFormatNaming:
         assert find_format(fmts, "nope") is None
 
     def test_find_format_plugin_namespace(self):
-        fmts = normalize_formats([{"name": "book"}], namespace="shudugu.org")
-        assert find_format(fmts, "shudugu.org:book") is fmts[0]
+        fmts = normalize_formats([{"name": "book"}], namespace="sudugu")
+        assert find_format(fmts, "sudugu:book") is fmts[0]
         assert find_format(fmts, "builtin:book") is None
 
 

@@ -158,7 +158,7 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 [
     "source/sc@get-repo$strategy=tarball",
     {"selector": "source/sc@get-repo$strategy", "value": "tarball"},
-    {"selector": {"category": "source", "module": "shudugu.org:get-book"},
+    {"selector": {"category": "source", "module": "sudugu:get-book"},
      "path": "base_url", "value": "https://suduguu.com/"},
     {"selector": {"identifier": "lgqm.halu.lu:*", "module": "*"},
      "path": "retry.max_times", "value": 100},
@@ -226,7 +226,7 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 
 ```json
 {
-  "name": "shudugu.org",
+  "name": "sudugu",
   "version": "2.0.0",
   "api_version": 2,
   "description": "……",
@@ -276,7 +276,7 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
       "description": "速读谷：某书",
       "path": "Shudugu/某书/",
       "pipeline": [
-        {"module": "shudugu.org:get-book", "params": {"book_id": "51"}}
+        {"module": "sudugu:get-book", "params": {"book_id": "51"}}
       ]
     }
   ]
@@ -299,7 +299,7 @@ get://contribution/<static|dynamic>/<verb>/<kind>/<ns>/<bare>
 - `new` 载荷在 query：`data=<条目 JSON 文本>`（`ctx.uri.resolve` 里也可直接传对象）
   与可选 `description=`（条目自己没有描述时补上）；
 - 例：`get://contribution/static/info/module/builtin/update-library`、
-  `get://contribution/dynamic/new/source/shudugu.org/shudugu-123?data=…`；
+  `get://contribution/dynamic/new/source/sudugu/shudugu-123?data=…`；
 - **鉴权在 `UriRegistry.resolve`**：`get://contribution/...` **不在任何默认权限集
   里**，必须由调用方显式声明。脚本在 `provides.scripts.<名>.uri_permissions` 里写，
   例如 `get://contribution/dynamic/new/source/{ns}/*`；
@@ -336,8 +336,8 @@ main.py plugins config unset NS KEY        # 删（dot 键）
 **本次运行临时覆盖**（不落盘）：`-cplugin:<ns>:<key>=<value>`，键支持点分路径：
 
 ```bash
-python main.py -cplugin:shudugu.org:min_interval=2.5 scripts run shudugu.org:add-book 51
-python main.py -cplugin:shudugu.org:http.timeout=5 sources update …
+python main.py -cplugin:sudugu:min_interval=2.5 scripts run sudugu:add-book 51
+python main.py -cplugin:sudugu:http.timeout=5 sources update …
 ```
 
 - 优先级：`-cplugin:`（本次运行）> `data/plugins/<ns>/config.json` > 缺省；

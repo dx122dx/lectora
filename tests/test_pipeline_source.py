@@ -11,7 +11,7 @@ from __future__ import annotations
 from src.pipeline.source import source_permissions
 from src.security import TokenKind, TokenLike, get_default_security
 
-_NS = "shudugu.org"
+_NS = "sudugu"
 _NAME = "shudugu-51"
 
 

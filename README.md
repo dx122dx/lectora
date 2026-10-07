@@ -18,7 +18,7 @@ python3 main.py list Halu/0004                # 列出目录
 python3 main.py read Halu/0004/0001           # 终端阅读单章
 python3 main.py export Halu/0004 -f builtin:epub
 python3 main.py plugins check                 # 插件依赖检查
-python3 main.py plugins trust shudugu.org     # 信任插件（写入 data/lock/plugin-lock.json）
+python3 main.py plugins trust sudugu     # 信任插件（写入 data/lock/plugin-lock.json）
 ```
 
 ## 命令行
@@ -69,7 +69,7 @@ python3 main.py -cserver.host=0.0.0.0 -cserver.port=9000 browse   # 局域网访
 |---|---|---|
 | `lgqm.huijiwiki.com` | 灰机 wiki 同人作品列表（正文延迟抓取） | `huijiwiki` |
 | `lgqm.halu.lu` | 临高启明公开图书馆（正文 33 卷）、北朝旧贴 | `lzjluzijie`、`sc` |
-| `shudugu.org` | 速读谷单本小说（一条源 = 一本书） | 空数组，加书见 `plugins/shudugu.org/README.md` |
+| `sudugu` | 速读谷单本小说（一条源 = 一本书） | 空数组，加书见 `plugins/sudugu/README.md` |
 
 - `python3 main.py sources list` / `sources info [源名]` 只读查看；`sources update [源名]` 更新（省略源名 = 全部默认源）；插件自带的 `sources.json` 无需配置。旧名 `update` 已改名：跑它会给出提示并以退出码 2 结束，不再执行更新。
 - 本地新增源写 `data/sources.json`（`config.sources` 支持多文件）。

@@ -1,23 +1,23 @@
 # -*- coding: utf-8 -*-
-"""速读谷加书（``scripts run shudugu.org:add-book``）—— **只加书**。
+"""速读谷加书（``scripts run sudugu:add-book``）—— **只加书**。
 
 用法（项目根目录）::
 
-    python main.py scripts run shudugu.org:add-book 51
-    python main.py scripts run shudugu.org:add-book https://www.suduguu.com/51/
-    python main.py scripts run shudugu.org:add-book 51 --dry-run   # 只预览不落盘
-    python main.py scripts run shudugu.org:add-book 51 --force     # 忽略缓存全量重下
+    python main.py scripts run sudugu:add-book 51
+    python main.py scripts run sudugu:add-book https://www.suduguu.com/51/
+    python main.py scripts run sudugu:add-book 51 --dry-run   # 只预览不落盘
+    python main.py scripts run sudugu:add-book 51 --force     # 忽略缓存全量重下
     python main.py sources update shudugu-51                       # 真正抓取
 
-请求类旋钮**不堆 flag**，改读插件配置（``data/plugins/shudugu.org/config.json``）::
+请求类旋钮**不堆 flag**，改读插件配置（``data/plugins/sudugu/config.json``）::
 
-    python main.py plugins config set shudugu.org min_interval=2.5        # 持久化
-    python main.py plugins config set shudugu.org title_fetch=false       # 不联网取书名
-    python main.py -cplugin:shudugu.org:min_interval=2.5 scripts run ...  # 只本次
+    python main.py plugins config set sudugu min_interval=2.5        # 持久化
+    python main.py plugins config set sudugu title_fetch=false       # 不联网取书名
+    python main.py -cplugin:sudugu:min_interval=2.5 scripts run ...  # 只本次
 
-写入落在**本地动态层** ``data/plugins/shudugu.org/contributions.json``（不碰插件
+写入落在**本地动态层** ``data/plugins/sudugu/contributions.json``（不碰插件
 目录，所以内容指纹不变、不需要重新确认信任）；所需权限声明在 ``plugin.json`` 的
-``provides.scripts.add-book``。清缓存是另一个脚本（``shudugu.org:clear-cache``）。
+``provides.scripts.add-book``。清缓存是另一个脚本（``sudugu:clear-cache``）。
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ from . import books as _books
 
 def _parse_args(argv: list) -> argparse.Namespace:
     ap = argparse.ArgumentParser(
-        prog="scripts run shudugu.org:add-book",
+        prog="scripts run sudugu:add-book",
         description="速读谷加书：把一本书追加进本地动态层")
     ap.add_argument("book", metavar="BOOK",
                     help="书籍 id（51）或完整书籍页 URL")

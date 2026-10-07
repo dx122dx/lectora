@@ -6,7 +6,7 @@
     "parallel": false,
     "pipeline": [
       {
-        "module": "shudugu.org:get-book",
+        "module": "sudugu:get-book",
         "params": {
           "book_id": "605",
           "min_interval": 2.0,
@@ -14,13 +14,13 @@
         }
       },
       {
-        "module": "shudugu.org:get-txt",
+        "module": "sudugu:get-txt",
         "params": {
           "html_fallback": true
         }
       },
-      "shudugu.org:split-txt",
-      "shudugu.org:fill-chapters",
+      "sudugu:split-txt",
+      "sudugu:fill-chapters",
       "builtin:update-library"
     ]
   },
@@ -31,7 +31,7 @@
     "parallel": false,
     "pipeline": [
       {
-        "module": "shudugu.org:get-book",
+        "module": "sudugu:get-book",
         "params": {
           "book_id": "497",
           "min_interval": 2.0,
@@ -39,13 +39,13 @@
         }
       },
       {
-        "module": "shudugu.org:get-txt",
+        "module": "sudugu:get-txt",
         "params": {
           "html_fallback": true
         }
       },
-      "shudugu.org:split-txt",
-      "shudugu.org:fill-chapters",
+      "sudugu:split-txt",
+      "sudugu:fill-chapters",
       "builtin:update-library"
     ]
   }

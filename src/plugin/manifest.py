@@ -4,7 +4,7 @@
 声明结构（详见 ``docs/config.md``）::
 
     {
-      "name": "shudugu.org", "version": "2.0.0", "api_version": 2,
+      "name": "sudugu", "version": "2.0.0", "api_version": 2,
       "description": "...", "author": "...",
       "enabled": true, "priority": 100,
       "user_params": ["base_url"],

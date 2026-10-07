@@ -131,12 +131,12 @@ class TestThroughRegistry:
     def test_end_to_end_recursive_cache_dir(self, app_env, root_token):
         """脚本清中转缓存的真实形态：``modules/<ns>:<name>/cache/<id>``。"""
         env = app_env()
-        d = (env.assets_dir / "local" / "modules" / "shudugu.org"
+        d = (env.assets_dir / "local" / "modules" / "sudugu"
              / "get-txt" / "cache" / "51")
         (d / "sub").mkdir(parents=True)
         (d / "part-1.txt").write_bytes(b"x")
         (d / "sub" / "part-2.txt").write_bytes(b"x")
-        uri = "delete://assets/modules/shudugu.org:get-txt/cache/51"
+        uri = "delete://assets/modules/sudugu:get-txt/cache/51"
         reg = get_default_registry()
 
         resp = reg.resolve(uri, token=root_token)          # 缺 recursive

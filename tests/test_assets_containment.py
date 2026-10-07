@@ -81,7 +81,7 @@ class TestIsContained:
 class TestAssetRefLocate:
     @pytest.mark.parametrize("path", [
         "sources/ns:src/../../../../secret.txt",   # raw 之外的标准 category
-        "plugins/shudugu.org/../../secret.txt",
+        "plugins/sudugu/../../secret.txt",
         "modules/ns:mod/../../secret.txt",
         "cache/../../../secret.txt",
         "local/../../../secret.txt",
@@ -105,12 +105,12 @@ class TestAssetRefLocate:
 
     def test_locate_plugins_and_modules(self, env):
         """新类别映射：plugins/<ns> 与 modules/<ns>:<name> 各拆两级目录。"""
-        plugins = _parse_assets_path("plugins/shudugu.org/urls.json")
+        plugins = _parse_assets_path("plugins/sudugu/urls.json")
         assert plugins.locate(env.assets) == (
-            env.assets / "local" / "plugins" / "shudugu.org" / "urls.json")
-        mods = _parse_assets_path("modules/shudugu.org:get-txt/meta.json")
+            env.assets / "local" / "plugins" / "sudugu" / "urls.json")
+        mods = _parse_assets_path("modules/sudugu:get-txt/meta.json")
         assert mods.locate(env.assets) == (
-            env.assets / "local" / "modules" / "shudugu.org"
+            env.assets / "local" / "modules" / "sudugu"
             / "get-txt" / "meta.json")
 
     def test_locate_escape_rejected(self, env):

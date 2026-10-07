@@ -32,7 +32,7 @@ from urllib.parse import urlsplit
 BASE_URL = "https://www.suduguu.com"
 
 #: 本插件的命名空间：plugin / module assets 区的目录名（自报家门）。
-PLUGIN_NS = "shudugu.org"
+PLUGIN_NS = "sudugu"
 
 _USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "

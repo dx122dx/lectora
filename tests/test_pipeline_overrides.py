@@ -197,15 +197,15 @@ def test_parse_scalar(text, want):
 # 匹配五形态
 # --------------------------------------------------------------------------- #
 
-_NAMES = ["lgqm.halu.lu:sc", "lgqm.halu.lu:lzjluzijie", "shudugu.org:605"]
+_NAMES = ["lgqm.halu.lu:sc", "lgqm.halu.lu:lzjluzijie", "sudugu:605"]
 
 
 def test_match_all_and_wildcards():
     assert match_names(None, _NAMES) == (_NAMES, None)
     assert match_names(("*",), _NAMES)[0] == _NAMES
     assert match_names(("lgqm.halu.lu:*",), _NAMES)[0] == _NAMES[:2]
-    assert match_names(("*:605",), _NAMES)[0] == ["shudugu.org:605"]
-    assert match_names(("shudugu.org:605",), _NAMES)[0] == ["shudugu.org:605"]
+    assert match_names(("*:605",), _NAMES)[0] == ["sudugu:605"]
+    assert match_names(("sudugu:605",), _NAMES)[0] == ["sudugu:605"]
 
 
 def test_match_bare_unique_and_builtin_priority():
@@ -348,9 +348,9 @@ def test_apply_source_rules_module_miss_is_silent(caplog):
     caplog.set_level(logging.WARNING, logger="reader.pipeline.overrides")
     a = _source("a", [{"module": "builtin:get-repo", "params": {}}],
                 namespace="ns")
-    b = _source("b", [{"module": "shudugu.org:get-book", "params": {}}],
+    b = _source("b", [{"module": "sudugu:get-book", "params": {}}],
                 namespace="ns")
-    rules = [parse_rule("source/ns:*@shudugu.org:get-book$book_id=1")]
+    rules = [parse_rule("source/ns:*@sudugu:get-book$book_id=1")]
     out = apply_source_rules([a, b], rules)
     assert out[0].pipeline[0]["params"] == {}            # a 没有该模块 → 跳过
     assert out[1].pipeline[0]["params"] == {"book_id": 1}
