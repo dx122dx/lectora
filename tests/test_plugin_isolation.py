@@ -4,13 +4,18 @@
 - **同名顶层包隔离**：不同插件都用 ``modules/`` 时互不污染；
 - **每插件单例**：同一插件的多个 ref 必须复用同一批模块对象 ——
   否则 ``modules.common`` 这种共享模块会被执行多份，节流表 / 锁 /
-  缓存等模块级状态全部分裂。
+  缓存等模块级状态全部分裂；
+- **跨顶层包共享**：插件内部的 ``from modules import common``（如
+  ``scripts/x.py`` 引 ``modules/``）也必须拿到同一批对象，并且窗口内
+  牵进来的模块不得泄漏到 ``sys.modules``。
 """
 from __future__ import annotations
 
 import json
 import sys
 from pathlib import Path
+
+import pytest
 
 from src.plugin.manifest import SUPPORTED_API_VERSIONS, parse_manifest
 from src.plugin.root import PluginRoot
@@ -74,6 +79,62 @@ class TestCrossPluginIsolation:
         r2.import_module("modules.a")
         assert a1.common.state["n"] == 3
         assert r1.import_module("modules.b").common is a1.common
+
+
+class TestCrossTopPackageSharing:
+    """插件内部的**跨顶层包** import（``scripts/`` 引 ``modules/``）。
+
+    旧实现按 ``(entry, top_pkg)`` 分桶：``scripts.add`` 的窗口只认领
+    ``scripts*``，于是 ``from modules import common`` 会导入**第二份**
+    ``modules``（模块级状态分裂），并且新导入的 ``modules.*`` 会被留在
+    ``sys.modules`` 里泄漏出插件命名空间。
+    """
+
+    @staticmethod
+    def _make(folder: Path, *, marker: str = "x") -> Path:
+        _write(folder / "modules" / "__init__.py", "")
+        _write(folder / "modules" / "common.py",
+               f"marker = {marker!r}\nstate = {{'n': 0}}\n")
+        _write(folder / "scripts" / "__init__.py", "")
+        _write(folder / "scripts" / "add.py",
+               "from modules import common\nborrowed = common\n")
+        return folder
+
+    def test_borrowed_module_is_the_same_object(self, tmp_path):
+        root = PluginRoot("plug", folder=self._make(tmp_path / "plug"))
+        direct = root.import_module("modules.common")
+        add = root.import_module("scripts.add")
+        assert add.borrowed is direct
+
+    def test_shared_state_visible_across_top_packages(self, tmp_path):
+        root = PluginRoot("plug", folder=self._make(tmp_path / "plug"))
+        direct = root.import_module("modules.common")
+        direct.state["n"] = 5
+        assert root.import_module("scripts.add").borrowed.state["n"] == 5
+
+    def test_reverse_order_shares_too(self, tmp_path):
+        """先经 ``scripts`` 牵进 ``modules``，再由 ref 直取 —— 同一份。"""
+        root = PluginRoot("plug", folder=self._make(tmp_path / "plug"))
+        add = root.import_module("scripts.add")
+        add.borrowed.state["n"] = 9
+        assert root.import_module("modules.common").state["n"] == 9
+
+    @pytest.mark.parametrize("dotted", ["modules.common", "scripts.add"])
+    def test_nothing_leaks_whichever_entry(self, tmp_path, dotted):
+        """不论从哪个顶层包进窗口，牵进来的模块都不能留在全局表。"""
+        root = PluginRoot("plug", folder=self._make(tmp_path / "plug"))
+        root.import_module(dotted)
+        for key in ("modules", "modules.common", "scripts", "scripts.add"):
+            assert key not in sys.modules, key
+
+    def test_cross_plugin_still_isolated(self, tmp_path):
+        """跨顶层包共享只在**同一插件内**成立，插件之间仍互不污染。"""
+        r1 = PluginRoot("p1", folder=self._make(tmp_path / "p1", marker="one"))
+        r2 = PluginRoot("p2", folder=self._make(tmp_path / "p2", marker="two"))
+        b1 = r1.import_module("scripts.add").borrowed
+        b2 = r2.import_module("scripts.add").borrowed
+        assert b1 is not b2
+        assert (b1.marker, b2.marker) == ("one", "two")
 
 
 class TestManifestEnabledBool:

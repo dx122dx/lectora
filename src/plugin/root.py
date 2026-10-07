@@ -6,20 +6,27 @@
 - 对外接口完全一致，``loader.py`` / ``manifest.py`` / ``deps.py`` /
   ``trust.py`` 无需区分两种形式。
 
-★ 同名顶层包隔离 + 每插件单例：
+★ 按插件隔离模块命名空间 + 每插件单例：
     多个插件可能都用 ``modules/`` 作为内部包（``modules/hello.py``、
     ``modules/pick.py``……）。``sys.modules["modules"]`` 只能存在一个；
     第二个插件 import ``modules.pick`` 会命中第一个的 ``modules/``，
     导致 ``ModuleNotFoundError``。
 
-    解决方案：加载插件模块时，先把与本次顶层包同名的 ``sys.modules``
-    条目**暂存移除**；加载完成后把本次加载的条目存进**按插件缓存的
-    命名空间**，再从全局表移除、恢复暂存。这样：
+    解决方案：加载插件模块时，先把**本插件已知顶层包**的 ``sys.modules``
+    条目暂存移除、再装入本插件缓存的命名空间；加载完成后把**落点在本插件
+    目录内**的模块（不论属于哪个顶层包）存回缓存、从全局表移除，最后恢复
+    暂存。这样：
 
     - 每个插件拿到自己的顶层包，互不干扰；
-    - **同一插件的多个 ref 复用同一批模块对象**（``(entry, top_pkg)`` →
-      命名空间缓存）—— 否则 ``modules.common`` 这种被多个模块共享的
-      模块会被执行多份，节流表 / 锁 / 缓存等模块级状态全部分裂。
+    - **同一插件的多个 ref 复用同一批模块对象**（``entry`` → 命名空间
+      缓存）—— 否则 ``modules.common`` 这种被多个模块共享的模块会被执行
+      多份，节流表 / 锁 / 缓存等模块级状态全部分裂；
+    - **插件内部的跨顶层包 import 也共享同一批对象**：插件同时有
+      ``modules/`` 与 ``scripts/`` 时，``scripts/x.py`` 里的
+      ``from modules import common`` 必须拿到与 ref 直取同一份
+      ``modules.common``。按 ``(entry, top_pkg)`` 分桶的旧实现会得到第二
+      份，且窗口内新导入的 ``modules.*`` 会被留在 ``sys.modules`` 里
+      泄漏出插件命名空间。
 """
 from __future__ import annotations
 
@@ -39,9 +46,14 @@ _SKIP_DIRS = {".git", "__pycache__", ".pytest_cache", ".mypy_cache",
 _SKIP_FILES = {".DS_Store", "Thumbs.db"}
 _SKIP_SUFFIX = (".pyc", ".pyo")
 
-# 每插件的模块命名空间缓存：(entry, top_pkg) → {模块名: 模块对象}。
-# 同一插件的多个 ref 必须复用同一批模块对象（见 _isolated_module_namespace）。
-_PLUGIN_NS: dict[tuple[str, str], dict[str, Any]] = {}
+# 每插件的模块命名空间缓存：entry → {模块名: 模块对象}。
+# 按**插件**（而不是顶层包）分桶：同一插件的所有 ref、以及插件内部的跨顶层包
+# import 都必须复用同一批模块对象（见 _isolated_module_namespace）。
+_PLUGIN_NS: dict[str, dict[str, Any]] = {}
+
+# 每个插件加载过的顶层包名：进窗口时用它决定要从 sys.modules 里暂存掉哪些
+# 名字（可能是别的插件留下的，也可能是 site-packages 里的同名包）。
+_PLUGIN_TOPS: dict[str, set[str]] = {}
 
 
 class PluginRoot:
@@ -183,35 +195,71 @@ def _walk_zpath(root: zipfile.Path, rel: str) -> zipfile.Path:
 
 
 # --------------------------------------------------------------------------- #
-# 同名顶层包隔离
+# 按插件隔离模块命名空间
 # --------------------------------------------------------------------------- #
+
+def _norm_origin(p: Any) -> str:
+    """路径 / 模块来源归一成 posix 串（只在本模块内部比较用）。"""
+    return str(p or "").replace("\\", "/").rstrip("/")
+
+
+def _module_origin(mod: Any) -> str:
+    """模块的落点：``__file__``；命名空间包（无 ``__file__``）退回 ``__path__``。"""
+    f = getattr(mod, "__file__", None)
+    if f:
+        return _norm_origin(f)
+    paths = getattr(mod, "__path__", None)
+    if paths:
+        try:
+            return _norm_origin(next(iter(paths), ""))
+        except TypeError:              # pragma: no cover - __path__ 不可迭代
+            return ""
+    return ""
+
+
+def _belongs_to(mod: Any, entry: str) -> bool:
+    """模块是否来自本插件。
+
+    按**落点前缀**判定，文件夹与 zip 两种形态同口径（zip 形态的 entry 是
+    ``<zip>/<inner>``，不是真实目录，所以这里不能用 ``core.paths.is_contained``：
+    判的是 import 来源归属，不是文件系统包含性）。
+    """
+    origin = _module_origin(mod)
+    base = _norm_origin(entry)
+    return bool(origin) and (origin == base or origin.startswith(base + "/"))
+
 
 @contextmanager
 def _isolated_module_namespace(entry: str,
                                top_pkg: str) -> Generator[None, None, None]:
-    """临时把 ``entry`` 加入 sys.path，并隔离 ``top_pkg`` 命名空间。
+    """临时把 ``entry`` 加入 sys.path，并**按插件**隔离模块命名空间。
 
     进入时：
-        - 把 ``entry`` 插到 sys.path[0]（若不存在）
-        - 把 ``sys.modules`` 里所有 ``top_pkg`` 及其子模块**暂存移除**
-        - 装入本插件已缓存的命名空间（同一插件复用同一批模块对象）
+        - 把 ``entry`` 插到 ``sys.path[0]``（若不存在）
+        - 把 ``sys.modules`` 里本插件已知顶层包的条目**暂存移除**
+          （可能是别的插件 / site-packages 的同名包），再装入本插件的缓存
     退出时：
-        - 从 sys.path 移除 ``entry``
-        - 把本次加载的条目存回本插件的缓存，再从全局表移除
+        - 把**落点在 entry 之内**的模块（不论属于哪个顶层包）存回本插件
+          缓存，并从全局表移除
         - 恢复之前暂存的条目
 
-    这样多个插件都能拥有自己的 ``modules/`` 而互不污染，同一插件的多个
-    ref 也共享同一份模块级状态（节流 / 锁 / 缓存）。
+    关键点是退出时**按落点**收，而不是按 ``top_pkg`` 前缀收：插件里
+    ``from modules import common`` 这种跨顶层包 import 同样被收进本插件的
+    缓存 —— 既保证下次复用同一批对象，也不把 ``modules.*`` 泄漏到
+    ``sys.modules``。
     """
     added = entry not in sys.path
     if added:
         sys.path.insert(0, entry)
         importlib.invalidate_caches()
 
-    cache = _PLUGIN_NS.setdefault((entry, top_pkg), {})
+    cache = _PLUGIN_NS.setdefault(entry, {})
+    tops = _PLUGIN_TOPS.setdefault(entry, set())
+    tops.add(top_pkg)
+
     stashed: dict[str, Any] = {}
     for key in list(sys.modules.keys()):
-        if key == top_pkg or key.startswith(top_pkg + "."):
+        if key.split(".", 1)[0] in tops:
             stashed[key] = sys.modules.pop(key)
     sys.modules.update(cache)          # 复用本插件已加载的模块
 
@@ -223,13 +271,14 @@ def _isolated_module_namespace(entry: str,
                 sys.path.remove(entry)
             except ValueError:
                 pass
-        # 把本次（首次）加载的条目存回本插件的命名空间缓存，
-        # 再从全局表移除 —— 下次加载本插件仍拿到同一批对象，
-        # 其它插件看不到它们。
+        # 按落点收走本插件的一切（含窗口内新引入的其它顶层包），再从全局表
+        # 移除 —— 下次加载本插件仍拿到同一批对象，其它插件看不到它们。
         cache.clear()
-        cache.update({k: m for k, m in sys.modules.items()
-                      if k == top_pkg or k.startswith(top_pkg + ".")})
-        for key in list(cache):
+        for key, mod in list(sys.modules.items()):
+            if _belongs_to(mod, entry):
+                cache[key] = mod
+                tops.add(key.split(".", 1)[0])
+        for key in cache:
             sys.modules.pop(key, None)
         # 恢复暂存的旧条目
         sys.modules.update(stashed)
