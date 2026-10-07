@@ -363,6 +363,26 @@ class TestScriptContextContribute:
             self._ctx(tok).contribute("module", "m", {})
         assert self._raw(env) == {}
 
+    def test_name_is_persisted(self, app_env, root_token):
+        """``name``（人读名）原样落盘，且与 id 分开：标识由 URI 段定。"""
+        env = app_env()
+        view = self._ctx(self._token(root_token)).contribute(
+            KIND_SOURCE, "book-1", {**self.ITEM, "name": "测试书"})
+        assert view["name"] == "测试书"
+        stored = self._raw(env)["sources"][0]
+        assert stored["name"] == "测试书"
+        assert stored["id"] == "plug:book-1"     # 载荷没写 id → 由 URI 身份补齐
+
+    def test_name_from_query_when_missing(self, app_env, root_token):
+        """条目没写 ``name`` 时用 query 补；写了就**不覆盖**（不夺条目所好）。"""
+        env = app_env()
+        ctx = self._ctx(self._token(root_token))
+        ctx.contribute(KIND_SOURCE, "book-1", dict(self.ITEM), name="查询里的名")
+        assert self._raw(env)["sources"][0]["name"] == "查询里的名"
+        ctx.contribute(KIND_SOURCE, "book-2",
+                       {**self.ITEM, "name": "条目里的名"}, name="查询里的名")
+        assert self._raw(env)["sources"][1]["name"] == "条目里的名"
+
 
 # --------------------------------------------------------------------------- #
 # 最小权限 token

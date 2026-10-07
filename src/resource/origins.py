@@ -1114,6 +1114,12 @@ def _contrib_payload(params: dict, ns: str, ident: Identifier) -> dict:
             raise ResourceError(
                 f"条目 id={raw_id!r} 与 URI 身份 {ident} 不一致",
                 code=ERROR_CODE_MALFORMED)
+    # name / description 只在条目自己没有时用 query 补齐（**不覆盖**条目自带值：
+    # 数据源的人读名是书名，条目里往往已经是对的）
+    if not str(item.get("name") or "").strip():
+        human = str(params.get("name") or "").strip()
+        if human:
+            item["name"] = human
     if not str(item.get("description") or "").strip():
         desc = str(params.get("description") or "").strip()
         if desc:

@@ -132,7 +132,7 @@ class ScriptContext:
         return self._uri.send(operation, path, **kwargs)
 
     def contribute(self, kind: str, ident: "Identifier | str", data: dict, *,
-                   description: str = "") -> dict:
+                   name: str = "", description: str = "") -> dict:
         """把一条**数据型**贡献写进本插件的动态层（= 一次 URI 操作）。
 
         等价于::
@@ -160,7 +160,7 @@ class ScriptContext:
         uri = (f"get://contribution/dynamic/new/{kind}/"
                f"{ident_obj.namespace}/{ident_obj.name}")
         resp = self._uri.resolve(
-            uri, description=description,
+            uri, name=name, description=description,
             data=json.dumps(data, ensure_ascii=False))
         if not resp.ok:
             info = resp.data if isinstance(resp.data, dict) else {}

@@ -99,7 +99,8 @@ def build_source(book_id: str, *, title: Optional[str] = None,
         "builtin:update-library",
     ]
     return {
-        "name": name,
+        "id": name,                             # 唯一标识（sources update 用它）
+        "name": title or bid,                   # 人读名：抓到的书名，兜底 book_id
         "description": f"速读谷：{title or bid}",
         "path": path,
         "parallel": False,

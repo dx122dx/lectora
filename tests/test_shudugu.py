@@ -1177,7 +1177,8 @@ class TestKnobs:
 class TestAddBook:
     def test_build_source_offline(self):
         entry = _books.build_source("51", title=None)
-        assert entry["name"] == "shudugu-51"
+        assert entry["id"] == "shudugu-51"      # 标识
+        assert entry["name"] == "51"            # 人读名：没抓到书名 → 兜底 book_id
         assert entry["path"] == "Shudugu/51/"
         assert entry["parallel"] is False
         assert [s.get("module") if isinstance(s, dict) else s
@@ -1191,9 +1192,10 @@ class TestAddBook:
         """落库目录用 **book_id**：书名会变、还可能是保留名 / 超长串；
         id 稳定且天然安全（同一本书重加一次仍落在同一目录）。"""
         entry = _books.build_source("51", title="测试书/外传")
-        assert entry["name"] == "shudugu-51"
+        assert entry["id"] == "shudugu-51"
+        assert entry["name"] == "测试书/外传"    # 人读名 = 书名（原样，不清洗）
         assert entry["path"] == "Shudugu/51/"
-        assert entry["description"] == "速读谷：测试书/外传"   # 书名仍在描述里
+        assert entry["description"] == "速读谷：测试书/外传"
 
     def test_force_flag(self):
         entry = _books.build_source("51", force=True)

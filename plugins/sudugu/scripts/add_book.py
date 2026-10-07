@@ -69,14 +69,17 @@ def run(ctx: Any, argv: list) -> int:
               f"data/plugins/{ctx.plugin}/contributions.json")
         return 0
 
-    name = str(entry.pop("name"))
-    # 唯一写入路径：经贡献 URI（宿主读-改-写动态层），权限见 plugin.json
-    view = ctx.contribute("source", name, entry)
+    ident = str(entry["id"])
+    # 唯一写入路径：经贡献 URI（宿主读-改-写动态层），权限见 plugin.json。
+    # 条目自带的 id 必须与 URI 身份一致（resolver 核对，不一致直接拒绝）；
+    # name 是人读名，不参与标识。
+    view = ctx.contribute("source", ident, entry)
+    human = str(view.get("name") or "")
     print(f"已{'覆盖' if view.get('replaced') else '新增'}数据源："
-          f"{view.get('id') or name}")
+          f"{view.get('id') or ident}" + (f"（{human}）" if human else ""))
     print(f"  path = {entry['path']}")
     print(f"  book_id = {_book.resolve_book_id(args.book, _books.BASE_URL)}")
-    print(f"\n下一步：python main.py sources update {name}")
+    print(f"\n下一步：python main.py sources update {ident}")
     return 0
 
 
