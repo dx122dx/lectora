@@ -18,9 +18,9 @@ from src.core.identifier import Identifier, IdentifierError
 from src.module.module import Module, ModuleManifest
 from src.module.registry import get_module
 from src.plugin.contribution import (KIND_FORMAT, KIND_MODULE, KIND_SCRIPT,
-                                     KIND_SOURCE, SOURCE_BUILTIN,
-                                     ContributionRegistry, source_overlay,
-                                     source_plugin)
+                                     KIND_SOURCE, SOURCE_BUILTIN, Contribution,
+                                     ContributionRegistry, is_dynamic,
+                                     source_dynamic, source_plugin)
 from src.plugin.registry import PluginRegistry
 
 
@@ -203,6 +203,19 @@ class TestProjection:
 
 class TestSourceVocabulary:
     def test_source_labels(self):
+        """两层词汇与贡献 URI 对齐：静态（builtin / plugin）/ 动态（dynamic）。"""
         assert SOURCE_BUILTIN == "builtin"
         assert source_plugin("plug") == "plugin:plug"
-        assert source_overlay("plug") == "overlay:plug"
+        assert source_dynamic("plug") == "dynamic:plug"
+
+    def test_is_dynamic(self):
+        static = Contribution(kind=KIND_SOURCE, ident=Identifier("plug", "a"),
+                              source=source_plugin("plug"))
+        dyn = Contribution(kind=KIND_SOURCE, ident=Identifier("plug", "b"),
+                           source=source_dynamic("plug"))
+        builtin = Contribution(kind=KIND_MODULE,
+                               ident=Identifier("builtin", "get-repo"),
+                               source=SOURCE_BUILTIN)
+        assert is_dynamic(dyn) is True
+        assert is_dynamic(static) is False
+        assert is_dynamic(builtin) is False

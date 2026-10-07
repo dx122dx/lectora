@@ -16,6 +16,8 @@
     task/new/export/<fmt>      -> str       （origin 创建任务，返回其 URI）
     security/tokens/<op>/...   -> TokenStr | dict | bool （token 管理；
                                   derive / query / test / covers / revoke / @self）
+    contribution/<layer>/<verb>/...  -> dict | list[dict]（登记项管理；
+                                  static=内置+插件声明只读 / dynamic=本地追加可增删）
 
 产出什么**不由 Runner 意志转移**：Runner 只能判断收到的内容是否合法。
 
@@ -926,6 +928,299 @@ def _resolve_security(path: str, params: dict,
 
 
 # =========================================================================== #
+# contribution：统一登记项的管理面（静态声明 / 本地动态层）
+# =========================================================================== #
+
+#: 层 → 允许的动作。静态层（内置 + 插件声明）只读；动态层（本地追加）可增删。
+_CONTRIB_VERBS: dict[str, tuple] = {
+    "static": ("list", "info"),
+    "dynamic": ("list", "info", "new", "remove"),
+}
+
+
+def _contrib_view(c: Any, **extra: Any) -> dict:
+    """贡献 → 对外视图。**id 就是 ``ns:bare``** —— 运行时身份只有这一种形态。"""
+    return {
+        "id": c.ident.qualified,
+        "kind": c.kind,
+        "ns": c.ident.namespace,
+        "bare": c.ident.name,
+        "description": c.description,
+        "source": c.source,
+        **extra,
+    }
+
+
+def _contrib_registry() -> Any:
+    """插件登记表；没环境 / 插件未启用 → ``None``（静态层退化为「只有内置」）。"""
+    env = AppContext.maybe_current()
+    cfg = getattr(env, "config", None) if env is not None else None
+    return getattr(cfg, "plugin_registry", None)
+
+
+def _contrib_data_dir() -> Path:
+    """``data/`` 根（动态层落点）。环境缺失 → internal（不是静默空表）。"""
+    env = AppContext.maybe_current()
+    if env is None:
+        raise ResourceError("contribution 需要 AppContext（data 目录）",
+                            code=ERROR_CODE_INTERNAL)
+    return Path(env.data_dir)
+
+
+def _builtin_contribs(kind: str) -> list[Any]:
+    """内置模块的静态贡献（``static/.../module/builtin/*``）。
+
+    惰性 import 内置模块以取描述 —— 单条失败只记 warning 并跳过，不让一条坏
+    模块毁掉整张表。
+    """
+    from ..module.registry import get_module, list_builtin
+    from ..plugin.contribution import KIND_MODULE, SOURCE_BUILTIN, Contribution
+
+    if kind != KIND_MODULE:
+        return []
+    out: list[Any] = []
+    for name in list_builtin():
+        try:
+            mod = get_module(name)
+        except Exception as e:                  # noqa: BLE001（列表尽力而为）
+            _log.warning("内置模块 %s 加载失败，已跳过：%s", name, e)
+            continue
+        out.append(Contribution(
+            kind=KIND_MODULE, ident=Identifier(BUILTIN_NAMESPACE, name),
+            data=mod, description=mod.manifest.description,
+            source=SOURCE_BUILTIN))
+    return out
+
+
+def _static_contribs(kinds: list) -> list[Any]:
+    """静态层：内置 + 插件声明（登记表里 ``source`` 不是动态层的那些）。"""
+    from ..plugin.contribution import is_dynamic
+
+    reg = _contrib_registry()
+    out: list[Any] = []
+    for kind in kinds:
+        out.extend(_builtin_contribs(kind))
+        if reg is not None:
+            out.extend(c for c in reg.contributions.list(kind)
+                       if not is_dynamic(c))
+    return out
+
+
+def _dynamic_namespaces(data_dir: Path) -> list:
+    """``data/plugins/*/contributions.json`` 的插件名（``list`` 不带 ns 时用）。"""
+    from ..plugin.overlay import FILENAME
+    from ..plugin.settings import plugins_root
+
+    root = plugins_root(data_dir)
+    if not root.is_dir():
+        return []
+    return sorted(p.name for p in root.iterdir() if (p / FILENAME).is_file())
+
+
+def _dynamic_contribs(ns: str, kinds: list) -> list[Any]:
+    """动态层：**现场读文件**（不读登记表快照 —— 写完要立刻看得到）。"""
+    from ..plugin.overlay import load_overlay
+
+    data_dir = _contrib_data_dir()
+    names = [ns] if ns else _dynamic_namespaces(data_dir)
+    out: list[Any] = []
+    for one in names:
+        out.extend(c for c in load_overlay(data_dir, one) if c.kind in kinds)
+    return out
+
+
+def _contrib_find(layer: str, spec: Any, ns: str, bare: str) -> Any:
+    """按身份在某一层取一条（缺 ns/bare → malformed；没有 → not_found）。"""
+    if spec is None or not ns or not bare:
+        raise ResourceError(
+            "需要完整形态：<layer>/<verb>/<kind>/<ns>/<bare>",
+            code=ERROR_CODE_MALFORMED)
+    items = (_static_contribs([spec.kind]) if layer == "static"
+             else _dynamic_contribs(ns, [spec.kind]))
+    for c in items:
+        if c.ident.namespace == ns and c.ident.name == bare:
+            return c
+    raise ResourceError(f"{layer} 层没有这一条：{spec.kind} {ns}:{bare}",
+                        code=ERROR_CODE_NOT_FOUND)
+
+
+def _token_prefix(token: "TokenLike | None") -> str:
+    """调用者 token 的 prefix（不可识别 → 空串）。只用于**加约束**，不做鉴权。"""
+    if token is None:
+        return ""
+    info = _security_manager().lookup(token)
+    return str(getattr(info, "prefix", "") or "") if info is not None else ""
+
+
+def _contrib_guard(token: "TokenLike | None", kind: str, ns: str) -> None:
+    """写侧第二道约束：**只放行数据型类别**、且只能写调用者自己命名空间。
+
+    第一道是权限模式（``UriRegistry.resolve`` 里的 ``SecurityManager.check``）:
+    ``get://contribution/dynamic/new/source/<ns>/*`` 已把 ns 钉进模式。这里再加
+    一道 —— **数据会被当配置执行**（源条目的 pipeline 引用模块、模块又带
+    uri_permissions），写错命名空间的后果不对称。
+    """
+    from ..plugin.kinds import KIND_SPECS, overlay_keys
+
+    spec = KIND_SPECS.get(kind)
+    if spec is None:
+        raise ResourceError(f"未知贡献类别 {kind!r}",
+                            code=ERROR_CODE_MALFORMED)
+    if not spec.overlay_safe:
+        raise ResourceError(
+            f"类别 {spec.key!r} 不允许经动态层写入（只放行数据型类别："
+            f"{'、'.join(overlay_keys())}）—— 数据文件不得注入可执行引用",
+            code=ERROR_CODE_UNAUTHORIZED)
+    prefix = _token_prefix(token)
+    if prefix.startswith("script/"):
+        owner = prefix.split("/", 1)[1]
+        if owner and ns != owner:
+            raise ResourceError(
+                f"脚本只能写自己命名空间（{owner}）：目标是 {ns}",
+                code=ERROR_CODE_UNAUTHORIZED)
+
+
+def _contrib_payload(params: dict, ns: str, ident: Identifier) -> dict:
+    """``new`` 的载荷：``data``（JSON 文本或对象）+ 可选 ``description``。
+
+    条目自带 ``name`` 时**必须**与 URI 身份一致（URI 是权威，条目不许自说自话）；
+    落盘前把名字规范成限定名，条目因此自描述、读回来不会歧义。
+    """
+    raw = params.get("data")
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except json.JSONDecodeError as e:
+            raise ResourceError(f"data 不是合法 JSON：{e.msg}",
+                                code=ERROR_CODE_MALFORMED) from e
+    if not isinstance(raw, dict):
+        raise ResourceError(
+            "缺少 data，或它不是对象（应为条目 JSON 文本 / 对象）",
+            code=ERROR_CODE_MALFORMED)
+    item = dict(raw)
+    name = str(item.get("name") or "").strip()
+    if name:
+        try:
+            got = Identifier.parse(name, default_namespace=ns)
+        except ValueError as e:
+            raise ResourceError(f"条目 name 非法：{name!r}",
+                                code=ERROR_CODE_MALFORMED) from e
+        if got != ident:
+            raise ResourceError(
+                f"条目 name={name!r} 与 URI 身份 {ident} 不一致",
+                code=ERROR_CODE_MALFORMED)
+    if not str(item.get("description") or "").strip():
+        desc = str(params.get("description") or "").strip()
+        if desc:
+            item["description"] = desc
+    item["name"] = ident.qualified
+    return item
+
+
+def _resolve_contribution(path: str, params: dict,
+                          token: "TokenLike | None" = None) -> Any:
+    """``contribution/<layer>/<verb>/...``：URI 化的贡献登记项管理。
+
+    URI 形态（统一 origin=contribution、runner=get，与 security / task 先例一致）::
+
+        contribution/static/list[/<kind>[/<ns>]]
+        contribution/static/info/<kind>/<ns>/<bare>
+        contribution/dynamic/list[/<kind>[/<ns>]]
+        contribution/dynamic/info/<kind>/<ns>/<bare>
+        contribution/dynamic/new/<kind>/<ns>/<bare>?description=&data=
+        contribution/dynamic/remove/<kind>/<ns>/<bare>
+
+    - ``static`` = 内置 + 插件声明（**只读**）；``dynamic`` = 本地追加层
+      （``data/plugins/<ns>/contributions.json``，可增删）；
+    - 身份是 ``ns`` / ``bare`` 两段，视图里给 ``id = ns:bare``；
+    - ``new`` 载荷在 query：``data``（条目 JSON 文本或对象）与可选 ``description``
+      （条目自己没有描述时补上，写进文件、下次仍可见）；
+    - 视图 ``{id, kind, ns, bare, description, source}``；``new`` 多一个
+      ``replaced``，``remove`` 多一个 ``removed``；
+    - **鉴权在 ``UriRegistry.resolve``**：调用者的权限模式必须覆盖本 URI，且
+      ``get://contribution/...`` 不在任何默认权限集里（必须显式声明）。这里只做
+      第二道约束：可写类别白名单 + 只能写调用者自己命名空间（见
+      :func:`_contrib_guard`）。
+    """
+    from ..plugin.kinds import KIND_SPECS
+
+    segs = [urllib.parse.unquote(s)
+            for s in (path or "").strip("/").split("/") if s]
+    if len(segs) < 2 or len(segs) > 5:
+        raise ResourceError(
+            "contribution 路径形态：<layer>/<verb>[/<kind>[/<ns>[/<bare>]]]",
+            code=ERROR_CODE_MALFORMED)
+    layer, verb = segs[0].lower(), segs[1].lower()
+    allowed = _CONTRIB_VERBS.get(layer)
+    if allowed is None:
+        raise ResourceError(
+            f"未知层 {layer!r}（可用：{'、'.join(_CONTRIB_VERBS)}）",
+            code=ERROR_CODE_MALFORMED)
+    if verb not in allowed:
+        raise ResourceError(
+            f"{layer} 层不支持 {verb!r}（可用：{'、'.join(allowed)}）",
+            code=ERROR_CODE_MALFORMED)
+
+    kind = segs[2] if len(segs) > 2 else ""
+    ns = segs[3] if len(segs) > 3 else ""
+    bare = segs[4] if len(segs) > 4 else ""
+    spec = None
+    if kind:
+        spec = KIND_SPECS.get(kind)
+        if spec is None:
+            raise ResourceError(
+                f"未知贡献类别 {kind!r}"
+                f"（可用：{'、'.join(sorted(KIND_SPECS))}）",
+                code=ERROR_CODE_MALFORMED)
+
+    if verb == "list":
+        kinds = [spec.kind] if spec is not None else sorted(KIND_SPECS)
+        items = (_static_contribs(kinds) if layer == "static"
+                 else _dynamic_contribs(ns, kinds))
+        return [_contrib_view(c) for c in items
+                if not ns or c.ident.namespace == ns]
+
+    if verb == "info":
+        return _contrib_view(_contrib_find(layer, spec, ns, bare))
+
+    # ---- new / remove（动词表已保证只在动态层）---- #
+    if not ns or not bare:
+        raise ResourceError(
+            f"{verb} 需要完整形态：<layer>/<verb>/<kind>/<ns>/<bare>",
+            code=ERROR_CODE_MALFORMED)
+    _contrib_guard(token, kind, ns)
+    try:
+        ident = Identifier(ns, bare)
+    except ValueError as e:
+        raise ResourceError(f"身份非法：{ns}:{bare}（{e}）",
+                            code=ERROR_CODE_MALFORMED) from e
+    data_dir = _contrib_data_dir()
+
+    if verb == "remove":
+        from ..plugin.overlay import remove_overlay
+
+        if not remove_overlay(data_dir, ns, kind, ident):
+            raise ResourceError(f"动态层没有这一条：{ident}",
+                                code=ERROR_CODE_NOT_FOUND)
+        _log.info("动态贡献删除：%s %s（调用者 %s）", kind, ident,
+                  _token_prefix(token) or "-")
+        return {"id": ident.qualified, "kind": kind, "ns": ns, "bare": bare,
+                "removed": True}
+
+    from ..plugin.overlay import load_overlay, upsert_overlay
+
+    replaced = any(c.kind == kind and c.ident.name == bare
+                   for c in load_overlay(data_dir, ns))
+    upsert_overlay(data_dir, ns, kind, _contrib_payload(params, ns, ident))
+    # 写入后**回读**：视图反映文件里的真实内容，而不是「我们以为写了什么」
+    view = _contrib_view(_contrib_find("dynamic", spec, ns, bare),
+                         replaced=replaced)
+    _log.info("动态贡献写入：%s %s（%s，调用者 %s）", kind, ident,
+              "覆盖" if replaced else "新增", _token_prefix(token) or "-")
+    return view
+
+
+# =========================================================================== #
 # 注册表
 # =========================================================================== #
 
@@ -938,6 +1233,7 @@ ORIGIN_RESOLVERS: dict[str, Any] = {
     "modules":  _resolve_modules,   # -> dict | value
     "task":     _resolve_task,      # -> JsonFile | value | Path | str
     "security": _resolve_security,  # -> str | dict | bool
+    "contribution": _resolve_contribution,   # -> dict | list[dict]
 }
 
 

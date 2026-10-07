@@ -16,9 +16,9 @@
 """
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from ..core.config import ConfigError
@@ -74,14 +74,13 @@ class ScriptContext:
     自己的受限 token），追加贡献一律经 ``ctx.contribute``。
     """
 
-    __slots__ = ("_uri", "_ident", "_data_dir", "_settings", "_log")
+    __slots__ = ("_uri", "_ident", "_settings", "_log")
 
     def __init__(self, *, uri: "UriFacade", ident: Identifier,
-                 data_dir: str | Path, settings: Optional[dict] = None,
+                 settings: Optional[dict] = None,
                  log: Optional[Callable[[str], None]] = None) -> None:
         self._uri = uri
         self._ident = ident
-        self._data_dir = Path(data_dir)
         self._settings = dict(settings or {})
         self._log = log or get_logger(f"plugin.script.{ident.namespace}").info
 
@@ -130,14 +129,23 @@ class ScriptContext:
         return self._uri.send(operation, path, **kwargs)
 
     def contribute(self, kind: str, ident: "Identifier | str", data: dict, *,
-                   description: str = "") -> Path:
-        """把一条**数据型**贡献写进本插件的本地覆盖层（唯一写入口）。
+                   description: str = "") -> dict:
+        """把一条**数据型**贡献写进本插件的动态层（= 一次 URI 操作）。
+
+        等价于::
+
+            ctx.uri.resolve(
+                f"get://contribution/dynamic/new/{kind}/{ns}/{bare}",
+                description=…, data=json.dumps(data))
+
+        —— 保留这个易用入口，但**没有第二条写路径**：鉴权、类别白名单、命名空间
+        约束全在 URI 那侧（``resource/origins.py::_resolve_contribution``）。脚本
+        「能改什么」因此可以从它声明的 ``uri_permissions`` 里读出来。
 
         - ``ident``：``Identifier`` 或 ``ns:bare`` / 裸名（裸名按本插件命名空间）；
-        - ``data``：内联载荷（数据源条目 / 导出格式定义）；载荷里的 ``name``
-          与 ``ident`` 不一致会被明确拒绝，落盘时名字统一写成限定名；
-        - 只接受数据型类别、只能写本插件命名空间（口径见 ``plugin/overlay.py``）；
-        - 返回写入的文件路径，便于调用方提示用户。
+        - ``data``：内联载荷（数据源条目 / 导出格式定义）；
+        - 返回写入后的视图（``id`` / ``kind`` / ``source`` / ``replaced`` …）；
+        - 权限不够 / 类别不可写 / 跨命名空间 → ``ConfigError``，并附上该声明的权限。
         """
         ident_obj = (
             ident if isinstance(ident, Identifier)
@@ -146,24 +154,21 @@ class ScriptContext:
         if not isinstance(data, dict):
             raise ConfigError(
                 f"contribute 的载荷必须是对象：{type(data).__name__}")
-        raw_name = str(data.get("name") or "").strip()
-        if raw_name:
-            got = Identifier.parse(raw_name,
-                                   default_namespace=self._ident.namespace)
-            if got != ident_obj:
-                raise ConfigError(
-                    f"contribute 的 ident={ident_obj} 与载荷 name="
-                    f"{raw_name!r} 不一致")
-        # 懒 import：plugin.kinds → plugin.script → plugin.overlay → plugin.kinds
-        # 会在模块级成环，因此放在调用期。
-        from .overlay import upsert_overlay
-
-        path = upsert_overlay(self._data_dir, self._ident.namespace, kind,
-                              {**data, "name": ident_obj.qualified})
-        note = description or str(data.get("description") or "")
+        uri = (f"get://contribution/dynamic/new/{kind}/"
+               f"{ident_obj.namespace}/{ident_obj.name}")
+        resp = self._uri.resolve(
+            uri, description=description,
+            data=json.dumps(data, ensure_ascii=False))
+        if not resp.ok:
+            info = resp.data if isinstance(resp.data, dict) else {}
+            raise ConfigError(
+                f"贡献写入被拒绝（{info.get('code') or '?'}）："
+                f"{info.get('message') or resp.data}"
+                f"；确需写入请在 plugin.json 的 uri_permissions 里声明 {uri}")
+        view = resp.data if isinstance(resp.data, dict) else {}
         _log.info("脚本 %s 追加贡献：%s %s%s", self._ident.qualified, kind,
-                  ident_obj, f"（{note}）" if note else "")
-        return path
+                  ident_obj, "（覆盖）" if view.get("replaced") else "")
+        return view
 
     # ------------------------------------------------------------------ #
     # fail-closed

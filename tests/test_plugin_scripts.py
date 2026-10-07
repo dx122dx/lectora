@@ -24,6 +24,7 @@ from src.cli._reserved import extract_reserved
 from src.cli.commands.scripts import _script_argv, cmd_scripts
 from src.core.config import AppConfig, ConfigError
 from src.plugin.loader import load_plugins
+from src.resource.uri import UriFacade, get_default_registry
 from src.core.identifier import Identifier
 from src.module.module import ModuleManifest
 from src.module.permissions import resolve_placeholders
@@ -196,13 +197,13 @@ class TestExpandScript:
 
 class TestScriptContext:
     @staticmethod
-    def _ctx(tmp_path, *, facade=None, settings=None) -> ScriptContext:
+    def _ctx(*, facade=None, settings=None) -> ScriptContext:
         return ScriptContext(uri=facade, ident=Identifier("plug", "add-book"),
-                             data_dir=tmp_path, settings=settings)
+                             settings=settings)
 
-    def test_exposed_capabilities(self, tmp_path):
+    def test_exposed_capabilities(self):
         facade = _FakeFacade()
-        ctx = self._ctx(tmp_path, facade=facade, settings={"base_url": "u"})
+        ctx = self._ctx(facade=facade, settings={"base_url": "u"})
         assert ctx.uri is facade
         assert ctx.plugin == "plug"
         assert ctx.name == "add-book"
@@ -215,26 +216,30 @@ class TestScriptContext:
         "assets_dir", "root_token", "vfs", "config", "http", "lock_dir",
         "out_dir", "data_dir", "export_dir", "typo",
     ])
-    def test_not_exposed(self, tmp_path, attr):
-        """core 层对象与拼错的属性一律 AttributeError（fail-closed）。"""
-        ctx = self._ctx(tmp_path)
+    def test_not_exposed(self, attr):
+        """core 层对象、目录、拼错的属性一律 AttributeError（fail-closed）。
+
+        ``data_dir`` 也在这里：脚本要写自己的数据只能经 ``ctx.contribute``
+        （URI 鉴权），拿不到物理目录。
+        """
+        ctx = self._ctx()
         with pytest.raises(AttributeError, match="脚本上下文不提供"):
             getattr(ctx, attr)
 
-    def test_settings_is_a_snapshot(self, tmp_path):
-        ctx = self._ctx(tmp_path, settings={"a": 1})
+    def test_settings_is_a_snapshot(self):
+        ctx = self._ctx(settings={"a": 1})
         ctx.settings["a"] = 2
         ctx.settings["b"] = 3
         assert ctx.settings == {"a": 1}
 
-    def test_cannot_set_new_attribute(self, tmp_path):
-        ctx = self._ctx(tmp_path)
+    def test_cannot_set_new_attribute(self):
+        ctx = self._ctx()
         with pytest.raises(AttributeError, match="脚本上下文不提供"):
-            ctx.assets_dir = tmp_path
+            ctx.assets_dir = "x"
 
-    def test_send_delegates_to_facade(self, tmp_path):
+    def test_send_delegates_to_facade(self):
         facade = _FakeFacade()
-        ctx = self._ctx(tmp_path, facade=facade)
+        ctx = self._ctx(facade=facade)
         assert ctx.send("get", "assets/x.json") == "resp"
         assert ctx.send("open", "assets/y", mode="wb") == "resp"
         assert facade.calls == [("get", "assets/x.json", {}),
@@ -242,58 +247,117 @@ class TestScriptContext:
 
 
 class TestScriptContextContribute:
-    @staticmethod
-    def _ctx(tmp_path, ns="plug") -> ScriptContext:
-        return ScriptContext(uri=None, ident=Identifier(ns, "add-book"),
-                             data_dir=tmp_path)
+    """``ctx.contribute`` = 一次 ``get://contribution/dynamic/new/...``。
+
+    用**真** UriFacade + 真 token（``app_env`` 给环境、``root_token`` 给根）：
+    不再有「host 直写」那条旁路 —— 凭证没声明权限就写不进去，这是本项改造的
+    核心断言。
+    """
 
     ITEM = {"description": "测试源", "path": "T/b/",
             "pipeline": [{"module": "shudugu.org:get-book",
                           "params": {"book_id": "1"}}]}
+    WRITE_PERM = "get://contribution/dynamic/new/source/plug/*"
 
-    def test_writes_qualified_name(self, tmp_path):
-        ctx = self._ctx(tmp_path)
-        path = ctx.contribute(KIND_SOURCE, "book-1", self.ITEM)
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        assert raw["sources"][0]["name"] == "plug:book-1"
+    @staticmethod
+    def _ctx(token) -> ScriptContext:
+        return ScriptContext(uri=UriFacade(get_default_registry(), token),
+                             ident=Identifier("plug", "add-book"))
 
-    def test_accepts_identifier_object(self, tmp_path):
-        ctx = self._ctx(tmp_path)
-        path = ctx.contribute(KIND_SOURCE, Identifier("plug", "b"), self.ITEM)
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        assert [x["name"] for x in raw["sources"]] == ["plug:b"]
+    @staticmethod
+    def _token(root, *, perms=(WRITE_PERM,), prefix="script/plug"):
+        return get_default_security().derive(
+            root, list(perms), kind=TokenKind.EPHEMERAL, prefix=prefix,
+            ttl=60)
 
-    def test_name_mismatch_rejected(self, tmp_path):
-        ctx = self._ctx(tmp_path)
+    @staticmethod
+    def _raw(env) -> dict:
+        p = env.data_dir / "plugins" / "plug" / "contributions.json"
+        return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+
+    def test_writes_via_uri(self, app_env, root_token):
+        env = app_env()
+        view = self._ctx(self._token(root_token)).contribute(
+            KIND_SOURCE, "book-1", self.ITEM)
+        assert (view["id"], view["kind"], view["source"]) == (
+            "plug:book-1", KIND_SOURCE, "dynamic:plug")
+        assert view["replaced"] is False
+        stored = self._raw(env)["sources"][0]
+        assert stored["name"] == "plug:book-1"        # 落盘写限定名
+        assert stored["description"] == "测试源"
+
+    def test_accepts_identifier_object(self, app_env, root_token):
+        env = app_env()
+        self._ctx(self._token(root_token)).contribute(
+            KIND_SOURCE, Identifier("plug", "b"), self.ITEM)
+        assert [x["name"] for x in self._raw(env)["sources"]] == ["plug:b"]
+
+    def test_second_write_replaces(self, app_env, root_token):
+        env = app_env()
+        ctx = self._ctx(self._token(root_token))
+        ctx.contribute(KIND_SOURCE, "book-1", self.ITEM)
+        view = ctx.contribute(KIND_SOURCE, "plug:book-1", self.ITEM)
+        assert view["replaced"] is True
+        assert len(self._raw(env)["sources"]) == 1    # 同标识 → 替换
+
+    def test_description_fills_missing(self, app_env, root_token):
+        """``description`` 只在条目自己没有描述时补上（写进文件，下次仍可见）。"""
+        env = app_env()
+        item = {k: v for k, v in self.ITEM.items() if k != "description"}
+        self._ctx(self._token(root_token)).contribute(
+            KIND_SOURCE, "book-1", item, description="补的描述")
+        assert self._raw(env)["sources"][0]["description"] == "补的描述"
+
+    def test_name_mismatch_rejected(self, app_env, root_token):
+        env = app_env()
         with pytest.raises(ConfigError, match="不一致"):
-            ctx.contribute(KIND_SOURCE, "book-1",
-                           {**self.ITEM, "name": "other-book"})
+            self._ctx(self._token(root_token)).contribute(
+                KIND_SOURCE, "book-1",
+                {**self.ITEM, "name": "other-book"})
+        assert self._raw(env) == {}
 
-    def test_same_name_is_fine(self, tmp_path):
-        ctx = self._ctx(tmp_path)
-        ctx.contribute(KIND_SOURCE, "book-1",
-                       {**self.ITEM, "name": "book-1"})
-        ctx.contribute(KIND_SOURCE, "plug:book-1", self.ITEM)
-        raw = json.loads(
-            (tmp_path / "plugins" / "plug"
-             / "contributions.json").read_text(encoding="utf-8"))
-        assert len(raw["sources"]) == 1              # 同标识 → 替换
-
-    def test_non_dict_payload_rejected(self, tmp_path):
-        ctx = self._ctx(tmp_path)
+    def test_non_dict_payload_rejected(self):
         with pytest.raises(ConfigError, match="必须是对象"):
-            ctx.contribute(KIND_SOURCE, "b", "nope")
+            self._ctx(None).contribute(KIND_SOURCE, "b", "nope")
 
-    def test_cross_namespace_rejected(self, tmp_path):
-        ctx = self._ctx(tmp_path)
-        with pytest.raises(ConfigError, match="只能写本插件命名空间"):
-            ctx.contribute(KIND_SOURCE, "other:b", self.ITEM)
+    def test_without_permission_rejected(self, app_env, root_token):
+        """**越权被拒**：凭证没声明这条权限 → 写不进去，且一个字节都不落盘。"""
+        env = app_env()
+        tok = self._token(root_token, perms=["get://content/**"])
+        with pytest.raises(ConfigError, match="uri_permissions"):
+            self._ctx(tok).contribute(KIND_SOURCE, "book-1", self.ITEM)
+        assert self._raw(env) == {}
 
-    def test_ref_kind_rejected(self, tmp_path):
-        """脚本只能追加数据型贡献（引用型类别给 reference 也没用）。"""
-        ctx = self._ctx(tmp_path)
+    def test_other_namespace_needs_its_own_grant(self, app_env, root_token):
+        """权限模式钉住命名空间：给了别的插件的写权限也写不进本 ns。"""
+        env = app_env()
+        tok = self._token(
+            root_token,
+            perms=["get://contribution/dynamic/new/source/other/*"])
         with pytest.raises(ConfigError):
-            ctx.contribute("module", "m", {})
+            self._ctx(tok).contribute(KIND_SOURCE, "book-1", self.ITEM)
+        assert self._raw(env) == {}
+
+    def test_script_prefix_confines_namespace(self, app_env, root_token):
+        """第二道约束：token 前缀是 ``script/plug`` 时，**即使权限模式放行**别的
+        命名空间也不能写（纵深防御：数据会被当配置执行）。"""
+        env = app_env()
+        tok = self._token(
+            root_token,
+            perms=["get://contribution/dynamic/new/source/other/*"],
+            prefix="script/plug")
+        with pytest.raises(ConfigError, match="只能写自己命名空间"):
+            self._ctx(tok).contribute(KIND_SOURCE, "other:book-1", self.ITEM)
+        assert self._raw(env) == {}
+
+    def test_ref_kind_rejected(self, app_env, root_token):
+        """引用型类别（模块 / 脚本）绝不能经数据文件注入 —— 白名单挡第二道。"""
+        env = app_env()
+        tok = self._token(root_token,
+                          perms=["get://contribution/dynamic/new/**"])
+        with pytest.raises(ConfigError, match="不允许经动态层写入"):
+            self._ctx(tok).contribute("module", "m", {})
+        assert self._raw(env) == {}
 
 
 # --------------------------------------------------------------------------- #
@@ -496,18 +560,27 @@ SCRIPT = PluginScript(manifest=ScriptManifest("add-book"), run=run)
 
 
 def _project(tmp_path: Path, scripts: dict, *,
-             trusted: bool = True) -> AppConfig:
-    """造一个带脚本声明的插件项目（插件目录 + 数据 / 内容 / 资源目录）。"""
+             trusted: bool = True, perms: dict | None = None) -> AppConfig:
+    """造一个带脚本声明的插件项目（插件目录 + 数据 / 内容 / 资源目录）。
+
+    ``perms``：脚本名 → ``uri_permissions``（不给 = 不声明 —— 用于测「没声明权限
+    就写不进去」）。
+    """
     for d in ("data", "content", "assets", "exports"):
         (tmp_path / d).mkdir(parents=True, exist_ok=True)
     plug = tmp_path / "plugins" / "plug"
     (plug / "scripts").mkdir(parents=True, exist_ok=True)
     for name, code in scripts.items():
         (plug / "scripts" / f"{name}.py").write_text(code, encoding="utf-8")
+    decls: dict = {}
+    for name in scripts:
+        ref = f"scripts.{name}:SCRIPT"
+        declared = (perms or {}).get(name)
+        decls[name] = (ref if not declared
+                       else {"ref": ref, "uri_permissions": declared})
     (plug / "plugin.json").write_text(json.dumps({
         "name": "plug", "version": "2.0.0", "api_version": 2,
-        "provides": {"scripts": {
-            name: f"scripts.{name}:SCRIPT" for name in scripts}},
+        "provides": {"scripts": decls},
     }, ensure_ascii=False), encoding="utf-8")
     overrides = {"plugin.trusted": "true"} if trusted else {}
     return AppConfig(root=tmp_path, overrides=overrides)
@@ -630,13 +703,33 @@ class TestCmdScriptsRun:
         assert "插件未启用" in capsys.readouterr().err
 
     def test_contribute_writes_overlay(self, tmp_path, capsys):
-        """跑通整条链：脚本经 ctx.contribute 追加贡献 → 下次加载看得到。"""
-        config = _load(_project(tmp_path, {"add-book": _CONTRIB_CODE}))
+        """跑通整条链：脚本经 ctx.contribute → 贡献 URI → 下次加载看得到。
+
+        前提是**声明了权限**（没声明就写不进去，见下一个用例）。
+        """
+        config = _load(_project(
+            tmp_path, {"add-book": _CONTRIB_CODE},
+            perms={"add-book": [
+                "get://contribution/dynamic/new/source/plug/*"]}))
         assert _run_code(config, "run", name="plug:add-book", argv=[],
                          reserved_tail=None) == 0
+
+        raw = json.loads(
+            (tmp_path / "data" / "plugins" / "plug"
+             / "contributions.json").read_text(encoding="utf-8"))
+        assert raw["sources"][0]["name"] == "plug:book-1"
 
         again = _load(AppConfig(root=tmp_path,
                                 overrides={"plugin.trusted": "true"}))
         names = [c.qualified_name for c in again.plugin_registry.sources]
         assert names == ["plug:book-1"]
         assert again.plugin_registry.sources[0].description == "脚本加的书"
+
+    def test_contribute_needs_declared_permission(self, tmp_path, capsys):
+        """没声明权限 → 脚本写不进去：CLI 退出码 1，且**不落盘**。"""
+        config = _load(_project(tmp_path, {"add-book": _CONTRIB_CODE}))
+        assert _run_code(config, "run", name="plug:add-book", argv=[],
+                         reserved_tail=None) == 1
+        assert not (tmp_path / "data" / "plugins" / "plug"
+                    / "contributions.json").exists()
+        assert "脚本执行失败" in capsys.readouterr().err

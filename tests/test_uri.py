@@ -393,6 +393,7 @@ class TestDefaultRegistry:
             ("get",       "config"),
             ("get",       "task"),
             ("get",       "security"),
+            ("get",       "contribution"),
             ("library",   "content"),
             ("read",      "assets"),
             ("open",      "assets"),
@@ -411,7 +412,7 @@ class TestOriginResolvers:
     def test_keys(self):
         assert set(ORIGIN_RESOLVERS) == {
             "assets", "content", "external", "config", "fonts",
-            "modules", "task", "security"}
+            "modules", "task", "security", "contribution"}
 
     def test_assets_file(self, tmp_path, app_env):
         app_env(assets=tmp_path)

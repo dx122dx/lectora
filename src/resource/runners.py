@@ -338,6 +338,7 @@ def register_builtin_runners(reg) -> None:
     reg.register("get",       "modules",  get_r)
     reg.register("get",       "task",     get_r)
     reg.register("get",       "security", get_r)
+    reg.register("get",       "contribution", get_r)
     reg.register("library",   "content",  LibraryRunner())
     reg.register("read",      "assets",   ReadRunner())
     reg.register("open",      "assets",   OpenRunner())

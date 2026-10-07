@@ -34,6 +34,11 @@ CONFIG_NAME = "config.json"
 _CACHE: dict[tuple[str, int, int], dict[str, Any]] = {}
 
 
+def plugins_root(data_dir: Path | str) -> Path:
+    """``<data_dir>/plugins/``：各插件数据目录的父目录（枚举插件数据时用）。"""
+    return Path(data_dir) / _DIRNAME
+
+
 def plugin_dir(data_dir: Path | str, ns: str) -> Path:
     """插件数据目录 ``<data_dir>/plugins/<ns>/``。
 
@@ -43,7 +48,7 @@ def plugin_dir(data_dir: Path | str, ns: str) -> Path:
     name = str(ns or "").strip()
     if not name or "/" in name or "\\" in name or ".." in name:
         raise ValueError(f"插件命名空间不合法：{ns!r}")
-    return Path(data_dir) / _DIRNAME / name
+    return plugins_root(data_dir) / name
 
 
 def settings_path(data_dir: Path | str, ns: str) -> Path:
@@ -107,7 +112,7 @@ def _migrate_legacy(data_dir: Path | str, ns: str, path: Path) -> None:
 
     失败**抛错不吞**：搬不动就明说，不静默退化成空配置。
     """
-    old = plugin_dir(data_dir, ns).parent / f"{str(ns).strip()}.json"
+    old = plugins_root(data_dir) / f"{str(ns).strip()}.json"
     if path.exists() or not old.is_file():
         return
     try:
@@ -120,5 +125,5 @@ def _migrate_legacy(data_dir: Path | str, ns: str, path: Path) -> None:
     _log.info("插件配置已搬迁到新位置：%s → %s", old, path)
 
 
-__all__ = ["CONFIG_NAME", "plugin_dir", "settings_path",
+__all__ = ["CONFIG_NAME", "plugins_root", "plugin_dir", "settings_path",
            "load_settings", "save_settings"]

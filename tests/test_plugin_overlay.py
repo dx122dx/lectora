@@ -93,7 +93,7 @@ class TestLoad:
         (c,) = load_overlay(tmp_path, "plug")
         assert c.kind == KIND_SOURCE
         assert c.ident == Identifier("plug", "book-1")
-        assert c.source == "overlay:plug"
+        assert c.source == "dynamic:plug"
         assert c.data.description == "测试源"
 
     def test_reads_format_contribution(self, tmp_path):
@@ -165,7 +165,7 @@ class TestWhitelist:
                           where="overlay:plug")
 
     def test_upsert_rejects_ref_kind(self, tmp_path):
-        with pytest.raises(ConfigError, match="不允许写入覆盖层"):
+        with pytest.raises(ConfigError, match="不允许写入动态层"):
             upsert_overlay(tmp_path, "plug", KIND_MODULE, {"ref": "x.y:M"})
 
     def test_upsert_rejects_unknown_kind(self, tmp_path):
@@ -258,7 +258,7 @@ class TestMergeIntoRegistry:
                        _source_item("book-1", description="本地覆盖"))
         _merge_overlay("plug", tmp_path, reg)
         got = reg.contributions.resolve(KIND_SOURCE, "plug:book-1")
-        assert got.source == "overlay:plug"
+        assert got.source == "dynamic:plug"
         assert got.data.description == "本地覆盖"
 
     def test_missing_overlay_is_noop(self, tmp_path):

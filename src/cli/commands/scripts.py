@@ -198,7 +198,6 @@ def _cmd_run(args: argparse.Namespace, config: AppConfig) -> int:
     ctx = ScriptContext(
         uri=UriFacade(get_default_registry(), token),
         ident=contrib.ident,
-        data_dir=env.data_dir,
         settings=load_settings(config.data_dir, ns),
     )
     _log.info("脚本执行 %s argv=%r", contrib.qualified_name, argv)

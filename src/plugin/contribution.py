@@ -8,8 +8,10 @@
     Contribution(kind, ident, data, description, source)
 
 ``kind`` 是类别（词汇表见本模块的 ``KIND_*`` 常量），``source`` 标注"这条是
-谁加的"（:data:`SOURCE_BUILTIN` / :func:`source_plugin` / :func:`source_overlay`），
+谁加的"（:data:`SOURCE_BUILTIN` / :func:`source_plugin` / :func:`source_dynamic`），
 供列表与详情显示 —— 排查「这条是谁加的」不必再去翻各插件的声明文件。
+标签只有两层语义：**静态**（内置 / 插件声明）与**动态**（本地追加，可写），
+与贡献 URI 的 ``static`` / ``dynamic`` 一一对应。
 
 裸名解析**复用** ``core.identifier.resolve``：内置优先 + 插件间唯一匹配、
 同名多命名空间明确报错；命名语义全仓只有一处实现，这里不新写一套匹配。
@@ -44,15 +46,24 @@ KINDS: tuple[str, ...] = (KIND_MODULE, KIND_BUNDLE, KIND_SOURCE,
 
 SOURCE_BUILTIN = "builtin"
 
+#: 本地动态层的标签前缀 —— 与贡献 URI 的层名（``static`` / ``dynamic``）对齐：
+#: 用户在 ``sources list`` / ``scripts info`` 里看到的「来源」就是这两个词。
+SOURCE_DYNAMIC_PREFIX = "dynamic:"
+
 
 def source_plugin(ns: str) -> str:
-    """插件自带声明。"""
+    """插件自带声明（静态层）。"""
     return f"plugin:{ns}"
 
 
-def source_overlay(ns: str) -> str:
-    """本地覆盖层（用户 / 脚本追加）。"""
-    return f"overlay:{ns}"
+def source_dynamic(ns: str) -> str:
+    """本地动态层（用户 / 脚本追加，``data/plugins/<ns>/contributions.json``）。"""
+    return f"{SOURCE_DYNAMIC_PREFIX}{ns}"
+
+
+def is_dynamic(c: "Contribution") -> bool:
+    """是否来自本地动态层（其余即静态层：内置 / 插件声明）。"""
+    return c.source.startswith(SOURCE_DYNAMIC_PREFIX)
 
 
 @dataclass(frozen=True)
@@ -151,6 +162,7 @@ class ContributionRegistry:
 
 __all__ = [
     "KIND_MODULE", "KIND_BUNDLE", "KIND_SOURCE", "KIND_FORMAT", "KIND_SCRIPT",
-    "KINDS", "SOURCE_BUILTIN", "source_plugin", "source_overlay",
+    "KINDS", "SOURCE_BUILTIN", "SOURCE_DYNAMIC_PREFIX",
+    "source_plugin", "source_dynamic", "is_dynamic",
     "Contribution", "ContributionRegistry",
 ]

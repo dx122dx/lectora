@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from ..core.config import ConfigError, write_json_atomic
-from .contribution import Contribution, source_overlay
+from .contribution import Contribution, source_dynamic
 from .kinds import (KIND_SPECS, KIND_SPECS_BY_KEY, items_to_contributions,
                     overlay_keys)
 from .settings import plugin_dir
@@ -87,7 +87,7 @@ def parse_overlay(raw: Any, ns: str, *, where: str) -> list[Contribution]:
                 f"可执行引用注入进程")
         items = _items_of(value, where=f"{where}.{key}")
         out.extend(items_to_contributions(spec.kind, items, ns,
-                                         source=source_overlay(ns)))
+                                         source=source_dynamic(ns)))
     return out
 
 
@@ -101,9 +101,41 @@ def load_overlay(data_dir: str | Path, ns: str) -> list[Contribution]:
     return parse_overlay(_read_raw(path), ns, where=f"overlay:{ns}")
 
 
+def _safe_spec(kind: str) -> Any:
+    """取类别规格并校验**可写**（动态层只放行数据型类别）。"""
+    spec = KIND_SPECS.get(kind)
+    if spec is None:
+        raise ConfigError(f"未知贡献类别：{kind!r}")
+    if not spec.overlay_safe:
+        raise ConfigError(
+            f"类别 {spec.key!r} 不允许写入动态层（只放行数据型类别："
+            f"{'、'.join(overlay_keys())}）")
+    return spec
+
+
+def _ident_of(kind: str, ns: str, item: Any) -> Any:
+    """一条内联条目的**身份**（换算失败 / 形态不符 → ``None``）。"""
+    if not isinstance(item, dict):
+        return None
+    try:
+        got = items_to_contributions(kind, [item], ns,
+                                    source=source_dynamic(ns))
+    except (ConfigError, ValueError):
+        return None
+    return got[0].ident if got else None
+
+
+def _find_index(items: list, kind: str, ns: str, ident: Any) -> Optional[int]:
+    """在条目数组里按身份定位（坏条目跳过 —— 留给读路径统一报错）。"""
+    for i, old in enumerate(items):
+        if _ident_of(kind, ns, old) == ident:
+            return i
+    return None
+
+
 def upsert_overlay(data_dir: str | Path, ns: str, kind: str,
                    item: dict) -> Path:
-    """把一条内联条目写进覆盖层（贡献 URI 面的**唯一写入口**）。
+    """把一条内联条目写进动态层（贡献 URI 面的**唯一写入口**）。
 
     - 只接受数据型类别（白名单与读取同源）；
     - 条目换算出的标识必须落在 ``ns`` 里 —— 挡住 ``name: "other:x"`` 这类
@@ -112,24 +144,15 @@ def upsert_overlay(data_dir: str | Path, ns: str, kind: str,
 
     返回写入的文件路径。
     """
-    spec = KIND_SPECS.get(kind)
-    if spec is None:
-        raise ConfigError(f"未知贡献类别：{kind!r}")
-    if not spec.overlay_safe:
-        raise ConfigError(
-            f"类别 {spec.key!r} 不允许写入覆盖层（只放行数据型类别："
-            f"{'、'.join(overlay_keys())}）")
+    spec = _safe_spec(kind)
     if not isinstance(item, dict):
         raise ConfigError(f"覆盖层条目必须是对象：{type(item).__name__}")
-
-    contribs = items_to_contributions(kind, [item], ns,
-                                     source=source_overlay(ns))
-    if len(contribs) != 1:              # 不变式：一条内联条目 = 一件贡献
+    ident = _ident_of(kind, ns, item)
+    if ident is None:                   # 不变式：一条内联条目 = 一件贡献
         raise ConfigError("一条覆盖层条目必须恰好产出一件贡献")
-    ident = contribs[0].ident
     if ident.namespace != ns:
         raise ConfigError(
-            f"覆盖层只能写本插件命名空间（{ns}）：条目标识是 {ident}")
+            f"动态层只能写本插件命名空间（{ns}）：条目标识是 {ident}")
 
     path = overlay_path(data_dir, ns)
     raw = _read_raw(path)
@@ -142,22 +165,39 @@ def upsert_overlay(data_dir: str | Path, ns: str, kind: str,
     if not isinstance(items, list):
         raise ConfigError(f"覆盖层 {path} 的 {spec.key!r} 不是数组")
 
-    for i, old in enumerate(items):
-        if not isinstance(old, dict):
-            continue                    # 坏条目留给 load_overlay 报错
-        try:
-            got = items_to_contributions(kind, [old], ns,
-                                         source=source_overlay(ns))
-        except (ConfigError, ValueError):
-            continue
-        if got and got[0].ident == ident:
-            items[i] = item             # 同标识 → 替换
-            break
-    else:
+    i = _find_index(items, kind, ns, ident)
+    if i is None:
         items.append(item)              # 新标识 → 追加
+    else:
+        items[i] = item                 # 同标识 → 替换
 
     write_json_atomic(path, raw)
     return path
+
+
+def remove_overlay(data_dir: str | Path, ns: str, kind: str,
+                   ident: Any) -> bool:
+    """按身份删掉一条动态条目；不存在 → ``False``（**不动文件**）。
+
+    ``ident`` 收 :class:`..core.identifier.Identifier`（调用方已完成解析与
+    命名空间校验）—— 与 :func:`upsert_overlay` 的"按条目换算身份"互补。
+    """
+    spec = _safe_spec(kind)
+    path = overlay_path(data_dir, ns)
+    raw = _read_raw(path)
+    if not isinstance(raw, dict):
+        raise ConfigError(f"覆盖层顶层必须是对象：{path}")
+    items = raw.get(spec.key)
+    if not isinstance(items, list):
+        return False
+    i = _find_index(items, kind, ns, ident)
+    if i is None:
+        return False
+    items.pop(i)
+    if not items:
+        raw.pop(spec.key, None)         # 空了不留空数组（文件里可能还有别的类别）
+    write_json_atomic(path, raw)
+    return True
 
 
 def _items_of(value: Any, *, where: str) -> list[dict]:
@@ -174,4 +214,4 @@ def _items_of(value: Any, *, where: str) -> list[dict]:
 
 
 __all__ = ["FILENAME", "overlay_path", "parse_overlay", "load_overlay",
-           "upsert_overlay"]
+           "upsert_overlay", "remove_overlay"]
