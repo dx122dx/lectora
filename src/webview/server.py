@@ -1256,8 +1256,12 @@ class ExportHandler(BaseHTTPRequestHandler):
         if path.startswith("/exports/"):
             tail = path[len("/exports/"):]
             tid, _, fname = tail.partition("/")
-            if (not is_valid_filename(tid) or not is_valid_filename(fname)):
-                return self._err("文件名不合法", 403)
+            # 产物名只允许**单段**：task/files 的键是 basename（safe_name 已把
+            # 分隔符换成 `_`），多段路径不可能命中，明确拒绝并区分两类原因。
+            if not is_valid_filename(tid):
+                return self._err("任务 id 不合法", 403)
+            if not fname or not is_valid_filename(fname):
+                return self._err("产物名不合法（只能是单段文件名）", 403)
             resp = get_default_registry().resolve(
                 f"get://task/item/export/{tid}/{fname}", token=tok)
             if not self._reply(resp, not_found="文件不存在"):
