@@ -98,7 +98,7 @@ class TestProvides:
     def test_table_has_both_indexes(self):
         """类别表两个索引都齐：声明侧按复数键、登记侧按单数 kind。"""
         assert set(KIND_SPECS_BY_KEY) == {"modules", "bundles", "sources",
-                                          "formats"}
+                                          "formats", "scripts"}
         assert set(KIND_SPECS) == {s.kind for s in KIND_SPECS.values()}
         for key, spec in KIND_SPECS_BY_KEY.items():
             assert KIND_SPECS[spec.kind] is spec
@@ -145,7 +145,8 @@ class TestRejections:
         with pytest.raises(ConfigError, match="未知类别"):
             _manifest(tmp_path, provides={"widgets": []})
 
-    @pytest.mark.parametrize("key", ["module", "source", "format", "bundle"])
+    @pytest.mark.parametrize("key", ["module", "source", "format", "bundle",
+                                     "script"])
     def test_singular_category_key_rejected(self, tmp_path, key):
         """``provides`` 的键是**复数**声明名；单数（内部类别名）一律拒绝。"""
         with pytest.raises(ConfigError, match="未知类别"):

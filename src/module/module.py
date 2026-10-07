@@ -9,6 +9,7 @@ from ..core.identifier import Identifier
 from ..core.retry import RetryPolicy
 from ..core.types import Bundle, BundleGroup
 from .context import ModuleContext
+from .permissions import resolve_placeholders
 
 
 class ParamProperty(TypedDict, total=False):
@@ -112,18 +113,11 @@ class ModuleManifest:
                                 name: str = "") -> tuple[str, ...]:
         """把 ``uri_permissions`` 里的 ``{ns}`` / ``{name}`` 换成实际值。
 
-        ns / name 为空时该项被丢弃（拼出来的授权模式没有意义）。
+        ns / name 为空时该项被丢弃（拼出来的授权模式没有意义）。实现见
+        :func:`..module.permissions.resolve_placeholders` —— 脚本模型共用同一处，
+        避免两套授权口径。
         """
-        out: list[str] = []
-        for p in self.uri_permissions:
-            if "{name}" in p and not (name or "").strip():
-                continue
-            try:
-                out.append(p.format(ns=(ns or "builtin").strip() or "builtin",
-                                    name=(name or "").strip()))
-            except (KeyError, IndexError, ValueError):
-                continue
-        return tuple(x for x in out if x)
+        return resolve_placeholders(self.uri_permissions, ns, name)
 
     def bind_namespace(self, ns: str) -> None:
         self.namespace = ns

@@ -31,8 +31,9 @@ from ..core.identifier import Identifier
 from ..core.types import BundleManifest
 from ..core.types import register as register_bundle
 from ..module import Module
-from .contribution import (KIND_BUNDLE, KIND_FORMAT, KIND_MODULE, KIND_SOURCE,
-                           Contribution, source_plugin)
+from .contribution import (KIND_BUNDLE, KIND_FORMAT, KIND_MODULE, KIND_SCRIPT,
+                           KIND_SOURCE, Contribution, source_plugin)
+from .script import PluginScript
 
 if TYPE_CHECKING:  # 仅类型：避免与 root 的运行时耦合
     from .root import PluginRoot
@@ -192,6 +193,43 @@ def _expand_format(decl: ContributionDecl, root: "PluginRoot",
         source=source_plugin(ns))
 
 
+def _expand_script(decl: ContributionDecl, root: "PluginRoot",
+                   ns: str) -> list[Contribution]:
+    """脚本：校验载荷，并允许**声明**覆盖 / 补充展示信息与所需权限。
+
+    ``ScriptManifest`` 是 Python 侧的缺省值，``plugin.json`` 的声明优先 ——
+    ``usage`` / ``uri_permissions`` 这类"给人看的、给鉴权用的"信息写在声明里更
+    合适（不必为了改一句用法说明而改代码）。
+    """
+    obj = _load_attr(root, decl.ref, decl.name, "脚本")
+    if not isinstance(obj, PluginScript):
+        raise RuntimeError(
+            f"脚本 {decl.name}：{decl.ref} 不是 PluginScript 实例"
+            f"（实际 {type(obj).__name__}）")
+    if obj.manifest.name != decl.name:
+        raise RuntimeError(
+            f"脚本注册名 {decl.name!r} 与 ScriptManifest.name "
+            f"{obj.manifest.name!r} 不一致")
+
+    if decl.description:
+        obj.manifest.description = decl.description
+    usage = str(decl.extra.get("usage") or "")
+    if usage:
+        obj.manifest.usage = usage
+    perms = decl.extra.get("uri_permissions")
+    if perms is not None:
+        if not isinstance(perms, list):
+            raise ConfigError(
+                f"scripts.{decl.name} 的 uri_permissions 必须是数组：{perms!r}")
+        obj.manifest.uri_permissions = tuple(
+            str(x).strip() for x in perms if str(x).strip())
+
+    return [Contribution(
+        kind=decl.kind, ident=Identifier(ns, decl.name), data=obj,
+        description=decl.description or obj.manifest.description,
+        source=source_plugin(ns))]
+
+
 #: 类别表：新增类别只需加一行（解析、展开、白名单、显示名一并就位）。
 _SPECS: tuple[KindSpec, ...] = (
     KindSpec(key="modules", kind=KIND_MODULE, provider="ref",
@@ -202,6 +240,8 @@ _SPECS: tuple[KindSpec, ...] = (
              singular="数据源", expand=_expand_source, overlay_safe=True),
     KindSpec(key="formats", kind=KIND_FORMAT, provider="file",
              singular="导出格式", expand=_expand_format, overlay_safe=True),
+    KindSpec(key="scripts", kind=KIND_SCRIPT, provider="ref",
+             singular="脚本", expand=_expand_script),
 )
 
 #: 贡献类别（单数）→ spec：登记 / 展开侧用。

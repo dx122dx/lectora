@@ -1,0 +1,238 @@
+# -*- coding: utf-8 -*-
+"""插件脚本：声明、入口与**受限身份**。
+
+脚本是插件提供的「一次性动作」（加书 / 清缓存这类运维动作），与模块的区别是它
+不参与 pipeline：拿到 ``argv`` 自己解析、返回退出码。三条约束：
+
+1. **声明式**：:class:`ScriptManifest` 声明名字 / 描述 / 用法 / 所需 URI 权限 ——
+   ``scripts list`` / ``info`` 只读声明就能展示，不必加载插件代码；
+2. **受限身份**：脚本不拿进程全权。框架用声明里的 ``uri_permissions`` 由 ROOT
+   派生一枚 EPHEMERAL 子 token（前缀按插件分区，便于整区吊销），脚本只能经
+   ``ctx.uri`` 读写资源；声明为空 = **空权限** token（碰不到任何资源），
+   **不**静默给全权；
+3. **fail-closed 上下文**：:class:`ScriptContext` 只暴露下面列出的能力，其余
+   属性访问即 ``AttributeError``（与 ``module/context.py::PluginContext`` 同一
+   套路：防误用，不是安全边界 —— 进程内脚本仍可 ``import src`` 绕过）。
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Callable, Optional
+
+from ..core.config import ConfigError
+from ..core.console import get_logger
+from ..core.identifier import Identifier
+from ..module.permissions import resolve_placeholders
+
+if TYPE_CHECKING:  # 仅类型：运行期懒 import（避免与 resource / security 循环）
+    from ..resource.uri import Response, UriFacade
+    from ..security import TokenLike
+
+_log = get_logger("plugin.script")
+
+#: 脚本子 token 的默认 TTL（秒）；与导出子 token（``_EXPORT_TOKEN_TTL``）同量级。
+SCRIPT_TOKEN_TTL = 30 * 60.0
+
+
+@dataclass
+class ScriptManifest:
+    """脚本声明（``scripts list`` / ``info`` 的唯一数据源）。"""
+
+    name: str
+    description: str = ""
+    usage: str = ""
+    #: 本脚本运行所需的 URI 权限（``{ns}`` / ``{name}`` 占位，见 module.permissions）
+    uri_permissions: tuple[str, ...] = ()
+
+    def resolve_uri_permissions(self, ns: str = "",
+                                name: str = "") -> tuple[str, ...]:
+        """按调用现场替换占位符（与模块共用同一实现）。"""
+        return resolve_placeholders(self.uri_permissions, ns, name)
+
+
+@dataclass
+class PluginScript:
+    """一件脚本：声明 + 入口。
+
+    ``run(ctx, argv) -> int``：``argv`` 是用户在目标名之后写的参数原样列表
+    （``--`` 之后的内容也含在内），返回值即退出码 —— 参数怎么解析、什么算失败，
+    都由脚本自己决定。
+    """
+
+    manifest: ScriptManifest
+    run: Callable[["ScriptContext", list[str]], int]
+
+
+class ScriptContext:
+    """脚本视图：脚本能动的东西**只有**这里列出的几项。
+
+    与 :class:`..module.context.PluginContext` 同一套路（``__slots__`` +
+    fail-closed ``__getattr__``）：``assets_dir`` / ``root_token`` / ``vfs`` /
+    ``config`` 这类东西不下发 —— 脚本访问资源一律经 ``ctx.uri``（内部 URI +
+    自己的受限 token），追加贡献一律经 ``ctx.contribute``。
+    """
+
+    __slots__ = ("_uri", "_ident", "_assets_dir", "_settings", "_log")
+
+    def __init__(self, *, uri: "UriFacade", ident: Identifier,
+                 assets_dir: str | Path, settings: Optional[dict] = None,
+                 log: Optional[Callable[[str], None]] = None) -> None:
+        self._uri = uri
+        self._ident = ident
+        self._assets_dir = Path(assets_dir)
+        self._settings = dict(settings or {})
+        self._log = log or get_logger(f"plugin.script.{ident.namespace}").info
+
+    # ------------------------------------------------------------------ #
+    # 暴露的能力
+    # ------------------------------------------------------------------ #
+
+    @property
+    def uri(self) -> "UriFacade":
+        """内部 URI 入口（已绑定本次运行的受限 token）。"""
+        return self._uri
+
+    @property
+    def ident(self) -> Identifier:
+        """脚本标识（``ns:bare``）。"""
+        return self._ident
+
+    @property
+    def plugin(self) -> str:
+        """所属插件命名空间。"""
+        return self._ident.namespace
+
+    @property
+    def name(self) -> str:
+        """脚本名（不含命名空间）。"""
+        return self._ident.name
+
+    @property
+    def log(self) -> Callable[[str], None]:
+        """写一条信息级日志（``ctx.log("...")``）。"""
+        return self._log
+
+    @property
+    def settings(self) -> dict[str, Any]:
+        """插件配置（``data/plugins/<ns>.json``）的**只读快照**。
+
+        改它不会落盘 —— 要改配置请用 ``plugins config set``。
+        """
+        return dict(self._settings)
+
+    def send(self, operation: str, path: str, /, **kwargs: Any) -> "Response":
+        """``ctx.send("get", "assets/sources/x:y/constants.json")``。
+
+        等价于 ``ctx.uri.resolve(f"{operation}://{path}", **kwargs)``。
+        """
+        return self._uri.send(operation, path, **kwargs)
+
+    def contribute(self, kind: str, ident: "Identifier | str", data: dict, *,
+                   description: str = "") -> Path:
+        """把一条**数据型**贡献写进本插件的本地覆盖层（唯一写入口）。
+
+        - ``ident``：``Identifier`` 或 ``ns:bare`` / 裸名（裸名按本插件命名空间）；
+        - ``data``：内联载荷（数据源条目 / 导出格式定义）；载荷里的 ``name``
+          与 ``ident`` 不一致会被明确拒绝，落盘时名字统一写成限定名；
+        - 只接受数据型类别、只能写本插件命名空间（口径见 ``plugin/overlay.py``）；
+        - 返回写入的文件路径，便于调用方提示用户。
+        """
+        ident_obj = (
+            ident if isinstance(ident, Identifier)
+            else Identifier.parse(str(ident),
+                                  default_namespace=self._ident.namespace))
+        if not isinstance(data, dict):
+            raise ConfigError(
+                f"contribute 的载荷必须是对象：{type(data).__name__}")
+        raw_name = str(data.get("name") or "").strip()
+        if raw_name:
+            got = Identifier.parse(raw_name,
+                                   default_namespace=self._ident.namespace)
+            if got != ident_obj:
+                raise ConfigError(
+                    f"contribute 的 ident={ident_obj} 与载荷 name="
+                    f"{raw_name!r} 不一致")
+        # 懒 import：plugin.kinds → plugin.script → plugin.overlay → plugin.kinds
+        # 会在模块级成环，因此放在调用期。
+        from .overlay import upsert_overlay
+
+        path = upsert_overlay(self._assets_dir, self._ident.namespace, kind,
+                              {**data, "name": ident_obj.qualified})
+        note = description or str(data.get("description") or "")
+        _log.info("脚本 %s 追加贡献：%s %s%s", self._ident.qualified, kind,
+                  ident_obj, f"（{note}）" if note else "")
+        return path
+
+    # ------------------------------------------------------------------ #
+    # fail-closed
+    # ------------------------------------------------------------------ #
+
+    def __getattr__(self, name: str) -> Any:
+        raise AttributeError(
+            f"脚本上下文不提供 {name!r}：脚本请经 ctx.uri 访问资源、"
+            f"经 ctx.contribute 追加本地贡献（core 层对象不下发）")
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name not in ScriptContext.__slots__:
+            raise AttributeError(
+                f"脚本上下文不提供 {name!r}：脚本请经 ctx.uri 访问资源、"
+                f"经 ctx.contribute 追加本地贡献（core 层对象不下发）")
+        object.__setattr__(self, name, value)
+
+    def __repr__(self) -> str:
+        return f"ScriptContext({self._ident.qualified})"
+
+
+def derive_script_token(root: Optional["TokenLike"], plugin_ns: str,
+                        script: PluginScript, *,
+                        ttl: float = SCRIPT_TOKEN_TTL) -> Optional["TokenLike"]:
+    """由 ROOT 派生脚本用的**最小权限** token（EPHEMERAL + 有限 TTL）。
+
+    形态对标 ``resource/origins.py::_derive_export_token``：
+
+    - 权限 = ``ScriptManifest.resolve_uri_permissions(ns, name)``，再过一遍
+      ``granted_subset`` 收敛（父为 ROOT 时通常是无操作，但"派生不得放大"要
+      由这条说了算，不能靠父恰好很大）；
+    - 前缀 ``script/<ns>``：按插件分区，便于整区吊销；
+    - TTL 夹紧到父 token 的剩余寿命（留 1 秒余量，避免毫秒级推进越界）。
+
+    ``root`` 缺失 / 父已过期或不可识别 → ``None``：调用方据此 fail-closed 报错，
+    不降级放行。
+    """
+    if root is None:
+        return None
+    if ttl <= 0:
+        raise ValueError(f"脚本 token 的 TTL 必须为正数：{ttl!r}")
+
+    from ..security import TokenKind, get_default_security
+
+    sec = get_default_security()
+    info = sec.lookup(root)
+    if info is None:
+        _log.warning("ROOT token 不可识别 / 已过期，拒绝派生脚本 token")
+        return None
+
+    wanted = script.manifest.resolve_uri_permissions(plugin_ns,
+                                                     script.manifest.name)
+    grants = sec.granted_subset(root, wanted)
+    lost = [p for p in wanted if p not in grants]
+    if lost:
+        _log.warning("脚本 %s:%s 的权限声明超出调用者授权，已收窄：%s",
+                     plugin_ns, script.manifest.name, lost)
+
+    if info.expires_at > 0:
+        remain = info.expires_at - time.time() - 1.0
+        if remain <= 0:
+            _log.warning("ROOT token 只剩不到 1 秒，拒绝派生脚本 token")
+            return None
+        ttl = min(ttl, remain)
+
+    return sec.derive(root, grants, kind=TokenKind.EPHEMERAL,
+                      prefix=f"script/{plugin_ns}", ttl=ttl,
+                      note=f"script:{plugin_ns}:{script.manifest.name}")
+
+
+__all__ = ["SCRIPT_TOKEN_TTL", "ScriptManifest", "PluginScript",
+           "ScriptContext", "derive_script_token"]
