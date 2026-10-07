@@ -238,9 +238,10 @@ class TestPluginWiring:
         from src.plugin.root import PluginRoot
         m = parse_manifest(PluginRoot("shudugu.org", folder=_PLUG_DIR))
         assert m.name == "shudugu.org"
-        assert sorted(m.modules) == ["fill-chapters", "get-book", "get-txt",
-                                     "split-txt"]
-        assert m.sources == ["sources.json"]
+        assert m.api_version == 2
+        assert sorted(d.name for d in m.declarations_of("module")) == [
+            "fill-chapters", "get-book", "get-txt", "split-txt"]
+        assert [d.rel for d in m.declarations_of("source")] == ["sources.json"]
 
     @pytest.mark.parametrize("key", ["get-book", "get-txt", "split-txt",
                                      "fill-chapters"])
@@ -249,8 +250,8 @@ class TestPluginWiring:
         from src.plugin.manifest import parse_manifest
         from src.plugin.root import PluginRoot
         m = parse_manifest(PluginRoot("shudugu.org", folder=_PLUG_DIR))
-        ref = m.modules[key]
-        dotted, _, attr = ref.partition(":")
+        decl = next(d for d in m.declarations_of("module") if d.name == key)
+        dotted, _, attr = decl.ref.partition(":")
         obj = getattr(PluginRoot("shudugu.org", folder=_PLUG_DIR)
                       .import_module(dotted), attr)
         assert isinstance(obj, Module)

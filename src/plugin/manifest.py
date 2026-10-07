@@ -1,5 +1,31 @@
 # -*- coding: utf-8 -*-
-"""plugin.json 解析与校验。"""
+"""plugin.json 解析与校验（``api_version`` 2）。
+
+声明结构（详见 ``docs/config.md``）::
+
+    {
+      "name": "shudugu.org", "version": "2.0.0", "api_version": 2,
+      "description": "...", "author": "...",
+      "enabled": true, "priority": 100,
+      "user_params": ["base_url"],
+      "provides": {
+        "modules":  {"get-book": "modules.book:GET_BOOK"},
+        "sources":  ["sources.json"],
+        "scripts":  {"add-book": {"ref": "scripts.add_book:SCRIPT",
+                                  "description": "...", "usage": "..."}}
+      }
+    }
+
+- **顶层只留元数据**。``user_params`` 是插件配置（``data/plugins/<ns>.json``）
+  的可配置键提示，**不是**贡献项，因此留在顶层；
+- **贡献项一律进 ``provides``**（类别 → 声明），由 ``plugin/kinds.py`` 的类别表
+  驱动解析与展开 —— 新增类别只加一行，不再各写一条通道；
+- 旧顶层字段（``modules`` / ``bundles`` / ``sources`` / ``export_configs``）
+  **明确报错**并给出迁移写法：``check_meta`` 是「已知键宽容」（未知键放行），
+  不显式拦就会静默失效、极难排查；
+- 本模块只做「读 JSON + 校验 + 产出声明列表」，**不 import 插件代码**
+  （``discover_plugins`` 的「只读发现」性质由此保持）。
+"""
 from __future__ import annotations
 
 import json
@@ -10,9 +36,15 @@ from typing import Any, NotRequired, TypedDict
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
 from ..core.config import ConfigError, read_text_smart
+from .kinds import ContributionDecl, parse_provides
 from .root import PluginRoot
 
-SUPPORTED_API_VERSIONS = (1,)
+#: 支持的声明结构版本。只有 2：仓内插件与测试夹具一次性迁移，不保留 v1 兼容
+#: 分支（旧字段会明确报错并给出迁移写法）。
+SUPPORTED_API_VERSIONS = (2,)
+
+#: v2 起移入 ``provides`` 的旧顶层字段（出现即报错，不做静默兼容）。
+_LEGACY_CONTRIB_FIELDS = ("modules", "bundles", "sources", "export_configs")
 
 
 class PluginManifestRaw(TypedDict):
@@ -26,28 +58,30 @@ class PluginManifestRaw(TypedDict):
     python: NotRequired[str]
     enabled: NotRequired[bool]
     priority: NotRequired[int]
-    modules: NotRequired[dict[str, str]]
-    bundles: NotRequired[dict[str, str]]
-    sources: NotRequired[list[str]]
-    export_configs: NotRequired[list[str]]
+    #: 类别 → 声明（类别表见 ``plugin/kinds.py``）。逐类别的结构校验在
+    #: ``parse_provides`` 里做（那里能报出"哪个类别、哪个标识"）。
+    provides: NotRequired[dict[str, Any]]
     user_params: NotRequired[list[str]]
+
 
 @dataclass
 class PluginManifest:
     name: str
     version: str
-    api_version: int
+    api_version: int = SUPPORTED_API_VERSIONS[0]
     description: str = ""
     author: str = ""
     python: str = ""
     enabled: bool = True
     priority: int = 100
-    modules: dict[str, str] = field(default_factory=dict)
-    bundles: dict[str, str] = field(default_factory=dict)
-    sources: list[str] = field(default_factory=list)
-    export_configs: list[str] = field(default_factory=list)
-    # 可配置键的建议值（可选声明；plugins config set 用它做提示，不硬校验）
+    #: 全部贡献声明（顺序即 ``provides`` 里的书写顺序）。
+    declarations: list[ContributionDecl] = field(default_factory=list)
+    #: 可配置键的建议值（可选声明；``plugins config set`` 用它做提示，不硬校验）。
     user_params: list[str] = field(default_factory=list)
+
+    def declarations_of(self, kind: str) -> list[ContributionDecl]:
+        """该 kind 的声明（保持声明顺序）。"""
+        return [d for d in self.declarations if d.kind == kind]
 
 
 def parse_manifest(root: PluginRoot) -> PluginManifest:
@@ -90,6 +124,15 @@ def parse_manifest(root: PluginRoot) -> PluginManifest:
     if not version:
         raise ConfigError("plugin.json 缺少 version")
 
+    # ---- 旧字段（v1 形态）：明确报错 + 迁移写法 ---- #
+    legacy = [k for k in _LEGACY_CONTRIB_FIELDS if k in raw]
+    if legacy:
+        fields = "、".join(repr(k) for k in legacy)
+        raise ConfigError(
+            f"plugin.json 不再支持顶层字段 {fields}（api_version 2 起移入 "
+            f"provides 块）：请改写成 \"provides\": "
+            f"{{\"{legacy[0]}\": …}}；迁移说明见 docs/config.md")
+
     api_version = raw.get("api_version")
     if not isinstance(api_version, int) or isinstance(api_version, bool):
         raise ConfigError("plugin.json 缺少 api_version（整数）")
@@ -109,18 +152,11 @@ def parse_manifest(root: PluginRoot) -> PluginManifest:
             raise ConfigError(
                 f"当前 Python {platform.python_version()} 不满足 {python_spec}")
 
-    # ---- modules / bundles（ref 形式：pkg.mod:ATTR） ---- #
-    modules = _ref_map(raw.get("modules"), "modules")
-    bundles = _ref_map(raw.get("bundles"), "bundles")
+    # ---- 贡献声明（类别表驱动） ---- #
+    declarations = parse_provides(raw.get("provides"), where="provides")
 
-    # ---- sources / export_configs / user_params ---- #
-    sources = _str_list(raw.get("sources"), "sources")
-    export_configs = _str_list(raw.get("export_configs"), "export_configs")
+    # ---- user_params（插件配置提示，留在顶层） ---- #
     user_params = _str_list(raw.get("user_params"), "user_params")
-    for rel in (*sources, *export_configs):
-        if ".." in rel or rel.startswith(("/", "\\")):
-            raise ConfigError(
-                f"plugin.json 里不允许包含 .. 或绝对路径: {rel!r}")
 
     # ---- enabled / priority ---- #
     _enabled_raw = raw.get("enabled", True)
@@ -142,10 +178,7 @@ def parse_manifest(root: PluginRoot) -> PluginManifest:
         python=python_spec,
         enabled=enabled,
         priority=priority,
-        modules=modules,
-        bundles=bundles,
-        sources=sources,
-        export_configs=export_configs,
+        declarations=declarations,
         user_params=user_params,
     )
 
@@ -153,22 +186,6 @@ def parse_manifest(root: PluginRoot) -> PluginManifest:
 # --------------------------------------------------------------------------- #
 # 工具
 # --------------------------------------------------------------------------- #
-
-def _ref_map(value: Any, field_name: str) -> dict[str, str]:
-    if value is None:
-        return {}
-    if not isinstance(value, dict):
-        raise ConfigError(f"plugin.json 的 {field_name} 必须是对象")
-    out: dict[str, str] = {}
-    for key, ref in value.items():
-        ref_s = str(ref).strip()
-        if ":" not in ref_s:
-            raise ConfigError(
-                f"{field_name}.{key} 应为 'pkg.mod:ATTR' 格式，"
-                f"得到 {ref_s!r}")
-        out[str(key)] = ref_s
-    return out
-
 
 def _str_list(value: Any, field_name: str) -> list[str]:
     if value is None:

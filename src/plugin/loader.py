@@ -7,16 +7,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
-from ..core.config import (format_identifier, normalize_formats,
-                           parse_json_list, source_from_item)
 from ..core.console import get_logger
-from ..core.identifier import Identifier
-from ..core.types import BundleManifest
-from ..core.types import register as register_bundle
-from ..module import Module
-from .contribution import (KIND_FORMAT, KIND_MODULE, KIND_SOURCE,
-                           source_plugin)
 from .deps import check_requirements
+from .kinds import KIND_SPECS
 from .manifest import PluginManifest, parse_manifest
 from .registry import PluginRegistry
 from .root import PluginRoot
@@ -103,9 +96,10 @@ def load_plugins(config: "AppConfig") -> PluginRegistry:
             _register(manifest, root, registry)
             registry.status[manifest.name] = "ok"
             _log.debug(
-                "插件 %s 已加载（模块 %d / 数据源 %d / 格式 %d）",
-                manifest.name, len(manifest.modules),
-                len(manifest.sources), len(manifest.export_configs),
+                "插件 %s 已加载（声明 %d 条：%s）",
+                manifest.name, len(manifest.declarations),
+                ", ".join(f"{d.kind}={d.label}"
+                          for d in manifest.declarations) or "-",
             )
 
             if deps_missing:
@@ -195,85 +189,21 @@ def detect_zip_inner(zip_path: Path) -> str:
 
 def _register(manifest: PluginManifest, root: PluginRoot,
               registry: PluginRegistry) -> None:
+    """把声明列表登记进贡献表 —— 类别表驱动，**一条循环覆盖全部类别**。
+
+    此前是四条平行分支（模块 / bundle / 数据源 / 导出格式），新增一类就要再写
+    一条；现在每类别的解析与展开都在 ``KIND_SPECS`` 里（见 ``plugin/kinds.py``）。
+    """
     ns = manifest.name
-
-    # ---- 模块 ---- #
-    for mod_name, ref in manifest.modules.items():
-        obj = _load_attr(root, ref, mod_name, "模块")
-
-        if not isinstance(obj, Module):
-            raise RuntimeError(
-                f"模块 {mod_name}：{ref} 不是 Module 实例"
-                f"（实际 {type(obj).__name__}）")
-        if obj.manifest.name != mod_name:
-            raise RuntimeError(
-                f"模块注册名 {mod_name!r} 与 ModuleManifest.name "
-                f"{obj.manifest.name!r} 不一致")
-
-        obj.manifest.namespace = ns
-        registry.contributions.contribute(
-            KIND_MODULE, Identifier(ns, mod_name), obj,
-            description=obj.manifest.description, source=source_plugin(ns))
-
-    # ---- bundles ---- #
-    for kind, ref in manifest.bundles.items():
-        obj = _load_attr(root, ref, kind, "bundle")
-        if not isinstance(obj, BundleManifest):
-            raise RuntimeError(
-                f"bundle {kind}：{ref} 不是 BundleManifest 实例"
-                f"（实际 {type(obj).__name__}）")
-        if obj.kind != kind:
-            raise RuntimeError(
-                f"bundle 注册名 {kind!r} 与 BundleManifest.kind "
-                f"{obj.kind!r} 不一致")
-
-        register_bundle(obj, namespace=ns)
-
-    # ---- 数据源 ---- #
-    for rel in manifest.sources:
-        try:
-            text = root.read_text(rel)
-        except (OSError, ValueError, KeyError) as e:
-            raise RuntimeError(f"读取 sources 文件 {rel} 失败：{e}") from e
-        raw = parse_json_list(rel, text, kind="数据源")
-        for item in raw:
-            # 身份取自条目自身（``name`` 可写 ns:bare，裸名按本插件命名空间）
-            info = source_from_item(item, namespace=ns)
+    for decl in manifest.declarations:
+        spec = KIND_SPECS.get(decl.kind)
+        if spec is None:               # parse_provides 已拦，防御性兜底
+            raise RuntimeError(f"未知贡献类别：{decl.kind!r}")
+        for contrib in spec.expand(decl, root, ns):
             registry.contributions.contribute(
-                KIND_SOURCE, Identifier(info.namespace, info.name), info,
-                description=info.description, source=source_plugin(ns))
-
-    # ---- 导出格式 ---- #
-    for rel in manifest.export_configs:
-        try:
-            text = root.read_text(rel)
-        except (OSError, ValueError, KeyError) as e:
-            raise RuntimeError(
-                f"读取 export config 文件 {rel} 失败：{e}") from e
-        raw = parse_json_list(rel, text, kind="导出格式")
-        # 插件格式的 name 归一成 ns:bare（裸名 = 本插件命名空间）
-        for fmt in normalize_formats(raw, namespace=ns):
-            registry.contributions.contribute(
-                KIND_FORMAT, format_identifier(fmt), fmt,
-                description=str(fmt.get("description") or ""),
-                source=source_plugin(ns))
-
+                contrib.kind, contrib.ident, contrib.data,
+                description=contrib.description, source=contrib.source)
     registry.manifests[ns] = manifest
-
-
-def _load_attr(root: PluginRoot, ref: str, key: str, what: str):
-    """解析 ``'pkg.mod:ATTR'`` 引用，返回属性对象。"""
-    dotted, _, attr = ref.partition(":")
-    attr = attr or "MODULE"
-    try:
-        mod = root.import_module(dotted)
-    except Exception as e:
-        raise RuntimeError(f"{what} {key}：import {dotted!r} 失败：{e}") from e
-    try:
-        return getattr(mod, attr)
-    except AttributeError as e:
-        raise RuntimeError(
-            f"{what} {key}：{ref} 中未找到属性 {attr}") from e
 
 
 def _warn(msg: str) -> None:

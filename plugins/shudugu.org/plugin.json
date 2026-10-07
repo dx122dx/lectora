@@ -1,13 +1,15 @@
 {
   "name": "shudugu.org",
-  "version": "1.0.0",
-  "api_version": 1,
+  "version": "2.0.0",
+  "api_version": 2,
   "description": "速读谷（www.suduguu.com）单本小说数据源：整本 TXT 分包为主，缺失章节回退单页 HTML",
-  "modules": {
-    "get-book": "modules.book:GET_BOOK",
-    "get-txt": "modules.txt:GET_TXT",
-    "split-txt": "modules.txt:SPLIT_TXT",
-    "fill-chapters": "modules.chapters:FILL_CHAPTERS"
-  },
-  "sources": ["sources.json"]
+  "provides": {
+    "modules": {
+      "get-book": "modules.book:GET_BOOK",
+      "get-txt": "modules.txt:GET_TXT",
+      "split-txt": "modules.txt:SPLIT_TXT",
+      "fill-chapters": "modules.chapters:FILL_CHAPTERS"
+    },
+    "sources": ["sources.json"]
+  }
 }

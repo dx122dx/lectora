@@ -192,6 +192,46 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 立即报错（退出 1）；写错目标名或模块名只记 WARNING、不中断（同一告警进程内
 只报一次）。
 
+## 插件声明（plugin.json，api_version 2）
+
+插件的贡献项统一写在 `provides` 块里：**类别 → 声明**，由一张类别表驱动解析与
+登记（新增类别只加一行，见 `src/plugin/kinds.py`）。
+
+| 类别 | 形态 | 说明 |
+|---|---|---|
+| `modules` | 对象：`标识 → "pkg.mod:ATTR"` | pipeline 模块 |
+| `bundles` | 对象：`kind → "pkg.mod:ATTR"` | bundle 类型 |
+| `sources` | 数组：文件相对路径 | 数据源（文件内一条 = 一个源） |
+| `formats` | 数组：文件相对路径 | 导出格式 |
+
+每一项都接受**简写**与**展开式**（展开式可带 `description`，将来类别可加自定义键）：
+
+```json
+{
+  "name": "shudugu.org",
+  "version": "2.0.0",
+  "api_version": 2,
+  "description": "……",
+  "user_params": ["base_url"],
+  "provides": {
+    "modules": {
+      "get-book": "modules.book:GET_BOOK",
+      "get-txt": {"ref": "modules.txt:GET_TXT", "description": "整本 TXT 分包抓取"}
+    },
+    "sources": ["sources.json"]
+  }
+}
+```
+
+顶层**只放元数据**（`name` / `version` / `api_version` / `description` /
+`author` / `python` / `enabled` / `priority`）与 `user_params`。旧的顶层字段
+（`modules` / `bundles` / `sources` / `export_configs`）在 v2 下**直接报错**并给出
+迁移写法、不做静默兼容 —— 键校验走的是「已知键宽容」（未知键放行），静默忽略会
+让「声明了却完全没生效」极难排查。
+
+解析**不加载插件代码**：`plugins list / info / check` 与后续的 `scripts list`
+都只看声明。
+
 ## 插件配置（plugins config）
 
 每插件一份 `data/plugins/<ns>.json`（顶层对象，键值自定）：

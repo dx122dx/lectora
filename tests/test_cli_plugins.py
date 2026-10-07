@@ -46,7 +46,7 @@ def _make_plugin(project: Path, folder: str,
     box = project / "plugins" / folder
     manifest = {
         # name 必须与目录名一致（loader 会校验）
-        "name": folder, "version": "0.1.0", "api_version": 1,
+        "name": folder, "version": "0.1.0", "api_version": 2,
     }
     manifest.update(extra or {})
     _write(box / "plugin.json", json.dumps(manifest))

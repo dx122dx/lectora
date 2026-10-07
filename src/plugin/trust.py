@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
+from .kinds import summarize
 from .manifest import PluginManifest
 from .root import PluginRoot
 
@@ -84,8 +85,7 @@ def ask_user(name: str, manifest: PluginManifest,
         )
         return False
 
-    mods = ", ".join(manifest.modules) or "（无）"
-    res = ", ".join(manifest.sources + manifest.export_configs) or "（无）"
+    decls = summarize(manifest.declarations)
     deps = "[green]OK[/green]" if deps_ok else "[red]缺失（可能影响功能）[/red]"
 
     console.print()
@@ -99,8 +99,10 @@ def ask_user(name: str, manifest: PluginManifest,
         console.print(f"  描述    : {manifest.description}")
     if manifest.author:
         console.print(f"  作者    : {manifest.author}")
-    console.print(f"  声明模块: {mods}")
-    console.print(f"  声明资源: {res}")
+    if not decls:
+        console.print("  声明    : （无）")
+    for label, items in decls:
+        console.print(f"  声明{label}: {', '.join(items)}")
     console.print(f"  依赖状态: {deps}")
 
     return ask_confirm("信任并加载该插件？")

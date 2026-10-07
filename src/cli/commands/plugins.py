@@ -20,6 +20,7 @@ from typing import Any, Optional
 from ...core.config import AppConfig, ConfigError
 from ...core.console import console, err_console, get_logger
 from ...pipeline.overrides import parse_scalar
+from ...plugin.kinds import summarize
 from ...plugin.loader import PluginInfo, _trusted_path, discover_plugins
 from ...plugin.settings import load_settings, save_settings, settings_path
 from ...plugin.trust import load_trusted, make_trusted_entry, save_trusted
@@ -89,11 +90,11 @@ def _display(info: PluginInfo) -> None:
 
     if manifest.description:
         console.print(f"  描述    : {manifest.description}")
-    mods = ", ".join(manifest.modules) or "（无）"
-    res = ", ".join(
-        [*manifest.sources, *manifest.export_configs]) or "（无）"
-    console.print(f"  声明模块: {mods}")
-    console.print(f"  声明资源: {res}")
+    decls = summarize(manifest.declarations)
+    if not decls:
+        console.print("  声明    : （无）")
+    for label, items in decls:
+        console.print(f"  声明{label}: {', '.join(items)}")
 
 
 def _cmd_check(targets: list[PluginInfo]) -> int:
