@@ -218,6 +218,26 @@ runtime token（prefix=`app`），沿调用链显式传给 `Library.get_md` / `e
     revoke/<prefix>/<data>   吊销（bool）
     <op>/@self               目标锁定为调用者自身（需对应 @self 模式显式授权）
 
+### contribution origin（URI 化登记项管理）
+
+`get://contribution/<layer>/<verb>/<kind>/<ns>/<bare>`（runner=``get``）：
+
+    static/list[/<kind>[/<ns>]]      内置 + 插件声明（**只读**）的清单
+    static/info/<kind>/<ns>/<bare>   一条的视图
+    dynamic/list[/<kind>[/<ns>]]     本地追加层（data/plugins/<ns>/contributions.json）
+    dynamic/info/<kind>/<ns>/<bare>
+    dynamic/new/<kind>/<ns>/<bare>?data=<条目 JSON>[&description=…]
+                                     写入 / 同名覆盖（返回 replaced）
+    dynamic/remove/<kind>/<ns>/<bare>  删除（返回 removed）
+
+- `kind` 收**单数**类别名（`module` / `bundle` / `source` / `format` / `script`）；
+- 身份是 `ns` / `bare` **两段**，视图带 `id = "ns:bare"`：
+  `{"id","kind","ns","bare","description","source","data"?}`；
+- **鉴权同其它 URI**：`get://contribution/...` 不在任何默认权限集里，必须显式声明。
+  写侧另有第二道约束（只放行数据型类别 + 调用者 token 前缀为 `script/<ns>` 时只能
+  写自己命名空间）；
+- `ScriptContext.contribute()` 就是 `dynamic/new` 的薄包装 —— 写路径只有这一条。
+
 ### web 端点（server.py）
 
 handler **不做任何授权判定**：只构造 `uri + token` → `resolve` → 按

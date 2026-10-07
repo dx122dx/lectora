@@ -192,6 +192,24 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 立即报错（退出 1）；写错目标名或模块名只记 WARNING、不中断（同一告警进程内
 只报一次）。
 
+## data 与 assets 的分工
+
+落盘位置按判据选，别凭手感：
+
+| 目录 | 谁管理 | 性质 | 丢了会怎样 |
+|---|---|---|---|
+| `data/` | **只有主体**（本进程） | 明确的、重要的文件 | 丢了就是丢了（配置、贡献声明、信任表） |
+| `assets/` | 缓存 / 插件 / 模块**多方** | 可能较大但非必须 | 删了可重建（缓存、中转、渲染产物） |
+
+一句话：**用户意图放 `data`，运行期产物放 `assets`**。逐条落点见
+`src/core/config.py` 模块 docstring 的目录表；插件自己的可写数据一律在
+`data/plugins/<ns>/` 下（`config.json` + `contributions.json`）。
+
+内容侧的一条相关口径：`content/<卷>/` 若**只有子目录、自己没有 `_index.md`**
+（例如 `Shudugu/` 下直接摆书），读取时按**空卷**处理（标题取目录名、不落盘）
+—— 目录本身就是节点，`_index.md` 只是它的元数据。`exist()` 仍只认物理节点，
+所以索引会在真正写入时被补上（`write_index_if_missing`）。
+
 ## 插件声明（plugin.json，api_version 2）
 
 插件的贡献项统一写在 `provides` 块里：**类别 → 声明**，由一张类别表驱动解析与
@@ -265,9 +283,34 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 }
 ```
 
-写入只经脚本上下文的 `contribute()`（宿主读-改-写 + 原子落盘），命名空间固定为
-脚本所属插件、禁止跨命名空间写入。旧布局的 `data/plugins/<ns>.json`（插件配置）
-在首次读取时**自动搬迁**到 `data/plugins/<ns>/config.json`，不会静默丢配置。
+写入**必须显式授权**：它是一次 URI 操作，不是「上下文里的一个特权方法」——
+
+```
+get://contribution/<static|dynamic>/<verb>/<kind>/<ns>/<bare>
+```
+
+| 层 | 动作 | 说明 |
+|---|---|---|
+| `static` | `list` / `info` | 内置 + 插件声明，**只读** |
+| `dynamic` | `list` / `info` / `new` / `remove` | 本文件（`data/plugins/<ns>/contributions.json`），可增删 |
+
+- 身份是 `ns` / `bare` **两段**，视图里给 `id = "ns:bare"`；`list` 可省 `<ns>`（按
+  命名空间过滤，动态层不带则枚举所有插件）；
+- `new` 载荷在 query：`data=<条目 JSON 文本>`（`ctx.uri.resolve` 里也可直接传对象）
+  与可选 `description=`（条目自己没有描述时补上）；
+- 例：`get://contribution/static/info/module/builtin/update-library`、
+  `get://contribution/dynamic/new/source/shudugu.org/shudugu-123?data=…`；
+- **鉴权在 `UriRegistry.resolve`**：`get://contribution/...` **不在任何默认权限集
+  里**，必须由调用方显式声明。脚本在 `provides.scripts.<名>.uri_permissions` 里写，
+  例如 `get://contribution/dynamic/new/source/{ns}/*`；
+- 第二道约束（纵深防御）：只放行数据型类别；调用者的 token 前缀若是
+  `script/<ns>`，则只能写自己命名空间 —— 数据会被当配置执行，写错命名空间后果
+  不对称；
+- `ctx.contribute(kind, ident, data)` 是这条 URI 的**薄包装**（没有第二条写路径）：
+  权限不够会直接报错并提示该声明的权限。
+
+「脚本能改什么」因此可以从它声明的权限里读出来，并随 token 一起吊销。**注意**：
+这是授权收敛与可审计，**不是沙箱** —— 脚本仍可 `import src` 绕过。
 
 ## 插件配置（plugins config）
 
@@ -289,6 +332,20 @@ main.py plugins config unset NS KEY        # 删（dot 键）
 插件侧**只读**读取：模块里用 `ctx.settings`（`dict`，无配置时为空 dict）。
 插件可在 `plugin.json` 里**可选**声明 `user_params`（建议的可配置键）；
 `config set` 遇到未声明的键只提示、不阻塞。
+
+**本次运行临时覆盖**（不落盘）：`-cplugin:<ns>:<key>=<value>`，键支持点分路径：
+
+```bash
+python main.py -cplugin:shudugu.org:min_interval=2.5 scripts run shudugu.org:add-book 51
+python main.py -cplugin:shudugu.org:http.timeout=5 sources update …
+```
+
+- 优先级：`-cplugin:`（本次运行）> `data/plugins/<ns>/config.json` > 缺省；
+- 只影响插件读到的 `ctx.settings`；`plugins config get/list/set/unset` 读写的**始终是
+  文件本身**（否则一次临时覆盖会被 `set` 固化进盘）；
+- 与核心配置键不冲突：`plugin.enabled` / `plugin.trusted` 是 `plugin.`（点）前缀，
+  仍走 `-c`；`plugin:`（冒号）只用于插件配置覆盖；
+- 形态不合法 → 打印用法并退出 2（不会静默落到核心配置里）。
 
 分工：**覆盖表改 pipeline 内容**（模块参数，三类目标都覆盖）；
 **插件配置放插件自定设置**，由插件自己读。占位符流水线没有源身份，
