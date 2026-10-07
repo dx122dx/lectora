@@ -255,7 +255,7 @@ class TestPluginWiring:
         obj = getattr(PluginRoot("sudugu", folder=_PLUG_DIR)
                       .import_module(dotted), attr)
         assert isinstance(obj, Module)
-        assert obj.manifest.name == key
+        assert obj.manifest.id == key
 
     def test_io_chain(self):
         from src.module.pipeline import link_modules
@@ -1436,7 +1436,7 @@ class TestRunStepsWithPluginModule:
         monkeypatch.setattr(_common, "stream_to_file", _fake)
         src = _txt.GET_TXT
         mod = Module(
-            manifest=ModuleManifest(name=src.manifest.name,
+            manifest=ModuleManifest(id=src.manifest.id,
                                     io=dict(src.manifest.io),
                                     namespace="sudugu"),
             run=src.run)

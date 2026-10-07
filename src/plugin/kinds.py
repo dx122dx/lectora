@@ -109,9 +109,9 @@ def _expand_module(decl: ContributionDecl, root: "PluginRoot",
         raise RuntimeError(
             f"模块 {decl.name}：{decl.ref} 不是 Module 实例"
             f"（实际 {type(obj).__name__}）")
-    if obj.manifest.name != decl.name:
+    if obj.manifest.id != decl.name:
         raise RuntimeError(
-            f"模块注册名 {decl.name!r} 与 ModuleManifest.name "
+            f"模块注册名 {decl.name!r} 与 ModuleManifest.id "
             f"{obj.manifest.name!r} 不一致")
     obj.manifest.namespace = ns
     return [Contribution(
@@ -207,9 +207,9 @@ def _expand_script(decl: ContributionDecl, root: "PluginRoot",
         raise RuntimeError(
             f"脚本 {decl.name}：{decl.ref} 不是 PluginScript 实例"
             f"（实际 {type(obj).__name__}）")
-    if obj.manifest.name != decl.name:
+    if obj.manifest.id != decl.name:
         raise RuntimeError(
-            f"脚本注册名 {decl.name!r} 与 ScriptManifest.name "
+            f"脚本注册名 {decl.name!r} 与 ScriptManifest.id "
             f"{obj.manifest.name!r} 不一致")
 
     if decl.description:

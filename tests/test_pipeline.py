@@ -54,7 +54,7 @@ def test_parse_non_list_raises():
 
 def _mk(name: str, io: dict) -> Module:
     return Module(
-        manifest=ModuleManifest(name=name, io=io),
+        manifest=ModuleManifest(id=name, io=io),
         run=lambda b, c: None,
     )
 
@@ -107,7 +107,7 @@ def _steps_ctx(tmp_path):
 
 
 def _ns_mod(name: str, *, ns: str = B.BUILTIN_NAMESPACE, run=None) -> Module:
-    return Module(manifest=ModuleManifest(name=name, io={}, namespace=ns),
+    return Module(manifest=ModuleManifest(id=name, io={}, namespace=ns),
                   run=run or (lambda b, c: None))
 
 

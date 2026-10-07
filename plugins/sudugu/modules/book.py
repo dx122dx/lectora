@@ -264,7 +264,7 @@ def _run_get_book(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
 
 GET_BOOK = Module(
     manifest=ModuleManifest(
-        name="get-book",
+        id="get-book",
         io={"builtin:update-request": BOOK_KIND},
         description="读取书籍页元数据 + 目录 + TXT 分包索引",
         params_schema={

@@ -73,8 +73,11 @@ def _qualify(kind: str, ns: str) -> str:
 
 @dataclass
 class ModuleManifest:
-    name: str 
+    #: 标识的裸名部分（``id`` 的本地部分，见 :attr:`identifier`）。
+    id: str
     io: dict[str, str]
+    #: **供人读取**的名字（可省；展示层缺省回落 id）。
+    name: str = ""
     description: str = ""
     # 开放形态：见 :class:`ParamsSchema`（已知键契约，未知键保留）
     params_schema: dict[str, Any] = field(default_factory=dict)
@@ -89,7 +92,7 @@ class ModuleManifest:
 
     @property
     def identifier(self) -> Identifier:
-        return Identifier(self.namespace, self.name)
+        return Identifier(self.namespace, self.id)
 
     @property
     def qualified_name(self) -> str:
@@ -98,7 +101,7 @@ class ModuleManifest:
     def view(self) -> ModuleView:
         """能力视图（``get://modules/<ns>:<bare>`` 的产出；唯一构造点）。"""
         return ModuleView(
-            name=self.name,
+            name=self.id,                   # 能力视图的 name 仍是裸名（对外契约不变）
             namespace=self.namespace,
             qualified_name=self.qualified_name,
             description=self.description,

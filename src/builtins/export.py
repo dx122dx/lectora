@@ -297,7 +297,7 @@ _TXT_SCHEMA = {"properties": {
 
 TXT_RENDER = Module(
     manifest=ModuleManifest(
-        name="txt-render",
+        id="txt-render",
         io={B.BUILTIN_CHAPTERS: B.BUILTIN_EXPORTABLE},
         description="渲染为 .txt 内容（延迟写盘）",
         user_params=["encoding"],
@@ -309,7 +309,7 @@ TXT_RENDER = Module(
 
 TXT_RENDER_LEGACY = Module(
     manifest=ModuleManifest(
-        name="txt-render-legacy",
+        id="txt-render-legacy",
         io={B.BUILTIN_CHAPTERS: B.BUILTIN_EXPORTABLE},
         description="渲染为 .txt 内容（旧版剥壳：表格与链接保持 Markdown 原文观感）",
         user_params=["encoding"],
@@ -574,7 +574,7 @@ def _run_docx_render(bundle, ctx):
 
 DOCX_RENDER = Module(
     manifest=ModuleManifest(
-        name="docx-render",
+        id="docx-render",
         io={B.BUILTIN_CHAPTERS: B.BUILTIN_EXPORTABLE},
         description="渲染 .docx（延迟写盘）",
         user_params=["font", "size_pt", "line_height", "columns",
@@ -875,7 +875,7 @@ def _run_pdf_render(bundle, ctx):
 
 PDF_RENDER = Module(
     manifest=ModuleManifest(
-        name="pdf-render",
+        id="pdf-render",
         io={B.BUILTIN_CHAPTERS: B.BUILTIN_EXPORTABLE},
         description="渲染 .pdf（延迟写盘）",
         user_params=["font", "size_pt", "line_height", "page_size",
@@ -1077,7 +1077,7 @@ def _run_epub_render(bundle, ctx):
 
 EPUB_RENDER = Module(
     manifest=ModuleManifest(
-        name="epub-render",
+        id="epub-render",
         io={B.BUILTIN_CHAPTERS: B.BUILTIN_EXPORTABLE},
         description="渲染 .epub（延迟写盘）",
         user_params=["warm_images"],

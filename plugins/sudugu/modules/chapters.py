@@ -186,7 +186,7 @@ def _run_fill_chapters(bundle: Optional[Bundle],
 
 FILL_CHAPTERS = Module(
     manifest=ModuleManifest(
-        name="fill-chapters",
+        id="fill-chapters",
         io={B.BUILTIN_CHAPTERS: B.BUILTIN_CHAPTERS},
         description="对缺正文的章节回退单页 HTML（自动跟随分页）",
         params_schema={

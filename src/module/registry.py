@@ -84,9 +84,9 @@ def _load_builtin(name: str, entry: str) -> Module:
     m = getattr(mod, attr or "MODULE")
     if not isinstance(m, Module):
         raise RuntimeError(f"{entry} 不是 Module")
-    if m.manifest.name != name:
+    if m.manifest.id != name:
         raise RuntimeError(
-            f"注册名 {name!r} 与 manifest.name {m.manifest.name!r} 不一致")
+            f"注册名 {name!r} 与 manifest.id {m.manifest.id!r} 不一致")
     m.manifest.bind_namespace(BUILTIN_NAMESPACE)
     _CACHE[name] = m
     return m

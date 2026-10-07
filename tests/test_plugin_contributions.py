@@ -26,7 +26,7 @@ from src.plugin.registry import PluginRegistry
 
 def _module(name: str, *, description: str = "") -> Module:
     return Module(
-        manifest=ModuleManifest(name=name, io={}, description=description),
+        manifest=ModuleManifest(id=name, io={}, description=description),
         run=lambda bundle, ctx: None,
     )
 

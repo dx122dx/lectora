@@ -97,7 +97,7 @@ def _run_update_library(bundle, ctx):
 
 UPDATE_LIBRARY = Module(
     manifest=ModuleManifest(
-        name="update-library",
+        id="update-library",
         io={B.BUILTIN_CHAPTERS: B.BUILTIN_DONE},
         description="把章节写入 VFS",
         supports_parallel=True,
@@ -151,7 +151,7 @@ def _run_export_files(bundle, ctx):
 
 EXPORT_FILES = Module(
     manifest=ModuleManifest(
-        name="export-files",
+        id="export-files",
         io={B.BUILTIN_EXPORTABLE: B.BUILTIN_DONE},
         description="把 exportable 落盘到 out_dir",
         supports_parallel=True,

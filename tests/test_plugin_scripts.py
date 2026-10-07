@@ -41,7 +41,7 @@ from src.security import (TokenKind, get_default_security,
 
 
 def _script(**kw) -> PluginScript:
-    kw.setdefault("name", "add-book")
+    kw.setdefault("id", "add-book")
     return PluginScript(manifest=ScriptManifest(**kw),
                         run=lambda ctx, argv: 0)
 
@@ -94,7 +94,7 @@ class TestResolvePlaceholders:
 
     def test_module_manifest_delegates(self):
         """抽实现不改语义：模块侧行为与改造前逐条一致。"""
-        m = ModuleManifest(name="mod", io={}, uri_permissions=(
+        m = ModuleManifest(id="mod", io={}, uri_permissions=(
             "get://assets/sources/{ns}:{name}/**",
             "get://assets/sources/{ns}:{name}/missing-{oops}/**",
             "get://content/**",
@@ -108,14 +108,14 @@ class TestResolvePlaceholders:
 
 class TestScriptManifest:
     def test_resolves_like_module(self):
-        m = ScriptManifest(name="add-book",
+        m = ScriptManifest(id="add-book",
                            uri_permissions=("get://assets/sources/{ns}:{name}/**",
                                             "get://content/**"))
         assert m.resolve_uri_permissions("plug", "add-book") == (
             "get://assets/sources/plug:add-book/**", "get://content/**")
 
     def test_defaults(self):
-        m = ScriptManifest(name="s")
+        m = ScriptManifest(id="s")
         assert (m.description, m.usage, m.uri_permissions) == ("", "", ())
 
 

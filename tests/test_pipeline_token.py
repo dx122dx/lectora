@@ -152,7 +152,7 @@ def test_derive_pipeline_token_nothing_granted_is_none():
 def test_required_uri_permissions_templates_ns_name():
     m = Module(
         manifest=ModuleManifest(
-            name="m", io={},
+            id="m", io={},
             uri_permissions=("json://assets/sources/{ns}:{name}/constants.json",
                           "get://assets/**")),
         run=lambda b, c: None,
@@ -214,7 +214,7 @@ def _run_create(items: list[dict], ctx: ModuleContext) -> list:
 def _patch_module(monkeypatch, uri_permissions: tuple[str, ...]) -> None:
     from src.pipeline import steps as st
 
-    m = Module(manifest=ModuleManifest(name="fake", io={},
+    m = Module(manifest=ModuleManifest(id="fake", io={},
                                        uri_permissions=uri_permissions),
                run=lambda b, c: None)
     monkeypatch.setattr(st, "build_steps",

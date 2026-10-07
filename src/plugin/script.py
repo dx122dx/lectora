@@ -40,7 +40,10 @@ SCRIPT_TOKEN_TTL = 30 * 60.0
 class ScriptManifest:
     """脚本声明（``scripts list`` / ``info`` 的唯一数据源）。"""
 
-    name: str
+    #: 标识的裸名部分（与 ``Identifier`` 的 name 同义；限定名 = ``ns:id``）。
+    id: str
+    #: **供人读取**的名字（可省；展示层缺省回落 id）。
+    name: str = ""
     description: str = ""
     usage: str = ""
     #: 本脚本运行所需的 URI 权限（``{ns}`` / ``{name}`` 占位，见 module.permissions）
@@ -220,12 +223,12 @@ def derive_script_token(root: Optional["TokenLike"], plugin_ns: str,
         return None
 
     wanted = script.manifest.resolve_uri_permissions(plugin_ns,
-                                                     script.manifest.name)
+                                                     script.manifest.id)
     grants = sec.granted_subset(root, wanted)
     lost = [p for p in wanted if p not in grants]
     if lost:
         _log.warning("脚本 %s:%s 的权限声明超出调用者授权，已收窄：%s",
-                     plugin_ns, script.manifest.name, lost)
+                     plugin_ns, script.manifest.id, lost)
 
     if info.expires_at > 0:
         remain = info.expires_at - time.time() - 1.0
@@ -236,7 +239,7 @@ def derive_script_token(root: Optional["TokenLike"], plugin_ns: str,
 
     return sec.derive(root, grants, kind=TokenKind.EPHEMERAL,
                       prefix=f"script/{plugin_ns}", ttl=ttl,
-                      note=f"script:{plugin_ns}:{script.manifest.name}")
+                      note=f"script:{plugin_ns}:{script.manifest.id}")
 
 
 __all__ = ["SCRIPT_TOKEN_TTL", "ScriptManifest", "PluginScript",

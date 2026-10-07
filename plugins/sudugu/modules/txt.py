@@ -462,7 +462,7 @@ def _run_get_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
 
 GET_TXT = Module(
     manifest=ModuleManifest(
-        name="get-txt",
+        id="get-txt",
         io={BOOK_KIND: B.BUILTIN_DIRECTORIES},
         description="逐包流式下载整本 TXT 到模块私有缓存区（assets 区，经 URI；串行 + 节流，支持缺包复用）",
         params_schema={
@@ -558,7 +558,7 @@ def _run_split_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
 
 SPLIT_TXT = Module(
     manifest=ModuleManifest(
-        name="split-txt",
+        id="split-txt",
         io={B.BUILTIN_DIRECTORIES: B.BUILTIN_CHAPTERS},
         description="按书籍页目录切分 TXT 为章节（错位即中止）",
         params_schema={

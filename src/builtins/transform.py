@@ -324,7 +324,7 @@ def _run_process_html(bundle, ctx):
 
 PROCESS_HTML = Module(
     manifest=ModuleManifest(
-        name="process-html",
+        id="process-html",
         io={B.BUILTIN_DIRECTORIES: B.BUILTIN_CHAPTERS},
         description="HTML 转 Markdown；可按标题层级切分为多章",
         params_schema={
@@ -471,7 +471,7 @@ def _run_create_placeholder(bundle, ctx):
 
 CREATE_PLACEHOLDER = Module(
     manifest=ModuleManifest(
-        name="create-placeholder",
+        id="create-placeholder",
         io={B.BUILTIN_PATHS: B.BUILTIN_CHAPTERS},
         description="把每条链接保存为占位符 md",
         params_schema={

@@ -102,8 +102,8 @@ def test_txt_modules_registered():
     from src.module.registry import get_module
     new = get_module("txt-render")
     old = get_module("txt-render-legacy")
-    assert new.manifest.name == "txt-render"
-    assert old.manifest.name == "txt-render-legacy"
+    assert new.manifest.id == "txt-render"
+    assert old.manifest.id == "txt-render-legacy"
     assert new is not old
 
 

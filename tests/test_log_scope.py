@@ -193,7 +193,7 @@ def _probe_module(seen: list[str]) -> Module:
 
     return Module(
         manifest=ModuleManifest(
-            name="probe",
+            id="probe",
             io={B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_DONE},
         ),
         run=_run,
