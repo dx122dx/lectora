@@ -64,6 +64,52 @@ def lib(tmp_path, content_root):
     return Library(config)
 
 
+class TestDirWithoutIndex:
+    """中间目录自身没有 ``_index.md`` 时仍可浏览（网页 404 的回归点）。
+
+    网页链路是 ``/api/chapter`` → ``Library.get_md`` → ``VFS.read``；此前无索引的
+    目录返回 ``None`` → 「章节不存在」。速读谷的 ``Shudugu/``（只放书、自身无索引）
+    就是这么打不开的。
+    """
+
+    @staticmethod
+    def _bare_dir(content_root, rel: str = "Shudugu") -> str:
+        book = content_root / rel / "某书"
+        book.mkdir(parents=True)
+        (book / "_index.md").write_text(
+            "---\ntitle: 某书\ntype: volume\n---\n", encoding="utf-8")
+        (book / "0001.md").write_text(
+            "---\ntitle: 第一章\n---\n正文\n", encoding="utf-8")
+        assert not (content_root / rel / "_index.md").exists()
+        return rel
+
+    def test_get_md_returns_browsable_volume(self, tmp_path, content_root):
+        rel = self._bare_dir(content_root)
+        c = Library(AppConfig(root=tmp_path)).get_md(rel)
+        assert c is not None
+        assert c["is_dir"] is True
+        assert c["title"] == "Shudugu"
+        assert c["body"] == ""
+        assert c["chain"]                      # 目录链算得出来（不炸）
+
+    def test_children_of_indexless_dir(self, tmp_path, content_root):
+        rel = self._bare_dir(content_root)
+        lib = Library(AppConfig(root=tmp_path))
+        got = lib.children(rel)
+        assert [x["name"] for x in got["children"]] == ["某书"]
+
+    def test_nav_does_not_break(self, tmp_path, content_root):
+        """``/api/chapter`` 对目录也调 ``nav()``：不能抛也不能错位。"""
+        rel = self._bare_dir(content_root)
+        nav = Library(AppConfig(root=tmp_path)).nav(rel)
+        assert (nav["prev"], nav["next"]) == (None, None)
+
+    def test_render_html_is_empty_body(self, tmp_path, content_root):
+        rel = self._bare_dir(content_root)
+        c = Library(AppConfig(root=tmp_path)).get_md(rel)
+        assert c is not None and c["html"] == ""
+
+
 class TestRootNode:
     def test_title(self, lib):
         assert lib.root_node()["title"] == "根"

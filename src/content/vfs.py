@@ -8,6 +8,9 @@
     - rel 不带 .md 后缀；
     - 一个 rel 对应一个节点，可能是章节（{rel}.md）或卷（{rel}/_index.md）；
     - "创建目录" = "创建 type=volume 的 chapter"；
+    - read(rel) 对「目录存在但缺 {rel}/_index.md」返回**合成**的空卷节点（标题取
+      目录名、不落盘）；exist(rel) 仍只认物理节点 —— 读得到 ≠ 已落盘，写侧判据
+      不能被改宽，否则 _index.md 永远不会被补写（见 VFS._virtual_dir）；
     - read() 检测到 front matter 含 ``pipeline`` 时，自动调注入的 runner
       执行；执行成功后把旧 front matter 的业务字段（author / tags 等）
       合并进新章节、丢弃 pipeline / pipeline_params，并**写回磁盘**，
@@ -396,7 +399,28 @@ class VFS:
         if self._is_file(idx):
             raw = self._read_text(idx)
             return self._parse(rel, raw, is_volume=True)
-        return None
+        return self._virtual_dir(rel)
+
+    def _virtual_dir(self, rel: str) -> Optional[Chapter]:
+        """目录存在但缺 ``_index.md`` → 合成一个空卷节点（**不落盘**）。
+
+        为什么在**读侧**兜底：``_candidates`` 早就把目录当卷列出来（网页树里看得见
+        ``Shudugu/``），但点进去 ``read`` 拿到 ``None`` → 「章节不存在」404。缺的只是
+        这一档：目录**本身就是节点**，``_index.md`` 是它的元数据，不是它的存在条件。
+
+        为什么不动 :meth:`exist`：它的语义是「**物理节点**落盘了吗」，是写侧判据
+        （``update`` 的 ``FileExistsError``、``write_index_if_missing`` 的跳过）。
+        读得到 ≠ 已落盘 —— 一旦把 ``exist`` 改宽，``_index.md`` 就永远不会被补写。
+
+        空 meta / 空 body / ``is_volume=True``：调用方（``get_md`` / ``dir_chain``
+        / 网页）拿到一个标题为目录名、正文为空的**可浏览卷**，与 :meth:`_node_of`
+        对无索引卷的取法一致（``meta.get("title") or name``）。根目录不兜底 ——
+        它的索引由 :func:`..pipeline.source.ensure_root_index` 负责补。
+        """
+        if not rel or self._dir_path(rel) is None:
+            return None
+        return Chapter(rel=rel, meta={}, body="", is_volume=True,
+                       title=rel.rsplit("/", 1)[-1], _parsed=True)
 
     @staticmethod
     def _parse(rel: str, raw: str, *, is_volume: bool) -> Chapter:
