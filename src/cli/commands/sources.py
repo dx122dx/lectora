@@ -69,24 +69,29 @@ def _show_missing(missing: list[tuple[str, str]]) -> None:
 
 
 def _show_list(sources: list[SourceInfo]) -> None:
-    """列表模式：每源两行（合格名 / 命名空间 / 默认标记 / 描述 + 缩进的 path）。"""
+    """列表模式：每源两行（名称 / 标识 / 命名空间 / 默认 / 描述 + 缩进 path）。
+
+    **名称缺失时显示 id**（``name or id``）：名称是可选的人读信息，拿不到就显示
+    标识 —— 不拿描述顶替（描述说的是「这是什么」，不是「它叫什么」）。
+    """
     console.print(f"[bold]已配置数据源（{len(sources)} 个）：[/bold]")
     for s in sources:
         default_s = "[green]默认[/green]" if s.default else "[dim]非默认[/dim]"
         ns = s.namespace or "[dim]内置[/dim]"
         console.print(
-            f"  [cyan]{s.qualified_name}[/cyan]  [{ns}]  {default_s}  "
-            f"{s.description}")
+            f"  [cyan]{s.name or s.id}[/cyan]  [dim]{s.qualified_name}[/dim]"
+            f"  [{ns}]  {default_s}  {s.description}")
         console.print(f"    [dim]path: {s.path}[/dim]")
 
 
 def _show_info(sources: list[SourceInfo]) -> None:
-    """详情模式：逐源打印命名空间 / 默认 / 描述 / path / 并行 / pipeline。"""
+    """详情模式：逐源打印名称 / 标识 / 命名空间 / 默认 / 描述 / path / 并行 / pipeline。"""
     if not sources:
         console.print("[dim]（无匹配的数据源）[/dim]")
         return
     for s in sources:
-        console.print(f"[cyan]▸ {s.qualified_name}[/cyan]")
+        console.print(f"[cyan]▸ {s.name or s.id}[/cyan]")
+        console.print(f"  标识    : {s.qualified_name}")
         console.print(f"  命名空间: {s.namespace or '（内置）'}")
         console.print(f"  默认    : {'是' if s.default else '否'}")
         console.print(f"  描述    : {s.description}")

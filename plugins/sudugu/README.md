@@ -79,7 +79,8 @@ python main.py sources update shudugu-51
 {
   "sources": [
     {
-      "name": "shudugu-book",
+      "id": "shudugu-book",
+      "name": "某本书",
       "description": "速读谷：某本书",
       "path": "Shudugu/某本书/",
       "parallel": false,

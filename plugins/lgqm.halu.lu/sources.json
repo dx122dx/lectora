@@ -1,6 +1,7 @@
 [
   {
     "id": "lzjluzijie",
+    "name": "临高启明公开图书馆",
     "description": "临高启明公开图书馆（正文 33 卷）",
     "path": "Halu/",
     "pipeline": [
@@ -27,6 +28,7 @@
   },
   {
     "id": "sc",
+    "name": "北朝旧帖",
     "description": "北朝旧贴（SC 讨论区 5400+ 帖）",
     "path": "SC/",
     "pipeline": [

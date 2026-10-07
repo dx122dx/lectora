@@ -1,6 +1,7 @@
 [
   {
     "id": "huijiwiki",
+    "name": "灰机 wiki",
     "description": "灰机 wiki（延迟加载）",
     "path": "Huiji/",
     "pipeline": [

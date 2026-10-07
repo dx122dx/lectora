@@ -165,6 +165,7 @@ def _build_epilog() -> str:
         "           [dim]# 脚本详情（用法 / 所需权限）[/dim]",
         "  [cyan]main.py scripts run NS:NAME [args…][/cyan]"
         "   [dim]# 执行；退出码即脚本退出码[/dim]",
+        "  [dim]  名称 / 标识 / 描述三件套；名称可省，缺省显示 id[/dim]",
         "  [dim]  脚本参数原样转交；首个[/dim] [cyan]--[/cyan]"
         " [dim]之后不再解析保留参数（-c / -D / --config）[/dim]",
     ]

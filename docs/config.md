@@ -227,7 +227,8 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 
 ```json
 {
-  "name": "sudugu",
+  "id": "sudugu",
+  "name": "速读谷",
   "version": "2.0.0",
   "api_version": 2,
   "description": "……",
@@ -292,6 +293,7 @@ get://contribution/<static|dynamic>/<verb>/<kind>/<ns>/<bare>
 
 | 层 | 动作 | 说明 |
 |---|---|---|
+| `all` | `list` / `info` | 静态 + 动态**合并读**（同 id 动态层覆盖；承接退役的 `get://modules/`） |
 | `static` | `list` / `info` | 内置 + 插件声明，**只读** |
 | `dynamic` | `list` / `info` / `new` / `remove` | 本文件（`data/plugins/<ns>/contributions.json`），可增删 |
 

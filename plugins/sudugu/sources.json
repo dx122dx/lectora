@@ -1,6 +1,7 @@
 [
   {
     "id": "shudugu-605",
+    "name": "明朝败家子",
     "description": "速读谷：明朝败家子",
     "path": "Shudugu/605/",
     "parallel": false,
@@ -26,6 +27,7 @@
   },
   {
     "id": "shudugu-497",
+    "name": "希灵帝国",
     "description": "速读谷：希灵帝国",
     "path": "Shudugu/497/",
     "parallel": false,

@@ -90,8 +90,11 @@ URL 整体（已 unquote）：origin 产出 `Url`（`str` 子类），`get` 返�
 | `config/exports` | `JsonFile` |
 | `config/exports$formats` | value（格式定义原文，`name` 为 `ns:bare`） |
 | `fonts/local` | `list[FontFace]`（本机字体清单，见 `src/resource/fonts.py`） |
-| `modules/<ns>:<bare>` | `ModuleView`（模块能力视图，TypedDict） |
-| `modules/<ns>:<bare>/<字段>` | value（逐段下钻；`$<字段>` 同义） |
+| `contribution/all/list[/<kind>[/<ns>]]` | `list[ContributionView]`（静态 + 动态**合并读**，动态层覆盖同 id） |
+| `contribution/all/info/<kind>/<ns>/<id>` | `ContributionView`（`data` = 类别载荷，模块即 `ModuleView`） |
+| `contribution/all/info/…/<id>/<字段>` | value（逐段下钻**载荷**；`$<点路径>` 同义） |
+| `contribution/static/list` `info/…` | 同上，只读声明层（内置 + 插件自带） |
+| `contribution/dynamic/list` `info` `new` `remove/…` | 同上；`new` / `remove` 可写（须显式授权） |
 | `task/item/export/<tid>` | `JsonFile` |
 | `task/item/export/<tid>$<dot>` | value |
 | `task/item/export/<tid>/<fname>` | `Path`（来自 task data 的 `files`） |
@@ -220,15 +223,27 @@ runtime token（prefix=`app`），沿调用链显式传给 `Library.get_md` / `e
 
 ### contribution origin（URI 化登记项管理）
 
-`get://contribution/<layer>/<verb>/<kind>/<ns>/<bare>`（runner=``get``）：
+`get://contribution/<layer>/<verb>/<kind>/<ns>/<id>`（runner=``get``）：
 
-    static/list[/<kind>[/<ns>]]      内置 + 插件声明（**只读**）的清单
-    static/info/<kind>/<ns>/<bare>   一条的视图
-    dynamic/list[/<kind>[/<ns>]]     本地追加层（data/plugins/<ns>/contributions.json）
-    dynamic/info/<kind>/<ns>/<bare>
-    dynamic/new/<kind>/<ns>/<bare>?data=<条目 JSON>[&description=…]
+    all/list[/<kind>[/<ns>]]          静态 + 动态**合并读**（动态层覆盖同 id）
+    all/info/<kind>/<ns>/<id>         一条的视图（data = 类别载荷，模块即 ModuleView）
+    all/info/<kind>/<ns>/<id>/<字段>…  逐段下钻**载荷**（`$<点路径>` 同义）
+    static/list[/<kind>[/<ns>]]       内置 + 插件声明（**只读**）
+    static/info/<kind>/<ns>/<id>
+    dynamic/list[/<kind>[/<ns>]]      本地追加层（data/plugins/<id>/contributions.json）
+    dynamic/info/<kind>/<ns>/<id>
+    dynamic/new/<kind>/<ns>/<id>?data=<条目 JSON>[&name=…][&description=…]
                                      写入 / 同名覆盖（返回 replaced）
-    dynamic/remove/<kind>/<ns>/<bare>  删除（返回 removed）
+    dynamic/remove/<kind>/<ns>/<id>   删除（返回 removed）
+
+视图 = `{id, name, desc, kind, ns, source, data}`：**id** 是唯一标识；
+**name** 是供人读取的字符串（可空，空时由消费方在**展示层**回落 id 的裸名部分）；
+**desc** 是一句话说明（不放名称）。
+
+> **退役**：`get://modules/<ns>:<bare>[/<字段>]` 已并入
+> `contribution/all/info/module/<ns>/<id>` —— 模块清单与能力视图同走一张注册表，
+> 字段下钻钻的是载荷。权限模式随之改为 `get://contribution/all/**`
+> （**只读面**，不含 `dynamic/new|remove`）；写动作仍须显式声明。
 
 - `kind` 收**单数**类别名（`module` / `bundle` / `source` / `format` / `script`）；
 - 身份是 `ns` / `bare` **两段**，视图带 `id = "ns:bare"`：

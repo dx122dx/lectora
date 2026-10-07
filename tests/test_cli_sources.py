@@ -95,18 +95,32 @@ class TestInfo:
 
         _run(AppConfig(root=project), cmd="info")
         out = capsys.readouterr().out
-        assert "▸ builtin:demo-on" in out and "▸ builtin:demo-off" in out
+        # 三件套：标题用**名称**（缺省回落 id 的裸名），限定名单独一行
+        assert "▸ demo-on" in out and "▸ demo-off" in out
+        assert "标识    : builtin:demo-on" in out
         assert not (project / "content").exists()      # 没有顺手建目录
 
     def test_info_filters_by_name(self, project, capsys):
         _run(AppConfig(root=project), names=["demo-off"])
         out = capsys.readouterr().out
-        assert "▸ builtin:demo-off" in out
+        assert "▸ demo-off" in out
         assert "demo-on" not in out
 
     def test_info_accepts_qualified_name(self, project, capsys):
         _run(AppConfig(root=project), names=["builtin:demo-on"])
-        assert "▸ builtin:demo-on" in capsys.readouterr().out
+        out = capsys.readouterr().out
+        assert "▸ demo-on" in out
+        assert "标识    : builtin:demo-on" in out
+
+    def test_list_shows_name_or_falls_back_to_id(self, project, capsys):
+        """有人读名显示名称（+ 标识）；没有则回落 id —— 不拿描述顶替。"""
+        _write_sources(project, [
+            {"id": "with-name", "name": "书名甲", "description": "有人读名"},
+            {"id": "no-name", "description": "只有标识"}])
+        _run(AppConfig(root=project), cmd="list")
+        out = capsys.readouterr().out
+        assert "书名甲" in out and "builtin:with-name" in out
+        assert "no-name" in out            # 无 name → 回落 id
 
     def test_info_shows_pipeline_and_parallel(self, project, capsys):
         _run(AppConfig(root=project), names=["demo-off"])

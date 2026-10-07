@@ -111,7 +111,9 @@ def _cmd_list(config: AppConfig) -> int:
     console.print(f"[bold]插件脚本（{len(items)} 个）：[/bold]")
     for c in items:
         usage = c.data.manifest.usage
-        console.print(f"  [cyan]{c.qualified_name}[/cyan]  {c.description}")
+        # 名称缺失时显示 id 的裸名部分（display_name：回落只发生在展示层）
+        console.print(f"  [cyan]{c.display_name}[/cyan]  "
+                      f"[dim]{c.ident.qualified}[/dim]  {c.description}")
         if usage:
             console.print(f"    [dim]用法: {usage}[/dim]")
     _show_unloaded(config)
@@ -121,7 +123,8 @@ def _cmd_list(config: AppConfig) -> int:
 def _print_info(c: Contribution) -> None:
     m = c.data.manifest
     perms = m.uri_permissions
-    console.print(f"[cyan]▸ {c.qualified_name}[/cyan]")
+    console.print(f"[cyan]▸ {c.display_name}[/cyan]")
+    console.print(f"  标识    : {c.ident.qualified}")
     console.print(f"  描述    : {c.description}")
     console.print(f"  用法    : {m.usage or '（未声明）'}")
     console.print("  所需权限: "
