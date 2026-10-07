@@ -49,7 +49,7 @@ def run(ctx: Any, argv: list) -> int:
 
 #: 脚本声明（描述 / 用法 / 所需权限以 plugin.json 的 provides.scripts 为准）。
 SCRIPT = PluginScript(
-    manifest=ScriptManifest("clear-cache", description="速读谷清中转缓存"),
+    manifest=ScriptManifest("clear-cache", name="清缓存", description="速读谷清中转缓存"),
     run=run,
 )
 

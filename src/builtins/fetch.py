@@ -439,6 +439,7 @@ def _run_get_repo(bundle, ctx):
 GET_REPO = Module(
     manifest=ModuleManifest(
         id="get-repo",
+        name="下载仓库",
         io={B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_DIRECTORIES},
         description="下载 GitHub 仓库 content_dir/ 到临时目录",
         params_schema={
@@ -530,6 +531,7 @@ def _run_get_web(bundle, ctx):
 GET_WEB = Module(
     manifest=ModuleManifest(
         id="get-web",
+        name="抓取单页",
         io={B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_DIRECTORIES},
         description="抓取 params.url 指定的单页内容",
         params_schema={
@@ -648,6 +650,7 @@ def _run_scrap_web(bundle, ctx):
 SCRAP_WEB = Module(
     manifest=ModuleManifest(
         id="scrap-web",
+        name="批量抓取",
         io={B.BUILTIN_PATHS: B.BUILTIN_DIRECTORIES},
         description="并发抓取 links 列表，产出目录",
         params_schema={

@@ -82,7 +82,7 @@ def run(ctx: Any, argv: list) -> int:
 
 #: 脚本声明（描述 / 用法 / 所需权限以 plugin.json 的 provides.scripts 为准）。
 SCRIPT = PluginScript(
-    manifest=ScriptManifest("add-book", description="速读谷加书"),
+    manifest=ScriptManifest("add-book", name="加书", description="速读谷加书"),
     run=run,
 )
 

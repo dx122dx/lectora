@@ -212,6 +212,7 @@ def _run_scan_html(bundle, ctx):
 SCAN_HTML = Module(
     manifest=ModuleManifest(
         id="scan-html",
+        name="扫描列表页",
         io={B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_PATHS},
         description="抓取列表页，提取链接与元数据",
         params_schema={

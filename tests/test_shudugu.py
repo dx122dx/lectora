@@ -1126,6 +1126,22 @@ class TestScriptRegistration:
         b = set(self._expand("clear-cache")[1].data.manifest.uri_permissions)
         assert not a & b
 
+    def test_human_names_present(self):
+        """模块与脚本都补了人读名（展示层缺省回落 id，但别再依赖回落）。"""
+        from src.module.registry import get_module, list_builtin
+        from src.plugin.kinds import KIND_SPECS
+        from src.plugin.manifest import parse_manifest
+        from src.plugin.root import PluginRoot
+
+        assert [n for n in list_builtin()
+                if not get_module(n).manifest.name] == []
+        root = PluginRoot("sudugu", folder=_PLUG_DIR)
+        m = parse_manifest(root)
+        for kind in ("module", "script"):
+            for decl in m.declarations_of(kind):
+                (c,) = KIND_SPECS[kind].expand(decl, root, "sudugu")
+                assert c.data.manifest.name, f"{kind} {decl.name} 缺人读名"
+
     def test_cross_top_package_shared(self):
         """``scripts.books`` 里的 ``modules.*`` 与 ref 直取是同一份。"""
         assert _books._book is _ROOT.import_module("modules.book")

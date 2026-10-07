@@ -259,6 +259,7 @@ def _run_pick_content(bundle: Optional[Bundle], ctx: ModuleContext):
 PICK_CONTENT = Module(
     manifest=ModuleManifest(
         id="pick-content",
+    name="抓取正文",
         io={B.BUILTIN_DIRECTORIES: B.BUILTIN_CHAPTERS},
         description="从目录里挑出 halu 格式文章，规范化；写 image_bases + 改写图片链接",
         params_schema={
