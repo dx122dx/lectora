@@ -14,6 +14,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -24,6 +27,7 @@ from src.cli._reserved import extract_reserved
 from src.cli.commands.scripts import _script_argv, cmd_scripts
 from src.core.config import AppConfig, ConfigError
 from src.plugin.loader import load_plugins
+from src.plugin.settings import load_settings, save_settings
 from src.resource.uri import UriFacade, get_default_registry
 from src.core.identifier import Identifier
 from src.module.module import ModuleManifest
@@ -733,3 +737,59 @@ class TestCmdScriptsRun:
         assert not (tmp_path / "data" / "plugins" / "plug"
                     / "contributions.json").exists()
         assert "脚本执行失败" in capsys.readouterr().err
+
+
+# --------------------------------------------------------------------------- #
+# -cplugin:<ns>:<key>=<v>（真命令行端到端）
+# --------------------------------------------------------------------------- #
+
+_REPO = Path(__file__).resolve().parent.parent
+
+_DUMP_CODE = '''\
+from src.plugin.script import PluginScript, ScriptManifest
+
+
+def run(ctx, argv):
+    for k in sorted(ctx.settings):
+        print(f"{k}={ctx.settings[k]}")
+    return 0
+
+
+SCRIPT = PluginScript(manifest=ScriptManifest("dump"), run=run)
+'''
+
+
+class TestCliOverrideEndToEnd:
+    """``-cplugin:<ns>:<key>=<v>`` 一路到达脚本的 ``ctx.settings``。
+
+    走子进程：解析与装配都在 ``cli/_main.py``，``cmd_scripts`` 只是消费者。
+    顺带钉住优先级（**CLI 覆盖 > 配置文件**）与「不落盘」。
+    """
+
+    @staticmethod
+    def _run_cli(root: Path, *args: str):
+        return subprocess.run(
+            [sys.executable, str(_REPO / "main.py"), f"-Droot={root}", *args],
+            capture_output=True, text=True, encoding="utf-8", timeout=180,
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+
+    def test_override_beats_file_and_is_not_persisted(self, tmp_path):
+        _project(tmp_path, {"dump": _DUMP_CODE})
+        save_settings(tmp_path / "data", "plug", {"base_url": "file://"})
+
+        r = self._run_cli(tmp_path, "-cplugin.trusted=true",
+                          "-cplugin:plug:base_url=https://cli/",
+                          "scripts", "run", "plug:dump")
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert "base_url=https://cli/" in r.stdout
+        # 不落盘：文件里仍是原值
+        assert load_settings(tmp_path / "data", "plug",
+                             with_overrides=False) == {"base_url": "file://"}
+
+    def test_file_value_without_override(self, tmp_path):
+        _project(tmp_path, {"dump": _DUMP_CODE})
+        save_settings(tmp_path / "data", "plug", {"base_url": "file://"})
+        r = self._run_cli(tmp_path, "-cplugin.trusted=true",
+                          "scripts", "run", "plug:dump")
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert "base_url=file://" in r.stdout

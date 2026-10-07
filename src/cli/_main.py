@@ -9,6 +9,7 @@ from typing import Optional
 
 from ..core.config import AppConfig
 from ..core.console import err_console, get_logger, setup_logging
+from ..plugin.settings import set_cli_overrides
 from ..security import configure_security_store
 from ._parser import LEGACY_SOURCES_CMD, PROJECT_ROOT, build_parser
 from ._reserved import extract_reserved
@@ -68,6 +69,12 @@ def main(argv: Optional[list[str]] = None) -> None:
 
     # 3.5) 根据配置初始化日志
     setup_logging(config.log_level, config.log_file, config.log_stream)
+
+    # 3.6) -cplugin:<ns>:<key>=<v>：本次运行的插件配置覆盖（不落盘）。
+    #      只影响插件侧读到的 ctx.settings；plugins config 读写的是文件本身。
+    if reserved.plugin_settings:
+        set_cli_overrides(reserved.plugin_settings)
+        _log.debug("插件配置覆盖（本次运行）：%s", reserved.plugin_settings)
     _log.debug("config: root=%s data=%s content=%s log_level=%r log_file=%r",
                config.project_root, config.data_dir, config.content_dir,
                config.log_level, config.log_file)

@@ -96,6 +96,8 @@ def _build_epilog() -> str:
         "（存在时忽略 data/config.json）",
         "  应急开关 [cyan]--no-plugins[/cyan]"
         "（等价 -cplugin.enabled=false）",
+        "  插件配置 [cyan]-cplugin:NS:KEY=VALUE[/cyan]"
+        "（本次运行覆盖，不落盘）",
         "",
         "[bold cyan]保留参数与终止符[/bold cyan]：",
         "  上面这些开关（[cyan]-c[/cyan] / [cyan]-D[/cyan] /"

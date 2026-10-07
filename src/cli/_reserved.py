@@ -21,13 +21,19 @@ token 流里，让 argparse 自己的 ``--`` 语义（其后按位置参数处�
 - ``-c`` 两种形态：``-cKEY=VALUE`` 与 ``-cKEY`` + 下一 token ``.SUB=VALUE``；
 - ``--config`` 缺值时把 ``--config`` 留在 token 流里（交给 argparse 报错）；
 - ``--no-plugins`` 在**头段**任意位置生效，且**覆盖** ``-cplugin.enabled=true``
-  （对应改造前"先建字典、最后再赋值"的优先级）。
+  （对应改造前"先建字典、最后再赋值"的优先级）；
+- ``-cplugin:<ns>:<key>=<value>``：**本次运行**覆盖该插件的配置（不落盘、不进
+  ``plugins config`` 的读写），键支持点分路径、值按标量解析（与 ``plugins config
+  set`` 同一份实现）；形态不合法 → 打印用法并 ``sys.exit(2)``。
+
+注意 ``plugin.enabled`` / ``plugin.trusted`` 这类**核心配置键**仍走 ``-c``
+（它们是 ``plugin.`` 前缀，不是 ``plugin:`` 前缀），两者不会互相吞。
 """
 from __future__ import annotations
 
 import sys
 from dataclasses import dataclass, field
-from typing import Optional, Sequence
+from typing import Any, Optional, Sequence
 
 from ..core.console import err_console
 
@@ -40,6 +46,15 @@ _TERMINATOR = "--"
 _NO_PLUGINS = "--no-plugins"
 _CONFIG = "--config"
 _CONFIG_EQ = _CONFIG + "="
+#: 插件配置覆盖的键前缀（``-cplugin:<ns>:<key>=<value>``）。
+_PLUGIN_OVERRIDE = "-cplugin:"
+
+
+def _plugin_usage_error(arg: str) -> None:
+    err_console.print(
+        f"[red]-cplugin: 的形态是 -cplugin:<ns>:<key>=<value>"
+        f"（得到 {arg!r}）[/red]")
+    sys.exit(2)
 
 
 @dataclass(frozen=True)
@@ -49,6 +64,8 @@ class ReservedArgs:
     - ``overrides``：``-c`` 配置覆盖；``--no-plugins`` 折算成
       ``plugin.enabled=false`` 且覆盖同名的 ``-c``；
     - ``defines``：``-D`` 引导键（只可能是 :data:`BOOT_KEYS` 之一）；
+    - ``plugin_settings``：``-cplugin:<ns>:<key>=<value>``（**本次运行**的插件
+      配置覆盖，键 → 值；值已按标量解析）；
     - ``config_file``：``--config FILE`` / ``--config=FILE``；
     - ``argv``：交给 argparse 的 token 流 = 剥完保留参数的**头段** +
       ``--`` + 尾段（无分隔符时就是头段）；
@@ -58,6 +75,7 @@ class ReservedArgs:
 
     overrides: dict[str, str] = field(default_factory=dict)
     defines: dict[str, str] = field(default_factory=dict)
+    plugin_settings: dict[str, dict[str, Any]] = field(default_factory=dict)
     config_file: Optional[str] = None
     argv: list[str] = field(default_factory=list)
     tail: Optional[list[str]] = None
@@ -81,6 +99,7 @@ def extract_reserved(argv: Sequence[str]) -> ReservedArgs:
     head, tail = split_terminator(argv)
     overrides: dict[str, str] = {}
     defines: dict[str, str] = {}
+    plugin_settings: dict[str, dict[str, Any]] = {}
     config_file: Optional[str] = None
     rest: list[str] = []
     no_plugins = False
@@ -124,6 +143,21 @@ def extract_reserved(argv: Sequence[str]) -> ReservedArgs:
             i += 1
             continue
 
+        # ---- -cplugin:<ns>:<key>=VALUE（本次运行的插件配置覆盖） ---- #
+        # 必须排在通用 -c 之前：否则会被当成核心配置键 "plugin:ns:key" 收走。
+        if a.startswith(_PLUGIN_OVERRIDE):
+            spec, sep, raw_value = a[len(_PLUGIN_OVERRIDE):].partition("=")
+            ns, colon, dot_key = spec.partition(":")
+            if not sep or not ns.strip() or not colon or not dot_key.strip():
+                _plugin_usage_error(a)
+            # 值按标量解析（与 plugins config set 同一份实现），惰性 import
+            # 让不写 -cplugin: 的启动路径零额外开销。
+            from ..pipeline.overrides import parse_scalar
+            plugin_settings.setdefault(ns.strip(), {})[dot_key.strip()] = \
+                parse_scalar(raw_value)
+            i += 1
+            continue
+
         # ---- -cKEY=VALUE ---- #
         if (a.startswith("-c") and len(a) > 3 and a[2] != "-"
                 and "=" in a[2:]
@@ -134,6 +168,8 @@ def extract_reserved(argv: Sequence[str]) -> ReservedArgs:
             continue
 
         # ---- -cKEY + 下一 token「.SUB=VALUE」（两 token 形态） ---- #
+        # ``-cplugin:`` 全部形态（含缺 ``=`` 的）都在上面那个分支就地报错，
+        # 所以这里不会再见到 plugin: 前缀。
         if (a.startswith("-c") and len(a) > 2 and a[2] != "-"
                 and "=" not in a[2:] and i + 1 < n):
             nxt = head[i + 1]
@@ -156,6 +192,7 @@ def extract_reserved(argv: Sequence[str]) -> ReservedArgs:
     else:
         argv_out = [*rest, _TERMINATOR, *tail]
     return ReservedArgs(overrides=overrides, defines=defines,
+                        plugin_settings=plugin_settings,
                         config_file=config_file, argv=argv_out, tail=tail)
 
 

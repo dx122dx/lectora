@@ -22,7 +22,8 @@ from ...core.console import console, err_console, get_logger
 from ...pipeline.overrides import parse_scalar
 from ...plugin.kinds import summarize
 from ...plugin.loader import PluginInfo, _trusted_path, discover_plugins
-from ...plugin.settings import load_settings, save_settings, settings_path
+from ...plugin.settings import (MISSING, dot_get, dot_set, dot_unset,
+                                load_settings, save_settings, settings_path)
 from ...plugin.trust import load_trusted, make_trusted_entry, save_trusted
 
 
@@ -167,52 +168,11 @@ def _cmd_untrust(config: AppConfig, names: list[str],
 
 
 # --------------------------------------------------------------------------- #
-# config：data/plugins/<ns>.json
+# config：data/plugins/<ns>/config.json
+#
+# 点分键（dot 键）与标量解析都在数据层（``plugin.settings`` / ``pipeline.overrides``）
+# —— ``-cplugin:<ns>:<key>=<v>`` 覆盖用的是同一份语义。
 # --------------------------------------------------------------------------- #
-
-_MISSING = object()
-
-
-def _dot_parts(key: str) -> list[str]:
-    parts = [p.strip() for p in str(key or "").split(".") if p.strip()]
-    if not parts:
-        raise ValueError(f"键为空：{key!r}")
-    return parts
-
-
-def _dot_get(data: dict[str, Any], key: str) -> Any:
-    cur: Any = data
-    for p in _dot_parts(key):
-        if isinstance(cur, dict) and p in cur:
-            cur = cur[p]
-        else:
-            return _MISSING
-    return cur
-
-
-def _dot_set(data: dict[str, Any], key: str, value: Any) -> None:
-    cur = data
-    parts = _dot_parts(key)
-    for p in parts[:-1]:
-        nxt = cur.get(p)
-        if not isinstance(nxt, dict):
-            nxt = {}
-            cur[p] = nxt
-        cur = nxt
-    cur[parts[-1]] = value
-
-
-def _dot_unset(data: dict[str, Any], key: str) -> bool:
-    cur: Any = data
-    parts = _dot_parts(key)
-    for p in parts[:-1]:
-        if not isinstance(cur, dict) or p not in cur:
-            return False
-        cur = cur[p]
-    if isinstance(cur, dict) and parts[-1] in cur:
-        del cur[parts[-1]]
-        return True
-    return False
 
 
 def _hint_user_params(info: PluginInfo, key: str) -> None:
@@ -241,8 +201,9 @@ def _cmd_config(config: AppConfig, infos: list[PluginInfo],
         console.print(f"[bold]插件配置（{config.data_dir / 'plugins'}）[/bold]")
         for info in infos:
             path = settings_path(config.data_dir, info.name)
-            keys = ", ".join(sorted(load_settings(config.data_dir,
-                                                  info.name))) or "（空）"
+            keys = ", ".join(sorted(load_settings(config.data_dir, info.name,
+                                                  with_overrides=False))) \
+                or "（空）"
             mark = "" if path.is_file() else "[dim]（未创建）[/dim]"
             console.print(f"  [cyan]{info.name}[/cyan]  {keys}  {mark}")
         return 0
@@ -274,10 +235,10 @@ def _cmd_config(config: AppConfig, infos: list[PluginInfo],
 
 def _config_get(config: AppConfig, info: PluginInfo,
                 key: Optional[str]) -> int:
-    data = load_settings(config.data_dir, info.name)
+    data = load_settings(config.data_dir, info.name, with_overrides=False)
     if key:
-        value = _dot_get(data, key)
-        if value is _MISSING:
+        value = dot_get(data, key)
+        if value is MISSING:
             err_console.print(f"[red]未设置：{info.name}.{key}[/red]")
             return 1
         if isinstance(value, (dict, list)):
@@ -300,8 +261,9 @@ def _config_set(config: AppConfig, info: PluginInfo, item: str) -> int:
         return 2
 
     value = parse_scalar(raw)
-    data = load_settings(config.data_dir, info.name)
-    _dot_set(data, key, value)
+    # 读**文件本身**（不带 -cplugin: 覆盖）：否则一次临时覆盖会被固化进盘
+    data = load_settings(config.data_dir, info.name, with_overrides=False)
+    dot_set(data, key, value)
     path = save_settings(config.data_dir, info.name, data)
     console.print(f"[green]已写入 {info.name}：{key} = {value!r}[/green]")
     console.print(f"[dim]{path}[/dim]")
@@ -310,8 +272,8 @@ def _config_set(config: AppConfig, info: PluginInfo, item: str) -> int:
 
 
 def _config_unset(config: AppConfig, info: PluginInfo, key: str) -> int:
-    data = load_settings(config.data_dir, info.name)
-    if not _dot_unset(data, key):
+    data = load_settings(config.data_dir, info.name, with_overrides=False)
+    if not dot_unset(data, key):
         console.print(f"[yellow]未设置：{info.name}.{key}[/yellow]")
         return 0
     path = save_settings(config.data_dir, info.name, data)

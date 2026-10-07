@@ -187,6 +187,60 @@ class TestTerminatorIsolation:
 # typecheck 预扫描：同一份契约（只能就地截断，不能复用实现）
 # --------------------------------------------------------------------------- #
 
+class TestPluginOverrides:
+    """``-cplugin:<ns>:<key>=<value>``：本次运行的插件配置覆盖（不落盘）。"""
+
+    def test_parsed_into_plugin_settings(self):
+        r = extract_reserved(["-cplugin:shudugu.org:min_interval=2.5"])
+        assert r.plugin_settings == {"shudugu.org": {"min_interval": 2.5}}
+        assert r.overrides == {}                # 不混进核心配置
+        assert r.argv == []                     # 也不留给 argparse
+
+    def test_scalar_values(self):
+        """值按标量解析（与 plugins config set 同一份实现）。"""
+        r = extract_reserved(["-cplugin:ns:a=true", "-cplugin:ns:b=7",
+                              "-cplugin:ns:c=abc"])
+        assert r.plugin_settings["ns"] == {"a": True, "b": 7, "c": "abc"}
+
+    def test_dot_key(self):
+        r = extract_reserved(["-cplugin:ns:http.timeout=5"])
+        assert r.plugin_settings == {"ns": {"http.timeout": 5}}
+
+    def test_core_plugin_keys_still_core(self):
+        """``plugin.enabled`` 是核心配置键（点），与 ``plugin:``（冒号）不冲突。"""
+        r = extract_reserved(["-cplugin.enabled=false"])
+        assert r.overrides == {"plugin.enabled": "false"}
+        assert r.plugin_settings == {}
+
+    def test_after_terminator_not_parsed(self):
+        """``--`` 之后逐字保留：脚本自己的 ``-cplugin:`` 参数不被吞掉。"""
+        r = extract_reserved(["scripts", "run", "plug:x", "--",
+                              "-cplugin:ns:a=1"])
+        assert r.plugin_settings == {}
+        assert r.tail == ["-cplugin:ns:a=1"]
+
+    @pytest.mark.parametrize("bad", [
+        "-cplugin:",                # 什么都没写
+        "-cplugin:ns",              # 缺 key
+        "-cplugin:ns=",             # 缺 key（有 =）
+        "-cplugin::a=1",            # 缺 ns
+        "-cplugin:ns:=1",           # key 为空
+    ])
+    def test_bad_shape_exits_2(self, bad, capsys):
+        with pytest.raises(SystemExit) as e:
+            extract_reserved([bad])
+        assert int(e.value.code or 0) == 2
+        assert "-cplugin:" in capsys.readouterr().err
+
+    def test_two_token_form_rejected(self, capsys):
+        """``-cplugin:ns`` + ``.a=1``（两 token 形态）不收：只认单 token 写法，
+        且**不**误入核心 ``-c`` 变成未知配置键。"""
+        with pytest.raises(SystemExit) as e:
+            extract_reserved(["-cplugin:ns", ".a=1"])
+        assert int(e.value.code or 0) == 2
+        assert "-cplugin:" in capsys.readouterr().err
+
+
 class TestTypecheckPreScan:
     def test_mode_before_terminator(self):
         assert resolve_mode(["-Dtype.mode=debug"], env={}) is Mode.DEBUG

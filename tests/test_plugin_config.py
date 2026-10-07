@@ -18,7 +18,10 @@ from src.core.config import ConfigError
 from src.core.http import default_http
 from src.module.context import ModuleContext, PluginContext
 from src.pipeline.source import download_source
-from src.plugin.settings import load_settings, save_settings, settings_path
+from src.plugin.settings import (MISSING, cli_overrides, dot_get, dot_parts,
+                                 dot_set, dot_unset, load_settings,
+                                 save_settings, set_cli_overrides,
+                                 settings_path)
 
 
 # --------------------------------------------------------------------------- #
@@ -155,6 +158,95 @@ class TestLegacyMigration:
         load_settings(tmp_path, "ns")
         load_settings(tmp_path, "ns")
         assert calls == ["config.json"]
+
+
+# --------------------------------------------------------------------------- #
+# -cplugin:<ns>:<key>=<v>：本次运行覆盖
+# --------------------------------------------------------------------------- #
+
+class TestCliOverrides:
+    """命令行临时覆盖：不落盘、优先级最高、不污染缓存与写路径。
+
+    解析与装配在 ``cli/_reserved.py`` + ``cli/_main.py``（解析用例见
+    ``tests/test_cli_reserved_args.py``）；这里只钉数据层语义。
+    """
+
+    def teardown_method(self):
+        set_cli_overrides(None)             # 进程级状态，用完就清
+
+    def test_cli_wins_over_file(self, tmp_path: Path):
+        save_settings(tmp_path, "ns", {"base_url": "file://", "keep": 1})
+        set_cli_overrides({"ns": {"base_url": "cli://"}})
+        assert load_settings(tmp_path, "ns") == {"base_url": "cli://",
+                                                 "keep": 1}
+
+    def test_dot_key_nests(self, tmp_path: Path):
+        set_cli_overrides({"ns": {"http.timeout": 5}})
+        assert load_settings(tmp_path, "ns") == {"http": {"timeout": 5}}
+
+    def test_without_overrides_is_file_only(self, tmp_path: Path):
+        """``plugins config`` 的读写走这条 —— 否则临时覆盖会被固化进盘。"""
+        save_settings(tmp_path, "ns", {"a": 1})
+        set_cli_overrides({"ns": {"a": 2}})
+        assert load_settings(tmp_path, "ns", with_overrides=False) == {"a": 1}
+        assert load_settings(tmp_path, "ns") == {"a": 2}
+
+    def test_not_persisted(self, tmp_path: Path):
+        set_cli_overrides({"ns": {"a": 2}})
+        assert load_settings(tmp_path, "ns") == {"a": 2}
+        assert not settings_path(tmp_path, "ns").exists()   # 一个字节都没写
+        assert cli_overrides("ns") == {"a": 2}
+
+    def test_cache_not_polluted(self, tmp_path: Path, monkeypatch):
+        """覆盖不进 mtime 缓存：装配前后读到的**文件**内容一致，且不重复读盘。"""
+        import src.plugin.settings as mod
+
+        save_settings(tmp_path, "ns", {"a": 1})
+        calls: list[str] = []
+        orig = mod.read_text_smart
+        monkeypatch.setattr(
+            mod, "read_text_smart",
+            lambda name, data: (calls.append(name), orig(name, data))[1])
+        assert load_settings(tmp_path, "ns", with_overrides=False) == {"a": 1}
+        set_cli_overrides({"ns": {"a": 2}})
+        assert load_settings(tmp_path, "ns", with_overrides=False) == {"a": 1}
+        assert load_settings(tmp_path, "ns") == {"a": 2}
+        assert len(calls) == 1                     # 命中缓存，没有第二次读盘
+
+    def test_other_ns_untouched(self, tmp_path: Path):
+        set_cli_overrides({"other": {"a": 2}})
+        assert load_settings(tmp_path, "ns") == {}
+
+    def test_reset(self, tmp_path: Path):
+        set_cli_overrides({"ns": {"a": 2}})
+        set_cli_overrides(None)
+        assert load_settings(tmp_path, "ns") == {}
+        assert cli_overrides("ns") == {}
+
+
+class TestDotHelpers:
+    """dot 键语义下移到数据层：``plugins config`` 与 ``-cplugin:`` 共用一份。"""
+
+    def test_set_get_unset(self):
+        data: dict = {}
+        dot_set(data, "a.b.c", 1)
+        assert data == {"a": {"b": {"c": 1}}}
+        assert dot_get(data, "a.b.c") == 1
+        assert dot_get(data, "a.x") is MISSING
+        assert dot_unset(data, "a.b.c") is True
+        assert dot_unset(data, "a.b.c") is False
+        assert data == {"a": {"b": {}}}
+
+    def test_set_overwrites_non_dict(self):
+        data = {"a": 1}
+        dot_set(data, "a.b", 2)
+        assert data == {"a": {"b": 2}}
+
+    def test_empty_key_rejected(self):
+        with pytest.raises(ValueError):
+            dot_parts("")
+        with pytest.raises(ValueError):
+            dot_get({}, "  ")
 
 
 # --------------------------------------------------------------------------- #
