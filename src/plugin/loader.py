@@ -11,6 +11,7 @@ from ..core.console import get_logger
 from .deps import check_requirements
 from .kinds import KIND_SPECS
 from .manifest import PluginManifest, parse_manifest
+from .overlay import load_overlay
 from .registry import PluginRegistry
 from .root import PluginRoot
 from .trust import (ask_user, compute_hash, is_trusted, load_trusted,
@@ -94,10 +95,12 @@ def load_plugins(config: "AppConfig") -> PluginRegistry:
                 trust_dirty = True
 
             _register(manifest, root, registry)
+            overlay_n = _merge_overlay(manifest.name, config.assets_dir,
+                                       registry)
             registry.status[manifest.name] = "ok"
             _log.debug(
-                "插件 %s 已加载（声明 %d 条：%s）",
-                manifest.name, len(manifest.declarations),
+                "插件 %s 已加载（声明 %d 条 + 本地覆盖 %d 件：%s）",
+                manifest.name, len(manifest.declarations), overlay_n,
                 ", ".join(f"{d.kind}={d.label}"
                           for d in manifest.declarations) or "-",
             )
@@ -204,6 +207,25 @@ def _register(manifest: PluginManifest, root: PluginRoot,
                 contrib.kind, contrib.ident, contrib.data,
                 description=contrib.description, source=contrib.source)
     registry.manifests[ns] = manifest
+
+
+def _merge_overlay(ns: str, assets_dir: Path,
+                   registry: PluginRegistry) -> int:
+    """把本地覆盖层合并进贡献表，返回合并件数。
+
+    必须在 ``_register`` **之后**：``contribute`` 是同名后写覆盖先写，顺序决定
+    覆盖层优先于插件自带声明（用户本地决定优先）。
+
+    覆盖层是用户 / 脚本追加的数据型贡献（落点在 assets 的插件级数据目录），
+    插件目录因此保持只读、内容指纹稳定。解析失败按插件加载失败处理 ——
+    fail-loud：静默忽略的表现是「我加的那本书莫名不见了」。
+    """
+    contributors = load_overlay(assets_dir, ns)
+    for c in contributors:
+        registry.contributions.contribute(
+            c.kind, c.ident, c.data, description=c.description,
+            source=c.source)
+    return len(contributors)
 
 
 def _warn(msg: str) -> None:

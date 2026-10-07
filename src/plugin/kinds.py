@@ -149,30 +149,47 @@ def _read_list(root: "PluginRoot", decl: ContributionDecl, *,
     return parse_json_list(decl.rel, text, kind=what)
 
 
+def items_to_contributions(kind: str, items: list[dict], ns: str, *,
+                           source: str) -> list[Contribution]:
+    """**内联条目** → 贡献：数据型类别的唯一换算实现。
+
+    两条路共用这一处，避免换算逻辑分叉：
+
+    - 声明型（``plugin.json`` 的 ``sources`` / ``formats``）：条目来自声明
+      指向的**文件**；
+    - 覆盖层（``contributions.json``）：条目**内联**在 JSON 里。
+
+    身份一律取自条目自身（``name`` 可写 ``ns:bare``，裸名按 ``ns`` 补齐）。
+    """
+    if kind == KIND_SOURCE:
+        out: list[Contribution] = []
+        for item in items:
+            info = source_from_item(item, namespace=ns)
+            out.append(Contribution(
+                kind=kind, ident=Identifier(info.namespace, info.name),
+                data=info, description=info.description, source=source))
+        return out
+    if kind == KIND_FORMAT:
+        # 插件格式的 name 归一成 ns:bare（裸名 = 本插件命名空间）
+        return [Contribution(
+            kind=kind, ident=format_identifier(fmt), data=fmt,
+            description=str(fmt.get("description") or ""), source=source)
+            for fmt in normalize_formats(items, namespace=ns)]
+    raise RuntimeError(f"类别 {kind!r} 不支持内联条目")
+
+
 def _expand_source(decl: ContributionDecl, root: "PluginRoot",
                    ns: str) -> list[Contribution]:
-    out: list[Contribution] = []
-    for item in _read_list(root, decl, what="数据源"):
-        # 身份取自条目自身（``name`` 可写 ns:bare，裸名按本插件命名空间）
-        info = source_from_item(item, namespace=ns)
-        out.append(Contribution(
-            kind=decl.kind, ident=Identifier(info.namespace, info.name),
-            data=info, description=info.description,
-            source=source_plugin(ns)))
-    return out
+    return items_to_contributions(
+        decl.kind, _read_list(root, decl, what="数据源"), ns,
+        source=source_plugin(ns))
 
 
 def _expand_format(decl: ContributionDecl, root: "PluginRoot",
                    ns: str) -> list[Contribution]:
-    out: list[Contribution] = []
-    # 插件格式的 name 归一成 ns:bare（裸名 = 本插件命名空间）
-    for fmt in normalize_formats(_read_list(root, decl, what="导出格式"),
-                                namespace=ns):
-        out.append(Contribution(
-            kind=decl.kind, ident=format_identifier(fmt), data=fmt,
-            description=decl.description or str(fmt.get("description") or ""),
-            source=source_plugin(ns)))
-    return out
+    return items_to_contributions(
+        decl.kind, _read_list(root, decl, what="导出格式"), ns,
+        source=source_plugin(ns))
 
 
 #: 类别表：新增类别只需加一行（解析、展开、白名单、显示名一并就位）。
@@ -192,6 +209,11 @@ KIND_SPECS: dict[str, KindSpec] = {s.kind: s for s in _SPECS}
 
 #: ``provides`` 块里的键（复数）→ spec：声明解析侧用。
 KIND_SPECS_BY_KEY: dict[str, KindSpec] = {s.key: s for s in _SPECS}
+
+
+def overlay_keys() -> tuple[str, ...]:
+    """允许出现在本地覆盖层的**声明键**（只有数据型类别放行）。"""
+    return tuple(s.key for s in KIND_SPECS.values() if s.overlay_safe)
 
 
 # --------------------------------------------------------------------------- #
@@ -272,4 +294,5 @@ def summarize(declarations: Iterable[ContributionDecl]
 
 
 __all__ = ["ContributionDecl", "KindSpec", "KIND_SPECS",
-           "KIND_SPECS_BY_KEY", "parse_provides", "summarize"]
+           "KIND_SPECS_BY_KEY", "parse_provides", "summarize",
+           "items_to_contributions", "overlay_keys"]

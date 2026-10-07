@@ -232,6 +232,40 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 解析**不加载插件代码**：`plugins list / info / check` 与后续的 `scripts list`
 都只看声明。
 
+## 本地贡献覆盖层（contributions.json）
+
+脚本 / 用户追加的**数据型**贡献写在
+`assets/local/plugins/<ns>/contributions.json`（内部寻址形态
+`assets/plugins/<ns>/contributions.json`），与插件目录里的声明互不相干：
+
+- 插件目录是**代码**、参与信任指纹（`compute_hash`），写它会让每次操作都要求
+  重新确认信任；覆盖层落在 assets 的插件级数据区，插件自带声明因此保持只读；
+- 同一标识**覆盖**插件自带的同名贡献（用户本地决定优先）；
+- 只放行数据型类别（`sources` / `formats`）。出现 `modules` / `bundles` 或脚本
+  一律报错 —— 覆盖层是数据文件，绝不允许注入可执行引用；
+- 解析失败按插件加载失败处理，**不**静默忽略（否则表现为「我加的那本书不见了」）。
+
+取值是**内联条目数组**（不是 `provides` 那样的文件路径数组）；键与换算口径与
+`provides` 共用：
+
+```json
+{
+  "sources": [
+    {
+      "name": "shudugu-51",
+      "description": "速读谷：某书",
+      "path": "Shudugu/某书/",
+      "pipeline": [
+        {"module": "shudugu.org:get-book", "params": {"book_id": "51"}}
+      ]
+    }
+  ]
+}
+```
+
+写入只经脚本上下文的 `contribute()`（宿主读-改-写 + 原子落盘），命名空间固定为
+脚本所属插件、禁止跨命名空间写入。
+
 ## 插件配置（plugins config）
 
 每插件一份 `data/plugins/<ns>.json`（顶层对象，键值自定）：

@@ -29,6 +29,7 @@ FIELDS 用**嵌套字典**表达层级（结构即层级）：
     assets/cache/images/          远程图片缓存
     assets/local/sources/         每源数据（constants 等）
     assets/local/plugins/         插件级数据（域名列表等）
+    assets/local/plugins/<ns>/contributions.json  本地贡献覆盖层（脚本追加的数据型声明）
     assets/local/modules/         模块级数据（分包缓存等）
 """
 from __future__ import annotations
