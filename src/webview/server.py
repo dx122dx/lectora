@@ -1211,15 +1211,21 @@ class ExportHandler(BaseHTTPRequestHandler):
                     _log.debug("chapter submit 失败: %s", e)
 
             nav = lib.nav(p)
+            # Chapter 是 TypedDict（运行时无保证）：键可能缺失 / 形态不符，
+            # 直接下标会把「缺字段」变成 500，一律按缺省值降级。
+            meta = c.get("meta")
+            meta = meta if isinstance(meta, dict) else {}
+            chain = c.get("chain")
+            chain = chain if isinstance(chain, list) else []
             self._json({
                 "path": p,
-                "title": c["title"],
-                "name": c["name"],
-                "author": str(c["meta"].get("author", "")),
-                "description": str(c["meta"].get("description") or ""),
+                "title": str(c.get("title", "")),
+                "name": str(c.get("name", "")),
+                "author": str(meta.get("author", "")),
+                "description": str(meta.get("description") or ""),
                 "chain": [{"name": x.get("name", ""),
                            "title": x.get("title", "")}
-                          for x in c["chain"]],
+                          for x in chain if isinstance(x, dict)],
                 "html": c.get("html", ""),
                 "index": nav["index"], "total": nav["total"],
                 "prev": nav["prev"], "next": nav["next"],
