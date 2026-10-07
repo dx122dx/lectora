@@ -287,14 +287,14 @@ class TestScriptContextContribute:
             "plug:book-1", KIND_SOURCE, "dynamic:plug")
         assert view["replaced"] is False
         stored = self._raw(env)["sources"][0]
-        assert stored["name"] == "plug:book-1"        # 落盘写限定名
+        assert stored["id"] == "plug:book-1"        # 落盘写限定名
         assert stored["description"] == "测试源"
 
     def test_accepts_identifier_object(self, app_env, root_token):
         env = app_env()
         self._ctx(self._token(root_token)).contribute(
             KIND_SOURCE, Identifier("plug", "b"), self.ITEM)
-        assert [x["name"] for x in self._raw(env)["sources"]] == ["plug:b"]
+        assert [x["id"] for x in self._raw(env)["sources"]] == ["plug:b"]
 
     def test_second_write_replaces(self, app_env, root_token):
         env = app_env()
@@ -317,7 +317,7 @@ class TestScriptContextContribute:
         with pytest.raises(ConfigError, match="不一致"):
             self._ctx(self._token(root_token)).contribute(
                 KIND_SOURCE, "book-1",
-                {**self.ITEM, "name": "other-book"})
+                {**self.ITEM, "id": "other-book"})
         assert self._raw(env) == {}
 
     def test_non_dict_payload_rejected(self):
@@ -721,7 +721,7 @@ class TestCmdScriptsRun:
         raw = json.loads(
             (tmp_path / "data" / "plugins" / "plug"
              / "contributions.json").read_text(encoding="utf-8"))
-        assert raw["sources"][0]["name"] == "plug:book-1"
+        assert raw["sources"][0]["id"] == "plug:book-1"
 
         again = _load(AppConfig(root=tmp_path,
                                 overrides={"plugin.trusted": "true"}))

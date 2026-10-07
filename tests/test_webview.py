@@ -490,16 +490,16 @@ class TestApiFormats:
         """能力视图：fields 只含该格式 pipeline 各模块的 user_params。"""
         srv, lib, _ = env
         self._write_formats(tmp_path, [
-            {"name": "txt", "description": "纯文本",
+            {"id": "txt", "description": "纯文本",
              "pipeline": [{"module": "txt-render",
                            "params": {"encoding": "utf-8"}},
                           "export-files"]},
-            {"name": "docx", "description": "单栏",
+            {"id": "docx", "description": "单栏",
              "pipeline": [{"module": "docx-render",
                            "params": {"font": "宋体 (SimSun)",
                                       "size_pt": 12}},
                           "export-files"]},
-            {"name": "epub", "description": "电子书",
+            {"id": "epub", "description": "电子书",
              "pipeline": ["epub-render", "export-files"]},
         ])
         lib.config.reload()
@@ -542,7 +542,7 @@ class TestApiFormats:
              "cjk": True}])
         srv, lib, _ = env
         self._write_formats(tmp_path, [
-            {"name": "docx", "description": "单栏",
+            {"id": "docx", "description": "单栏",
              "pipeline": [{"module": "docx-render", "params": {}},
                           "export-files"]}])
         lib.config.reload()
@@ -556,7 +556,7 @@ class TestApiFormats:
         srv, lib, _ = env
         from src.security import get_default_security
         self._write_formats(tmp_path, [
-            {"name": "docx", "description": "单栏",
+            {"id": "docx", "description": "单栏",
              "pipeline": [{"module": "docx-render", "params": {}},
                           "export-files"]}])
         lib.config.reload()
@@ -573,7 +573,7 @@ class TestApiFormats:
         srv, lib, _ = env
         from src.security import get_default_security
         self._write_formats(tmp_path, [
-            {"name": "txt", "pipeline": ["txt-render", "export-files"]}])
+            {"id": "txt", "pipeline": ["txt-render", "export-files"]}])
         lib.config.reload()
         narrow = str(get_default_security().derive(
             root_token, ["get://config/**"], note="narrow"))

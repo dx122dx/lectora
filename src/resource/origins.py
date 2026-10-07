@@ -1098,22 +1098,23 @@ def _contrib_payload(params: dict, ns: str, ident: Identifier) -> dict:
             "缺少 data，或它不是对象（应为条目 JSON 文本 / 对象）",
             code=ERROR_CODE_MALFORMED)
     item = dict(raw)
-    name = str(item.get("name") or "").strip()
-    if name:
+    raw_id = str(item.get("id") or "").strip()
+    if raw_id:
         try:
-            got = Identifier.parse(name, default_namespace=ns)
+            got = Identifier.parse(raw_id, default_namespace=ns)
         except ValueError as e:
-            raise ResourceError(f"条目 name 非法：{name!r}",
+            raise ResourceError(f"条目 id 非法：{raw_id!r}",
                                 code=ERROR_CODE_MALFORMED) from e
         if got != ident:
             raise ResourceError(
-                f"条目 name={name!r} 与 URI 身份 {ident} 不一致",
+                f"条目 id={raw_id!r} 与 URI 身份 {ident} 不一致",
                 code=ERROR_CODE_MALFORMED)
     if not str(item.get("description") or "").strip():
         desc = str(params.get("description") or "").strip()
         if desc:
             item["description"] = desc
-    item["name"] = ident.qualified
+    # 标识以 URI 段为权威（载荷里的 id 只允许一致），落盘写限定名
+    item["id"] = ident.qualified
     return item
 
 

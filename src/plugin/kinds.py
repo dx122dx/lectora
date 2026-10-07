@@ -166,8 +166,9 @@ def items_to_contributions(kind: str, items: list[dict], ns: str, *,
         out: list[Contribution] = []
         for item in items:
             info = source_from_item(item, namespace=ns)
+            # 身份是 id（人读名 info.name 不参与标识）
             out.append(Contribution(
-                kind=kind, ident=Identifier(info.namespace, info.name),
+                kind=kind, ident=Identifier(info.namespace, info.id),
                 data=info, description=info.description, source=source))
         return out
     if kind == KIND_FORMAT:

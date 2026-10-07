@@ -43,7 +43,7 @@ def _resolve_targets(sources: list[SourceInfo], wanted: list[str]
     """
     tables: dict[str, dict[str, SourceInfo]] = {}
     for s in sources:
-        tables.setdefault(s.namespace, {})[s.name] = s
+        tables.setdefault(s.namespace, {})[s.id] = s
 
     todo: list[SourceInfo] = []
     seen: set = set()
@@ -127,7 +127,7 @@ def _run_update(args: argparse.Namespace, config: AppConfig,
     rules = cli_rules(list(getattr(args, "override", None) or []), "source")
     if rules:
         todo_names = sorted({s.qualified_name for s in todo}
-                            | {s.name for s in todo})
+                            | {s.id for s in todo})
         for rule in rules:
             hits, _reason = match_names(rule.selector.targets, todo_names)
             if not hits:
@@ -140,8 +140,8 @@ def _run_update(args: argparse.Namespace, config: AppConfig,
 
     src_dicts = [
         {
-            "name": s.qualified_name,
-            "_bare_name": s.name,
+            "id": s.qualified_name,
+            "_bare_name": s.id,
             "description": s.description,
             "path": s.path,
             "pipeline": s.pipeline,
@@ -174,15 +174,15 @@ def _run_update(args: argparse.Namespace, config: AppConfig,
 
     ok = 0
     for s in src_dicts:
-        r = results.get(s["name"], (0, 0, "未运行"))
+        r = results.get(s["id"], (0, 0, "未运行"))
         n_dir, n_md, err = r
         if err is not None:
             err_console.print(
-                f"  [red]✘ {s['name']} 更新失败: {err}[/red]")
+                f"  [red]✘ {s['id']} 更新失败: {err}[/red]")
             continue
         write_index_if_missing(s, config.vfs)
         console.print(
-            f"  [green]✔ {s['name']}：{n_dir} 目录、{n_md} 篇章节[/green]")
+            f"  [green]✔ {s['id']}：{n_dir} 目录、{n_md} 篇章节[/green]")
         ok += 1
 
     lib2 = load_lib(config)

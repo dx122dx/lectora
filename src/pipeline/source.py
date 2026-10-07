@@ -76,7 +76,8 @@ def _split_qualified(source: dict[str, Any]) -> tuple[str, str]:
     - 否则命名空间默认 ``"builtin"``。
     """
     ns = str(source.get("namespace") or "").strip()
-    name = str(source.get("name") or "").strip()
+    # 变量名沿用：这里的 name 是**标识**（人读名不参与路由）
+    name = str(source.get("id") or "").strip()
     if ns:
         return ns, name
     if ":" in name:
@@ -209,8 +210,8 @@ def update_sources(sources: list[dict[str, Any]],
     lock = threading.Lock()
 
     def _run_one(s: dict[str, Any]) -> tuple[int, int, Optional[Exception]]:
-        sink = (hub.make_sink(s["name"]) if hub is not None
-                else default_sink(s["name"]))
+        sink = (hub.make_sink(s["id"]) if hub is not None
+                else default_sink(s["id"]))
         try:
             n_dir, n_md = download_source(
                 s, vfs, sink=sink,
@@ -219,8 +220,8 @@ def update_sources(sources: list[dict[str, Any]],
             )
             return (n_dir, n_md, None)
         except Exception as e:
-            _log.warning("源 %s 更新失败：%s", s.get("name"), e)
-            _log.debug("source %s 失败详情", s.get("name"), exc_info=True)
+            _log.warning("源 %s 更新失败：%s", s.get("id"), e)
+            _log.debug("source %s 失败详情", s.get("id"), exc_info=True)
             return (0, 0, e)
 
     if parallel:
@@ -237,7 +238,7 @@ def update_sources(sources: list[dict[str, Any]],
                     return
                 res = _run_one(s)
                 with lock:
-                    results[s["name"]] = res
+                    results[s["id"]] = res
 
         # spawn：worker 继承调用方的日志作用域（各 worker 内再压入自己的
         # 源标签），线程之间互不影响。
@@ -247,7 +248,7 @@ def update_sources(sources: list[dict[str, Any]],
                 t.join(timeout=0.2)
 
     for s in serial:
-        results[s["name"]] = _run_one(s)
+        results[s["id"]] = _run_one(s)
 
     failed = sorted(n for n, (_d, _m, e) in results.items() if e is not None)
     _log.info("批量更新结束：成功 %d 失败 %d，用时 %.1fs%s",
@@ -267,7 +268,7 @@ def write_index_if_missing(source: dict[str, Any],
     rel = str(source.get("path") or "").strip("/")
     if vfs.exist(rel):
         return
-    bare = str(source.get("_bare_name") or source.get("name") or "")
+    bare = str(source.get("_bare_name") or source.get("id") or "")
     desc = str(source.get("description", "") or "")
     data: dict[str, Any] = {
         "type": "volume",

@@ -97,13 +97,13 @@ def cmd_export(args: argparse.Namespace, config: AppConfig) -> None:
     lib = load_lib(config)
     fmt = config.find_format(args.format)
     if fmt is None:
-        names = ", ".join(f["name"] for f in config.formats())
+        names = ", ".join(f["id"] for f in config.formats())
         err_console.print(
             f"[red]未知格式: {args.format}[/red]（可用: {names}）")
         sys.exit(1)
 
     # 覆盖链：文件覆盖表 → 命令行 --override（后者为准）；都只作用于 -f 格式
-    fmt_names = [str(f.get("name") or "") for f in config.formats()]
+    fmt_names = [str(f.get("id") or "") for f in config.formats()]
     try:
         file_rules = load_rules(config.overrides_dir)
     except ConfigError as e:

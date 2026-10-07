@@ -33,8 +33,8 @@ def _write_sources(root: Path, items: list[dict]) -> None:
 def project(tmp_path: Path) -> Path:
     """两个源：一个默认、一个非默认（带描述 / path / 并行 / pipeline）。"""
     _write_sources(tmp_path, [
-        {"name": "demo-on", "description": "默认源"},
-        {"name": "demo-off", "description": "非默认源", "default": False,
+        {"id": "demo-on", "description": "默认源"},
+        {"id": "demo-off", "description": "非默认源", "default": False,
          "path": "sub", "parallel": False, "pipeline": ["builtin:get-repo"]},
     ])
     return tmp_path
@@ -66,7 +66,7 @@ def _patch_update(monkeypatch, calls: dict) -> None:
         calls["jobs"] = jobs
         calls["lock_dir"] = lock_dir
         calls["registry"] = registry
-        return {s["name"]: (1, 2, None) for s in src_dicts}
+        return {s["id"]: (1, 2, None) for s in src_dicts}
 
     monkeypatch.setattr(mod, "update_sources", fake_update)
     monkeypatch.setattr(mod, "ensure_root_index",
@@ -74,7 +74,7 @@ def _patch_update(monkeypatch, calls: dict) -> None:
     monkeypatch.setattr(mod, "install_app_context",
                         lambda ctx: calls.setdefault("ctx", ctx))
     monkeypatch.setattr(mod, "write_index_if_missing",
-                        lambda s, vfs: calls.setdefault("index", []).append(s["name"]))
+                        lambda s, vfs: calls.setdefault("index", []).append(s["id"]))
     monkeypatch.setattr(mod, "load_lib",
                         lambda cfg: SimpleNamespace(collect=lambda sel: [1, 2, 3]))
     monkeypatch.setattr(mod, "Library", lambda cfg: None)
@@ -127,7 +127,7 @@ class TestInfo:
 
     def test_ambiguous_bare_name_shows_reason(self, tmp_path, capsys):
         """裸名撞多个命名空间：真正有信息量的原因要照常给出。"""
-        _write_sources(tmp_path, [{"name": "ns1:dup"}, {"name": "ns2:dup"}])
+        _write_sources(tmp_path, [{"id": "ns1:dup"}, {"id": "ns2:dup"}])
         assert _code(AppConfig(root=tmp_path), names=["dup"]) == 1
         err = capsys.readouterr().err
         assert "未找到数据源: dup" in err
@@ -168,7 +168,7 @@ class TestUpdate:
         config = AppConfig(root=project)
         _run(config, cmd="update")
         assert calls["root_index"] is True
-        assert [s["name"] for s in calls["src_dicts"]] == ["builtin:demo-on"]
+        assert [s["id"] for s in calls["src_dicts"]] == ["builtin:demo-on"]
         assert calls["jobs"] == 2                      # 未显式传 → 回落默认
         assert calls["lock_dir"] == config.lock_dir
         assert calls["registry"] is None
@@ -180,9 +180,9 @@ class TestUpdate:
         _run(AppConfig(root=project), names=["demo-off"], cmd="update",
              jobs=4)
         (d,) = calls["src_dicts"]
-        assert set(d) == {"name", "_bare_name", "description", "path",
+        assert set(d) == {"id", "_bare_name", "description", "path",
                           "pipeline", "parallel"}
-        assert d["name"] == "builtin:demo-off" and d["_bare_name"] == "demo-off"
+        assert d["id"] == "builtin:demo-off" and d["_bare_name"] == "demo-off"
         assert d["description"] == "非默认源" and d["path"] == "sub"
         assert d["parallel"] is False
         assert calls["jobs"] == 4
@@ -207,7 +207,7 @@ class TestUpdate:
                      cmd="update") == 1
 
     def test_all_non_default_exits_1(self, tmp_path, monkeypatch):
-        _write_sources(tmp_path, [{"name": "off", "default": False}])
+        _write_sources(tmp_path, [{"id": "off", "default": False}])
         _patch_update(monkeypatch, {})
         assert _code(AppConfig(root=tmp_path), cmd="update") == 1
 
@@ -217,7 +217,7 @@ class TestUpdate:
         import src.cli.commands.sources as mod
         monkeypatch.setattr(
             mod, "update_sources",
-            lambda src, vfs, **kw: {s["name"]: (0, 0, RuntimeError("网络错误"))
+            lambda src, vfs, **kw: {s["id"]: (0, 0, RuntimeError("网络错误"))
                                     for s in src})
 
         _run(AppConfig(root=project), cmd="update")

@@ -592,7 +592,8 @@ def _source_raw(source: "SourceInfo") -> dict[str, Any]:
 def _source_from_raw(source: "SourceInfo", raw: dict[str, Any]) -> "SourceInfo":
     from ..core.config import SourceInfo
     return SourceInfo(
-        name=source.name,
+        id=source.id,                     # 标识不可被覆盖（它是身份）
+        name=str(raw.get("name", source.name)),
         description=str(raw.get("description", source.description)),
         path=str(raw.get("path", source.path)),
         method=dict(raw.get("method") or {}),
@@ -640,7 +641,7 @@ def apply_source_rules(sources: list["SourceInfo"],
     by_name: dict[str, "SourceInfo"] = {}
     for s in sources:
         by_name.setdefault(s.qualified_name, s)
-        by_name.setdefault(s.name, s)
+        by_name.setdefault(s.id, s)
 
     # 模块名存在性按「源的并集」判定一次：一条规则会套用到多个源，
     # 单个源没有某模块是正常的（静默跳过），名字写错才值得报警。
@@ -680,7 +681,7 @@ def apply_format_rules(fmt: dict[str, Any], rules: Iterable[Rule], *,
     if not active:
         return fmt
 
-    name = str(fmt.get("name") or "")
+    name = str(fmt.get("id") or "")
     pool = list(all_names) if all_names is not None else [name]
     raw = copy.deepcopy(fmt)
     for rule in active:

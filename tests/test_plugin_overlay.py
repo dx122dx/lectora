@@ -27,7 +27,7 @@ from src.plugin.registry import PluginRegistry
 
 def _source_item(name: str = "book-1", **extra) -> dict:
     item = {
-        "name": name,
+        "id": name,
         "description": "测试源",
         "path": f"T/{name}/",
         "pipeline": [{"module": "sudugu:get-book",
@@ -38,7 +38,7 @@ def _source_item(name: str = "book-1", **extra) -> dict:
 
 
 def _format_item(name: str = "my-docx") -> dict:
-    return {"name": name, "pipeline": ["builtin:docx-render"]}
+    return {"id": name, "pipeline": ["builtin:docx-render"]}
 
 
 def _write(path: Path, raw) -> None:
@@ -193,7 +193,7 @@ class TestUpsert:
         p = upsert_overlay(tmp_path, "plug", KIND_SOURCE, _source_item())
         assert p == overlay_path(tmp_path, "plug")
         raw = json.loads(p.read_text(encoding="utf-8"))
-        assert [x["name"] for x in raw["sources"]] == ["book-1"]
+        assert [x["id"] for x in raw["sources"]] == ["book-1"]
 
     def test_same_ident_replaces(self, tmp_path):
         upsert_overlay(tmp_path, "plug", KIND_SOURCE, _source_item())
@@ -220,7 +220,7 @@ class TestUpsert:
                {"sources": [{"no_name": True}, _source_item("ok")]})
         upsert_overlay(tmp_path, "plug", KIND_SOURCE, _source_item("new"))
         raw = json.loads(overlay_path(tmp_path, "plug").read_text("utf-8"))
-        assert [x.get("name") for x in raw["sources"]] == [None, "ok", "new"]
+        assert [x.get("id") for x in raw["sources"]] == [None, "ok", "new"]
 
     def test_non_list_existing_value_raises(self, tmp_path):
         _write(overlay_path(tmp_path, "plug"), {"sources": {"a": 1}})
@@ -252,7 +252,7 @@ class TestMergeIntoRegistry:
         reg = PluginRegistry()
         reg.contributions.contribute(
             KIND_SOURCE, Identifier("plug", "book-1"),
-            SourceInfo(name="book-1", namespace="plug", description="插件自带"),
+            SourceInfo(id="book-1", namespace="plug", description="插件自带"),
             source="plugin:plug")
         upsert_overlay(tmp_path, "plug", KIND_SOURCE,
                        _source_item("book-1", description="本地覆盖"))

@@ -588,14 +588,17 @@ def parse_json_list(name: str, text: str, *, kind: str,
             )
         if schema is not None:
             check_meta(item, schema, where=f"{name}#{i}")
-        item_name = item.get("name")
-        if not item_name:
-            raise ConfigError(f"{name} 第 {i} 项缺少 name 字段", path=path)
+        item_id = item.get("id")
+        if not item_id:
+            raise ConfigError(
+                f"{name} 第 {i} 项缺少 id 字段"
+                f"（旧字段 name 不再作标识：把 \"name\" 改成 \"id\"；"
+                f"人读名另写在 \"name\"，可省）", path=path)
         if kind == "导出格式":
             pipeline = item.get("pipeline")
             if pipeline is not None and not isinstance(pipeline, list):
                 raise ConfigError(
-                    f"{name} 第 {i} 项（{item_name}）pipeline 必须是数组",
+                    f"{name} 第 {i} 项（{item_id}）pipeline 必须是数组",
                     path=path)
     return raw
 
@@ -653,9 +656,16 @@ PipelineStepRaw = str | dict[str, Any]
 
 
 class SourceItem(TypedDict):
-    """sources.json 的单条数据源。"""
+    """sources.json 的单条数据源：**``id`` + ``name`` + ``description``**。
 
-    name: str                                   # 必填
+    - ``id``：唯一标识，与模块引用 / 导出格式同一套命名（可写 ``ns:bare``；裸名
+      按 ``namespace`` 补齐）；
+    - ``name``：**供人读取**的名字（如书名「明朝败家子」），可省（缺省展示回落 id）；
+    - ``description``：一句话说明（**不放名称** —— 名称去 ``name``）。
+    """
+
+    id: str                                     # 必填；ns:bare
+    name: NotRequired[str]                      # 人读名（可省）
     description: NotRequired[str]
     path: NotRequired[str]
     method: NotRequired[MethodSpec]
@@ -666,14 +676,15 @@ class SourceItem(TypedDict):
 
 
 class FormatItem(TypedDict):
-    """exports.json 的单条导出格式。
+    """exports.json 的单条导出格式：**``id`` + ``name`` + ``description``**。
 
-    ``name`` 与数据源 / 模块引用同一套命名（``ns:bare``）：写
-    ``builtin:docx``；裸名按 ``builtin`` 解析（读入后统一归一成
-    ``ns:bare``，见 :func:`normalize_formats`）。
+    ``id`` 与数据源 / 模块引用同一套命名（``ns:bare``）：写 ``builtin:docx``；
+    裸名按 ``builtin`` 解析（读入后统一归一成 ``ns:bare``，见
+    :func:`normalize_formats`）。``name`` 是人读名（可省），``description`` 是说明。
     """
 
-    name: str                                   # 必填；ns:bare
+    id: str                                     # 必填；ns:bare
+    name: NotRequired[str]                      # 人读名（可省）
     description: NotRequired[str]
     pipeline: NotRequired[list[PipelineStepRaw]]
 
@@ -696,7 +707,10 @@ class ConfigRaw(TypedDict, total=False):
 
 @dataclass
 class SourceInfo:
-    name: str
+    #: 标识的裸名部分（``id`` 的本地部分，见 :attr:`identifier`）。
+    id: str
+    #: **供人读取**的名字（可空 —— 例如还不知道书名的数据源）；展示层回落 ``id``。
+    name: str = ""
     description: str = ""
     path: str = "."
     method: dict[str, object] = field(default_factory=dict)
@@ -707,7 +721,7 @@ class SourceInfo:
 
     @property
     def identifier(self) -> Identifier:
-        return Identifier(self.namespace, self.name)
+        return Identifier(self.namespace, self.id)
 
     @property
     def qualified_name(self) -> str:
@@ -737,20 +751,28 @@ def source_from_item(item: dict, *,
                      namespace: str = BUILTIN_NAMESPACE) -> SourceInfo:
     """把 sources.json 里的一项转成 ``SourceInfo``。
 
-    - ``name`` 可写 ``ns:bare``（与模块引用 / 导出格式同一套命名）：名字里
-      带 ``:`` 时以它为准，否则用默认 ``namespace``（本地配置 = builtin，
-      插件配置 = 插件命名空间）；
+    - ``id`` 可写 ``ns:bare``（与模块引用 / 导出格式同一套命名）：里面带 ``:``
+      时以它为准，否则用默认 ``namespace``（本地配置 = builtin，插件配置 =
+      插件命名空间）；
+    - ``name`` 是**人读名**（如书名），原样带过来、不参与解析；
     - pipeline 里的 str 项在此归一化为 ``{"module": ..., "params": {}}``，
       后续代码永远看到 dict。
     """
     from ..module.pipeline import normalize_pipeline
 
-    raw_name = str(item.get("name") or "")
+    raw_id = str(item.get("id") or "").strip()
+    if not raw_id:
+        # 旧约定把 ``name`` 当标识：不静默接受（否则表现为「数据源全没了」）
+        legacy = str(item.get("name") or "").strip()
+        hint = "（旧字段 name 不再作标识）" if legacy else ""
+        raise SourceConfigError(
+            f"数据源缺少 id{hint}：把 \"name\" 改成 \"id\"；人读名另写在 "
+            f"\"name\"（可省）")
     try:
-        ident = Identifier.parse(raw_name, default_namespace=namespace)
+        ident = Identifier.parse(raw_id, default_namespace=namespace)
     except ValueError as e:
         raise SourceConfigError(
-            f"数据源 name 非法：{raw_name!r}（{e}）") from e
+            f"数据源 id 非法：{raw_id!r}（{e}）") from e
 
     method_raw = item.get("method")
     method: dict[str, object] = (
@@ -771,7 +793,8 @@ def source_from_item(item: dict, *,
         parallel = _as_bool(item.get("parallel"))
 
     return SourceInfo(
-        name=ident.name,
+        id=ident.name,
+        name=str(item.get("name") or "").strip(),
         description=str(item.get("description", "")),
         path=str(item.get("path", ".")),
         method=method,
@@ -801,11 +824,11 @@ def load_sources(sources_files) -> list[SourceInfo]:
 
 def normalize_formats(items: list[dict], *,
                       namespace: str = BUILTIN_NAMESPACE) -> list[dict]:
-    """归一导出格式：``name`` → ``ns:bare``，``pipeline`` str 项 → dict。
+    """归一导出格式：``id`` → ``ns:bare``，``pipeline`` str 项 → dict。
 
     与数据源同一套命名（``Identifier``）：裸名按 ``namespace`` 补齐（本地
-    配置 = ``builtin``，插件配置 = 插件命名空间）；非法名早失败。返回**新**
-    dict（不改调用方数据）。
+    配置 = ``builtin``，插件配置 = 插件命名空间）；非法 id 早失败。返回**新**
+    dict（不改调用方数据）。``name``（人读名）与 ``description`` 原样带过。
     """
     from ..module.pipeline import normalize_pipeline
 
@@ -813,13 +836,18 @@ def normalize_formats(items: list[dict], *,
     for item in items:
         if not isinstance(item, dict):
             raise ConfigError(f"导出格式项必须是对象：{item!r}")
-        raw_name = str(item.get("name") or "")
+        raw_id = str(item.get("id") or "").strip()
+        if not raw_id:
+            # 旧约定把 ``name`` 当标识：不静默接受
+            raise ConfigError(
+                "导出格式缺少 id（旧字段 name 不再作标识）：把 \"name\" 改成 "
+                "\"id\"；人读名另写在 \"name\"（可省）")
         try:
-            ident = Identifier.parse(raw_name, default_namespace=namespace)
+            ident = Identifier.parse(raw_id, default_namespace=namespace)
         except ValueError as e:
-            raise ConfigError(f"导出格式 name 非法：{raw_name!r}（{e}）") from e
+            raise ConfigError(f"导出格式 id 非法：{raw_id!r}（{e}）") from e
         fmt = dict(item)
-        fmt["name"] = ident.qualified
+        fmt["id"] = ident.qualified
         pl = fmt.get("pipeline")
         if isinstance(pl, list):
             fmt["pipeline"] = normalize_pipeline(pl)
@@ -829,7 +857,7 @@ def normalize_formats(items: list[dict], *,
 
 def load_formats(config_files, *,
                  namespace: str = BUILTIN_NAMESPACE) -> list[dict]:
-    """读导出格式：``name`` 归一成 ``ns:bare``，pipeline 归一成 dict 列表。"""
+    """读导出格式：``id`` 归一成 ``ns:bare``，pipeline 归一成 dict 列表。"""
     out: list[dict] = []
     for p in _as_path_list(config_files):
         if not p.is_file():
@@ -843,8 +871,8 @@ def load_formats(config_files, *,
 
 
 def format_identifier(fmt: dict) -> Identifier:
-    """格式的命名标识（``name`` 的 ``ns:bare``；裸名按 ``builtin``）。"""
-    return Identifier.parse(str(fmt.get("name") or ""),
+    """格式的命名标识（``id`` 的 ``ns:bare``；裸名按 ``builtin``）。"""
+    return Identifier.parse(str(fmt.get("id") or ""),
                             default_namespace=BUILTIN_NAMESPACE)
 
 

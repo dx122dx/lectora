@@ -39,11 +39,11 @@ def _write_json(path: Path, payload) -> None:
 def project(tmp_path: Path) -> Path:
     """一个源 + 一个导出格式（与 AppConfig 的默认布局一致）。"""
     _write_json(tmp_path / "data" / "sources.json", [
-        {"name": "demo", "path": "Demo", "pipeline": [
+        {"id": "demo", "path": "Demo", "pipeline": [
             {"module": "builtin:get-repo", "params": {"strategy": "api"}}]},
     ])
     _write_json(tmp_path / "data" / "exports.json", [
-        {"name": "builtin:docx", "pipeline": [
+        {"id": "builtin:docx", "pipeline": [
             {"module": "builtin:docx-render", "params": {"size_pt": 12}}]},
     ])
     return tmp_path
@@ -68,7 +68,7 @@ def _patch_update(monkeypatch, calls: dict) -> None:
 
     def fake_update(src_dicts, vfs, *, jobs, hub, lock_dir, registry):
         calls["src_dicts"] = src_dicts
-        return {s["name"]: (1, 2, None) for s in src_dicts}
+        return {s["id"]: (1, 2, None) for s in src_dicts}
 
     monkeypatch.setattr(mod, "update_sources", fake_update)
     monkeypatch.setattr(mod, "ensure_root_index", lambda vfs: None)

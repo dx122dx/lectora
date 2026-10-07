@@ -168,7 +168,7 @@ class TestDynamic:
         c = resp.data
         assert (c["id"], c["source"], c["replaced"]) == (
             "plug:book-2", "dynamic:plug", False)
-        assert _raw(env)["sources"][0]["name"] == "plug:book-2"
+        assert _raw(env)["sources"][0]["id"] == "plug:book-2"
 
     def test_new_with_object_payload(self, env, root_token):
         """``ctx.uri.resolve`` 直接传对象也认（脚本上下文就这么调）。"""
@@ -244,7 +244,7 @@ class TestDynamic:
     def test_new_name_mismatch(self, env, root_token):
         """条目自带 ``name`` 与 URI 身份不一致 → 拒绝（URI 是权威）。"""
         resp = _new(env, _token(root_token),
-                    data={**ITEM, "name": "plug:other"})
+                    data={**ITEM, "id": "plug:other"})
         assert resp.data["code"] == "malformed"
 
     def test_new_requires_ident(self, env, root_token):

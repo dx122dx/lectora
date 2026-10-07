@@ -32,7 +32,7 @@ def _module(name: str, *, description: str = "") -> Module:
 
 
 def _src(name: str, *, namespace: str = "plug") -> SourceInfo:
-    return SourceInfo(name=name, namespace=namespace)
+    return SourceInfo(id=name, namespace=namespace)
 
 
 # --------------------------------------------------------------------------- #
@@ -122,7 +122,7 @@ class TestReadSnapshots:
     def test_kinds_lists_only_non_empty(self):
         reg = ContributionRegistry()
         assert reg.kinds() == ()
-        reg.contribute(KIND_FORMAT, Identifier("p1", "f"), {"name": "p1:f"})
+        reg.contribute(KIND_FORMAT, Identifier("p1", "f"), {"id": "p1:f"})
         assert reg.kinds() == (KIND_FORMAT,)
 
     def test_tables_is_a_snapshot(self):
@@ -166,7 +166,7 @@ class TestProjection:
     def test_sources_and_formats_projection(self):
         reg = PluginRegistry()
         src = _src("book")
-        fmt = {"name": "plug:docx", "pipeline": []}
+        fmt = {"id": "plug:docx", "pipeline": []}
         reg.contributions.contribute(KIND_SOURCE, Identifier("plug", "book"), src)
         reg.contributions.contribute(KIND_FORMAT, Identifier("plug", "docx"), fmt)
         assert reg.sources == [src]
@@ -178,7 +178,7 @@ class TestProjection:
         reg.contributions.contribute(KIND_SOURCE, Identifier("plug", "book"),
                                      _src("book"))
         reg.sources.clear()
-        reg.formats.append({"name": "x"})
+        reg.formats.append({"id": "x"})
         reg.modules["x"] = {}
         assert len(reg.sources) == 1
         assert reg.formats == []

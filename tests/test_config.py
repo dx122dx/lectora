@@ -473,23 +473,23 @@ class TestSourceBoolParsing:
 
     def test_quoted_false_is_false(self):
         from src.core.config import source_from_item
-        info = source_from_item({"name": "s", "parallel": "false",
+        info = source_from_item({"id": "s", "parallel": "false",
                                  "default": "false"})
         assert info.parallel is False
         assert info.default is False
 
     def test_real_bool_untouched(self):
         from src.core.config import source_from_item
-        info = source_from_item({"name": "s", "parallel": True,
+        info = source_from_item({"id": "s", "parallel": True,
                                  "default": True})
         assert info.parallel is True
         assert info.default is True
 
     def test_string_truthy_forms(self):
         from src.core.config import source_from_item
-        assert source_from_item({"name": "s", "parallel": "yes"}).parallel \
+        assert source_from_item({"id": "s", "parallel": "yes"}).parallel \
             is True
-        assert source_from_item({"name": "s", "parallel": "0"}).parallel \
+        assert source_from_item({"id": "s", "parallel": "0"}).parallel \
             is False
 
 
@@ -505,62 +505,72 @@ def _write_formats(tmp_path: Path, items: list) -> Path:
 
 
 class TestFormatNaming:
+    def test_missing_id_mentions_migration(self, tmp_path: Path):
+        with pytest.raises(FormatConfigError, match="缺少 id"):
+            load_formats([_write_formats(tmp_path, [{"name": "txt"}])])
+
     def test_bare_name_normalized_to_builtin(self, tmp_path: Path):
-        fmts = load_formats([_write_formats(tmp_path, [{"name": "txt"}])])
-        assert fmts[0]["name"] == "builtin:txt"
+        fmts = load_formats([_write_formats(tmp_path, [{"id": "txt"}])])
+        assert fmts[0]["id"] == "builtin:txt"
 
     def test_qualified_name_kept(self, tmp_path: Path):
         fmts = load_formats([_write_formats(
-            tmp_path, [{"name": "sudugu:book"}])])
-        assert fmts[0]["name"] == "sudugu:book"
+            tmp_path, [{"id": "sudugu:book"}])])
+        assert fmts[0]["id"] == "sudugu:book"
 
     def test_pipeline_normalized(self, tmp_path: Path):
         fmts = load_formats([_write_formats(
-            tmp_path, [{"name": "t", "pipeline": ["export-files"]}])])
+            tmp_path, [{"id": "t", "pipeline": ["export-files"]}])])
         assert fmts[0]["pipeline"] == [{"module": "export-files",
                                         "params": {}}]
 
     def test_normalize_uses_given_namespace(self):
         """插件格式：裸名按插件命名空间补齐。"""
-        fmts = normalize_formats([{"name": "book", "pipeline": ["x"]}],
+        fmts = normalize_formats([{"id": "book", "pipeline": ["x"]}],
                                  namespace="sudugu")
-        assert fmts[0]["name"] == "sudugu:book"
+        assert fmts[0]["id"] == "sudugu:book"
 
     def test_invalid_name(self, tmp_path: Path):
         with pytest.raises(FormatConfigError):
-            load_formats([_write_formats(tmp_path, [{"name": "a!b"}])])
+            load_formats([_write_formats(tmp_path, [{"id": "a!b"}])])
 
     def test_find_format_spellings(self, tmp_path: Path):
         fmts = load_formats([_write_formats(
-            tmp_path, [{"name": "builtin:txt"}])])
+            tmp_path, [{"id": "builtin:txt"}])])
         assert find_format(fmts, "txt") is fmts[0]
         assert find_format(fmts, "builtin:txt") is fmts[0]
         assert find_format(fmts, "TXT") is None        # 大小写敏感
         assert find_format(fmts, "nope") is None
 
     def test_find_format_plugin_namespace(self):
-        fmts = normalize_formats([{"name": "book"}], namespace="sudugu")
+        fmts = normalize_formats([{"id": "book"}], namespace="sudugu")
         assert find_format(fmts, "sudugu:book") is fmts[0]
         assert find_format(fmts, "builtin:book") is None
 
 
 class TestSourceNaming:
+    def test_missing_id_mentions_migration(self):
+        """缺 ``id`` 时要说清怎么改 —— 旧 ``name`` 不再作标识，静默接受的表现
+        是「数据源全没了」，所以必须显式报错。"""
+        with pytest.raises(SourceConfigError, match="缺少 id"):
+            source_from_item({"name": "old-style", "path": "X/"})
+
     def test_bare_name_uses_default_namespace(self):
-        info = source_from_item({"name": "lzjluzijie"},
+        info = source_from_item({"id": "lzjluzijie"},
                                 namespace="lgqm.halu.lu")
         assert info.namespace == "lgqm.halu.lu"
-        assert info.name == "lzjluzijie"
+        assert info.id == "lzjluzijie"
         assert info.qualified_name == "lgqm.halu.lu:lzjluzijie"
 
     def test_name_may_carry_namespace(self):
         """名字里写了 ns:bare 就以它为准（与导出格式同一套命名）。"""
-        info = source_from_item({"name": "builtin:foo"}, namespace="plug")
+        info = source_from_item({"id": "builtin:foo"}, namespace="plug")
         assert info.namespace == "builtin"
-        assert info.name == "foo"
+        assert info.id == "foo"
 
     def test_invalid_name(self):
         with pytest.raises(SourceConfigError):
-            source_from_item({"name": "a!b"})
+            source_from_item({"id": "a!b"})
 
 
 class TestOverrideNaming:
@@ -572,7 +582,7 @@ class TestOverrideNaming:
         return cli_rules([_override_type(spec)], "export")
 
     def test_module_ref_bare_in_pipeline(self):
-        fmt = {"name": "builtin:docx", "pipeline": [
+        fmt = {"id": "builtin:docx", "pipeline": [
             {"module": "docx-render", "params": {}},
             {"module": "builtin:export-files", "params": {}}]}
         out = apply_format_rules(
@@ -582,7 +592,7 @@ class TestOverrideNaming:
         assert fmt["pipeline"][0]["params"] == {}       # 不就地改
 
     def test_module_ref_qualified_in_pipeline(self):
-        fmt = {"name": "builtin:docx", "pipeline": [
+        fmt = {"id": "builtin:docx", "pipeline": [
             {"module": "builtin:docx-render", "params": {}}]}
         out = apply_format_rules(
             fmt, self._rules("builtin:docx@builtin:docx-render$size_pt=10"),
@@ -590,7 +600,7 @@ class TestOverrideNaming:
         assert out["pipeline"][0]["params"]["size_pt"] == 10
 
     def test_group_key_bare_hits_qualified_format(self):
-        fmt = {"name": "builtin:txt", "pipeline": [
+        fmt = {"id": "builtin:txt", "pipeline": [
             {"module": "builtin:txt-render", "params": {"encoding": "utf-8"}}]}
         out = apply_format_rules(fmt, self._rules("txt$encoding=gbk"),
                                  all_names=("builtin:txt",))

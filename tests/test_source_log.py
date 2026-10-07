@@ -73,7 +73,7 @@ def fake_pipeline(monkeypatch):
 
 
 def _source(ns: str, name: str, path: str) -> dict[str, Any]:
-    return {"name": name, "namespace": ns, "path": path,
+    return {"id": name, "namespace": ns, "path": path,
             "pipeline": [{"module": "builtin:noop", "params": {}}]}
 
 

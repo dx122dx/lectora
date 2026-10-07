@@ -320,7 +320,7 @@ def test_warning_dedup(caplog):
 
 def _source(name: str, pipeline: list, *, namespace: str = "builtin",
             path: str = "") -> SourceInfo:
-    return SourceInfo(name=name, description="", path=path or name,
+    return SourceInfo(id=name, description="", path=path or name,
                       method={}, pipeline=pipeline, parallel=None,
                       default=True, namespace=namespace)
 
@@ -378,7 +378,7 @@ def test_apply_source_rules_keeps_other_fields():
 
 
 def test_apply_format_rules_only_current():
-    fmt = {"name": "builtin:docx",
+    fmt = {"id": "builtin:docx",
            "pipeline": [{"module": "builtin:docx-render", "params": {}}]}
     rules = [parse_rule("export/builtin:docx@builtin:docx-render$size_pt=10"),
              parse_rule("export/builtin:epub@builtin:epub-render$x=1")]

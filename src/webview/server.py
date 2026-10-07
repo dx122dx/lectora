@@ -681,7 +681,7 @@ def _formats_view(formats: Any, tok: Optional[TokenLike]) -> list[FormatView]:
                                           prop if isinstance(prop, dict) else {},
                                           tok, sources))
         out.append(FormatView(
-            name=str(fmt.get("name") or ""),
+            name=str(fmt.get("id") or ""),
             description=str(fmt.get("description") or ""),
             fields=fields,
             defaults=defaults,
