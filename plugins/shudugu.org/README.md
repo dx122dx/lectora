@@ -1,7 +1,10 @@
 # 速读谷（shudugu.org）数据源插件
 
-插件本身**不预置任何书**（`sources.json` 是空数组），书目由使用者自行配置：
-一条 source = 一本书。
+`plugin.json` 的 `provides.sources` 指向插件自带的 `sources.json`（预置 2 条：
+`shudugu-605`《明朝败家子》、`shudugu-497`《希灵帝国》）。**使用者后加的书不写
+那里** —— 它们落在本地贡献覆盖层
+`assets/local/plugins/shudugu.org/contributions.json`（见「快捷加书」）。插件目录
+因此保持只读、内容指纹稳定：**加书不再需要重新确认插件信任**。
 
 ## 站点事实（2026-09-24 实测）
 
@@ -19,66 +22,84 @@
 - TXT 内部格式：UTF-8 + CRLF；开头 4 行封面块（`《书名》`/`作者：`/`来源：`/`网址：`）
   加一个空行，随后是「一行章节标题 + 若干全角空格缩进的正文行」。
 
-## 怎么加一本书
+## 快捷加书（脚本）
 
-把下面这一段加进 `plugins/shudugu.org/sources.json`（数组里的一项），
-改掉 `name` / `path` / `book_id` 即可。`book_id` 是书籍页 URL 里的数字，
-例如 `https://www.suduguu.com/51/` → `"51"`。
+一条 source = 一本书。手改 JSON 容易写错，用插件自带的脚本：
+
+```bash
+# 自动联网取书名，生成默认 name/path（1 个请求）
+python main.py scripts run shudugu.org:add-book --url https://www.suduguu.com/51/
+
+# 离线：不联网，用 book_id 当 name
+python main.py scripts run shudugu.org:add-book --book-id 51 --offline
+
+# 只清某本书的本地中转缓存（不影响已入库内容），重下整本前用它
+python main.py scripts run shudugu.org:add-book --book-id 51 --clear-cache
+
+# 先看将要写入的条目、不落盘
+python main.py scripts run shudugu.org:add-book --book-id 51 --dry-run
+
+# 看它能做什么 / 需要哪些资源权限
+python main.py scripts info shudugu.org:add-book
+```
+
+写完照常更新：
+
+```bash
+python main.py sources update shudugu-51
+```
+
+要点：
+
+- 写入位置是**本地贡献覆盖层**（`assets/local/plugins/shudugu.org/contributions.json`），
+  插件目录**不被修改** —— 所以加书不会改变插件内容指纹，也不需要重新确认信任；
+- 去重按**源名**：默认源名由 `book_id` 派生（`shudugu-<id>`），同名覆盖；想给
+  同一本书建第二个源（例如换一份排版），显式 `--name` 即可；
+- 脚本参数原样转交，遇到想写给脚本的 `-c…` / `--config` 这类保留参数时，
+  在首个 `--` 之后写（`--` 之后不再被 CLI 解析）；
+- 需要联网时就那一次抓书名，`--offline` 可关。
+
+## 手动加书（不推荐）
+
+只想手工写一份时，把条目加到**覆盖层**里（格式与 `plugin.json` 同构，只是取值是
+**内联条目数组**而不是文件路径）：
+
+`assets/local/plugins/shudugu.org/contributions.json`
 
 ```json
 {
-  "name": "shudugu-book",
-  "description": "速读谷：某本书",
-  "path": "Shudugu/某本书/",
-  "parallel": false,
-  "pipeline": [
+  "sources": [
     {
-      "module": "shudugu.org:get-book",
-      "params": {
-        "book_id": "51",
-        "min_interval": 2.0,
-        "jitter": 0.6
-      }
-    },
-    {
-      "module": "shudugu.org:get-txt",
-      "params": { "html_fallback": true }
-    },
-    "shudugu.org:split-txt",
-    "shudugu.org:fill-chapters",
-    "builtin:update-library"
+      "name": "shudugu-book",
+      "description": "速读谷：某本书",
+      "path": "Shudugu/某本书/",
+      "parallel": false,
+      "pipeline": [
+        {
+          "module": "shudugu.org:get-book",
+          "params": {
+            "book_id": "51",
+            "min_interval": 2.0,
+            "jitter": 0.6
+          }
+        },
+        {
+          "module": "shudugu.org:get-txt",
+          "params": { "html_fallback": true }
+        },
+        "shudugu.org:split-txt",
+        "shudugu.org:fill-chapters",
+        "builtin:update-library"
+      ]
+    }
   ]
 }
 ```
 
-配置改动会改变插件哈希 → 下次启动要求重新确认信任，属正常现象。
-
-然后：
-
-```bash
-python main.py sources update shudugu-book
-```
-
-## 快捷加书脚本
-
-手改 `sources.json` 容易写错，直接用脚本：
-
-```bash
-# 自动联网取书名，生成默认 name/path 并写入 sources.json（1 个请求）
-python plugins/shudugu.org/add_book.py --url https://www.suduguu.com/51/
-
-# 离线：不联网，用 book_id 当 name
-python plugins/shudugu.org/add_book.py --book-id 51 --offline
-
-# 只清某本书的本地中转缓存（不影响已入库内容），重下整本前用它
-python plugins/shudugu.org/add_book.py --book-id 51 --clear-cache
-
-# 先看将要写入的条目、不落盘
-python plugins/shudugu.org/add_book.py --book-id 51 --dry-run
-```
-
-脚本只改 `sources.json`，**不碰 `src/`**；按 `book_id` 去重（同 id 追加会变覆盖）。
-写入后照常 `python main.py sources update <name>`。
+`book_id` 是书籍页 URL 里的数字（`https://www.suduguu.com/51/` → `"51"`）。
+覆盖层只接受**数据型**类别（数据源 / 导出格式）；写 `modules` / `scripts` 之类会被
+明确拒绝。改插件目录里的 `sources.json` 仍然有效，但那会让插件哈希变化、下次启动
+要求重新确认信任 —— 所以后加的书请写覆盖层。
 
 ## 断点续传 / 缺包复用
 
@@ -98,11 +119,12 @@ python plugins/shudugu.org/add_book.py --book-id 51 --dry-run
 - 失败的分包会被截断为 0 字节（不算缓存），下次自动补下；
 - 想无视缓存全量重下，在 `get-txt` 的 `params` 里加 `"force": true`（脚本
   用 `--force`）；
-- 清缓存用上面的 `--clear-cache`（或手动删那个目录）。
+- 清缓存用 `python main.py scripts run shudugu.org:add-book --book-id <id> --clear-cache`
+  （走 `delete://` 删那个目录），或手动删。
 
-> 旧版把缓存藏在 `<content>/.cache/shudugu/<book_id>/`；该位置已废弃，
-> 目录可以手动删掉（`--clear-cache` 也会顺手清理）。切换位置后第一次
-> `sources update` 需要重新下载整本。
+> 旧版把缓存藏在 `<content>/.cache/shudugu/<book_id>/`；该位置已废弃，脚本
+> 不再清理它，确认没用的可以直接删掉。切换位置后第一次 `sources update`
+> 需要重新下载整本。
 
 注意：缓存只加速下载，最终切章仍以书籍页目录为准（`split-txt` 校验），
 缺失范围仍交给 `fill-chapters` 用单章 HTML 兜底。

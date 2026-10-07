@@ -1036,21 +1036,82 @@ class TestGetTxt:
 
 
 # --------------------------------------------------------------------------- #
-# 加书脚本（离线）
+# 加书脚本（框架内脚本：经插件加载口径取，不再按文件路径 exec）
 # --------------------------------------------------------------------------- #
 
-def _load_add_book():
-    """与插件模块同一套加载手法，避免 `plugins` 命名空间不可达。"""
-    spec = importlib.util.spec_from_file_location(
-        "sdgmods.add_book", _PLUG_DIR / "add_book.py")
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = mod
-    spec.loader.exec_module(mod)
-    return mod
+def _script_module():
+    """按**插件加载口径**取脚本模块。
+
+    顺带就是「跨顶层包共享模块对象」的现场验证：``scripts.add_book`` 里
+    ``from modules import book`` 拿到的必须与 ref 直取同一份（见 plugin/root.py）。
+    """
+    from src.plugin.root import PluginRoot
+
+    return PluginRoot("shudugu.org", folder=_PLUG_DIR) \
+        .import_module("scripts.add_book")
 
 
-_add_book = _load_add_book()
+_add_book = _script_module()
+
+
+class _Resp:
+    """``Response`` 的极简替身（只看 ok / data）。"""
+
+    def __init__(self, ok: bool, data: dict) -> None:
+        self.ok = ok
+        self.data = data
+
+
+class _FakeCtx:
+    """脚本上下文替身：只记录 ``contribute`` / ``send``（ScriptContext 的用法面）。"""
+
+    def __init__(self, *, ok: bool = True, data=None) -> None:
+        self.plugin = _common.PLUGIN_NS
+        self.settings: dict = {}
+        self.contrib: list = []
+        self.sent: list = []
+        self._ok = ok
+        self._data = {"removed": 3} if data is None else data
+
+    def contribute(self, kind, ident, data, *, description=""):
+        self.contrib.append((kind, str(ident), dict(data)))
+        return Path("contributions.json")
+
+    def send(self, operation, path, /, **kwargs):
+        self.sent.append((operation, path, dict(kwargs)))
+        return _Resp(self._ok, self._data)
+
+
+class TestScriptRegistration:
+    """脚本注册点整条链：声明 → 类别表展开 → PluginScript。"""
+
+    def test_declared_and_expanded(self):
+        from src.plugin.contribution import KIND_SCRIPT
+        from src.plugin.kinds import KIND_SPECS
+        from src.plugin.manifest import parse_manifest
+        from src.plugin.root import PluginRoot
+
+        root = PluginRoot("shudugu.org", folder=_PLUG_DIR)
+        m = parse_manifest(root)
+        decl = m.declarations_of("script")[0]
+        assert (decl.name, decl.ref) == ("add-book", "scripts.add_book:SCRIPT")
+        (c,) = KIND_SPECS[KIND_SCRIPT].expand(decl, root, "shudugu.org")
+        assert c.ident.qualified == "shudugu.org:add-book"
+        assert c.description                      # 描述写在声明里
+        script = c.data
+        assert script.manifest.usage              # 用法也写在声明里
+        assert script.manifest.uri_permissions == (
+            "delete://assets/modules/{ns}:get-txt/cache/**",)
+        assert script.manifest.resolve_uri_permissions("shudugu.org") == (
+            "delete://assets/modules/shudugu.org:get-txt/cache/**",)
+
+    def test_cross_top_package_shared(self):
+        """``scripts.add_book`` 里的 ``modules.*`` 与 ref 直取是同一份。"""
+        from src.plugin.root import PluginRoot
+
+        root = PluginRoot("shudugu.org", folder=_PLUG_DIR)
+        assert _add_book._book is root.import_module("modules.book")
+        assert _add_book._common is root.import_module("modules.common")
 
 
 
@@ -1077,40 +1138,57 @@ class TestAddBook:
         entry = _add_book.build_source("51", force=True)
         assert entry["pipeline"][1]["params"].get("force") is True
 
-    def test_merge_dedup(self):
-        a = _add_book.build_source("51")
-        b = _add_book.build_source("51", title="另一书名")
-        out = _add_book.merge_source([a], b)
-        assert len(out) == 1
-        # 同名覆盖
-        assert out[0]["description"] == "速读谷：另一书名"
+    def test_cache_rel(self):
+        assert _add_book.cache_rel("51") == (
+            "assets/modules/shudugu.org:get-txt/cache/51")
 
-    def test_write_and_load(self, tmp_path):
-        p = tmp_path / "sources.json"
-        p.write_text("[]", encoding="utf-8")
-        entries = _add_book.merge_source(_add_book.load_sources(p),
-                                          _add_book.build_source("51"))
-        entries = _add_book.merge_source(entries, _add_book.build_source("99"))
-        p.write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
-        entries = _add_book.load_sources(p)
-        assert {e["pipeline"][0]["params"]["book_id"] for e in entries} == \
-            {"51", "99"}
+    def test_run_contributes_source(self, monkeypatch):
+        """加书走 ``ctx.contribute``（宿主落盘覆盖层）：不碰插件目录、不写文件。"""
+        ctx = _FakeCtx()
+        monkeypatch.setattr(_add_book, "_fetch_title", lambda *_a, **_k: None)
+        assert _add_book.run(ctx, ["--book-id", "51", "--offline"]) == 0
+        assert ctx.sent == []                       # 一次 URI 都没发
+        (kind, ident, data), = ctx.contrib
+        assert (kind, ident) == ("source", "shudugu-51")
+        assert data["path"] == "Shudugu/51/"
+        assert [s.get("module") if isinstance(s, dict) else s
+                for s in data["pipeline"]] == [
+            "shudugu.org:get-book", "shudugu.org:get-txt",
+            "shudugu.org:split-txt", "shudugu.org:fill-chapters",
+            "builtin:update-library"]
 
-    def test_clear_cache(self, tmp_path, monkeypatch):
-        cache = (tmp_path / "assets" / "local" / "modules"
-                 / "shudugu.org" / "get-txt" / "cache" / "51")
-        cache.mkdir(parents=True, exist_ok=True)
-        (cache / "part-0001.txt").write_bytes(b"x")
-        assert _add_book.clear_cache("51", repo=tmp_path) is True
-        assert not cache.exists()
+    def test_run_same_name_overwrites(self):
+        """默认源名由 book_id 派生 → 同名覆盖而不是追加（overlay 的 upsert）。"""
+        ctx = _FakeCtx()
+        _add_book.run(ctx, ["--book-id", "51", "--offline"])
+        _add_book.run(ctx, ["--book-id", "51", "--offline"])
+        assert [c[1] for c in ctx.contrib] == ["shudugu-51", "shudugu-51"]
 
-    def test_clear_cache_also_removes_legacy(self, tmp_path):
-        """旧版把缓存藏在 content/.cache —— 清理时一并带走。"""
-        legacy = tmp_path / "content" / ".cache" / "shudugu" / "51"
-        legacy.mkdir(parents=True, exist_ok=True)
-        (legacy / "part-0001.txt").write_bytes(b"x")
-        _add_book.clear_cache("51", repo=tmp_path)
-        assert not legacy.exists()
+    def test_run_honours_explicit_name(self):
+        ctx = _FakeCtx()
+        _add_book.run(ctx, ["--book-id", "51", "--offline", "--name", "other"])
+        assert ctx.contrib[0][1] == "other"
+
+    def test_run_clear_cache_uses_delete_uri(self):
+        """清缓存走 ``delete://``（声明里那唯一一条 URI 权限），不再自己删目录。"""
+        ctx = _FakeCtx()
+        assert _add_book.run(ctx, ["--book-id", "51", "--clear-cache"]) == 0
+        assert ctx.sent == [("delete",
+                             "assets/modules/shudugu.org:get-txt/cache/51",
+                             {"recursive": "1"})]
+
+    def test_run_clear_cache_missing_exits_1(self, capsys):
+        """没东西可清 → 退出码 1（与旧脚本一致）。"""
+        ctx = _FakeCtx(ok=False, data={"code": "not_found",
+                                       "message": "文件不存在"})
+        assert _add_book.run(ctx, ["--book-id", "51", "--clear-cache"]) == 1
+        assert "没有可清空的缓存" in capsys.readouterr().out
+
+    def test_run_clear_cache_error_to_stderr(self, capsys):
+        ctx = _FakeCtx(ok=False, data={"code": "malformed",
+                                       "message": "需要 recursive"})
+        assert _add_book.run(ctx, ["--book-id", "51", "--clear-cache"]) == 1
+        assert "清缓存失败" in capsys.readouterr().err
 
     # ---- _safe：Windows 保留名 / 超长名 ----
 
@@ -1133,14 +1211,15 @@ class TestAddBook:
         entry = _add_book.build_source("51", title="CON")
         assert entry["path"] == "Shudugu/_CON/"
 
-    def test_main_dry_run_uses_fetched_title(self, tmp_path, monkeypatch,
-                                             capsys):
+    def test_run_dry_run_uses_fetched_title(self, monkeypatch, capsys):
         monkeypatch.setattr(_add_book, "_fetch_title", lambda *_a, **_k: "测试书")
-        rc = _add_book.main(["--book-id", "51", "--dry-run"])
-        assert rc == 0
+        ctx = _FakeCtx()
+        assert _add_book.run(ctx, ["--book-id", "51", "--dry-run"]) == 0
         out = capsys.readouterr().out
         assert "速读谷：测试书" in out
         assert "shudugu-51" in out
+        assert "contributions.json" in out
+        assert ctx.contrib == []                # 预览不落盘
 
 
 # --------------------------------------------------------------------------- #

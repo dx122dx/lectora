@@ -409,3 +409,65 @@ class TestSubcommandHelp:
         r = _run("read", "--help")
         assert r.returncode == 0
         assert "--raw" in r.stdout
+
+    def test_scripts_help(self):
+        r = _run("scripts", "--help")
+        assert r.returncode == 0
+        for kw in ("list", "info", "run"):
+            assert kw in r.stdout, f"{kw!r} 未出现在 scripts --help"
+
+
+# --------------------------------------------------------------------------- #
+# scripts（真插件：速读谷）
+# --------------------------------------------------------------------------- #
+
+_TRUST = "-cplugin.trusted=true"       # 跳过首次信任询问（免交互）
+
+
+class TestScriptsCommand:
+    """``scripts list / info / run`` 对仓内真插件的端到端行为。
+
+    ``run`` 一律带 ``--dry-run`` / ``--clear-cache`` 之外只读参数：这些用例
+    不该往 assets 里写东西。
+    """
+
+    def test_list_shows_declared_script(self):
+        r = _run(_TRUST, "scripts", "list")
+        assert r.returncode == 0
+        assert "shudugu.org:add-book" in r.stdout
+
+    def test_info_shows_usage_and_permissions(self):
+        r = _run(_TRUST, "scripts", "info", "shudugu.org:add-book")
+        assert r.returncode == 0
+        assert "delete://assets/modules/{ns}:get-txt/cache/**" in r.stdout
+
+    def test_info_bare_name(self):
+        r = _run(_TRUST, "scripts", "info", "add-book")
+        assert r.returncode == 0
+        assert "shudugu.org:add-book" in r.stdout
+
+    def test_run_dry_run(self):
+        r = _run(_TRUST, "scripts", "run", "shudugu.org:add-book",
+                 "--book-id", "51", "--offline", "--dry-run")
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert '"book_id": "51"' in r.stdout
+        assert "dry-run" in r.stdout
+
+    def test_run_after_terminator_keeps_script_args(self):
+        """``--`` 之后的参数原样给脚本（保留参数解析不再插手）。"""
+        r = _run(_TRUST, "scripts", "run", "shudugu.org:add-book", "--",
+                 "--book-id", "51", "--offline", "--dry-run")
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert '"book_id": "51"' in r.stdout
+
+    def test_run_unknown_script(self):
+        r = _run(_TRUST, "scripts", "run", "no-such-script")
+        assert r.returncode == 1
+        assert "未找到脚本" in r.stdout + r.stderr
+
+    def test_plugins_info_lists_script(self):
+        """``plugins info`` 增列脚本声明（plugins 仍不加载插件代码）。"""
+        r = _run("plugins", "info", "shudugu.org")
+        assert r.returncode == 0
+        assert "声明脚本" in r.stdout
+        assert "add-book" in r.stdout
