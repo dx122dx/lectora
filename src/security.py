@@ -622,10 +622,13 @@ class SecurityManager:
     def revoke(self, target: "TokenLike | str") -> bool:
         """撤销：**先按 token 解析，解析不到就按完整前缀（zone）退区**。
 
-        - ``target`` 能解析成**已登记**的 token（``TokenLike``，或
-          ``{kind}:{prefix}/{data}`` 形态的文本）→ **只撤销这一枚**；
-        - 否则把 ``target`` 当作 **prefix（完整前缀，不做通配）** →
-          撤销该区**全部** token。显式退区用这个（例如
+        - ``target`` 是 **token 形态**（``TokenLike``，或
+          ``{kind}:{prefix}/{data}`` 形态的文本）→ **只撤销这一枚**；形态
+          合法但**未登记**（已吊销 / 过期 / 从未存在）→ 撤 0 枚、返回
+          ``False``，**不回退**成前缀退区（完整 token 串含 ``/``，当 zone
+          用永远匹配不到，会静默吞掉语义）；
+        - 形态**不是** token 的文本 → 把 ``target`` 当作 **prefix（完整
+          前缀，不做通配）**，撤销该区**全部** token。显式退区用这个（例如
           ``get://security/tokens/revoke/browse`` 退掉整个 ``browse`` 区）；
         - ``@self`` 走的是上一条（调用者自身已登记）→ **只撤自己**，
           不会连带同 prefix 的其它 token；
@@ -650,11 +653,13 @@ class SecurityManager:
                 f"revoke(target) 只接受 TokenLike | str："
                 f"{type(target).__name__}")
 
+        # 分派只看「目标是不是 token 形态」（digest 能否算出），不看是否已登记：
+        # 形态合法但未登记 = 「这一枚不存在」（撤 0 枚），**不得**回退成前缀退区
+        # —— 完整 token 串含 ``/``，拿它当 zone 永远匹配不到，语义会被静默吞掉。
         with self._lock:
-            if digest is not None and digest in self._tokens:
-                del self._tokens[digest]        # 已登记 → 只撤这一枚
-                removed = 1
-            else:                               # 否则按**完整前缀**退区
+            if digest is not None:              # token 形态 → 只撤这一枚
+                removed = 1 if self._tokens.pop(digest, None) is not None else 0
+            else:                               # 非 token 文本 → 按**完整前缀**退区
                 zone = text.strip()
                 if not zone:
                     raise ValueError("revoke(target) 目标为空")
