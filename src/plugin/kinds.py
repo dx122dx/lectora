@@ -43,16 +43,20 @@ if TYPE_CHECKING:  # 仅类型：避免与 root 的运行时耦合
 class ContributionDecl:
     """一条**声明**（还没变成贡献）。
 
-    - 引用型（``provider="ref"``）：``name`` 是声明键（bare），``ref`` 是
+    - 引用型（``provider="ref"``）：``id`` 是声明键（bare），``ref`` 是
       ``"pkg.mod:ATTR"``；
     - 文件型（``provider="file"``）：``rel`` 是相对插件根的文件路径；真正的
       标识要读过文件才知道（一个文件可展开成多条贡献）。
 
-    ``description`` 是**声明自带**的描述（可选，覆盖载荷自身的描述）；
+    ``name`` / ``description`` 是**声明自带**的人读名与说明（都可选，覆盖载荷
+    自身的同名项）—— 三件套里 ``id`` 是标识，``name`` 只供人读，不许互换；
     ``extra`` 收声明里的其它键，按类别解读（如脚本的 ``usage``）。
     """
 
     kind: str
+    #: 标识（声明键 / bare）；文件型留空 —— 要读过文件才知道
+    id: str = ""
+    #: **供人读取**的名字（可选；展示层缺省回落 ``id``）
     name: str = ""
     ref: str = ""
     rel: str = ""
@@ -62,7 +66,7 @@ class ContributionDecl:
     @property
     def label(self) -> str:
         """显示用标识：引用型给 bare 名，文件型给相对路径。"""
-        return self.name or self.rel
+        return self.id or self.rel
 
 
 @dataclass(frozen=True)
@@ -104,38 +108,40 @@ def _load_attr(root: "PluginRoot", ref: str, label: str, what: str) -> Any:
 
 def _expand_module(decl: ContributionDecl, root: "PluginRoot",
                    ns: str) -> list[Contribution]:
-    obj = _load_attr(root, decl.ref, decl.name, "模块")
+    obj = _load_attr(root, decl.ref, decl.id, "模块")
     if not isinstance(obj, Module):
         raise RuntimeError(
-            f"模块 {decl.name}：{decl.ref} 不是 Module 实例"
+            f"模块 {decl.id}：{decl.ref} 不是 Module 实例"
             f"（实际 {type(obj).__name__}）")
-    if obj.manifest.id != decl.name:
+    if obj.manifest.id != decl.id:
         raise RuntimeError(
-            f"模块注册名 {decl.name!r} 与 ModuleManifest.id "
-            f"{obj.manifest.name!r} 不一致")
+            f"模块注册名 {decl.id!r} 与 ModuleManifest.id "
+            f"{obj.manifest.id!r} 不一致")
     obj.manifest.namespace = ns
     return [Contribution(
-        kind=decl.kind, ident=Identifier(ns, decl.name), data=obj,
+        kind=decl.kind, ident=Identifier(ns, decl.id), data=obj,
+        name=decl.name or obj.manifest.name,     # 声明优先，其次载荷自带
         description=decl.description or obj.manifest.description,
         source=source_plugin(ns))]
 
 
 def _expand_bundle(decl: ContributionDecl, root: "PluginRoot",
                    ns: str) -> list[Contribution]:
-    obj = _load_attr(root, decl.ref, decl.name, "bundle")
+    obj = _load_attr(root, decl.ref, decl.id, "bundle")
     if not isinstance(obj, BundleManifest):
         raise RuntimeError(
-            f"bundle {decl.name}：{decl.ref} 不是 BundleManifest 实例"
+            f"bundle {decl.id}：{decl.ref} 不是 BundleManifest 实例"
             f"（实际 {type(obj).__name__}）")
-    if obj.kind != decl.name:
+    if obj.kind != decl.id:
         raise RuntimeError(
-            f"bundle 注册名 {decl.name!r} 与 BundleManifest.kind "
+            f"bundle 注册名 {decl.id!r} 与 BundleManifest.kind "
             f"{obj.kind!r} 不一致")
     # core 层全局表是**派生索引**：真值在贡献登记表，这里同步一份，
     # 让「运行时按 kind 查 schema」的既有路径零改动。
     register_bundle(obj, namespace=ns)
     return [Contribution(
-        kind=decl.kind, ident=Identifier(ns, decl.name), data=obj,
+        kind=decl.kind, ident=Identifier(ns, decl.id), data=obj,
+        name=decl.name,                          # bundle 载荷没有人读名
         description=decl.description or obj.description,
         source=source_plugin(ns))]
 
@@ -166,15 +172,17 @@ def items_to_contributions(kind: str, items: list[dict], ns: str, *,
         out: list[Contribution] = []
         for item in items:
             info = source_from_item(item, namespace=ns)
-            # 身份是 id（人读名 info.name 不参与标识）
+            # 身份是 id；人读名 entry 的 name 原样带过（可空）
             out.append(Contribution(
                 kind=kind, ident=Identifier(info.namespace, info.id),
-                data=info, description=info.description, source=source))
+                data=info, name=info.name, description=info.description,
+                source=source))
         return out
     if kind == KIND_FORMAT:
-        # 插件格式的 name 归一成 ns:bare（裸名 = 本插件命名空间）
+        # 插件格式的 id 归一成 ns:bare（裸名 = 本插件命名空间）
         return [Contribution(
             kind=kind, ident=format_identifier(fmt), data=fmt,
+            name=str(fmt.get("name") or "").strip(),
             description=str(fmt.get("description") or ""), source=source)
             for fmt in normalize_formats(items, namespace=ns)]
     raise RuntimeError(f"类别 {kind!r} 不支持内联条目")
@@ -202,16 +210,18 @@ def _expand_script(decl: ContributionDecl, root: "PluginRoot",
     ``usage`` / ``uri_permissions`` 这类"给人看的、给鉴权用的"信息写在声明里更
     合适（不必为了改一句用法说明而改代码）。
     """
-    obj = _load_attr(root, decl.ref, decl.name, "脚本")
+    obj = _load_attr(root, decl.ref, decl.id, "脚本")
     if not isinstance(obj, PluginScript):
         raise RuntimeError(
-            f"脚本 {decl.name}：{decl.ref} 不是 PluginScript 实例"
+            f"脚本 {decl.id}：{decl.ref} 不是 PluginScript 实例"
             f"（实际 {type(obj).__name__}）")
-    if obj.manifest.id != decl.name:
+    if obj.manifest.id != decl.id:
         raise RuntimeError(
-            f"脚本注册名 {decl.name!r} 与 ScriptManifest.id "
-            f"{obj.manifest.name!r} 不一致")
+            f"脚本注册名 {decl.id!r} 与 ScriptManifest.id "
+            f"{obj.manifest.id!r} 不一致")
 
+    if decl.name:
+        obj.manifest.name = decl.name
     if decl.description:
         obj.manifest.description = decl.description
     usage = str(decl.extra.get("usage") or "")
@@ -221,12 +231,13 @@ def _expand_script(decl: ContributionDecl, root: "PluginRoot",
     if perms is not None:
         if not isinstance(perms, list):
             raise ConfigError(
-                f"scripts.{decl.name} 的 uri_permissions 必须是数组：{perms!r}")
+                f"scripts.{decl.id} 的 uri_permissions 必须是数组：{perms!r}")
         obj.manifest.uri_permissions = tuple(
             str(x).strip() for x in perms if str(x).strip())
 
     return [Contribution(
-        kind=decl.kind, ident=Identifier(ns, decl.name), data=obj,
+        kind=decl.kind, ident=Identifier(ns, decl.id), data=obj,
+        name=decl.name or obj.manifest.name,     # 声明优先，其次脚本自带
         description=decl.description or obj.manifest.description,
         source=source_plugin(ns))]
 
@@ -315,7 +326,8 @@ def _ref_decl(spec: KindSpec, name: str, raw: Any, *,
         raise ConfigError(
             f"{where} 应为 'pkg.mod:ATTR' 格式，得到 {ref!r}")
     return ContributionDecl(
-        kind=spec.kind, name=name, ref=ref,
+        kind=spec.kind, id=name, ref=ref,
+        name=str(extra.get("name") or "").strip(),
         description=str(extra.get("description") or ""), extra=extra)
 
 

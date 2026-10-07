@@ -98,16 +98,19 @@ class TestStatic:
                         "update-library", root_token)
         assert resp.ok
         c = resp.data
-        assert (c["id"], c["ns"], c["bare"], c["kind"]) == (
-            "builtin:update-library", "builtin", "update-library", KIND_MODULE)
-        assert c["description"]                 # 来自 ModuleManifest.description
+        # id = 唯一标识；name = 人读名（**不是** id 的那一截）；desc = 说明
+        assert (c["id"], c["ns"], c["kind"]) == (
+            "builtin:update-library", "builtin", KIND_MODULE)
+        assert c["name"]                 # 人读名（内置模块也已补）
+        assert c["name"] != c["id"]      # 不许把 id 当 name
+        assert c["desc"]                 # 来自 ModuleManifest.description
         assert c["source"] == "builtin"
 
     def test_list_plugin_declarations(self, env, root_token):
         resp = _resolve("get://contribution/static/list/source/plug",
                         root_token)
         assert [c["id"] for c in resp.data] == ["plug:book-1"]
-        assert resp.data[0]["description"] == "插件自带"
+        assert resp.data[0]["desc"] == "插件自带"
         assert resp.data[0]["source"] == "plugin:plug"
 
     def test_list_all_kinds(self, env, root_token):
@@ -202,7 +205,9 @@ class TestDynamic:
         got = _resolve("get://contribution/dynamic/info/source/plug/book-2",
                        root_token)
         assert got.ok and got.data["id"] == "plug:book-2"
-        assert got.data["description"] == "脚本加的书"
+        assert got.data["desc"] == "脚本加的书"
+        assert got.data["name"] == ""           # 条目没写人读名 → 视图保持真空，
+        #                                         回落 id 是**消费方**在展示层的事
         lst = _resolve("get://contribution/dynamic/list/source/plug",
                        root_token)
         assert [c["id"] for c in lst.data] == ["plug:book-2"]

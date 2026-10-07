@@ -3,9 +3,13 @@
 
 「插件能提供什么」此前按类别各有一套容器与解析分支（模块、捆绑类型、数据源、
 导出格式），新增一类就要再写一条通道。这里把每一件登记项收敛成同一个记录
-形状 —— **身份 + 一句话描述 + 载荷数据 + 来源**::
+形状 —— **三件套 + 载荷 + 来源**::
 
-    Contribution(kind, ident, data, description, source)
+    Contribution(kind, ident, data, name, description, source)
+
+三件套各司其职，**不许互相顶替**：``ident``（= ``ns:bare``）是唯一标识，
+``name`` 是供人读取的字符串（可空 —— 空时由**展示层**回落 ``ident.name``），
+``description`` 是一句话说明（**不放名称**）。
 
 ``kind`` 是类别（词汇表见本模块的 ``KIND_*`` 常量），``source`` 标注"这条是
 谁加的"（:data:`SOURCE_BUILTIN` / :func:`source_plugin` / :func:`source_dynamic`），
@@ -19,7 +23,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Optional, TypedDict
 
 from ..core.console import get_logger
 from ..core.identifier import Identifier, IdentifierError
@@ -77,6 +81,9 @@ class Contribution:
     kind: str
     ident: Identifier
     data: Any = None
+    #: **供人读取**的名字（如「加书」「明朝败家子」）；可空，展示层回落 ``ident.name``。
+    #: 数据层保持真空 —— 不把 id 冒充成 name 存进来。
+    name: str = ""
     description: str = ""
     source: str = ""
 
@@ -84,6 +91,31 @@ class Contribution:
     def qualified_name(self) -> str:
         """总是带命名空间的 ``ns:bare``（显示 / 报错用）。"""
         return self.ident.qualified
+
+    @property
+    def display_name(self) -> str:
+        """展示用名：``name`` 缺省时回落 ``ident.name``（**只在展示层发生**）。"""
+        return self.name or self.ident.name
+
+
+class ContributionView(TypedDict, total=False):
+    """登记项的对外视图（``get://contribution/...`` 的产出）。
+
+    三件套各有其职，**不要互相顶替**：
+
+    - ``id``：限定名（``ns:bare``）—— 唯一标识，用来引用；
+    - ``name``：**供人读取**的字符串 —— 可空（空时由消费方在**展示层**回落 id 的
+      裸名部分）；**不是** id；
+    - ``desc``：一句话说明 —— **不放名称**（名称去 ``name``）。
+    """
+
+    id: str
+    name: str
+    desc: str
+    kind: str
+    ns: str
+    source: str
+    data: Any
 
 
 class ContributionRegistry:
@@ -99,6 +131,7 @@ class ContributionRegistry:
     # ---- 写 ---- #
 
     def contribute(self, kind: str, ident: Identifier, data: Any, *,
+                   name: str = "",
                    description: str = "",
                    source: str = "") -> Contribution:
         """登记一件贡献；同 ``(kind, ns, bare)`` 后写**覆盖**先写。
@@ -106,7 +139,7 @@ class ContributionRegistry:
         覆盖是有意的：插件按 ``priority`` 升序加载（后者覆盖前者），本地覆盖
         层又在全部插件之后合并（用户本地决定优先）。
         """
-        item = Contribution(kind=kind, ident=ident, data=data,
+        item = Contribution(kind=kind, ident=ident, data=data, name=name,
                             description=description, source=source)
         self._items.setdefault(kind, {}).setdefault(
             ident.namespace, {})[ident.name] = item
@@ -164,5 +197,5 @@ __all__ = [
     "KIND_MODULE", "KIND_BUNDLE", "KIND_SOURCE", "KIND_FORMAT", "KIND_SCRIPT",
     "KINDS", "SOURCE_BUILTIN", "SOURCE_DYNAMIC_PREFIX",
     "source_plugin", "source_dynamic", "is_dynamic",
-    "Contribution", "ContributionRegistry",
+    "Contribution", "ContributionRegistry", "ContributionView",
 ]

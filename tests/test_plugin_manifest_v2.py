@@ -58,7 +58,7 @@ class TestProvides:
         m = _manifest(tmp_path, provides={
             "modules": {"get-book": "modules.book:GET_BOOK"}})
         decl = m.declarations_of(KIND_MODULE)[0]
-        assert (decl.kind, decl.name, decl.ref) == (
+        assert (decl.kind, decl.id, decl.ref) == (
             KIND_MODULE, "get-book", "modules.book:GET_BOOK")
         assert decl.label == "get-book"
         assert decl.description == ""
@@ -75,7 +75,7 @@ class TestProvides:
     def test_file_kind(self, tmp_path):
         m = _manifest(tmp_path, provides={"sources": ["sources.json"]})
         decl = m.declarations_of(KIND_SOURCE)[0]
-        assert (decl.kind, decl.rel, decl.name) == (
+        assert (decl.kind, decl.rel, decl.id) == (
             KIND_SOURCE, "sources.json", "")
         assert decl.label == "sources.json"
 
@@ -231,5 +231,5 @@ class TestNoPluginCodeImport:
         """声明里写什么都不在解析期被 import —— 只读发现的前提。"""
         m = _manifest(tmp_path, provides={
             "modules": {"ghost": "no_such_package_xyz.sub:ATTR"}})
-        assert [d.name for d in m.declarations_of(KIND_MODULE)] == ["ghost"]
+        assert [d.id for d in m.declarations_of(KIND_MODULE)] == ["ghost"]
         assert "no_such_package_xyz" not in sys.modules

@@ -239,7 +239,7 @@ class TestPluginWiring:
         m = parse_manifest(PluginRoot("sudugu", folder=_PLUG_DIR))
         assert m.id == "sudugu"
         assert m.api_version == 2
-        assert sorted(d.name for d in m.declarations_of("module")) == [
+        assert sorted(d.id for d in m.declarations_of("module")) == [
             "fill-chapters", "get-book", "get-txt", "split-txt"]
         assert [d.rel for d in m.declarations_of("source")] == ["sources.json"]
 
@@ -250,7 +250,7 @@ class TestPluginWiring:
         from src.plugin.manifest import parse_manifest
         from src.plugin.root import PluginRoot
         m = parse_manifest(PluginRoot("sudugu", folder=_PLUG_DIR))
-        decl = next(d for d in m.declarations_of("module") if d.name == key)
+        decl = next(d for d in m.declarations_of("module") if d.id == key)
         dotted, _, attr = decl.ref.partition(":")
         obj = getattr(PluginRoot("sudugu", folder=_PLUG_DIR)
                       .import_module(dotted), attr)
@@ -1100,7 +1100,7 @@ class TestScriptRegistration:
 
         root = PluginRoot("sudugu", folder=_PLUG_DIR)
         decl = next(d for d in parse_manifest(root).declarations_of("script")
-                    if d.name == name)
+                    if d.id == name)
         (c,) = KIND_SPECS[KIND_SCRIPT].expand(decl, root, "sudugu")
         return decl, c
 
@@ -1140,7 +1140,7 @@ class TestScriptRegistration:
         for kind in ("module", "script"):
             for decl in m.declarations_of(kind):
                 (c,) = KIND_SPECS[kind].expand(decl, root, "sudugu")
-                assert c.data.manifest.name, f"{kind} {decl.name} 缺人读名"
+                assert c.data.manifest.name, f"{kind} {decl.id} 缺人读名"
 
     def test_cross_top_package_shared(self):
         """``scripts.books`` 里的 ``modules.*`` 与 ref 直取是同一份。"""

@@ -205,7 +205,7 @@ def _register(manifest: PluginManifest, root: PluginRoot,
             raise RuntimeError(f"未知贡献类别：{decl.kind!r}")
         for contrib in spec.expand(decl, root, ns):
             registry.contributions.contribute(
-                contrib.kind, contrib.ident, contrib.data,
+                contrib.kind, contrib.ident, contrib.data, name=contrib.name,
                 description=contrib.description, source=contrib.source)
     registry.manifests[ns] = manifest
 
@@ -224,8 +224,8 @@ def _merge_overlay(ns: str, data_dir: Path,
     contributors = load_overlay(data_dir, ns)
     for c in contributors:
         registry.contributions.contribute(
-            c.kind, c.ident, c.data, description=c.description,
-            source=c.source)
+            c.kind, c.ident, c.data, name=c.name,
+            description=c.description, source=c.source)
     return len(contributors)
 
 

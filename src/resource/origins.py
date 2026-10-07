@@ -939,13 +939,17 @@ _CONTRIB_VERBS: dict[str, tuple] = {
 
 
 def _contrib_view(c: Any, **extra: Any) -> dict:
-    """贡献 → 对外视图。**id 就是 ``ns:bare``** —— 运行时身份只有这一种形态。"""
+    """贡献 → 对外视图（``id`` / ``name`` / ``desc`` 三件套，见 ContributionView）。
+
+    ``name`` 是**人读名原样**（可空）—— 回落 id 是消费方的事、在展示层做，
+    视图不代劳；代劳了就再也看不出「这条到底有没有名字」。
+    """
     return {
         "id": c.ident.qualified,
+        "name": c.name,
+        "desc": c.description,
         "kind": c.kind,
         "ns": c.ident.namespace,
-        "bare": c.ident.name,
-        "description": c.description,
         "source": c.source,
         **extra,
     }
@@ -987,7 +991,8 @@ def _builtin_contribs(kind: str) -> list[Any]:
             continue
         out.append(Contribution(
             kind=KIND_MODULE, ident=Identifier(BUILTIN_NAMESPACE, name),
-            data=mod, description=mod.manifest.description,
+            data=mod, name=mod.manifest.name,
+            description=mod.manifest.description,
             source=SOURCE_BUILTIN))
     return out
 
