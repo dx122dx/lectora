@@ -169,11 +169,19 @@ def _scan_cli(argv: Sequence[str], key: str, long_name: str) -> Optional[str]:
     """从原始 argv 里扫出 ``-D<key>=V`` / ``-c<key>=V`` /
     ``--<long> V`` / ``--<long>=V``。
 
-    用户入口是 ``-D``（``-c`` 不接受引导键，见 ``cli/_overrides.BOOT_KEYS``）；
+    用户入口是 ``-D``（``-c`` 不接受引导键，见 ``cli/_reserved.BOOT_KEYS``）；
     ``-c`` 与长选项分支保留为内部 / 直调能力。这里只是**预扫描**——hook
     安装早于 AppConfig 装配，读不到配置对象。
+
+    **终止符**与 CLI 口径一致（见 ``cli/_reserved.extract_reserved``）：首个
+    裸 ``--`` 之后不再解析 —— 否则脚本参数里的 ``-Dtype.mode=…`` 会在这里
+    意外改掉启动行为。本模块只能依赖标准库、且必须早于任何 ``src`` 子模块
+    导入（见 ``src/__init__.py`` 的两条硬约束），因此**不能**复用那份实现，
+    只能就地截断；改动时两处契约需同步。
     """
     for i, arg in enumerate(argv):
+        if arg == "--":                 # 保留参数终止符：其后一律不再解析
+            return None
         if arg.startswith("-D") and "=" in arg:
             k, _, v = arg[2:].partition("=")
             if k.strip() == key:

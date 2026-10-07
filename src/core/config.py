@@ -906,7 +906,7 @@ def load_config(
 _ROOT_KEY = "root"
 _DATA_KEY = "data"
 
-#: 引导键：只有 ``-D`` 能传（``cli/_overrides.py`` 的剥离阶段就把它们排除在
+#: 引导键：只有 ``-D`` 能传（``cli/_reserved.py`` 的剥离阶段就把它们排除在
 #: ``-c`` 之外——不认识、交 argparse 报错）。``type.mode`` / ``type.strict``
 #: 必须早于 hook 安装点（``src/__init__.py``），取值与 ``typecheck`` 一致。
 _BOOT_KEYS = (_ROOT_KEY, _DATA_KEY, "type.mode", "type.strict")

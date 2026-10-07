@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""CLI 主入口：剥离 -c / --config / --no-plugins，装配 AppConfig，分派命令。"""
+"""CLI 主入口：剥离保留参数（-c / -D / --config / --no-plugins），
+装配 AppConfig，分派命令。"""
 from __future__ import annotations
 
 import sys
@@ -9,9 +10,8 @@ from typing import Optional
 from ..core.config import AppConfig
 from ..core.console import err_console, get_logger, setup_logging
 from ..security import configure_security_store
-from ._overrides import (_extract_config_file, _extract_defines,
-                         _extract_overrides)
 from ._parser import LEGACY_SOURCES_CMD, PROJECT_ROOT, build_parser
+from ._reserved import extract_reserved
 
 _log = get_logger("cli")
 
@@ -20,18 +20,13 @@ def main(argv: Optional[list[str]] = None) -> None:
     if argv is None:
         argv = sys.argv[1:]
 
-    # 1) 剥离 -cKEY=VALUE 与 -DKEY=VALUE（都独立于 argparse；-D 只收引导键）
-    overrides, argv = _extract_overrides(list(argv))
-    defines, argv = _extract_defines(argv)
-    overrides = {**defines, **overrides}
-
-    # 1.5) 剥离 --config FILE / --config=FILE
-    config_file, argv = _extract_config_file(argv)
-
-    # 1.6) 应急开关：--no-plugins 任意位置等价 -cplugin.enabled=false
-    if "--no-plugins" in argv:
-        argv = [a for a in argv if a != "--no-plugins"]
-        overrides["plugin.enabled"] = "false"
+    # 1) 保留参数统一剥离（-c / -D / --config / --no-plugins；都独立于
+    #    argparse，-D 只收引导键）。首个裸 -- 之后的 token 原样保留，不再
+    #    解析 —— 见 cli/_reserved.py 的契约。
+    reserved = extract_reserved(list(argv))
+    overrides = {**reserved.defines, **reserved.overrides}
+    config_file = reserved.config_file
+    argv = reserved.argv
 
     # 2) 旧命令名：只提示改名，不执行（也不读配置 / 不加载插件）。
     # 在 argparse 之前按「首个位置参数」拦下：sources 已是子命令式，旧名
@@ -62,6 +57,9 @@ def main(argv: Optional[list[str]] = None) -> None:
     args = parser.parse_args(argv)
     args.config_overrides = overrides
     args.config_file = config_file
+    # 首个裸 -- 之后的逐字尾段（None = 没写分隔符）：只有 scripts run 消费，
+    # 其余命令由 argparse 按既有 -- 语义处理（尾段已在 argv 里）。
+    args.reserved_tail = reserved.tail
 
     # 3) 配置错误在这里才退出（帮助已能正常显示）
     if config is None:

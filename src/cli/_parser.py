@@ -96,6 +96,13 @@ def _build_epilog() -> str:
         "  应急开关 [cyan]--no-plugins[/cyan]"
         "（等价 -cplugin.enabled=false）",
         "",
+        "[bold cyan]保留参数与终止符[/bold cyan]：",
+        "  上面这些开关（[cyan]-c[/cyan] / [cyan]-D[/cyan] /"
+        " [cyan]--config[/cyan] / [cyan]--no-plugins[/cyan]）在 argparse"
+        " 之前剥离；",
+        "  首个 [cyan]--[/cyan] 之后[bold]不再解析[/bold]，原样交给命令"
+        "（参数里要用 -c/-D 时写在这里）。",
+        "",
         "[bold cyan]阅读[/bold cyan]：",
         "  [cyan]main.py list[/cyan]"
         "                              [dim]# 根目录[/dim]",
