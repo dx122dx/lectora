@@ -53,11 +53,35 @@ print("code, not table | pipe")
 """
 
 
+#: 块级标签：剥掉后**要**补空白（否则相邻段落 / 单元格会粘成一个词）。
+_BLOCK_TAG = (
+    r"(?:p|div|li|ul|ol|dl|dt|dd|tr|td|th|thead|tbody|table|blockquote|"
+    r"h[1-6]|pre|figure|figcaption|hr|br)"
+)
+
+
 def _visible_text(html_text: str) -> str:
-    """HTML → 可见文字（剥标签 + 反转义 + 归并空白）。"""
-    text = re.sub(r"<[^>]+>", " ", html_text)
+    """HTML → 可见文字（剥标签 + 反转义 + 归并空白）。
+
+    行内标签（``strong`` / ``em`` / ``a`` / ``code`` …）**不**补空白 —— 浏览器
+    不会在那里断词；只有块级标签才是词边界。否则「一边有 ``<strong>``、另一边
+    是字面星号」的差异会变成多出来的空格，掩盖真正的内容差异。
+    """
+    text = re.sub(rf"</?{_BLOCK_TAG}\b[^>]*>", " ", html_text)
+    text = re.sub(r"<[^>]+>", "", text)
     text = _html.unescape(text)
     return re.sub(r"\s+", " ", text).strip()
+
+
+def _without_emphasis_markers(text: str) -> str:
+    """去掉参考实现**字面保留**的强调标记（``*``）。
+
+    参考实现（Python-Markdown 3.6+）按 CommonMark 的「左右翼」规则处理强调，
+    ``作品**《标题》**版权`` 这类 CJK 相邻写法会原样留下星号；新解析器则有意
+    补救成粗体（见 ``test_html_no_literal_markup_leftovers``）。星号不是内容，
+    比对可见文字前统一去掉。
+    """
+    return text.replace("*", "")
 
 
 def _without_captions(html_text: str) -> str:
@@ -85,7 +109,8 @@ def test_html_visible_text_matches_python_markdown():
     reference = py_markdown.Markdown(extensions=["extra", "sane_lists"],
                                      output_format="html").convert(SAMPLE)
     new = render_html(parse(SAMPLE), images=offline_image(_HitStore()))
-    assert _visible_text(_without_captions(new)) == _visible_text(reference)
+    assert (_without_emphasis_markers(_visible_text(_without_captions(new)))
+            == _without_emphasis_markers(_visible_text(reference)))
 
 
 def test_caption_is_the_only_added_visible_text():
