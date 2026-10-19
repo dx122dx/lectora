@@ -81,6 +81,7 @@
 - **没有 kebab 别名**：`-clog-level=…` 不等于 `log.level`，会报「未知的 -c 键」并给出就近建议；
 - 顶层 key 本身含 `-` 的原样保留（`-cexport-config=…`）；
 - 引导键（**`-D` 专用**，`-c` 不接受）：`-Droot=PATH`（项目根）、`-Ddata=PATH`（data 目录，含 config.json）、`-Dtype.mode=…`、`-Dtype.strict=…`。
+- **Windows PowerShell 断词**：`-Dtype.mode=trace` 会被 PowerShell 拆成 `-Dtype` + `.mode=trace` 两个参数，CLI 两种形态都收（`-c` 同理）。
 
 ## 完整字段表
 

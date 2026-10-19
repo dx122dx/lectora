@@ -165,9 +165,29 @@ DEFAULT_STRICT = False
 _TRUE = ("1", "true", "yes", "on")
 
 
+def _split_flag(token: str,
+                nxt: Optional[str]) -> Optional[tuple[str, str]]:
+    """``-D`` / ``-c`` 的键值：连写 ``-XKEY=V`` 或断词 ``-XKEY`` + ``.SUB=V``。
+
+    与 ``cli/_reserved._flag_key_value`` 同一份口径（本模块只能依赖标准库、
+    且早于任何 ``src`` 子模块导入，只能就地实现；改动时两处需同步）。
+    """
+    if token[:2] not in ("-D", "-c") or token[2:3] in ("", "-"):
+        return None
+    body = token[2:]
+    if "=" in body:
+        k, _, v = body.partition("=")
+        return k, v
+    nxt = nxt or ""
+    sub, sep, v = nxt[1:].partition("=")
+    if not (nxt.startswith(".") and sep and sub.strip()):
+        return None
+    return f"{body}.{sub}", v
+
+
 def _scan_cli(argv: Sequence[str], key: str, long_name: str) -> Optional[str]:
     """从原始 argv 里扫出 ``-D<key>=V`` / ``-c<key>=V`` /
-    ``--<long> V`` / ``--<long>=V``。
+    ``-D<key>`` + ``.<sub>=V`` / ``--<long> V`` / ``--<long>=V``。
 
     用户入口是 ``-D``（``-c`` 不接受引导键，见 ``cli/_reserved.BOOT_KEYS``）；
     ``-c`` 与长选项分支保留为内部 / 直调能力。这里只是**预扫描**——hook
@@ -182,13 +202,9 @@ def _scan_cli(argv: Sequence[str], key: str, long_name: str) -> Optional[str]:
     for i, arg in enumerate(argv):
         if arg == "--":                 # 保留参数终止符：其后一律不再解析
             return None
-        if arg.startswith("-D") and "=" in arg:
-            k, _, v = arg[2:].partition("=")
-            if k.strip() == key:
-                return v.strip()
-            continue
-        if arg.startswith("-c") and "=" in arg:
-            k, _, v = arg[2:].partition("=")
+        pair = _split_flag(arg, argv[i + 1] if i + 1 < len(argv) else None)
+        if pair is not None:
+            k, v = pair
             if k.strip() == key:
                 return v.strip()
             continue

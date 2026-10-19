@@ -18,7 +18,9 @@ token 流里，让 argparse 自己的 ``--`` 语义（其后按位置参数处�
 
 - ``-D`` 只收 :data:`BOOT_KEYS`，其它键 → 打印错误并 ``sys.exit(2)``；
 - ``-c`` **不**剥离引导键（留给 argparse 报未知选项，提示用户改用 ``-D``）；
-- ``-c`` 两种形态：``-cKEY=VALUE`` 与 ``-cKEY`` + 下一 token ``.SUB=VALUE``；
+- ``-D`` / ``-c`` 同一份取值口径，两种形态：``-XKEY=VALUE``（连写）与
+  ``-XKEY`` + 下一 token ``.SUB=VALUE``（Windows PowerShell 在点号处断词，
+  ``-Dtype.mode=trace`` 到达进程时就是 ``-Dtype`` ``.mode=trace``）；
 - ``--config`` 缺值时把 ``--config`` 留在 token 流里（交给 argparse 报错）；
 - ``--no-plugins`` 在**头段**任意位置生效，且**覆盖** ``-cplugin.enabled=true``
   （对应改造前"先建字典、最后再赋值"的优先级）；
@@ -48,6 +50,10 @@ _CONFIG = "--config"
 _CONFIG_EQ = _CONFIG + "="
 #: 插件配置覆盖的键前缀（``-cplugin:<ns>:<key>=<value>``）。
 _PLUGIN_OVERRIDE = "-cplugin:"
+#: 引导键开关（``-D``）与运行期配置键开关（``-c``）：取值口径完全一致，
+#: 差别只在「哪些键允许」。
+_DEFINE_FLAG = "-D"
+_OVERRIDE_FLAG = "-c"
 
 
 def _plugin_usage_error(arg: str) -> None:
@@ -55,6 +61,44 @@ def _plugin_usage_error(arg: str) -> None:
         f"[red]-cplugin: 的形态是 -cplugin:<ns>:<key>=<value>"
         f"（得到 {arg!r}）[/red]")
     sys.exit(2)
+
+
+def _boot_key(key: str) -> str:
+    """``-D`` 的键必须是引导键，否则打印错误并 ``sys.exit(2)``。"""
+    key = key.strip()
+    if key not in BOOT_KEYS:
+        err_console.print(
+            f"[red]-D 只接受引导键：{'、'.join(BOOT_KEYS)}"
+            f"（{key} 是运行期配置，请用 -c）[/red]")
+        sys.exit(2)
+    return key
+
+
+def _flag_key_value(token: str, nxt: Optional[str]
+                    ) -> Optional[tuple[str, str, str, int]]:
+    """``-D`` / ``-c`` 的键值：返回 ``(前缀, 键, 值, 消费的 token 数)``。
+
+    只认两种形态（``-cplugin:`` 由调用方先行处理，走不到这里）：
+
+    - 连写 ``-XKEY=VALUE``；
+    - 断词 ``-XKEY`` + 下一 token ``.SUB=VALUE`` → 键拼回 ``KEY.SUB``。
+      Windows PowerShell 会把 ``-Dtype.mode=trace`` 拆成 ``-Dtype`` +
+      ``.mode=trace``，所以两 token 形态必须收。
+
+    不是这两种形态（含空子键、缺 ``=``）→ ``None``，一个 token 都不消费。
+    """
+    if (token[:2] not in (_DEFINE_FLAG, _OVERRIDE_FLAG)
+            or token[2:3] in ("", "-")):
+        return None
+    body = token[2:]
+    if "=" in body:
+        key, _, value = body.partition("=")
+        return token[:2], key, value, 1
+    nxt = nxt or ""
+    sub, sep, value = nxt[1:].partition("=")
+    if not (nxt.startswith(".") and sep and sub.strip()):
+        return None
+    return token[:2], f"{body}.{sub}", value, 2
 
 
 @dataclass(frozen=True)
@@ -129,22 +173,8 @@ def extract_reserved(argv: Sequence[str]) -> ReservedArgs:
             i += 1
             continue
 
-        # ---- -DKEY=VALUE（只收引导键；只支持连写） ---- #
-        if (a.startswith("-D") and len(a) > 3 and a[2] != "-"
-                and "=" in a[2:]):
-            key, _, value = a[2:].partition("=")
-            key = key.strip()
-            if key not in BOOT_KEYS:
-                err_console.print(
-                    f"[red]-D 只接受引导键：{'、'.join(BOOT_KEYS)}"
-                    f"（{key} 是运行期配置，请用 -c）[/red]")
-                sys.exit(2)
-            defines[key] = value
-            i += 1
-            continue
-
         # ---- -cplugin:<ns>:<key>=VALUE（本次运行的插件配置覆盖） ---- #
-        # 必须排在通用 -c 之前：否则会被当成核心配置键 "plugin:ns:key" 收走。
+        # 必须排在通用 -c / -D 之前：否则会被当成核心配置键 "plugin:ns:key" 收走。
         if a.startswith(_PLUGIN_OVERRIDE):
             spec, sep, raw_value = a[len(_PLUGIN_OVERRIDE):].partition("=")
             ns, colon, dot_key = spec.partition(":")
@@ -158,27 +188,21 @@ def extract_reserved(argv: Sequence[str]) -> ReservedArgs:
             i += 1
             continue
 
-        # ---- -cKEY=VALUE ---- #
-        if (a.startswith("-c") and len(a) > 3 and a[2] != "-"
-                and "=" in a[2:]
-                and a[2:].partition("=")[0].strip() not in BOOT_KEYS):
-            key, _, value = a[2:].partition("=")
-            overrides[key] = value
-            i += 1
-            continue
-
-        # ---- -cKEY + 下一 token「.SUB=VALUE」（两 token 形态） ---- #
-        # ``-cplugin:`` 全部形态（含缺 ``=`` 的）都在上面那个分支就地报错，
-        # 所以这里不会再见到 plugin: 前缀。
-        if (a.startswith("-c") and len(a) > 2 and a[2] != "-"
-                and "=" not in a[2:] and i + 1 < n):
-            nxt = head[i + 1]
-            if nxt.startswith(".") and "=" in nxt:
-                key, _, value = nxt[1:].partition("=")
-                if key and (a[2:] + "." + key) not in BOOT_KEYS:
-                    overrides[a[2:] + "." + key] = value
-                    i += 2
-                    continue
+        # ---- -D / -c：同一份取值口径，差别只在「哪些键允许」 ---- #
+        # -D 只收引导键；-c 不收引导键（原样留给 argparse 报未知选项）。
+        # ``-cplugin:`` 全部形态（含缺 ``=`` 的）都在上面就地报错，走不到这里。
+        kv = _flag_key_value(a, head[i + 1] if i + 1 < n else None)
+        if kv is not None:
+            flag, key, value, step = kv
+            if flag == _DEFINE_FLAG:
+                defines[_boot_key(key)] = value
+                i += step
+                continue
+            key = key.strip()
+            if key not in BOOT_KEYS:
+                overrides[key] = value
+                i += step
+                continue
 
         rest.append(a)
         i += 1

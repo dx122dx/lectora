@@ -89,6 +89,19 @@ class TestExtractHead:
         assert r.overrides == {"server.auth": "x"}
         assert r.argv == ["list"]
 
+    def test_d_two_token_form(self):
+        """``-D`` 与 ``-c`` 同一份口径（PowerShell 在点号处断词）。"""
+        r = extract_reserved(["-Dtype", ".mode=trace", "list"])
+        assert r.defines == {"type.mode": "trace"}
+        assert r.argv == ["list"]
+
+    def test_c_and_d_share_form(self):
+        r = extract_reserved(
+            ["-cserver", ".auth=x", "-Dtype", ".mode=debug", "list"])
+        assert r.overrides == {"server.auth": "x"}
+        assert r.defines == {"type.mode": "debug"}
+        assert r.argv == ["list"]
+
     def test_c_boot_key_left_for_argparse(self):
         """``-c`` 不剥离引导键：留给 argparse 报未知选项（提示改用 -D）。"""
         r = extract_reserved(["list", "-croot=."])
@@ -109,6 +122,11 @@ class TestExtractHead:
     def test_d_non_boot_key_exits_2(self):
         with pytest.raises(SystemExit) as ei:
             extract_reserved(["-Dlog.level=DEBUG", "list"])
+        assert ei.value.code == 2
+
+    def test_d_two_token_non_boot_key_exits_2(self):
+        with pytest.raises(SystemExit) as ei:
+            extract_reserved(["-Dlog", ".level=DEBUG", "list"])
         assert ei.value.code == 2
 
     def test_defines_and_overrides_kept_separate(self):
@@ -176,6 +194,11 @@ class TestTerminatorIsolation:
         r = extract_reserved(["-cserver", "--", ".auth=x"])
         assert r.overrides == {}
         assert r.argv == ["-cserver", "--", ".auth=x"]
+
+    def test_d_two_token_form_does_not_reach_into_tail(self):
+        r = extract_reserved(["-Dtype", "--", ".mode=trace"])
+        assert r.defines == {}
+        assert r.argv == ["-Dtype", "--", ".mode=trace"]
 
     def test_empty_tail(self):
         r = extract_reserved(["list", "--"])
@@ -245,6 +268,16 @@ class TestTypecheckPreScan:
     def test_mode_before_terminator(self):
         assert resolve_mode(["-Dtype.mode=debug"], env={}) is Mode.DEBUG
 
+    def test_mode_two_token_form(self):
+        """PowerShell 断词后的形态也得认出来（否则 hook 按默认模式装）。"""
+        assert resolve_mode(["-Dtype", ".mode=trace"], env={}) is Mode.TRACE
+
+    def test_strict_two_token_form(self):
+        assert resolve_strict(["-Dtype", ".strict=true"], env={}) is True
+
+    def test_two_token_after_terminator_ignored(self):
+        assert resolve_mode(["--", "-Dtype", ".mode=trace"], env={}) is Mode.PRODUCTIVE
+
     def test_mode_after_terminator_ignored(self):
         """脚本参数里的 -Dtype.mode=… 不得改掉启动行为。"""
         assert resolve_mode(["--", "-Dtype.mode=debug"], env={}) is Mode.PRODUCTIVE
@@ -283,6 +316,13 @@ class TestTerminatorEndToEnd:
 
     def test_d_non_boot_key_rejected(self):
         assert _run("-Dlog.level=DEBUG", "list").returncode == 2
+
+    def test_d_two_token_form_accepted(self):
+        """断词形态（``-Dtype`` ``.mode=…``）不得漏成位置参数。"""
+        assert _run("-Dtype", ".mode=productive", "sources", "list").returncode == 0
+
+    def test_d_two_token_non_boot_key_rejected(self):
+        assert _run("-Dlog", ".level=DEBUG", "list").returncode == 2
 
     def test_d_after_terminator_is_positional(self):
         r = _run("list", "--", "-Dlog.level=DEBUG")
