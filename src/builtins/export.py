@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict
 
 from ..core import types as B
-from ..core.console import Progress, get_logger
+from ..core.console import get_logger, stage
 from ..core.retry import RetryPolicy
 from ..core.text import short_digest, validate_encoding, xml_safe
 from ..core.types import Bundle, Chapter, ExportItem
@@ -99,12 +99,12 @@ def _group_by_volume(lib, chapters: list[Chapter],
     return groups
 
 
-def _emit(ctx, done: int, total: int, current: str = "") -> None:
-    if ctx is None:
+def _emit(st, done: int, current: str = "") -> None:
+    """渲染进度：``st`` 是调用方开的 Stage；``None``（测试 / 直调）静默。"""
+    if st is None:
         return
     try:
-        ctx.progress(Progress(phase="render", done=done,
-                              total=total, current=current))
+        st.update(done=done, current=current)
     except Exception:
         pass
 
@@ -201,14 +201,12 @@ def _wait_chapter(lib, body: str, rel: str,
 # txt-render
 # =========================================================================== #
 
-def _txt_body(lib, groups: list[dict], opts: dict, ctx=None) -> str:
+def _txt_body(lib, groups: list[dict], opts: dict, st=None) -> str:
     """新 TXT：走统一 md 层（列表 / 表格 / 脚注都有结构）。"""
     from ..markdown import parse_safe, render_with_notes
 
     parts: list[str] = []
-    total = sum(len(g["chapters"]) for g in groups)
     done = 0
-    _emit(ctx, 0, total)
     for g in groups:
         if g.get("emit_volume"):
             vol_node = g.get("volume_node") or {}
@@ -224,11 +222,11 @@ def _txt_body(lib, groups: list[dict], opts: dict, ctx=None) -> str:
             parts.append(render_with_notes(parse_safe(ch.raw)))
             parts.append("")
             done += 1
-            _emit(ctx, done, total, ch.rel)
+            _emit(st, done, ch.rel)
     return "\n".join(parts).strip("\n") + "\n"
 
 
-def _txt_body_legacy(lib, groups: list[dict], opts: dict, ctx=None) -> str:
+def _txt_body_legacy(lib, groups: list[dict], opts: dict, st=None) -> str:
     """旧 TXT（TXT (Legacy)）：``md_to_text`` 正则剥壳，与升级前逐字一致。
 
     新 TXT 会有意保留列表标记 / 表格制表符 / 脚注编号，个别场景可能就想要
@@ -237,9 +235,7 @@ def _txt_body_legacy(lib, groups: list[dict], opts: dict, ctx=None) -> str:
     from ..content.frontmatter import md_to_text
 
     parts: list[str] = []
-    total = sum(len(g["chapters"]) for g in groups)
     done = 0
-    _emit(ctx, 0, total)
     for g in groups:
         if g.get("emit_volume"):
             vol_node = g.get("volume_node") or {}
@@ -255,7 +251,7 @@ def _txt_body_legacy(lib, groups: list[dict], opts: dict, ctx=None) -> str:
             parts.append(md_to_text(ch.raw))
             parts.append("")
             done += 1
-            _emit(ctx, done, total, ch.rel)
+            _emit(st, done, ch.rel)
     return "\n".join(parts).strip("\n") + "\n"
 
 
@@ -269,7 +265,9 @@ def _run_txt_render_impl(bundle, ctx, *, body_builder) -> Bundle:
     enc = validate_encoding(ctx.params.get("encoding") or "utf-8")
     targets = (bundle.meta or {}).get("targets") or []
     groups = _group_by_volume(_lib(), chapters, targets)
-    body = body_builder(_lib(), groups, ctx.params, ctx)
+    total = sum(len(g["chapters"]) for g in groups)
+    with stage(ctx.progress, "渲染 TXT", total=total) as st:
+        body = body_builder(_lib(), groups, ctx.params, st)
     fname = f"{ctx.out_name}.txt"
 
     def write(target: Path) -> None:
@@ -457,7 +455,7 @@ def _docx_links(lib, rel: str, meta: Optional[dict] = None):
 
 
 def _write_docx(lib, groups: list[dict], opts: dict, target: Path,
-                ctx=None) -> None:
+                ctx=None, st=None) -> None:
     from typing import cast
 
     from docx import Document
@@ -503,9 +501,7 @@ def _write_docx(lib, groups: list[dict], opts: dict, target: Path,
         pf.line_spacing = lh
         pf.space_after = Pt(6)
 
-        total_ch = sum(len(g["chapters"]) for g in groups)
         done_ch = 0
-        _emit(ctx, 0, total_ch)
 
         for gi, g in enumerate(groups):
             if gi > 0:
@@ -547,11 +543,10 @@ def _write_docx(lib, groups: list[dict], opts: dict, target: Path,
                 renderer.render(parse_safe(ch.body),
                                 links=_docx_links(lib, ch.rel, ch.meta))
                 done_ch += 1
-                _emit(ctx, done_ch, total_ch, ch.rel)
+                _emit(st, done_ch, ch.rel)
 
         if page_numbers:
             _add_page_numbers(doc)
-        _emit(ctx, total_ch, total_ch)
         doc.save(str(target))
     finally:
         if n_submitted >= 0:
@@ -568,7 +563,9 @@ def _run_docx_render(bundle, ctx):
     fname = f"{ctx.out_name}.docx"
 
     def write(target: Path) -> None:
-        _write_docx(_lib(), groups, opts, target, ctx=ctx)
+        total = sum(len(g["chapters"]) for g in groups)
+        with stage(ctx.progress, "渲染 DOCX", total=total) as st:
+            _write_docx(_lib(), groups, opts, target, ctx=ctx, st=st)
 
     return Bundle(data=[ExportItem(filename=fname, write=write)],
                   meta={"kind": B.BUILTIN_EXPORTABLE})
@@ -768,7 +765,7 @@ def _prepare_weasyprint() -> tuple[str, ...]:
 
 
 def _write_pdf(lib, groups: list[dict], opts: dict, target: Path,
-               ctx=None) -> None:
+               ctx=None, st=None) -> None:
     """PDF 渲染：外层只负责收掉 GTK 从 C 层写进 stderr 的噪声。
 
     那几行 ``GLib-GIO-WARNING`` 绕开 Python 与 rich，会把进度条的排版撕开
@@ -777,11 +774,11 @@ def _write_pdf(lib, groups: list[dict], opts: dict, target: Path,
     from ..core.console import capture_foreign_stderr
 
     with capture_foreign_stderr():
-        return _write_pdf_inner(lib, groups, opts, target, ctx)
+        return _write_pdf_inner(lib, groups, opts, target, ctx, st)
 
 
 def _write_pdf_inner(lib, groups: list[dict], opts: dict, target: Path,
-                     ctx=None) -> None:
+                     ctx=None, st=None) -> None:
     _prepare_weasyprint()
     try:
         from weasyprint import CSS as WeasyCSS
@@ -804,9 +801,7 @@ def _write_pdf_inner(lib, groups: list[dict], opts: dict, target: Path,
         font_key = str(opts.get("font") or "")
         font_family, font_path = _resolve_pdf_font(font_key)
 
-        total_ch = sum(len(g["chapters"]) for g in groups)
         done_ch = 0
-        _emit(ctx, 0, total_ch)
 
         html_parts: list[str] = []
         for g in groups:
@@ -840,7 +835,7 @@ def _write_pdf_inner(lib, groups: list[dict], opts: dict, target: Path,
                                     _tok(ctx), ch.rel,
                                     allow_download=warm_images))
                 done_ch += 1
-                _emit(ctx, done_ch, total_ch, ch.rel)
+                _emit(st, done_ch, ch.rel)
 
         # render 已输出 file:// 绝对 URL，weasyprint 直接读
         html_doc = ('<!DOCTYPE html><html lang="zh-CN"><head>'
@@ -854,7 +849,6 @@ def _write_pdf_inner(lib, groups: list[dict], opts: dict, target: Path,
             stylesheets=[WeasyCSS(string=css, font_config=fc)],
             font_config=fc,
         )
-        _emit(ctx, total_ch, total_ch)
     finally:
         if n_submitted >= 0:
             _warm_report(ctx, lib, before_failed, n_submitted)
@@ -870,7 +864,9 @@ def _run_pdf_render(bundle, ctx):
     fname = f"{ctx.out_name}.pdf"
 
     def write(target: Path) -> None:
-        _write_pdf(_lib(), groups, opts, target, ctx=ctx)
+        total = sum(len(g["chapters"]) for g in groups)
+        with stage(ctx.progress, "渲染 PDF", total=total) as st:
+            _write_pdf(_lib(), groups, opts, target, ctx=ctx, st=st)
 
     return Bundle(data=[ExportItem(filename=fname, write=write)],
                   meta={"kind": B.BUILTIN_EXPORTABLE})
@@ -913,7 +909,7 @@ PDF_RENDER = Module(
 # =========================================================================== #
 
 def _write_epub(lib, groups: list[dict], opts: dict, target: Path,
-                ctx=None) -> None:
+                ctx=None, st=None) -> None:
     import html as _html
     import re
     import uuid as _uuid
@@ -969,8 +965,6 @@ def _write_epub(lib, groups: list[dict], opts: dict, target: Path,
         images: dict = {}
         chapters_out: list = []
         idx = 0
-        total = sum(len(g["chapters"]) for g in groups)
-        _emit(ctx, 0, total)
         done = 0
 
         def rewrite_images(html_text: str) -> str:
@@ -1035,7 +1029,7 @@ def _write_epub(lib, groups: list[dict], opts: dict, target: Path,
                 chapters_out.append(e)
                 idx += 1
                 done += 1
-                _emit(ctx, done, total, ch.rel)
+                _emit(st, done, ch.rel)
 
         for e in chapters_out:
             book.add_item(e)
@@ -1057,7 +1051,6 @@ def _write_epub(lib, groups: list[dict], opts: dict, target: Path,
         book.add_item(epub.EpubNav())
         book.spine = ["nav"] + chapters_out
         epub.write_epub(str(target), book, {})
-        _emit(ctx, total, total)
     finally:
         if n_submitted >= 0:
             _warm_report(ctx, lib, before_failed, n_submitted)
@@ -1073,7 +1066,9 @@ def _run_epub_render(bundle, ctx):
     fname = f"{ctx.out_name}.epub"
 
     def write(target: Path) -> None:
-        _write_epub(_lib(), groups, opts, target, ctx=ctx)
+        total = sum(len(g["chapters"]) for g in groups)
+        with stage(ctx.progress, "渲染 EPUB", total=total) as st:
+            _write_epub(_lib(), groups, opts, target, ctx=ctx, st=st)
 
     return Bundle(data=[ExportItem(filename=fname, write=write)],
                   meta={"kind": B.BUILTIN_EXPORTABLE})

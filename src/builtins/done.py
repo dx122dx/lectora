@@ -2,11 +2,10 @@
 """内置终点：update-library / export-files"""
 from __future__ import annotations
 
-import time
 from pathlib import Path
 
 from ..core import types as B
-from ..core.console import Progress, get_logger
+from ..core.console import get_logger, stage
 from ..core.paths import is_valid_filename
 from ..core.retry import RetryPolicy
 from ..core.types import Bundle, Chapter, ExportItem
@@ -19,7 +18,6 @@ _log = get_logger("builtins.done")
 # =========================================================================== #
 
 _MERGE_KEYS = ("title", "author", "tags")
-_TICK_SEC = 0.05        # 进度上报最小间隔
 _LOG_EVERY = 500        # 每 500 章打一条 DEBUG
 
 
@@ -41,51 +39,43 @@ def _run_update_library(bundle, ctx):
 
     _log.debug("update-library target=%r chapters=%d", target_rel, total)
 
-    ctx.progress(Progress(phase="write", done=0, total=total,
-                          current=target_rel))
-
     n_vol = 0
     n_ch = 0
     n_merged = 0
-    last_tick = time.monotonic()
 
-    for i, ch in enumerate(chapters, 1):
-        ch.parse()
-        rel = ch.rel
-        if ch.is_volume:
-            rel = _norm_volume_rel(rel)
-        if target_rel:
-            rel = f"{target_rel}/{rel}".strip("/") if rel else target_rel
+    with stage(ctx.progress, "写入章节", total=total,
+               current=target_rel) as st:
+        for i, ch in enumerate(chapters, 1):
+            ch.parse()
+            rel = ch.rel
+            if ch.is_volume:
+                rel = _norm_volume_rel(rel)
+            if target_rel:
+                rel = f"{target_rel}/{rel}".strip("/") if rel else target_rel
 
-        if ch.is_volume and rel == target_rel and target_rel:
-            old = ctx.vfs.read(target_rel, load=False)
-            if old is not None and not old.is_volume:
-                for k in _MERGE_KEYS:
-                    if k in ch.meta:
-                        continue
-                    v = old.meta.get(k)
-                    if v in (None, "", []):
-                        continue
-                    ch.meta[k] = v
-                    n_merged += 1
+            if ch.is_volume and rel == target_rel and target_rel:
+                old = ctx.vfs.read(target_rel, load=False)
+                if old is not None and not old.is_volume:
+                    for k in _MERGE_KEYS:
+                        if k in ch.meta:
+                            continue
+                        v = old.meta.get(k)
+                        if v in (None, "", []):
+                            continue
+                        ch.meta[k] = v
+                        n_merged += 1
 
-        ctx.vfs.update(rel, ch, force=True)
+            ctx.vfs.update(rel, ch, force=True)
 
-        if ch.is_volume:
-            n_vol += 1
-        else:
-            n_ch += 1
+            if ch.is_volume:
+                n_vol += 1
+            else:
+                n_ch += 1
 
-        now = time.monotonic()
-        if i == total or (now - last_tick) >= _TICK_SEC:
-            ctx.progress(Progress(phase="write", done=i, total=total,
-                                  current=rel))
-            last_tick = now
+            st.update(done=i, current=rel)
 
-        if i % _LOG_EVERY == 0 and i < total:
-            _log.debug("  update-library %d/%d", i, total)
-
-    ctx.progress(Progress(phase="write", done=total, total=total))
+            if i % _LOG_EVERY == 0 and i < total:
+                _log.debug("  update-library %d/%d", i, total)
 
     _log.debug(
         "update-library 完成 target=%r 共 %d 篇（%d 卷 / %d 章，合并字段 %d 次）",

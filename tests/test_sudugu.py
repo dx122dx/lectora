@@ -848,6 +848,45 @@ class TestGetTxt:
         assert not (tmp_path / "content" / ".cache").exists()
         assert out.meta["cache"] == "assets/modules/sudugu:get-txt/cache/51"
 
+    def test_dual_track_progress(self, tmp_path, monkeypatch, sdg_ctx):
+        """主轨 = 分包计数（depth 0），子轨 = 当前分包字节（depth 1）。"""
+        events: list = []
+        sdg_ctx.progress = events.append
+
+        def _fake(url, dest, **kw):
+            on_bytes = kw.get("on_bytes")
+            if on_bytes:
+                on_bytes(1024)
+            dest.write(b"x" * 4096)
+            return 4096
+
+        monkeypatch.setattr(_common, "stream_to_file", _fake)
+        self._run(sdg_ctx, _book_bundle(n_parts=2, toc_len=4))
+
+        heads = [(p.phase, p.depth) for p in events]
+        assert ("progress", 0) in heads               # 主轨：分包下载
+        assert heads.count(("done", 1)) == 2          # 每包收掉子轨
+        assert any(p.depth == 1 and p.bytes_done == 1024 for p in events)
+        main = [p for p in events
+                if p.phase == "progress" and p.depth == 0]
+        assert (main[-1].done, main[-1].total) == (2, 2)
+
+    def test_cached_parts_do_not_open_lane(self, tmp_path, monkeypatch,
+                                           sdg_ctx):
+        """缓存命中只推进主轨，不产生子轨。"""
+        def _fake(url, dest, **_kw):
+            dest.write(b"x" * 4096)
+            return 4096
+
+        monkeypatch.setattr(_common, "stream_to_file", _fake)
+        bundle = _book_bundle(n_parts=2, toc_len=4)
+        self._run(sdg_ctx, bundle)                    # 先填满缓存
+
+        events: list = []
+        sdg_ctx.progress = events.append
+        self._run(sdg_ctx, bundle)                    # 第二次全部命中
+        assert all(p.depth == 0 for p in events)
+
     def test_missing_part_falls_back(self, tmp_path, monkeypatch, sdg_ctx):
         def _fake(url, dest, **_kw):
             if "p=2" in url:

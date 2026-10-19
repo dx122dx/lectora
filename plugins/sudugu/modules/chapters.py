@@ -21,8 +21,10 @@ from src.core.types import Bundle
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
 
+from src.core.console import stage
+
 from .common import (DEFAULT_JITTER, DEFAULT_MIN_INTERVAL,
-                     DEFAULT_READ_TIMEOUT, FetchError, SiteResolver, Tick,
+                     DEFAULT_READ_TIMEOUT, FetchError, SiteResolver,
                      anchors, clean_text, decode_bytes, div_by_class,
                      div_region, strip_tags)
 from .txt import build_chapter
@@ -157,24 +159,27 @@ def _run_fill_chapters(bundle: Optional[Bundle],
         resolver.adopt(base)
 
     ctx.log(f"{len(missing)} 章改用单页 HTML 回退")
-    tick = Tick("download", len(missing))
     filled = 0
-    for k, idx in enumerate(missing, 1):
-        entry = toc[idx] if idx < len(toc) else None
-        if not entry or not entry.get("url"):
-            raise RuntimeError(f"第 {idx + 1} 章缺正文，且目录里没有对应链接")
-        href = str(entry["url"])
-        url = base + href if href.startswith("/") else urljoin(base + "/", href)
-        title = str(entry.get("title") or chapters[idx].title or "")
-        pages = fetch_chapter_pages(
-            url, resolver=resolver, referer=book_url or (base + "/"),
-            max_pages=max_pages)
-        if not pages:
-            raise RuntimeError(f"单页回退失败：{title}（{url}）取不到正文")
-        body = "\n\n".join(p for page in pages for p in page)
-        chapters[idx] = build_chapter(chapters[idx].rel, title, author, body)
-        filled += 1
-        tick.emit(ctx.progress, k, title, force=(k == len(missing)))
+    with stage(ctx.progress, "补齐缺失章节", total=len(missing)) as st:
+        for k, idx in enumerate(missing, 1):
+            entry = toc[idx] if idx < len(toc) else None
+            if not entry or not entry.get("url"):
+                raise RuntimeError(
+                    f"第 {idx + 1} 章缺正文，且目录里没有对应链接")
+            href = str(entry["url"])
+            url = (base + href if href.startswith("/")
+                   else urljoin(base + "/", href))
+            title = str(entry.get("title") or chapters[idx].title or "")
+            pages = fetch_chapter_pages(
+                url, resolver=resolver, referer=book_url or (base + "/"),
+                max_pages=max_pages)
+            if not pages:
+                raise RuntimeError(f"单页回退失败：{title}（{url}）取不到正文")
+            body = "\n\n".join(p for page in pages for p in page)
+            chapters[idx] = build_chapter(
+                chapters[idx].rel, title, author, body)
+            filled += 1
+            st.update(done=k, current=title)
 
     ctx.log(f"已补齐 {filled} 章")
     meta = dict(bundle.meta)

@@ -50,7 +50,6 @@ DEFAULT_JITTER = 0.6
 DEFAULT_READ_TIMEOUT = 30.0
 
 _CHUNK = 32 * 1024
-_TICK_SEC = 0.05            # 进度上报最小间隔（秒）
 _MAX_RETRY_AFTER = 300.0    # Retry-After 的可接受上界（秒）
 
 # 重试没有意义、继续请求只会加剧风控的状态码 → 立即放弃
@@ -576,39 +575,6 @@ def anchors(html: str) -> list[tuple[str, str]]:
     return out
 
 
-class Tick:
-    """按时间节流的进度上报器：每 ``_TICK_SEC`` 秒最多一次，最后一条强制。"""
-
-    __slots__ = ("_last", "_phase", "_total")
-
-    def __init__(self, phase: str, total: int) -> None:
-        self._last = 0.0
-        self._phase = phase
-        self._total = total
-
-    def emit(self, progress: Callable, done: int, current: str = "",
-             force: bool = False) -> None:
-        now = time.monotonic()
-        if not force and (now - self._last) < _TICK_SEC:
-            return
-        self._last = now
-        from src.core.console import Progress
-        progress(Progress(phase=self._phase, done=done, total=self._total,
-                          current=current))
-
-
-def progress_bytes(progress: Callable, done: int, total: int,
-                   got: int, current: str = "") -> None:
-    """下载类进度：**用「分包数」驱动百分比**（TXT 端点不给 Content-Length）。
-
-    ``got`` 只是附带的已下载字节；进度条模式由 ``done`` / ``total`` 决定
-    （hub 的 count 优先与 ``Progress.percent`` 一致）。
-    """
-    from src.core.console import Progress
-    progress(Progress(phase="download", done=done, total=total,
-                      bytes_done=got, current=current))
-
-
 __all__ = [
     "BASE_URL", "PLUGIN_NS", "DEFAULT_MIN_INTERVAL", "DEFAULT_JITTER",
     "DEFAULT_READ_TIMEOUT", "FetchError",
@@ -616,6 +582,5 @@ __all__ = [
     "fetch_page", "fetch_bytes", "stream_to_file",
     "SiteResolver", "load_known_urls", "save_known_urls",
     "strip_tags", "clean_text", "strip_edges", "decode_bytes",
-    "div_region", "div_by_id", "div_by_class", "anchors",
-    "Tick", "progress_bytes",
-]
+    "div_region", "div_by_id", "div_by_class",     "anchors",
+    ]

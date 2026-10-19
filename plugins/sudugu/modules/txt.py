@@ -33,11 +33,11 @@ import json
 import os
 import shutil
 import tempfile
-import time
 from pathlib import Path
 from typing import Optional
 
 from src.core import types as B
+from src.core.console import stage
 from src.core.retry import RetryPolicy
 from src.core.text import front_matter
 from src.core.types import Bundle, Chapter
@@ -47,11 +47,10 @@ from src.module.module import Module, ModuleManifest
 from .book import BOOK_KIND, parse_part_range
 from .common import (DEFAULT_JITTER, DEFAULT_MIN_INTERVAL,
                      DEFAULT_READ_TIMEOUT, FetchError, SiteResolver,
-                     clean_text, decode_bytes, progress_bytes, strip_edges)
+                     clean_text, decode_bytes, strip_edges)
 
 _META_NAME = "meta.json"
 _PART_NAME = "part-%04d.txt"
-_TICK_SEC = 0.05
 
 #: 模块级缓存区的模块名（module assets：``assets/modules/<ns>:<name>``；
 #: 写者与读者都在本模块，与每源 token 的 ``modules/<ns>:*/**`` 授权对齐）
@@ -369,68 +368,65 @@ def _run_get_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
     # 上一次落盘的凭据（按 p 索引）；force / 无 meta → 不复用
     prev = {} if force_all else _read_prev_meta(ctx, cache)
 
-    last_emit = [0.0]
-    for i, part in enumerate(parts, 1):
-        fname = _PART_NAME % int(part.get("p") or i)
-        uri = f"{cache}/{fname}"
-        label = str(part.get("label") or "")
-        identity = part_identity(part)
+    # 两条轨：主轨 = 分包计数（下方），子轨 = 当前分包字节（上方；端点无
+    # Content-Length，只能是不确定态 + 已下字节/速度）。
+    with stage(ctx.progress, "分包下载", total=total) as bar:
+        for i, part in enumerate(parts, 1):
+            fname = _PART_NAME % int(part.get("p") or i)
+            uri = f"{cache}/{fname}"
+            label = str(part.get("label") or "")
+            identity = part_identity(part)
 
-        # 已缓存且凭据一致 → 直接复用，省下一次限速下载
-        size = None if force_all else _probe(ctx, uri)
-        if size is not None:
-            rec = prev.get(int(part.get("p") or i))
-            if rec is None:
-                ctx.log(f"  分包 {i} 缓存缺少凭据，重下")
-            elif rec.get("identity") != identity:
-                ctx.log(f"  分包 {i} 分包定义已变化，重下")
-            elif int(rec.get("bytes") or -1) != size:
-                ctx.log(f"  分包 {i} 缓存大小与记录不符，重下")
-            else:
-                item = dict(part)
-                item["file"] = fname
-                item["bytes"] = size
-                item["identity"] = identity
-                downloaded.append(item)
-                progress_bytes(ctx.progress, i, total, size, label)
-                ctx.log(f"  分包 {i} 已缓存，跳过（{size / 1048576:.1f} MB）")
+            # 已缓存且凭据一致 → 直接复用，省下一次限速下载
+            size = None if force_all else _probe(ctx, uri)
+            if size is not None:
+                rec = prev.get(int(part.get("p") or i))
+                if rec is None:
+                    ctx.log(f"  分包 {i} 缓存缺少凭据，重下")
+                elif rec.get("identity") != identity:
+                    ctx.log(f"  分包 {i} 分包定义已变化，重下")
+                elif int(rec.get("bytes") or -1) != size:
+                    ctx.log(f"  分包 {i} 缓存大小与记录不符，重下")
+                else:
+                    item = dict(part)
+                    item["file"] = fname
+                    item["bytes"] = size
+                    item["identity"] = identity
+                    downloaded.append(item)
+                    bar.advance(1, current=label)
+                    ctx.log(f"  分包 {i} 已缓存，跳过"
+                            f"（{size / 1048576:.1f} MB）")
+                    continue
+
+            ctx.log(f"下载分包 {i}/{total}：{label}")
+            try:
+                resp = ctx.uri.send("open", uri, mode="wb")
+                if not resp.ok:
+                    raise RuntimeError(
+                        f"缓存不可写（{uri}）：{resp.data['message']}")
+                # 直接流式写进 URI 句柄：不落本地中转文件，缓存只在 assets 区
+                with resp.data as fh:
+                    with bar.child(label or f"分包 {i}") as part_bar:
+                        got = resolver.download(
+                            str(part["url"]), fh, referer=book_url or "",
+                            on_bytes=part_bar.on_bytes)
+            except FetchError as e:
+                _truncate(ctx, uri)
+                if not html_fallback:
+                    raise
+                missing.append(part)
+                ctx.log(f"⚠ 分包 {i} 下载失败，稍后用单页回退：{e}")
                 continue
-
-        def _on_progress(got: int, _i: int = i, _label: str = label):
-            now = time.monotonic()
-            if now - last_emit[0] < _TICK_SEC:
-                return
-            last_emit[0] = now
-            progress_bytes(ctx.progress, _i - 1, total, got, _label)
-
-        ctx.log(f"下载分包 {i}/{total}：{label}")
-        try:
-            resp = ctx.uri.send("open", uri, mode="wb")
-            if not resp.ok:
-                raise RuntimeError(
-                    f"缓存不可写（{uri}）：{resp.data['message']}")
-            # 直接流式写进 URI 句柄：不落本地中转文件，缓存只在 assets 区
-            with resp.data as fh:
-                got = resolver.download(
-                    str(part["url"]), fh, referer=book_url or "",
-                    on_bytes=_on_progress)
-        except FetchError as e:
-            _truncate(ctx, uri)
-            if not html_fallback:
+            except BaseException:        # 含 KeyboardInterrupt：半成品一律作废
+                _truncate(ctx, uri)
                 raise
-            missing.append(part)
-            ctx.log(f"⚠ 分包 {i} 下载失败，稍后用单页回退：{e}")
-            continue
-        except BaseException:        # 含 KeyboardInterrupt：半成品一律作废
-            _truncate(ctx, uri)
-            raise
-        item = dict(part)
-        item["file"] = fname
-        item["bytes"] = got
-        item["identity"] = identity
-        downloaded.append(item)
-        progress_bytes(ctx.progress, i, total, got, label)
-        ctx.log(f"  分包 {i} 完成（{got / 1048576:.1f} MB）")
+            item = dict(part)
+            item["file"] = fname
+            item["bytes"] = got
+            item["identity"] = identity
+            downloaded.append(item)
+            bar.advance(1, current=label)
+            ctx.log(f"  分包 {i} 完成（{got / 1048576:.1f} MB）")
 
     if not downloaded:
         raise RuntimeError("没有任何分包下载成功，放弃")

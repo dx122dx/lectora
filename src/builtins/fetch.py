@@ -17,7 +17,7 @@ import urllib.parse
 from pathlib import Path
 
 from ..core import types as B
-from ..core.console import Progress, get_logger
+from ..core.console import get_logger, stage
 from ..core.http import transport_errors
 from ..core.retry import RetryPolicy, retry_call
 from ..core.text import resolve_url, strip_tags
@@ -74,19 +74,12 @@ def _download_single(url: str, dest: Path, ctx) -> None:
 def _download_once(url: str, dest: Path, ctx) -> None:
     """单线程流式下载（经 ``ctx.http``：复用 Session 与统一请求头）。
 
-    关键：
-        - ``_CHUNK = 32KB`` 粒度；慢速网络下按实际到达速率上报；
-        - ``_TICK = 0.05`` 节流，上限 20fps，与 rich 刷新率对齐；
-        - **首帧只在明确知道 total 时上报**：若 ``Content-Length`` 缺失
-          （镜像 / chunked 编码），首帧 0/0 会被 rich_sink 判定为 count
-          模式并锁死 mode，导致后续"字节数"被当成"项数"显示；
-        - ``timeout=_HANG_TIMEOUT``：curl 侧是"低速窗口"、urllib 侧是每次读
-          超时 —— 都只惩罚"长时间无数据"，不掐断慢速但持续的下载。
+    ``timeout=_HANG_TIMEOUT``：curl 侧是"低速窗口"、urllib 侧是每次读超时 ——
+    都只惩罚"长时间无数据"，不掐断慢速但持续的下载。节流与收尾帧由
+    :class:`~src.core.console.Stage` 负责。
     """
     _log.debug("单线程 GET %s → %s", url, dest)
-    last_tick = 0.0
     got = 0
-    total = 0
 
     with ctx.http.open_stream(url, timeout=_HANG_TIMEOUT) as resp:
         total = int(resp.header("content-length") or 0)
@@ -94,27 +87,14 @@ def _download_once(url: str, dest: Path, ctx) -> None:
                    "已开始" if total else "长度未知",
                    f"{total / 1048576:.1f} MB" if total else "—")
 
-        # ★ 只有 total 已知时才发首帧；total=0 时报 0/0 会锁死为 count 模式
-        if total > 0:
-            ctx.progress(Progress(phase="download",
-                                  bytes_done=0, bytes_total=total))
-
-        with open(dest, "wb") as fh:
-            for chunk in resp.chunks(_CHUNK):
-                if not chunk:
-                    continue
-                fh.write(chunk)
-                got += len(chunk)
-                now = time.monotonic()
-                if now - last_tick >= _TICK:
-                    ctx.progress(Progress(phase="download",
-                                          bytes_done=got,
-                                          bytes_total=total))
-                    last_tick = now
-
-    # 收尾：保证最后一帧是 done==total（若 total 为 0，则显示"已下载 X"）
-    ctx.progress(Progress(phase="download",
-                          bytes_done=got, bytes_total=total))
+        with stage(ctx.progress, "下载", bytes_total=total) as st:
+            with open(dest, "wb") as fh:
+                for chunk in resp.chunks(_CHUNK):
+                    if not chunk:
+                        continue
+                    fh.write(chunk)
+                    got += len(chunk)
+                    st.update(bytes_done=got)
 
 
 def _try_multipart(url: str, dest: Path, label: str, workers: int, ctx) -> bool:
@@ -188,8 +168,6 @@ def _multipart(url: str, dest: Path, size: int, workers: int, ctx) -> None:
 
     threads = [threading.Thread(target=worker, args=(i, s, e), daemon=True)
                for i, (s, e) in enumerate(ranges)]
-    for t in threads:
-        t.start()
     stop_tick = threading.Event()
 
     def tick() -> None:
@@ -197,27 +175,26 @@ def _multipart(url: str, dest: Path, size: int, workers: int, ctx) -> None:
             time.sleep(_TICK)
             with lock:
                 got = sum(done_bytes)
-            ctx.progress(Progress(phase="download",
-                                  bytes_done=got, bytes_total=size))
+            st.update(bytes_done=got)
 
-    # ★ 首帧：size 已知（probe_range 拿到），直接进入 bytes 模式
-    ctx.progress(Progress(phase="download",
-                          bytes_done=0, bytes_total=size))
-
-    pt = threading.Thread(target=tick, daemon=True)
-    pt.start()
-    try:
+    # size 由 probe_range 拿到，Stage 首帧直接进入 bytes 模式
+    with stage(ctx.progress, "分块下载", bytes_total=size) as st:
         for t in threads:
-            while t.is_alive():
-                t.join(timeout=0.2)
-    except KeyboardInterrupt:
-        stop.set()
-        for t in threads:
-            t.join(timeout=2.0)
+            t.start()
+        pt = threading.Thread(target=tick, daemon=True)
+        pt.start()
+        try:
+            for t in threads:
+                while t.is_alive():
+                    t.join(timeout=0.2)
+        except KeyboardInterrupt:
+            stop.set()
+            for t in threads:
+                t.join(timeout=2.0)
+            stop_tick.set()
+            raise
         stop_tick.set()
-        raise
-    stop_tick.set()
-    pt.join(timeout=5)
+        pt.join(timeout=5)
     if errors:
         # 失败也要清分片：否则回退单线程成功后，part_dir 与半截分片
         # 会永久留在临时目录。
@@ -372,27 +349,25 @@ def _fetch_api(params: dict, content_subdir: str, target: Path,
             time.sleep(_TICK)
             with lock:
                 d = done[0]
-            ctx.progress(Progress(phase="download", done=d, total=total))
+            st.update(done=d)
 
-    # 首帧（count 模式；total 明确）
-    ctx.progress(Progress(phase="download", done=0, total=total))
-
-    pt = threading.Thread(target=tick, daemon=True)
-    pt.start()
-    try:
-        for t in threads:
-            t.start()
-        for t in threads:
-            while t.is_alive():
-                t.join(timeout=0.2)
-    except KeyboardInterrupt:
-        stop.set()
-        for t in threads:
-            t.join(timeout=2.0)
+    with stage(ctx.progress, "拉取文件", total=total) as st:
+        pt = threading.Thread(target=tick, daemon=True)
+        pt.start()
+        try:
+            for t in threads:
+                t.start()
+            for t in threads:
+                while t.is_alive():
+                    t.join(timeout=0.2)
+        except KeyboardInterrupt:
+            stop.set()
+            for t in threads:
+                t.join(timeout=2.0)
+            stop_tick.set()
+            raise
         stop_tick.set()
-        raise
-    stop_tick.set()
-    pt.join(timeout=5)
+        pt.join(timeout=5)
     if errors and len(errors) == total:
         raise RuntimeError(f"全部失败：{errors[0]}")
     if errors:
@@ -618,26 +593,24 @@ def _run_scrap_web(bundle, ctx):
             time.sleep(_TICK)
             with lock:
                 d = done[0]
-            ctx.progress(Progress(phase="download", done=d, total=total))
+            st.update(done=d)
 
-    # 首帧（count 模式；total 明确）
-    ctx.progress(Progress(phase="download", done=0, total=total))
-
-    pt = threading.Thread(target=tick, daemon=True)
-    pt.start()
-    try:
-        for t in threads:
-            t.start()
-        for t in threads:
-            while t.is_alive():
-                t.join(timeout=0.2)
-    except KeyboardInterrupt:
-        for t in threads:
-            t.join(timeout=2.0)
+    with stage(ctx.progress, "抓取页面", total=total) as st:
+        pt = threading.Thread(target=tick, daemon=True)
+        pt.start()
+        try:
+            for t in threads:
+                t.start()
+            for t in threads:
+                while t.is_alive():
+                    t.join(timeout=0.2)
+        except KeyboardInterrupt:
+            for t in threads:
+                t.join(timeout=2.0)
+            stop_tick.set()
+            raise
         stop_tick.set()
-        raise
-    stop_tick.set()
-    pt.join(timeout=5)
+        pt.join(timeout=5)
     if errors:
         ctx.log(f"⚠ {len(errors)} 个链接抓取失败")
     ctx.log(f"已抓取 {done[0]}/{total}")

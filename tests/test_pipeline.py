@@ -237,3 +237,47 @@ class TestPluginView:
 
         run_steps([(_ns_mod("b", run=run), {})], _steps_ctx(tmp_path))
         assert seen == {"vfs": True, "http": True, "lock": True}
+
+
+class _RecSink:
+    def __init__(self) -> None:
+        self.events: list = []
+
+    def __call__(self, p) -> None:
+        self.events.append(p)
+
+
+class TestRunStepsProgress:
+    """外层 = 步骤 i/N（depth 0）；步骤内模块的进度落到 depth 1。"""
+
+    def test_step_lane_and_outer_bar(self, tmp_path):
+        from src.core.console import Progress
+        from src.pipeline.steps import run_steps
+
+        rec = _RecSink()
+
+        def run(bundle, ctx):
+            ctx.progress(Progress(phase="download", done=1, total=2))
+            return None
+
+        ctx = _steps_ctx(tmp_path)
+        ctx.progress = rec
+        run_steps([(_ns_mod("a", run=run), {}),
+                   (_ns_mod("b", run=run), {})], ctx)
+
+        heads = [(p.phase, p.depth) for p in rec.events]
+        assert ("progress", 0) in heads        # 外层总进度
+        assert ("download", 1) in heads        # 模块进度被抬到子轨
+        assert heads.count(("done", 1)) == 2   # 每步结束收掉子轨
+        outer = [p for p in rec.events
+                 if p.phase == "progress" and p.depth == 0]
+        assert (outer[-1].done, outer[-1].total) == (2, 2)
+
+    def test_progress_restored_after_run(self, tmp_path):
+        from src.pipeline.steps import run_steps
+
+        rec = _RecSink()
+        ctx = _steps_ctx(tmp_path)
+        ctx.progress = rec
+        run_steps([(_ns_mod("a"), {})], ctx)
+        assert ctx.progress is rec

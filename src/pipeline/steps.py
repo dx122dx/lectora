@@ -28,7 +28,8 @@ from typing import (TYPE_CHECKING, Any, Iterable, NotRequired, Optional,
 
 from ..content.vfs import VFS
 from ..core import types as B
-from ..core.console import Progress, ProgressSink, default_sink, get_logger
+from ..core.console import (Progress, ProgressSink, default_sink, get_logger,
+                            stage)
 
 
 class PipelineFileRaw(TypedDict, total=False):
@@ -124,50 +125,65 @@ def _run_steps(steps: list[tuple[Module, dict]], ctx: ModuleContext,
     bundle: Optional[Bundle] = initial
     n = len(steps)
 
-    for i, (module, params) in enumerate(steps, 1):
-        errs = module.manifest.validate_params(params)
-        if errs:
-            raise ValueError(
-                f"{module.manifest.qualified_name}: " + "; ".join(errs))
+    # 外层 = 步骤 i/N（主轨，最下）；各模块自己的进度经步骤 sink 落到上一层。
+    with stage(ctx.progress, "总进度", total=n) as run:
+        for i, (module, params) in enumerate(steps, 1):
+            errs = module.manifest.validate_params(params)
+            if errs:
+                raise ValueError(
+                    f"{module.manifest.qualified_name}: " + "; ".join(errs))
 
-        _log.debug("step %d/%d → %s params=%s",
-                   i, n, module.manifest.qualified_name, params)
+            _log.debug("step %d/%d → %s params=%s",
+                       i, n, module.manifest.qualified_name, params)
 
-        ctx.retry = retry_resolve(module.manifest.retry, params.get("retry"))
-        ctx.params = params
-        # 插件模块只拿收窄视图（core 层对象不下发）；内置模块用完整 ctx。
-        # cast：PluginContext 是 ModuleContext 的子集门面，运行期由它自己
-        # 拦越界属性（见 src/module/context.py）。
-        step_ctx = (ctx if module.manifest.namespace == BUILTIN_NAMESPACE
-                    else cast(ModuleContext, PluginContext(ctx)))
+            ctx.retry = retry_resolve(module.manifest.retry,
+                                      params.get("retry"))
+            ctx.params = params
+            run.update(done=i - 1, current=module.manifest.name)
 
-        prev = bundle
-        try:
-            result = module.run(bundle, step_ctx)
+            # 本步骤的进度落到 depth+1：模块仍按老方式上报 Progress，由
+            # ScopedSink 抬层；步骤结束收掉这一层，不影响主轨。
+            step_sink = run.sub_sink()
+            saved_progress = ctx.progress
+            ctx.progress = step_sink
+            # 插件模块只拿收窄视图（core 层对象不下发）；内置模块用完整 ctx。
+            # cast：PluginContext 是 ModuleContext 的子集门面，运行期由它自己
+            # 拦越界属性（见 src/module/context.py）。
+            step_ctx = (ctx if module.manifest.namespace == BUILTIN_NAMESPACE
+                        else cast(ModuleContext, PluginContext(ctx)))
 
-            if isinstance(result, list):
-                raise NotImplementedError(
-                    "BundleGroup / DAG 尚未实现；run 应返回单个 Bundle 或 None")
+            prev = bundle
+            try:
+                result = module.run(bundle, step_ctx)
 
-            bundle = result
-            _dispose_prev(prev, bundle)
+                if isinstance(result, list):
+                    raise NotImplementedError(
+                        "BundleGroup / DAG 尚未实现；"
+                        "run 应返回单个 Bundle 或 None")
 
-            out_kind = module.manifest.output_kind()
-            if out_kind and bundle is not None:
-                verrs = B.validate(bundle, out_kind)
-                if verrs:
-                    raise ValueError(
-                        f"{module.manifest.qualified_name} 输出 "
-                        f"{out_kind} 校验失败: " + "; ".join(verrs))
-        except BaseException:
-            # 失败 / Ctrl-C：当前 bundle 的临时目录（mkdtemp）必须就地回收，
-            # 否则管线不会再有"下一位"来 dispose 它。
-            if isinstance(bundle, Bundle):
-                bundle.cleanup()
-            raise
+                bundle = result
+                _dispose_prev(prev, bundle)
 
-        _log.debug("step %d/%d done → kind=%s",
-                   i, n, (bundle.meta.get("kind") if bundle else None))
+                out_kind = module.manifest.output_kind()
+                if out_kind and bundle is not None:
+                    verrs = B.validate(bundle, out_kind)
+                    if verrs:
+                        raise ValueError(
+                            f"{module.manifest.qualified_name} 输出 "
+                            f"{out_kind} 校验失败: " + "; ".join(verrs))
+            except BaseException:
+                # 失败 / Ctrl-C：当前 bundle 的临时目录（mkdtemp）必须就地
+                # 回收，否则管线不会再有"下一位"来 dispose 它。
+                if isinstance(bundle, Bundle):
+                    bundle.cleanup()
+                raise
+            finally:
+                ctx.progress = saved_progress
+                step_sink(Progress(phase="done"))
+
+            run.advance(1)
+            _log.debug("step %d/%d done → kind=%s",
+                       i, n, (bundle.meta.get("kind") if bundle else None))
 
     return bundle
 

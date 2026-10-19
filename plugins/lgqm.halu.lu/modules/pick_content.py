@@ -19,7 +19,6 @@
 from __future__ import annotations
 
 import re
-import time
 from pathlib import Path
 from typing import Callable, Optional
 from urllib.parse import quote
@@ -27,7 +26,7 @@ from urllib.parse import quote
 import yaml
 
 from src.core import types as B
-from src.core.console import Progress
+from src.core.console import stage
 from src.core.retry import RetryPolicy
 from src.core.text import front_matter
 from src.core.types import Bundle, Chapter
@@ -37,7 +36,6 @@ from src.resource.asset import decode_data_uri
 from src.resource.links import find_urls, is_headless, join_urls
 
 _FM_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
-_PROGRESS_TICK_SEC = 0.05
 
 # 本插件的归一化策略（改这里，不改 links.py）
 _PARAM_KEY = "image_bases"                  # ctx.params 里的 key
@@ -183,26 +181,6 @@ def _normalize(text: str, stem: str, qualified: str, *,
     return f"{head}\n{body}".rstrip("\n") + "\n"
 
 
-class _Tick:
-    """按时间节流的上报器：每 _PROGRESS_TICK_SEC 秒最多一次；最后一条强制。"""
-
-    __slots__ = ("_last", "_phase", "_total")
-
-    def __init__(self, phase: str, total: int) -> None:
-        self._last = 0.0
-        self._phase = phase
-        self._total = total
-
-    def emit(self, ctx, done: int, current: str = "",
-             force: bool = False) -> None:
-        now = time.monotonic()
-        if not force and (now - self._last) < _PROGRESS_TICK_SEC:
-            return
-        self._last = now
-        ctx.progress(Progress(phase=self._phase, done=done,
-                              total=self._total, current=current))
-
-
 # --------------------------------------------------------------------------- #
 # 主逻辑
 # --------------------------------------------------------------------------- #
@@ -257,28 +235,25 @@ def _run_pick_content(bundle: Optional[Bundle], ctx: ModuleContext):
     total = len(all_md)
     chapters: list[Chapter] = []
 
-    tick = _Tick("normalize", total)
-
-    for processed, p in enumerate(all_md, 1):
-        text = _normalize(_read_text_safe(p), _default_title(p), qualified,
-                          saver=saver)
-        if not text.strip():
-            tick.emit(ctx, processed, "", force=(processed == total))
-            continue
-        rel = p.relative_to(root).as_posix()
-        if rel.endswith("/_index.md"):
-            rel = rel[:-len("/_index.md")]
-            is_volume = True
-        elif rel == "_index.md":
-            rel = ""
-            is_volume = True
-        else:
-            rel = rel[:-3] if rel.endswith(".md") else rel
-            is_volume = False
-        chapters.append(Chapter.from_raw(rel, text, is_volume=is_volume))
-        tick.emit(ctx, processed, rel, force=(processed == total))
-
-    tick.emit(ctx, total, "", force=True)
+    with stage(ctx.progress, "规范化内容", total=total) as st:
+        for processed, p in enumerate(all_md, 1):
+            text = _normalize(_read_text_safe(p), _default_title(p),
+                              qualified, saver=saver)
+            if not text.strip():
+                st.update(done=processed)
+                continue
+            rel = p.relative_to(root).as_posix()
+            if rel.endswith("/_index.md"):
+                rel = rel[:-len("/_index.md")]
+                is_volume = True
+            elif rel == "_index.md":
+                rel = ""
+                is_volume = True
+            else:
+                rel = rel[:-3] if rel.endswith(".md") else rel
+                is_volume = False
+            chapters.append(Chapter.from_raw(rel, text, is_volume=is_volume))
+            st.update(done=processed, current=rel)
 
     return Bundle(data=chapters, meta={"kind": B.BUILTIN_CHAPTERS,
                                        "n_md": len(chapters)})

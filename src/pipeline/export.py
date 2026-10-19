@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict
 from ..content.library import Library
 from ..core import types as B
 from ..core.config import ConfigError
-from ..core.console import NullSink, Progress, ProgressSink
+from ..core.console import NullSink, Progress, ProgressSink, stage
 from ..core.identifier import same_identifier
 from ..core.http import default_http
 from ..core.retry import RetryPolicy
@@ -58,16 +58,14 @@ def _load_chapters(lib: Library, items: list[dict],
                    progress: ProgressSink) -> list[Chapter]:
     out: list[Chapter] = []
     total = len(items)
-    progress(Progress(phase="load", done=0, total=total))
-    for i, it in enumerate(items, 1):
-        ch = lib.vfs.read(it["path"], load=False)
-        if ch is None:
-            continue
-        out.append(Chapter.from_raw(ch.rel, ch.to_raw(),
-                                    is_volume=ch.is_volume))
-        progress(Progress(phase="load", done=i, total=total,
-                          current=it["path"]))
-    progress(Progress(phase="load", done=total, total=total))
+    with stage(progress, "载入章节", total=total) as st:
+        for i, it in enumerate(items, 1):
+            ch = lib.vfs.read(it["path"], load=False)
+            if ch is None:
+                continue
+            out.append(Chapter.from_raw(ch.rel, ch.to_raw(),
+                                        is_volume=ch.is_volume))
+            st.update(done=i, current=it["path"])
     return out
 
 

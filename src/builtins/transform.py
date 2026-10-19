@@ -10,13 +10,12 @@ from __future__ import annotations
 
 import json
 import re
-import time
 import urllib.parse
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
 from ..core import types as B
-from ..core.console import Progress, get_logger
+from ..core.console import get_logger, stage
 from ..core.retry import RetryPolicy
 from ..core.text import (front_matter, resolve_url, short_digest,
                          strip_tags)
@@ -25,33 +24,6 @@ from ..module.module import Module, ModuleManifest
 from ..security import TokenLike
 
 _log = get_logger("builtins.transform")
-
-# =========================================================================== #
-# 进度节流工具
-# =========================================================================== #
-
-_PROGRESS_TICK_SEC = 0.05   # 进度上报最小间隔（秒）；与 rich 30fps 对齐
-
-
-class _Tick:
-    """按时间节流的上报器：每 _PROGRESS_TICK_SEC 秒最多上报一次，最后一条强制。"""
-
-    __slots__ = ("_last", "_phase", "_total")
-
-    def __init__(self, phase: str, total: int) -> None:
-        self._last = 0.0
-        self._phase = phase
-        self._total = total
-
-    def emit(self, ctx, done: int, current: str = "",
-             force: bool = False) -> None:
-        now = time.monotonic()
-        if not force and (now - self._last) < _PROGRESS_TICK_SEC:
-            return
-        self._last = now
-        ctx.progress(Progress(phase=self._phase, done=done,
-                              total=self._total, current=current))
-
 
 # =========================================================================== #
 # process-html
@@ -276,47 +248,45 @@ def _run_process_html(bundle, ctx):
     total = len(pages)
     multi_page = total > 1
     chapters: list[Chapter] = []
-    tick = _Tick("convert", total)
 
-    for idx, page in enumerate(pages, 1):
-        text = page.read_text(encoding="utf-8")
-        md = _html_to_md(_ph_extract_body(text))
-        if not md:
-            tick.emit(ctx, idx, "", force=(idx == total))
-            continue
+    with stage(ctx.progress, "转换页面", total=total) as st:
+        for idx, page in enumerate(pages, 1):
+            text = page.read_text(encoding="utf-8")
+            md = _html_to_md(_ph_extract_body(text))
+            if not md:
+                st.update(done=idx)
+                continue
 
-        prefix = f"{idx:04d}/" if multi_page else ""
-        page_rel = prefix.rstrip("/")
-        page_title = _ph_extract_title(text) or "正文"
+            prefix = f"{idx:04d}/" if multi_page else ""
+            page_rel = prefix.rstrip("/")
+            page_title = _ph_extract_title(text) or "正文"
 
-        if split_on == "h2":
-            intro, sections = _ph_split_h2(md)
-            if len(sections) >= min_sections:
-                for j, (sec_title, body) in enumerate(sections, 1):
-                    fm = {"title": sec_title}
+            if split_on == "h2":
+                intro, sections = _ph_split_h2(md)
+                if len(sections) >= min_sections:
+                    for j, (sec_title, body) in enumerate(sections, 1):
+                        fm = {"title": sec_title}
+                        chapters.append(_chapter(
+                            _join_rel(prefix, f"{j:04d}"), fm, body))
+                    meta = _ph_load_meta(page.parent)
+                    if not meta.get("title") and page_title:
+                        meta["title"] = page_title
+                    fm = {"title": meta.get("title") or page_title}
+                    if meta.get("author"):
+                        fm["author"] = str(meta["author"])
                     chapters.append(_chapter(
-                        _join_rel(prefix, f"{j:04d}"), fm, body))
-                meta = _ph_load_meta(page.parent)
-                if not meta.get("title") and page_title:
-                    meta["title"] = page_title
-                fm = {"title": meta.get("title") or page_title}
-                if meta.get("author"):
-                    fm["author"] = str(meta["author"])
-                chapters.append(_chapter(
-                    page_rel, fm, _ph_index_body(intro, sections),
-                    is_volume=True))
+                        page_rel, fm, _ph_index_body(intro, sections),
+                        is_volume=True))
+                else:
+                    flat = (f"{prefix}0001".rstrip("/") if multi_page else "")
+                    fm = {"title": page_title}
+                    chapters.append(_chapter(flat, fm, md))
             else:
                 flat = (f"{prefix}0001".rstrip("/") if multi_page else "")
                 fm = {"title": page_title}
                 chapters.append(_chapter(flat, fm, md))
-        else:
-            flat = (f"{prefix}0001".rstrip("/") if multi_page else "")
-            fm = {"title": page_title}
-            chapters.append(_chapter(flat, fm, md))
 
-        tick.emit(ctx, idx, f"{idx:04d}", force=(idx == total))
-
-    tick.emit(ctx, total, "", force=True)
+            st.update(done=idx, current=f"{idx:04d}")
 
     return Bundle(data=chapters, meta={"kind": B.BUILTIN_CHAPTERS,
                                        "n_md": len(chapters)})
@@ -446,24 +416,22 @@ def _run_create_placeholder(bundle, ctx):
     total = len(items)
     chapters: list[Chapter] = []
     used_stems: set = set()
-    tick = _Tick("convert", total)
 
-    for idx, rec in enumerate(items, 1):
-        if isinstance(rec, str):
-            rec = {"link": rec}
-        seq = str(rec.get("seq") or "").strip()
-        base = seq.zfill(4) if seq.isdigit() else f"{idx:04d}"
-        stem = base
-        n = 1
-        while stem in used_stems:
-            n += 1
-            stem = f"{base}_{n}"
-        used_stems.add(stem)
-        content = _cp_render(rec, pipeline_rel)
-        chapters.append(Chapter.from_raw(stem, content))
-        tick.emit(ctx, idx, stem, force=(idx == total))
-
-    tick.emit(ctx, total, "", force=True)
+    with stage(ctx.progress, "生成占位符", total=total) as st:
+        for idx, rec in enumerate(items, 1):
+            if isinstance(rec, str):
+                rec = {"link": rec}
+            seq = str(rec.get("seq") or "").strip()
+            base = seq.zfill(4) if seq.isdigit() else f"{idx:04d}"
+            stem = base
+            n = 1
+            while stem in used_stems:
+                n += 1
+                stem = f"{base}_{n}"
+            used_stems.add(stem)
+            content = _cp_render(rec, pipeline_rel)
+            chapters.append(Chapter.from_raw(stem, content))
+            st.update(done=idx, current=stem)
 
     return Bundle(data=chapters, meta={"kind": B.BUILTIN_CHAPTERS,
                                        "n_md": len(chapters),
