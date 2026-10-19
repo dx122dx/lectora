@@ -195,3 +195,133 @@ class TestOutboundUrlPolicy:
         assert http.get_bytes(f"{slow_server}/redir-ok", timeout=5) == CHUNK
         with pytest.raises(ValueError, match="拒绝访问该地址"):
             http.get_bytes(f"{slow_server}/redir-meta", timeout=5)
+
+
+# --------------------------------------------------------------------------- #
+# curl 后端与 Cloudflare 挑战
+# --------------------------------------------------------------------------- #
+
+class _FakeResp:
+    """curl 响应的最小替身（只覆盖 ``get_bytes`` 用到的成员）。"""
+
+    def __init__(self, status=200, body=b"ok", headers=None):
+        self.status_code = status
+        self.status = status
+        self.headers = dict(headers or {})
+        self.content = body
+        self.closed = False
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+    def close(self):
+        self.closed = True
+
+    def iter_content(self):
+        return iter([self.content])
+
+
+class TestCurlBackendHeaders:
+    """``User-Agent`` 归 curl 的 ``impersonate`` 所有（覆盖成别的版本 → 挑战）。"""
+
+    @staticmethod
+    def _capture(monkeypatch, resp):
+        from src.core import http as http_mod
+        seen = {}
+
+        def fake(session, method, url, *, impersonate, timeout, headers,
+                 stream):
+            seen.update(headers)
+            return resp
+
+        http = HttpHelper()
+        monkeypatch.setattr(http, "_get_session", lambda: object())
+        monkeypatch.setattr(http_mod, "_curl_fetch", fake)
+        return http, seen
+
+    def test_no_ua_injected(self, monkeypatch):
+        http, seen = self._capture(monkeypatch, _FakeResp())
+        url = "https://lgqm.huijiwiki.com/wiki/x"
+        assert http.get_bytes(url, timeout=1) == b"ok"
+        assert "User-Agent" not in seen
+        assert seen.get("Referer") == "https://lgqm.huijiwiki.com/"  # 自动头照旧
+
+    def test_explicit_ua_passes_through(self, monkeypatch):
+        http, seen = self._capture(monkeypatch, _FakeResp())
+        http.get_bytes("https://example.com/x", timeout=1,
+                       headers={"User-Agent": "custom/1.0"})
+        assert seen["User-Agent"] == "custom/1.0"
+
+    def test_plain_403_still_raises(self, monkeypatch):
+        """没有 ``cf-mitigated`` 的 403 是**真失败**，不许被当成挑战吞掉。"""
+        http, _ = self._capture(monkeypatch, _FakeResp(status=403))
+        with pytest.raises(RuntimeError, match="HTTP 403"):
+            http.get_bytes("https://example.com/x", timeout=1)
+
+
+class _Challenge(BaseHTTPRequestHandler):
+    """``/page``：首个请求回 Cloudflare 挑战，其后回 200；``/plain`` 恒 403。"""
+
+    protocol_version = "HTTP/1.1"
+    hits = 0
+    challenged = 0
+
+    def do_GET(self):                                       # noqa: N802
+        cls = type(self)
+        cls.hits += 1
+        if self.path == "/plain":
+            body = b"denied"
+            self.send_response(403)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if cls.challenged == 0:
+            cls.challenged += 1
+            body = b"challenge"
+            self.send_response(403)
+            self.send_header("cf-mitigated", "challenge")
+        else:
+            body = b"ok"
+            self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format, *args) -> None:          # noqa: A002, D102
+        pass
+
+
+@pytest.fixture
+def challenge_server():
+    _Challenge.hits = 0
+    _Challenge.challenged = 0
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _Challenge)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+
+
+class TestCloudflareChallenge:
+    """挑战不是「没权限」：换 urllib 重发，并按 host 记住。"""
+
+    def test_falls_back_to_urllib(self, challenge_server):
+        http = HttpHelper()
+        assert http.get_bytes(f"{challenge_server}/page", timeout=5) == b"ok"
+        assert _Challenge.challenged == 1
+        assert http._urllib_only(f"{challenge_server}/page")
+
+    def test_host_remembered_no_extra_curl(self, challenge_server):
+        http = HttpHelper()
+        assert http.get_bytes(f"{challenge_server}/page", timeout=5) == b"ok"
+        hits = _Challenge.hits
+        # 同一 host 第二次：直连 urllib，不再白打一次 curl
+        assert http.get_bytes(f"{challenge_server}/page2", timeout=5) == b"ok"
+        assert _Challenge.hits == hits + 1
+
+    def test_stream_falls_back(self, challenge_server):
+        http = HttpHelper()
+        with http.open_stream(f"{challenge_server}/page", timeout=5) as resp:
+            assert resp.status == 200
+            assert b"".join(resp.chunks(64)) == b"ok"

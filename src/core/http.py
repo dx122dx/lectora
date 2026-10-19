@@ -4,8 +4,13 @@
 关键改进：
     - curl_cffi 的顶层 ``requests.get()`` 每次创建新 Session，不复用连接；
       这里为**每个工作线程**维持一个 Session，跨请求复用 TCP/TLS。
-    - 只有 TLS 栈级错误才降级到 urllib；其它错误直接抛给调用方。
+    - TLS 栈级错误才降级到 urllib；其它错误直接抛给调用方。
+    - Cloudflare **管理挑战**（403/503 + ``cf-mitigated: challenge``）是另一条
+      降级线：浏览器能过、脚本过不去，换 urllib 后端重发并在本进程按 host
+      记住 —— 否则整本抓取会每个请求白打一次 curl。
     - 按 host 自动附加请求头（如 Referer），避免每个模块各自实现。
+    - ``User-Agent`` 只在 urllib 后端注入：curl 后端的仿真指纹自带一套自洽的
+      UA，覆盖成别的版本会让 Cloudflare 直接判成挑战。
 """
 from __future__ import annotations
 
@@ -40,6 +45,33 @@ _TLS_STACK_MARKERS = (
 def _is_tls_stack_error(exc: BaseException) -> bool:
     msg = str(exc).lower()
     return any(k in msg for k in _TLS_STACK_MARKERS)
+
+
+#: Cloudflare 管理挑战的响应头（``403/503 + cf-mitigated: challenge``）。
+_CF_MITIGATED = "cf-mitigated"
+_CF_CHALLENGE = "challenge"
+
+
+def _is_cf_challenge(resp: Any) -> bool:
+    """是否是 Cloudflare 管理挑战（**不是**真的没权限）。
+
+    这种 403 的语义是「先过 JS 校验」：浏览器能过、脚本过不去。
+    """
+    try:
+        status = int(getattr(resp, "status_code", 0) or 0)
+    except (TypeError, ValueError):
+        return False
+    if status not in (403, 503):
+        return False
+    hdrs = _headers_to_lower_dict(getattr(resp, "headers", {}))
+    return _CF_CHALLENGE in hdrs.get(_CF_MITIGATED, "").lower()
+
+
+def _host_of(url: str) -> str:
+    try:
+        return urllib.parse.urlsplit(url).netloc.lower()
+    except ValueError:
+        return ""
 
 
 def _headers_to_lower_dict(headers) -> dict[str, str]:
@@ -279,6 +311,8 @@ class HttpHelper:
 
     def __init__(self) -> None:
         self._curl_disabled = False
+        #: 吃过 Cloudflare 挑战的 host（本进程）：直连 urllib，不再白打 curl。
+        self._urllib_hosts: set[str] = set()
         self._lock = threading.Lock()
         self._tls = threading.local()
 
@@ -337,6 +371,30 @@ class HttpHelper:
             h.update(extra)
         return h
 
+    def _curl_headers(self, url: str,
+                      extra: Optional[dict[str, str]]) -> dict[str, str]:
+        """curl 后端的请求头：**不**注入固定 UA（除非调用方显式给了）。
+
+        ``impersonate`` 已经把 UA / TLS / HTTP2 指纹调成同一版本；再用
+        ``_BROWSER_UA`` 覆盖成别的版本，Cloudflare 会直接判成挑战
+        （实测同一 hosts 覆盖 UA 必 403、不覆盖必 200）。
+        """
+        h = self._build_headers(url, extra)
+        if not any(k.lower() == "user-agent" for k in (extra or {})):
+            h.pop("User-Agent", None)
+        return h
+
+    # ---- Cloudflare 挑战：按 host 记忆 urllib 后端 ---- #
+
+    def _urllib_only(self, url: str) -> bool:
+        return _host_of(url) in self._urllib_hosts
+
+    def _mark_challenge(self, url: str) -> None:
+        host = _host_of(url)
+        if host:
+            self._urllib_hosts.add(host)
+        _log.debug("Cloudflare 挑战（%s）：改用 urllib 后端并记住该 host", host)
+
     # ---- 基础请求 ---- #
 
     def get_bytes(self, url: str, timeout: int = 30,
@@ -345,12 +403,16 @@ class HttpHelper:
         h = self._build_headers(url, headers)
 
         session = self._get_session()
-        if session is not None:
+        if session is not None and not self._urllib_only(url):
             try:
                 r = _curl_fetch(session, "GET", url, impersonate=impersonate,
-                                timeout=timeout, headers=h, stream=False)
-                r.raise_for_status()
-                return r.content or b""
+                                timeout=timeout, stream=False,
+                                headers=self._curl_headers(url, headers))
+                if not _is_cf_challenge(r):
+                    r.raise_for_status()
+                    return r.content or b""
+                _quiet_close(r)
+                self._mark_challenge(url)
             except Exception as e:
                 if _is_tls_stack_error(e):
                     self._disable_curl(e)
@@ -380,16 +442,20 @@ class HttpHelper:
         h = self._build_headers(url, headers)
 
         session = self._get_session()
-        if session is not None:
+        if session is not None and not self._urllib_only(url):
             try:
                 r = _curl_fetch(session, "GET", url, impersonate=impersonate,
-                                timeout=timeout, headers=h, stream=True)
-                r.raise_for_status()
-                return StreamResponse(
-                    int(r.status_code), _headers_to_lower_dict(r.headers),
-                    # 不给 chunk_size：curl 会忽略它并告警，按到达粒度产出即可
-                    lambda _size: r.iter_content(),
-                    lambda: _quiet_close(r))
+                                timeout=timeout, stream=True,
+                                headers=self._curl_headers(url, headers))
+                if not _is_cf_challenge(r):
+                    r.raise_for_status()
+                    return StreamResponse(
+                        int(r.status_code), _headers_to_lower_dict(r.headers),
+                        # 不给 chunk_size：curl 会忽略它并告警，按到达粒度产出即可
+                        lambda _size: r.iter_content(),
+                        lambda: _quiet_close(r))
+                _quiet_close(r)
+                self._mark_challenge(url)
             except Exception as e:
                 if _is_tls_stack_error(e):
                     self._disable_curl(e)
@@ -418,12 +484,16 @@ class HttpHelper:
         h = self._build_headers(url, headers)
 
         session = self._get_session()
-        if session is not None:
+        if session is not None and not self._urllib_only(url):
             try:
                 r = _curl_fetch(session, "HEAD", url, impersonate="chrome",
-                                timeout=timeout, headers=h, stream=False)
-                r.raise_for_status()
-                return _headers_to_lower_dict(r.headers)
+                                timeout=timeout, stream=False,
+                                headers=self._curl_headers(url, headers))
+                if not _is_cf_challenge(r):
+                    r.raise_for_status()
+                    return _headers_to_lower_dict(r.headers)
+                _quiet_close(r)
+                self._mark_challenge(url)
             except Exception as e:
                 if _is_tls_stack_error(e):
                     self._disable_curl(e)
@@ -441,23 +511,29 @@ class HttpHelper:
         h["Range"] = "bytes=0-0"
 
         session = self._get_session()
-        if session is not None:
+        if session is not None and not self._urllib_only(url):
             try:
                 r = _curl_fetch(session, "GET", url, impersonate="chrome",
-                                timeout=timeout, headers=h, stream=True)
+                                timeout=timeout, stream=True,
+                                headers=self._curl_headers(url, headers))
+                challenge = _is_cf_challenge(r)
                 try:
                     code = int(r.status_code)
                     hdrs = _headers_to_lower_dict(r.headers)
                 finally:
                     _quiet_close(r)
-                if code == 206:
-                    total = _parse_content_range_total(hdrs.get("content-range", ""))
-                    if total is not None:
-                        return total, True
-                cl = hdrs.get("content-length", "")
-                if cl.isdigit():
-                    return int(cl), False
-                return 0, False
+                if challenge:
+                    self._mark_challenge(url)
+                else:
+                    if code == 206:
+                        total = _parse_content_range_total(
+                            hdrs.get("content-range", ""))
+                        if total is not None:
+                            return total, True
+                    cl = hdrs.get("content-length", "")
+                    if cl.isdigit():
+                        return int(cl), False
+                    return 0, False
             except Exception as e:
                 if _is_tls_stack_error(e):
                     self._disable_curl(e)
