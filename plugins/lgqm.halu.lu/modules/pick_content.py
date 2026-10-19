@@ -24,9 +24,12 @@ from pathlib import Path
 from typing import Callable, Optional
 from urllib.parse import quote
 
+import yaml
+
 from src.core import types as B
 from src.core.console import Progress
 from src.core.retry import RetryPolicy
+from src.core.text import front_matter
 from src.core.types import Bundle, Chapter
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
@@ -41,6 +44,12 @@ _PARAM_KEY = "image_bases"                  # ctx.params 里的 key
 _CONSTANTS_KEY = "halu.image_bases"         # constants.json 里的点分路径
 _URL_BASES_PREFIX = "url-bases://assets/sources"
 _CACHE_PREFIX = "get://assets/cache"         # data URI 落盘后引用的前缀
+
+# Reader 消费的字段留在顶层；其余（volume/chapter/zid/aid 及未知键）归 extra
+_CORE_KEYS = frozenset({
+    "title", "type", "tags", "author", "date", "source", "description",
+    "wiki_base", "wiki_path", "pipeline", "pipeline_params", "extra",
+})
 
 
 # --------------------------------------------------------------------------- #
@@ -137,22 +146,41 @@ def _normalize_image_links(text: str, qualified: str, *,
     return join_urls(text, urls)
 
 
+def _fold_extra(meta: dict) -> dict:
+    """把非核心字段折进 ``extra``：视图只透传该块，不再逐个识别键名。"""
+    raw = meta.get("extra")
+    extra = dict(raw) if isinstance(raw, dict) else {}
+    for k in [x for x in meta if x not in _CORE_KEYS]:
+        extra[k] = meta.pop(k)
+    if extra:
+        meta["extra"] = extra
+    return meta
+
+
 def _normalize(text: str, stem: str, qualified: str, *,
                saver: Optional[Callable[[bytes, str], Optional[str]]] = None
                ) -> str:
-    """规范换行、补 title、按插件策略改写图片链接。"""
+    """规范换行、补 title、核心字段留顶层 / 其余折入 extra、改写图片链接。"""
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     m = _FM_RE.match(text)
     if m:
-        fm = m.group(1)
-        body = text[m.end():]
-        if not re.search(r"(?m)^title\s*:", fm):
-            fm = f'title: "{stem}"\n' + fm
+        raw_fm, body = m.group(1), text[m.end():]
+        try:
+            meta = yaml.safe_load(raw_fm)
+        except yaml.YAMLError:
+            meta = None
+        if isinstance(meta, dict):
+            meta.setdefault("title", stem)
+            head = front_matter(_fold_extra(meta))
+        else:                       # 非法 YAML：原文兜底，只补 title
+            fm = raw_fm if re.search(r"(?m)^title\s*:", raw_fm) \
+                else f'title: "{stem}"\n' + raw_fm
+            head = f"---\n{fm}\n---\n"
     else:
-        fm = f'title: "{stem}"'
         body = text
+        head = front_matter({"title": stem})
     body = _normalize_image_links(body, qualified, saver=saver)
-    return f"---\n{fm}\n---\n\n{body}".rstrip("\n") + "\n"
+    return f"{head}\n{body}".rstrip("\n") + "\n"
 
 
 class _Tick:

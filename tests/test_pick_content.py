@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import base64
 import importlib.util
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
+
+from src.core.frontmatter import parse_front_matter
 
 # --------------------------------------------------------------------------- #
 # 动态加载插件模块
@@ -245,3 +248,52 @@ class TestDataUri:
         s = "[跳转](/some/page.md)"
         out = _normalize_image_links(s, Q, saver=saver)
         assert out == s
+
+
+_normalize = _pc._normalize
+
+
+class TestNormalizeFrontMatter:
+    """``_normalize`` 的 front matter 归置：核心键留顶层，其余进 ``extra``。
+
+    视图只透传 ``extra``，不再逐个识别 volume/chapter/zid/aid——
+    内容侧必须先把它们折进去，否则读端看不到。
+    """
+
+    def test_business_fields_folded_into_extra(self):
+        raw = ("---\ntitle: 第一章\nvolume: '0001'\nchapter: '0002'\n"
+               "zid: 2285\naid: 9025\nauthor: 张三\n"
+               "date: 2011-09-09 20:09:38\n---\n正文\n")
+        meta = parse_front_matter(_normalize(raw, "0002", ""))
+        assert meta["title"] == "第一章"
+        assert meta["author"] == "张三"
+        assert meta["date"] == datetime(2011, 9, 9, 20, 9, 38)
+        assert "volume" not in meta and "zid" not in meta
+        assert meta["extra"] == {"volume": "0001", "chapter": "0002",
+                                 "zid": 2285, "aid": 9025}
+
+    def test_unknown_fields_folded_into_extra(self):
+        raw = "---\ntitle: t\nlastmod: 2020-01-01\nweird: {a: 1}\n---\n正文\n"
+        meta = parse_front_matter(_normalize(raw, "t", ""))
+        assert meta["extra"] == {"lastmod": date(2020, 1, 1),
+                                 "weird": {"a": 1}}
+
+    def test_title_added_when_missing(self):
+        raw = "---\nauthor: 张三\n---\n正文\n"
+        meta = parse_front_matter(_normalize(raw, "未命名", ""))
+        assert meta["title"] == "未命名"
+
+    def test_no_front_matter_gets_title(self):
+        meta = parse_front_matter(_normalize("正文\n", "t", ""))
+        assert meta == {"title": "t"}
+
+    def test_idempotent(self):
+        raw = "---\ntitle: t\nzid: 1\n---\n正文\n"
+        once = _normalize(raw, "t", "")
+        assert _normalize(once, "t", "") == once
+
+    def test_invalid_yaml_kept(self):
+        raw = "---\ntitle: t\nbroken: [\n---\n正文\n"
+        out = _normalize(raw, "t", "")
+        assert "broken: [" in out
+        assert "正文" in out

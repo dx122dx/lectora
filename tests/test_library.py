@@ -5,10 +5,13 @@
 """
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
 
-from src.content.library import Library
+from src.content.library import Library, TreeNode
 from src.core.config import AppConfig
+from src.typecheck import is_shape
 
 
 @pytest.fixture
@@ -166,6 +169,58 @@ class TestIterChildren:
 
     def test_items_are_lazy(self, lib):
         assert not isinstance(lib.iter_children("Halu").items, list)
+
+
+class TestNodeMetaProjection:
+    """节点 meta 投影：展示字段 + ``extra`` 原样透传。
+
+    front matter 的 ``date`` 经 YAML 解析后是 ``datetime``、``author`` 可能是
+    整数；旧式顶层的 volume/chapter/zid/aid 不再投影（内容迁移后由 ``extra``
+    携带）。投影结果必须始终满足 ``TreeNode`` 契约。
+    """
+
+    @staticmethod
+    def _write(content_root, name: str, fm: str) -> str:
+        (content_root / "Halu" / "0001" / f"{name}.md").write_text(
+            f"---\n{fm}\n---\n正文\n", encoding="utf-8")
+        return "Halu/0001"
+
+    @staticmethod
+    def _node(lib, rel: str, name: str) -> dict:
+        return next(x for x in lib.children(rel)["children"]
+                    if x["name"] == name)
+
+    def test_date_keeps_native_type(self, tmp_path, content_root):
+        rel = self._write(content_root, "0003",
+                          "title: 数字字段\nauthor: 123\n"
+                          "date: 2011-09-09 20:09:38")
+        meta = self._node(Library(AppConfig(root=tmp_path)), rel, "0003")["meta"]
+        assert meta["author"] == "123"
+        assert meta["date"] == datetime(2011, 9, 9, 20, 9, 38)
+
+    def test_legacy_top_level_keys_not_projected(self, tmp_path, content_root):
+        rel = self._write(content_root, "0003",
+                          "title: 旧布局\nvolume: '0001'\nchapter: '0003'\n"
+                          "zid: 2285\naid: 9025")
+        meta = self._node(Library(AppConfig(root=tmp_path)), rel, "0003")["meta"]
+        assert set(meta) == {"author", "tags", "extra"}
+        assert "date" not in meta
+        assert meta["extra"] == {}
+
+    def test_extra_passthrough(self, tmp_path, content_root):
+        rel = self._write(content_root, "0003",
+                          "title: 新布局\nextra:\n  zid: 2285\n  aid: 9025")
+        meta = self._node(Library(AppConfig(root=tmp_path)), rel, "0003")["meta"]
+        assert meta["extra"] == {"zid": 2285, "aid": 9025}
+
+    def test_shape_matches_contract(self, tmp_path, content_root):
+        rel = self._write(content_root, "0003",
+                          "title: 契约\nauthor: 张三\n"
+                          "date: 2011-09-09 20:09:38\nextra:\n  zid: 1")
+        lib = Library(AppConfig(root=tmp_path))
+        for item in (lib.children("Halu")["children"]
+                     + lib.children(rel)["children"]):
+            assert is_shape(item, TreeNode)
 
 
 class TestDirChain:

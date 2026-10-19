@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from datetime import date, datetime
 from pathlib import Path
 from typing import (TYPE_CHECKING, Any, Callable, Iterator, NotRequired,
                     Optional, TypedDict)
@@ -27,6 +28,7 @@ from ..markdown import (LibraryLinks, parse_safe, render_html,
                         render_with_notes, stream_image)
 from ..resource.asset import AssetStore
 from ..resource.render import render_markdown
+from ..typecheck import FreeDict
 from .frontmatter import natural_key, norm_tags
 from .vfs import VFS
 
@@ -73,14 +75,15 @@ class RootNode(TypedDict, total=False):
 
 
 class TreeNodeMeta(TypedDict, total=False):
-    """章节 / 卷节点的 meta 投影（章 7 键，卷仅 tags）。"""
+    """章节 / 卷节点的 meta 投影：可展示字段 + 其余字段。
+
+    ``extra`` 是 front matter 里除可展示字段外的整块内容，原样透传；
+    视图层不解析、不枚举其中的键。
+    """
     author: str
-    volume: str
-    chapter: str
+    date: datetime | date
     tags: list[str]
-    date: str
-    zid: str
-    aid: str
+    extra: FreeDict
 
 
 class TreeNode(TypedDict, total=False):
@@ -341,6 +344,14 @@ class Library:
     @staticmethod
     def _node_to_dict(n: Node) -> dict:
         meta = n.meta or {}
+        extra = meta.get("extra")
+        meta_view: dict[str, Any] = {
+            "author": str(meta.get("author") or ""),
+            "tags": norm_tags(meta.get("tags")),
+            "extra": extra if isinstance(extra, dict) else {},
+        }
+        if meta.get("date") is not None:      # YAML 日期保持原生类型
+            meta_view["date"] = meta["date"]
         if n.kind == "volume":
             return {
                 "kind": "dir", "name": n.name, "path": n.rel,
@@ -348,21 +359,13 @@ class Library:
                 "description": str(meta.get("description") or ""),
                 "source": str(meta.get("source") or ""),
                 "n": n.n,
-                "meta": {"tags": norm_tags(meta.get("tags"))},
+                "meta": meta_view,
             }
         return {
             "kind": "md", "name": n.name, "path": n.rel,
             "title": n.title,
             "source": str(meta.get("source") or ""),
-            "meta": {
-                "author": meta.get("author", ""),
-                "volume": meta.get("volume", ""),
-                "chapter": meta.get("chapter", ""),
-                "tags": norm_tags(meta.get("tags")),
-                "date": meta.get("date", ""),
-                "zid": meta.get("zid", ""),
-                "aid": meta.get("aid", ""),
-            },
+            "meta": meta_view,
         }
 
     # ------------------------------------------------------------------ #
