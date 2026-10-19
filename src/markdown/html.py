@@ -27,13 +27,10 @@ import html as _html
 import re
 from typing import Optional
 
-from ..core.console import get_logger
 from ..core.text import xml_safe
 from .nodes import BK, IK, Block, Inline
 from .parser import HTML_WHITELIST
 from .policy import ImageResolver, LinkPolicy, passthrough_image
-
-_log = get_logger("markdown.html")
 
 __all__ = ["render_html", "sanitize_html"]
 
@@ -325,7 +322,6 @@ def render_html(blocks: list[Block], *,
                 links: Optional[LinkPolicy] = None,
                 tags: frozenset[str] = HTML_WHITELIST) -> str:
     """节点树 → HTML 片段（网页 / PDF / EPUB 共用）。"""
-    _log.debug("render_html 输入 %d 块", len(blocks or []))
     ctx = _Ctx(images, links, tags)
     body = ctx.blocks(blocks)
     notes = ctx.footnotes_html(blocks)

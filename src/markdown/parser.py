@@ -20,13 +20,10 @@ from typing import Any, Optional
 
 from markdown_it import MarkdownIt
 
-from ..core.console import get_logger
 from ..core.frontmatter import strip_front_matter
 from ..resource.uri import is_external
 from . import plugins
 from .nodes import BK, IK, Block, Inline, number_footnotes
-
-_log = get_logger("markdown.parser")
 
 __all__ = ["create_parser", "get_parser", "parse"]
 
@@ -74,8 +71,6 @@ def parse(md_text: str, *, footnotes: bool = True) -> list[Block]:
         blocks.append(Block(kind=BK.FOOTNOTE, items=sub,
                             extra={"label": label}))
     number_footnotes(blocks)
-    _log.debug("parse 输入 %d 字符 → %d 块（脚注 %d）",
-               len(md_text or ""), len(blocks), len(defs))
     return blocks
 
 

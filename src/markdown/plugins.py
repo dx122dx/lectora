@@ -23,10 +23,6 @@ from __future__ import annotations
 
 import re
 
-from ..core.console import get_logger
-
-_log = get_logger("markdown.plugins")
-
 __all__ = [
     "FN_OPEN", "FN_CLOSE", "fn_placeholder", "extract_footnotes",
     "split_footnote_placeholders",
@@ -135,7 +131,6 @@ def extract_footnotes(body: str) -> tuple[str, list[tuple[str, str]]]:
     new_body = "\n".join(
         _replace_refs(line, labels, in_fence_flag)
         for line, in_fence_flag in zip(out_lines, out_fence))
-    _log.debug("extract_footnotes 抽取 %d 条脚注定义", len(defs))
     return new_body, defs
 
 

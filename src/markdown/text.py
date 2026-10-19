@@ -17,10 +17,7 @@
 """
 from __future__ import annotations
 
-from ..core.console import get_logger
 from .nodes import BK, IK, Block, Inline
-
-_log = get_logger("markdown.text")
 
 __all__ = ["render_text", "render_with_notes"]
 
@@ -31,7 +28,6 @@ def render_text(blocks: list[Block]) -> str:
     """节点树 → 纯文本（结尾保证恰好一个换行）。"""
     parts: list[str] = []
     _blocks(blocks, parts, indent="")
-    _log.debug("render_text 输入 %d 块", len(blocks or []))
     text = "\n".join(parts)
     text = text.rstrip("\n")
     return text + "\n" if text else ""

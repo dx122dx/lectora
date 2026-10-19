@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING
 
-from ..core.console import get_logger
 from ..core.identifier import (BUILTIN_NAMESPACE, Identifier, IdentifierError,
                                resolve)
 from .module import Module
@@ -13,8 +12,6 @@ from .module import Module
 if TYPE_CHECKING:
     from ..plugin.registry import PluginRegistry
 
-
-_log = get_logger("module.registry")
 
 _BUILTIN: dict[str, str] = {
     # fetch
@@ -46,8 +43,6 @@ def get_module(name: str, *,
         ident = Identifier.parse(name)
     except ValueError as e:
         raise KeyError(str(e)) from e
-
-    _log.debug("get_module name=%r ns=%r", name, ident.namespace or "")
 
     if ident.is_bare or ident.is_builtin:
         entry = _BUILTIN.get(ident.name)

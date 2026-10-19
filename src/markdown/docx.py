@@ -30,11 +30,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
-from ..core.console import get_logger
 from ..core.text import xml_safe
 from .nodes import BK, IK, Block, Inline
-
-_log = get_logger("markdown.docx")
 
 __all__ = ["DocxStyle", "DocxRenderer", "xml_text", "table_factory"]
 
@@ -168,7 +165,6 @@ class DocxRenderer:
         ``links``：可选的链接策略（``markdown.policy``）—— 章节之间 md_path /
         wiki 配置不同，因此按章传入；不传则 href 原样。
         """
-        _log.debug("docx render 输入 %d 块", len(blocks or []))
         prev, self._links = self._links, links
         try:
             for b in (blocks or []):
