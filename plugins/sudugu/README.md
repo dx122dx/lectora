@@ -1,10 +1,10 @@
 # 速读谷（sudugu）数据源插件
 
-`plugin.json` 的 `provides.sources` 指向插件自带的 `sources.json`（预置 2 条：
-`shudugu-605`《明朝败家子》、`shudugu-497`《希灵帝国》）。**使用者后加的书不写
-那里** —— 它们落在本地动态层 `data/plugins/sudugu/contributions.json`
-（见「快捷加书」）。插件目录因此保持只读、内容指纹稳定：**加书不再需要重新确认
-插件信任**；而 `data/` 是「主体管理的明确文件」，可随配置一起备份。
+插件**不自带数据源**：一条 source = 一本书，全部落在本地动态层
+`data/plugins/sudugu/contributions.json`（例如 `sudugu-497`《希灵帝国》、
+`sudugu-605`《明朝败家子》）。加书见「快捷加书」。`plugin.json` 因此没有
+`provides.sources`，插件目录保持只读、内容指纹稳定：**加书不需要重新确认插件
+信任**；而 `data/` 是「主体管理的明确文件」，可随配置一起备份。
 
 ## 站点事实（2026-09-24 实测）
 
@@ -45,7 +45,7 @@ python main.py scripts info sudugu:add-book
 写完照常更新：
 
 ```bash
-python main.py sources update shudugu-51
+python main.py sources update sudugu-51
 ```
 
 要点：
@@ -53,7 +53,7 @@ python main.py sources update shudugu-51
 - 两个脚本名字与功能严格对应：`add-book` **只加书**，`clear-cache` **只清缓存**；
 - 写入位置是**本地动态层** `data/plugins/sudugu/contributions.json`，插件目录
   **不被修改** —— 所以加书不会改变插件内容指纹，也不需要重新确认信任；
-- 去重按**源名**：默认源名由 `book_id` 派生（`shudugu-<id>`），同名覆盖；想给
+- 去重按**源名**：默认源名由 `book_id` 派生（`sudugu-<id>`），同名覆盖；想给
   同一本书建第二个源（例如换一份排版），显式 `--name` 即可；
 - **请求类旋钮走插件配置**（不堆 flag）：
 
@@ -79,10 +79,10 @@ python main.py sources update shudugu-51
 {
   "sources": [
     {
-      "id": "shudugu-book",
+      "id": "sudugu-book",
       "name": "某本书",
       "description": "速读谷：某本书",
-      "path": "Shudugu/某本书/",
+      "path": "Sudugu/某本书/",
       "parallel": false,
       "pipeline": [
         {
@@ -108,8 +108,8 @@ python main.py sources update shudugu-51
 
 `book_id` 是书籍页 URL 里的数字（`https://www.suduguu.com/51/` → `"51"`）。
 覆盖层只接受**数据型**类别（数据源 / 导出格式）；写 `modules` / `scripts` 之类会被
-明确拒绝。改插件目录里的 `sources.json` 仍然有效，但那会让插件哈希变化、下次启动
-要求重新确认信任 —— 所以后加的书请写覆盖层。
+明确拒绝。插件目录里**没有**数据源声明文件（`provides.sources` 已移除）—— 书目只在
+覆盖层一处，不存在两套语义。
 
 ## 断点续传 / 缺包复用
 
@@ -134,7 +134,7 @@ python main.py sources update shudugu-51
   `plugin.json` 的 `provides.scripts.clear-cache`）
   （走 `delete://` 删那个目录），或手动删。
 
-> 旧版把缓存藏在 `<content>/.cache/shudugu/<book_id>/`；该位置已废弃，脚本
+> 旧版把缓存藏在 `<content>/.cache/` 下的插件子目录；该位置已废弃，脚本
 > 不再清理它，确认没用的可以直接删掉。切换位置后第一次 `sources update`
 > 需要重新下载整本。
 

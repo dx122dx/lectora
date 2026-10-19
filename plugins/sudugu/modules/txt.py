@@ -59,7 +59,7 @@ _MODULE_NAME = "get-txt"
 
 # 无来源信息时的兜底缓存区（测试 / 手工调用；与每源 token 的
 # ``open://assets/cache/**`` 授权对齐）
-_FALLBACK_CACHE = "assets/cache/shudugu"
+_FALLBACK_CACHE = "assets/cache/sudugu"
 
 
 # --------------------------------------------------------------------------- #
@@ -73,7 +73,7 @@ def cache_prefix(ctx: ModuleContext, book_id: str) -> str:
     缓存都接着用。有源身份 → 模块级私有区
     ``assets/modules/<ns>:<模块>/cache/<book_id>``（每源 token 的
     ``open://assets/modules/<ns>:*/**`` 授权范围）；无源身份（测试 /
-    手工调用）→ 共享区 ``assets/cache/shudugu/<book_id>``。
+    手工调用）→ 共享区 ``assets/cache/sudugu/<book_id>``。
     """
     bid = str(book_id or "").strip()
     if not bid:

@@ -208,7 +208,7 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 `data/plugins/<ns>/` 下（`config.json` + `contributions.json`）。
 
 内容侧的一条相关口径：`content/<卷>/` 若**只有子目录、自己没有 `_index.md`**
-（例如 `Shudugu/` 下直接摆书），读取时按**空卷**处理（标题取目录名、不落盘）
+（例如 `Sudugu/` 下直接摆书），读取时按**空卷**处理（标题取目录名、不落盘）
 —— 目录本身就是节点，`_index.md` 只是它的元数据。`exist()` 仍只认物理节点，
 所以索引会在真正写入时被补上（`write_index_if_missing`）。
 
@@ -275,9 +275,9 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 {
   "sources": [
     {
-      "name": "shudugu-51",
+      "name": "sudugu-51",
       "description": "速读谷：某书",
-      "path": "Shudugu/某书/",
+      "path": "Sudugu/某书/",
       "pipeline": [
         {"module": "sudugu:get-book", "params": {"book_id": "51"}}
       ]
@@ -303,7 +303,7 @@ get://contribution/<static|dynamic>/<verb>/<kind>/<ns>/<bare>
 - `new` 载荷在 query：`data=<条目 JSON 文本>`（`ctx.uri.resolve` 里也可直接传对象）
   与可选 `description=`（条目自己没有描述时补上）；
 - 例：`get://contribution/static/info/module/builtin/update-library`、
-  `get://contribution/dynamic/new/source/sudugu/shudugu-123?data=…`；
+  `get://contribution/dynamic/new/source/sudugu/sudugu-123?data=…`；
 - **鉴权在 `UriRegistry.resolve`**：`get://contribution/...` **不在任何默认权限集
   里**，必须由调用方显式声明。脚本在 `provides.scripts.<名>.uri_permissions` 里写，
   例如 `get://contribution/dynamic/new/source/{ns}/*`；

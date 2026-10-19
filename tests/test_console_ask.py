@@ -196,7 +196,7 @@ class TestHubProgressMode:
     """进度条模式判定：**count（有计数）优先** —— 与 Progress.percent 一致。
 
     回归守卫：曾以 bytes 优先，「既报分包总数又顺带报已下字节」的插件
-    （shudugu 的 TXT 分包下载，端点无 Content-Length）会被判成 bytes 模式：
+    （sudugu 的 TXT 分包下载，端点无 Content-Length）会被判成 bytes 模式：
     bytes_total 缺失 → 进度条 indeterminate、永不标记完成。
     """
 

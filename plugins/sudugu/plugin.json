@@ -1,9 +1,9 @@
 {
   "id": "sudugu",
   "name": "速读谷",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "api_version": 2,
-  "description": "速读谷（www.suduguu.com）单本小说数据源：整本 TXT 分包为主，缺失章节回退单页 HTML",
+  "description": "速读谷（www.suduguu.com）单本小说数据源：整本 TXT 分包为主，缺失章节回退单页 HTML（书目一律由本地动态层提供，插件不自带数据源）",
   "user_params": [
     "min_interval",
     "jitter",
@@ -19,7 +19,6 @@
       "split-txt": "modules.txt:SPLIT_TXT",
       "fill-chapters": "modules.chapters:FILL_CHAPTERS"
     },
-    "sources": ["sources.json"],
     "scripts": {
       "add-book": {
         "ref": "scripts.add_book:SCRIPT",

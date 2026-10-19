@@ -7,7 +7,7 @@
     python main.py scripts run sudugu:add-book https://www.suduguu.com/51/
     python main.py scripts run sudugu:add-book 51 --dry-run   # 只预览不落盘
     python main.py scripts run sudugu:add-book 51 --force     # 忽略缓存全量重下
-    python main.py sources update shudugu-51                       # 真正抓取
+    python main.py sources update sudugu-51                        # 真正抓取
 
 请求类旋钮**不堆 flag**，改读插件配置（``data/plugins/sudugu/config.json``）::
 
@@ -38,8 +38,8 @@ def _parse_args(argv: list) -> argparse.Namespace:
         description="速读谷加书：把一本书追加进本地动态层")
     ap.add_argument("book", metavar="BOOK",
                     help="书籍 id（51）或完整书籍页 URL")
-    ap.add_argument("--name", help="源名（默认 shudugu-<id>）")
-    ap.add_argument("--path", help="VFS 落库目录（默认 Shudugu/<书名>/）")
+    ap.add_argument("--name", help="源名（默认 sudugu-<id>）")
+    ap.add_argument("--path", help="VFS 落库目录（默认 Sudugu/<book_id>/）")
     ap.add_argument("--force", action="store_true",
                     help="在 get-txt 参数里加 force:true（忽略缓存全量重下）")
     ap.add_argument("--dry-run", action="store_true",

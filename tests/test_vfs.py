@@ -76,13 +76,13 @@ def test_read_missing_returns_none(tmp_content: Path):
 class TestVirtualDir:
     """目录存在但缺 ``_index.md``：读得到，且**不落盘**。
 
-    现实场景：速读谷把整本书写进 ``Shudugu/<书>/``，``Shudugu/`` 自身没有索引
+    现实场景：速读谷把整本书写进 ``Sudugu/<书>/``，``Sudugu/`` 自身没有索引
     文件 —— ``_candidates`` 一直把它当卷列出来（网页树里看得见），但点进去此前
     是「章节不存在」404。缺的只是读侧这一档。
     """
 
     @staticmethod
-    def _bare_dir(tmp_content: Path, rel: str = "Shudugu") -> VFS:
+    def _bare_dir(tmp_content: Path, rel: str = "Sudugu") -> VFS:
         """造一个只有子目录、自身没有 _index.md 的中间目录。"""
         vfs = VFS(tmp_content)
         vfs.update(f"{rel}/某书/0001", "x", force=True)
@@ -90,38 +90,38 @@ class TestVirtualDir:
         return vfs
 
     def test_read_returns_virtual_volume(self, tmp_content: Path):
-        ch = self._bare_dir(tmp_content).read("Shudugu")
+        ch = self._bare_dir(tmp_content).read("Sudugu")
         assert ch is not None
         assert ch.is_volume
-        assert ch.title == "Shudugu"           # 标题取目录名
+        assert ch.title == "Sudugu"           # 标题取目录名
         assert (ch.body, ch.meta) == ("", {})
 
     def test_read_does_not_create_index(self, tmp_content: Path):
         """读侧兜底不得顺手落盘：补索引仍归 write_index_if_missing。"""
         vfs = self._bare_dir(tmp_content)
-        vfs.read("Shudugu")
-        assert not (tmp_content / "Shudugu" / "_index.md").is_file()
+        vfs.read("Sudugu")
+        assert not (tmp_content / "Sudugu" / "_index.md").is_file()
 
     def test_exist_stays_physical(self, tmp_content: Path):
         """``exist`` 是**写侧**判据（update 的 FileExistsError /
         write_index_if_missing 的跳过），不能被读侧兜底带宽 ——
         否则 _index.md 永远不会被补写。"""
         vfs = self._bare_dir(tmp_content)
-        assert vfs.exist("Shudugu") is False
-        assert vfs.read("Shudugu") is not None
+        assert vfs.exist("Sudugu") is False
+        assert vfs.read("Sudugu") is not None
 
     def test_index_can_still_be_written_after_read(self, tmp_content: Path):
         """读过之后仍能补写索引；补完读到的就是真索引内容（兜底让位）。"""
         from src.pipeline.source import write_index_if_missing
 
         vfs = self._bare_dir(tmp_content)
-        assert vfs.read("Shudugu") is not None
-        write_index_if_missing({"name": "Shudugu", "path": "Shudugu",
+        assert vfs.read("Sudugu") is not None
+        write_index_if_missing({"name": "Sudugu", "path": "Sudugu",
                                 "description": "速读谷"}, vfs)
-        assert (tmp_content / "Shudugu" / "_index.md").is_file()
-        ch = vfs.read("Shudugu")
+        assert (tmp_content / "Sudugu" / "_index.md").is_file()
+        ch = vfs.read("Sudugu")
         assert ch is not None and ch.title == "速读谷"
-        assert vfs.exist("Shudugu") is True
+        assert vfs.exist("Sudugu") is True
 
     def test_missing_path_not_synthesized(self, tmp_content: Path):
         """只有**真目录**才兜底，不存在的路径依旧是 None。"""

@@ -12,7 +12,7 @@ from src.pipeline.source import source_permissions
 from src.security import TokenKind, TokenLike, get_default_security
 
 _NS = "sudugu"
-_NAME = "shudugu-51"
+_NAME = "sudugu-51"
 
 
 def _token(root_token) -> TokenLike:

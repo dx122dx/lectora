@@ -68,12 +68,12 @@ class TestDirWithoutIndex:
     """中间目录自身没有 ``_index.md`` 时仍可浏览（网页 404 的回归点）。
 
     网页链路是 ``/api/chapter`` → ``Library.get_md`` → ``VFS.read``；此前无索引的
-    目录返回 ``None`` → 「章节不存在」。速读谷的 ``Shudugu/``（只放书、自身无索引）
+    目录返回 ``None`` → 「章节不存在」。速读谷的 ``Sudugu/``（只放书、自身无索引）
     就是这么打不开的。
     """
 
     @staticmethod
-    def _bare_dir(content_root, rel: str = "Shudugu") -> str:
+    def _bare_dir(content_root, rel: str = "Sudugu") -> str:
         book = content_root / rel / "某书"
         book.mkdir(parents=True)
         (book / "_index.md").write_text(
@@ -88,7 +88,7 @@ class TestDirWithoutIndex:
         c = Library(AppConfig(root=tmp_path)).get_md(rel)
         assert c is not None
         assert c["is_dir"] is True
-        assert c["title"] == "Shudugu"
+        assert c["title"] == "Sudugu"
         assert c["body"] == ""
         assert c["chain"]                      # 目录链算得出来（不炸）
 

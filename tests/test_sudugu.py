@@ -201,8 +201,8 @@ def _book_bundle(*, book_id: str = "51", toc_len: int = 3,
 
 
 # 本源身份 / 授权：直接取 src 的唯一实现（避免测试复刻漂移）
-_QUALIFIED = "sudugu:shudugu-51"
-_SOURCE_PERMISSIONS = list(source_permissions("sudugu", "shudugu-51"))
+_QUALIFIED = "sudugu:sudugu-51"
+_SOURCE_PERMISSIONS = list(source_permissions("sudugu", "sudugu-51"))
 
 
 @pytest.fixture
@@ -213,11 +213,11 @@ def sdg_ctx(tmp_path, app_env, root_token) -> ModuleContext:
     app_env(assets=tmp_path / "assets")
     tok = get_default_security().derive(
         root_token, _SOURCE_PERMISSIONS, kind=TokenKind.EPHEMERAL,
-        prefix=f"sources/{_QUALIFIED}", note="test:shudugu")
+        prefix=f"sources/{_QUALIFIED}", note="test:sudugu")
     return ModuleContext(
         vfs=VFS(tmp_path / "content"), http=default_http(), params={},
         log=lambda _m: None, retry=RetryPolicy(max_times=1, delay=0.0),
-        source_ns="sudugu", source_name="shudugu-51",
+        source_ns="sudugu", source_name="sudugu-51",
         access_token=tok,
     )
 
@@ -241,7 +241,8 @@ class TestPluginWiring:
         assert m.api_version == 2
         assert sorted(d.id for d in m.declarations_of("module")) == [
             "fill-chapters", "get-book", "get-txt", "split-txt"]
-        assert [d.rel for d in m.declarations_of("source")] == ["sources.json"]
+        # 书目一律在本地动态层：插件目录不带静态数据源声明
+        assert m.declarations_of("source") == []
 
     @pytest.mark.parametrize("key", ["get-book", "get-txt", "split-txt",
                                      "fill-chapters"])
@@ -801,7 +802,7 @@ class TestCachePrefix:
     def test_keyed_by_book_id(self, tmp_path):
         a = _txt.cache_prefix(
             _ctx(tmp_path, source_ns="sudugu",
-                 source_name="shudugu-51"), "51")
+                 source_name="sudugu-51"), "51")
         b = _txt.cache_prefix(
             _ctx(tmp_path, source_ns="sudugu",
                  source_name="mydbook"), "51")
@@ -809,11 +810,11 @@ class TestCachePrefix:
 
     def test_requires_book_id(self, tmp_path):
         with pytest.raises(ValueError):
-            _txt.cache_prefix(_ctx(tmp_path, source_name="shudugu-51"), "")
+            _txt.cache_prefix(_ctx(tmp_path, source_name="sudugu-51"), "")
 
     def test_no_source_identity_falls_back(self, tmp_path):
         got = _txt.cache_prefix(_ctx(tmp_path), "51")
-        assert got == "assets/cache/shudugu/51"
+        assert got == "assets/cache/sudugu/51"
 
 
 class TestGetTxt:
@@ -1177,9 +1178,9 @@ class TestKnobs:
 class TestAddBook:
     def test_build_source_offline(self):
         entry = _books.build_source("51", title=None)
-        assert entry["id"] == "shudugu-51"      # 标识
+        assert entry["id"] == "sudugu-51"      # 标识
         assert entry["name"] == "51"            # 人读名：没抓到书名 → 兜底 book_id
-        assert entry["path"] == "Shudugu/51/"
+        assert entry["path"] == "Sudugu/51/"
         assert entry["parallel"] is False
         assert [s.get("module") if isinstance(s, dict) else s
                 for s in entry["pipeline"]] == [
@@ -1192,9 +1193,9 @@ class TestAddBook:
         """落库目录用 **book_id**：书名会变、还可能是保留名 / 超长串；
         id 稳定且天然安全（同一本书重加一次仍落在同一目录）。"""
         entry = _books.build_source("51", title="测试书/外传")
-        assert entry["id"] == "shudugu-51"
+        assert entry["id"] == "sudugu-51"
         assert entry["name"] == "测试书/外传"    # 人读名 = 书名（原样，不清洗）
-        assert entry["path"] == "Shudugu/51/"
+        assert entry["path"] == "Sudugu/51/"
         assert entry["description"] == "速读谷：测试书/外传"
 
     def test_force_flag(self):
@@ -1211,8 +1212,8 @@ class TestAddBook:
         assert _add_book.run(ctx, ["51"]) == 0
         assert ctx.sent == []                       # 加书不发 URI
         (kind, ident, data), = ctx.contrib
-        assert (kind, ident) == ("source", "shudugu-51")
-        assert data["path"] == "Shudugu/51/"
+        assert (kind, ident) == ("source", "sudugu-51")
+        assert data["path"] == "Sudugu/51/"
         assert [s.get("module") if isinstance(s, dict) else s
                 for s in data["pipeline"]] == [
             "sudugu:get-book", "sudugu:get-txt",
@@ -1223,7 +1224,7 @@ class TestAddBook:
         """位置参数收完整 URL（自动识别 book_id）。"""
         ctx = _FakeCtx()
         assert _add_book.run(ctx, ["https://www.suduguu.com/51/"]) == 0
-        assert ctx.contrib[0][1] == "shudugu-51"
+        assert ctx.contrib[0][1] == "sudugu-51"
 
     def test_run_honours_name_and_path(self):
         ctx = _FakeCtx()
@@ -1244,7 +1245,7 @@ class TestAddBook:
         assert _add_book.run(ctx, ["51", "--dry-run"]) == 0
         out = capsys.readouterr().out
         assert "速读谷：测试书" in out
-        assert "Shudugu/51/" in out
+        assert "Sudugu/51/" in out
         assert "contributions.json" in out
         assert ctx.contrib == []
 

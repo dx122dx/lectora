@@ -76,7 +76,7 @@ def build_source(book_id: str, *, title: Optional[str] = None,
                  jitter: float = 0.6, force: bool = False) -> dict:
     """构造一条 source 条目（与 README 模板一致）。
 
-    落库目录固定用**书籍 id**：``Shudugu/<book_id>/``。不用书名 —— 书名会变、
+    落库目录固定用**书籍 id**：``Sudugu/<book_id>/``。不用书名 —— 书名会变、
     还可能是 Windows 保留名或超长串，id 则稳定且天然安全（同一本书重加一次仍落在
     同一目录，不会因为改了书名就多出一份内容）。想要别的目录用 ``--path`` 自选。
 
@@ -84,9 +84,9 @@ def build_source(book_id: str, *, title: Optional[str] = None,
     """
     bid = _book.resolve_book_id(book_id, BASE_URL)
     if name is None:
-        name = f"shudugu-{bid}"
+        name = f"sudugu-{bid}"
     if path is None:
-        path = f"Shudugu/{bid}/"
+        path = f"Sudugu/{bid}/"
     pipeline: list = [
         {"module": "sudugu:get-book",
          "params": {"book_id": bid, "min_interval": min_interval,

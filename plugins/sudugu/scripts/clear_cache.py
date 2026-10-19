@@ -9,7 +9,7 @@
 ``recursive`` —— 由脚本自己声明，不劳使用者操心）；所需权限声明在 ``plugin.json``
 的 ``provides.scripts.clear-cache``。**已入库内容不受影响**。
 
-（旧版把缓存藏在 ``content/.cache/shudugu/<id>/``；那个位置已废弃，脚本不再清理，
+（旧版把缓存藏在 ``content/.cache/`` 下的插件子目录；那个位置已废弃，脚本不再清理，
 确认没用的可以手动删。）
 """
 from __future__ import annotations
