@@ -205,7 +205,7 @@ class TestHubProgressMode:
         try:
             hub.report("s", _c.Progress(phase="download", done=1, total=4,
                                         bytes_done=1024))
-            assert hub._task_mode[("s", "download")] == "count"
+            assert hub._task_mode[("s", 0)] == "count"
         finally:
             hub.stop()
 
@@ -214,7 +214,7 @@ class TestHubProgressMode:
         try:
             hub.report("s", _c.Progress(phase="download", bytes_done=1024,
                                         bytes_total=4096))
-            assert hub._task_mode[("s", "download")] == "bytes"
+            assert hub._task_mode[("s", 0)] == "bytes"
         finally:
             hub.stop()
 
@@ -223,9 +223,54 @@ class TestHubProgressMode:
         try:
             hub.report("s", _c.Progress(phase="download", done=4, total=4,
                                         bytes_done=1024))
-            tid = hub._tasks[("s", "download")]
-            task = hub._progress.tasks[tid]
+            tid = hub._tasks[("s", 0)]
+            task = hub._task_by_id(tid)
             assert task.completed == task.total == 4
+        finally:
+            hub.stop()
+
+
+class TestHubLanes:
+    """同一 source 可并存多条轨道：深层在上、主轨在下；收条按层。"""
+
+    @staticmethod
+    def _hub() -> "_c.RichHub":
+        return _c.RichHub()
+
+    def test_lanes_coexist_deep_on_top(self):
+        hub = self._hub()
+        try:
+            hub.report("s", _c.Progress(phase="download", done=1, total=4,
+                                        title="总体"))
+            hub.report("s", _c.Progress(phase="download", bytes_done=10,
+                                        depth=1, title="单包"))
+            assert [t.description for t in hub._progress.tasks] == \
+                ["s · 单包", "s · 总体"]
+            assert set(hub._tasks) == {("s", 0), ("s", 1)}
+        finally:
+            hub.stop()
+
+    def test_lane_done_keeps_main(self):
+        hub = self._hub()
+        try:
+            hub.report("s", _c.Progress(phase="download", done=1, total=4,
+                                        title="总体"))
+            hub.report("s", _c.Progress(phase="download", bytes_done=10,
+                                        depth=1, title="单包"))
+            hub.finish_lane("s", 1)
+            assert set(hub._tasks) == {("s", 0)}
+        finally:
+            hub.stop()
+
+    def test_state_ignores_lanes(self):
+        hub = self._hub()
+        try:
+            hub.report("s", _c.Progress(phase="download", done=1, total=4))
+            hub.report("s", _c.Progress(phase="download", bytes_done=999,
+                                        depth=1))
+            st = hub.get_state("s")
+            assert (st["phase"], st["done"], st["total"]) == \
+                ("download", 1, 4)
         finally:
             hub.stop()
 

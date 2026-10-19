@@ -15,8 +15,8 @@ from .config import (ALL_FIELDS, FIELD_BY_NAME, FIELD_BY_PATH, FIELDS,
                      read_json, read_text_smart, source_from_item, split_key,
                      write_json_atomic)
 from .console import (NullSink, Progress, ProgressSink, RichHub, RichSink,
-                      as_sink, default_sink, get_rich_hub, require_rich_hub,
-                      rich_available)
+                      ScopedSink, Stage, as_sink, default_sink, get_rich_hub,
+                      require_rich_hub, rich_available, stage)
 from .http import HttpHelper, default_http
 from .identifier import BUILTIN_NAMESPACE, Identifier, IdentifierError
 from .identifier import resolve as resolve_identifier
@@ -55,7 +55,7 @@ __all__ = [
     # http
     "HttpHelper", "default_http",
     # console
-    "Progress", "ProgressSink",
+    "Progress", "ProgressSink", "Stage", "ScopedSink", "stage",
     "NullSink", "as_sink", "default_sink",
     "RichHub", "RichSink", "get_rich_hub", "require_rich_hub",
     "rich_available",

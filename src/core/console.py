@@ -10,7 +10,7 @@
     日志：      console / err_console / setup_logging / get_logger /
                 out / ok / info / warn / error
     进度：      Progress / ProgressSink / NullSink / TeeSink / as_sink /
-                default_sink
+                default_sink / stage / Stage / ScopedSink
     Rich：      RichHub / RichSink / get_rich_hub / require_rich_hub /
                 rich_available
 
@@ -29,7 +29,7 @@ import os
 import sys
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Optional, Protocol
 
@@ -554,6 +554,8 @@ class Progress:
     bytes_total: int = 0
     current: str = ""
     message: str = ""
+    depth: int = 0            # 轨道层级：0 = 主轨（总体，最下）；越大越靠上
+    title: str = ""           # 该轨标题（进度条描述）；空则退回 phase
 
     def percent(self) -> float:
         if self.total > 0:
@@ -720,7 +722,7 @@ def _build_progress(target: Console):
 class _InfoEvent:
     """给 _record_progress_locked 用的伪 Progress。"""
     __slots__ = ("phase", "message", "done", "total", "bytes_done",
-                 "bytes_total", "current")
+                 "bytes_total", "current", "depth", "title")
 
     def __init__(self, message: str) -> None:
         self.phase = "info"
@@ -730,10 +732,12 @@ class _InfoEvent:
         self.bytes_done = 0
         self.bytes_total = 0
         self.current = ""
+        self.depth = 0
+        self.title = ""
 
 
 class RichHub:
-    """全进程进度条中枢：一个 rich.Progress，多 source × 多 phase task。"""
+    """全进程进度条中枢：一个 rich.Progress，多 source × 多轨（depth）task。"""
 
     def __init__(self) -> None:
         try:
@@ -745,7 +749,8 @@ class RichHub:
         self._progress = _build_progress(get_output_console())
         self._tasks: dict[tuple, "TaskID"] = {}
         self._task_mode: dict[tuple, str] = {}
-        self._current_phase: dict[str, str] = {}
+        self._task_phase: dict[tuple, str] = {}
+        self._task_desc: dict[tuple, str] = {}
         self._states: dict[str, dict] = {}
 
         self._lock = threading.Lock()
@@ -916,21 +921,12 @@ class RichHub:
         phase = p.phase or ""
         if not phase:
             return
+        depth = int(getattr(p, "depth", 0) or 0)
 
-        with self._lock:
-            self._record_progress_locked(name, p)
-
-        with self._lock:
-            last_phase = self._current_phase.get(name)
-            if last_phase and last_phase != phase:
-                old_tid = self._tasks.pop((name, last_phase), None)
-                self._task_mode.pop((name, last_phase), None)
-                if old_tid is not None:
-                    try:
-                        self._progress.remove_task(old_tid)
-                    except Exception:
-                        pass
-            self._current_phase[name] = phase
+        # 状态快照（WebView）只认主轨：「总体」语义不随细节轨道漂移。
+        if depth == 0:
+            with self._lock:
+                self._record_progress_locked(name, p)
 
         # 与 Progress.percent / is_final 同一优先级：**有 count 计数就用
         # count**，只给了 bytes 才用 bytes。「既报分包数又顺带报已下字节」
@@ -949,25 +945,102 @@ class RichHub:
             total = None
             completed = None
 
+        lane = (name, depth)
+        desc = f"{name} · {getattr(p, 'title', '') or phase}"
+
         with self._lock:
-            tid = self._tasks.get((name, phase))
-            cur_mode = self._task_mode.get((name, phase))
-            # mode 在 rich 里创建时锁死；若本次判定与首次不同，
-            # 删除旧 task 重建（completed 会随后续 update 恢复）。
-            if tid is None or (cur_mode is not None and cur_mode != mode):
-                if tid is not None:
+            tid = self._tasks.get(lane)
+            prev_phase = self._task_phase.get(lane)
+            cur_mode = self._task_mode.get(lane)
+            # 同轨换 phase / 模式：rich 的 mode 建时锁死，旧 task 必须重建
+            if tid is not None and (
+                    (prev_phase and prev_phase != phase)
+                    or (cur_mode is not None and cur_mode != mode)):
+                try:
+                    self._progress.remove_task(tid)
+                except Exception:
+                    pass
+                tid = None
+                self._tasks.pop(lane, None)
+                self._task_mode.pop(lane, None)
+
+            if tid is None:
+                tid = self._progress.add_task(desc, total=total, mode=mode)
+                self._tasks[lane] = tid
+                self._task_mode[lane] = mode
+                self._task_phase[lane] = phase
+                self._task_desc[lane] = desc
+                if depth > 0:          # 新开一层：按层级重排（深层在上）
+                    self._reorder_lanes_locked(name)
+                    tid = self._tasks[lane]
+            else:
+                self._task_phase[lane] = phase
+                if self._task_desc.get(lane) != desc:
+                    self._task_desc[lane] = desc
                     try:
-                        self._progress.remove_task(tid)
+                        self._progress.update(tid, description=desc)
                     except Exception:
                         pass
-                desc = f"{name} · {phase}"
-                tid = self._progress.add_task(desc, total=total, mode=mode)
-                self._tasks[(name, phase)] = tid
-                self._task_mode[(name, phase)] = mode
 
         if completed is None:
             return
+        with self._lock:                  # 期间可能有别的线程新开了一层（重排）
+            tid = self._tasks.get(lane, tid)
         self._progress.update(tid, completed=completed, total=total)
+
+    def _task_by_id(self, tid: "TaskID"):
+        """按 TaskID 取 rich Task（``tasks`` 是列表，不能用 id 当下标）。"""
+        try:
+            ids = self._progress.task_ids
+            return self._progress.tasks[ids.index(tid)]
+        except (ValueError, IndexError):
+            return None
+
+    def _reorder_lanes_locked(self, name: str) -> None:
+        """按 depth 降序重建该来源的 task 列表（深层在上、主轨在下）。
+
+        rich 只能追加，没有插入 / 移动 API；因此只在**新开一层**时重建一次。
+        重建会重置该 task 的速度估计，代价可接受。
+        """
+        lanes = sorted((d for (n, d) in self._tasks if n == name), reverse=True)
+        if len(lanes) <= 1:
+            return
+        for d in lanes:
+            lane = (name, d)
+            tid = self._tasks.get(lane)
+            if tid is None:
+                continue
+            task = self._task_by_id(tid)
+            if task is None:
+                continue
+            desc = self._task_desc.get(lane) or str(task.description)
+            fields = dict(task.fields)
+            total = int(task.total) if task.total is not None else None
+            completed = int(task.completed or 0)
+            try:
+                self._progress.remove_task(tid)
+            except Exception:
+                continue
+            try:
+                self._tasks[lane] = self._progress.add_task(
+                    desc, total=total, completed=completed, **fields)
+            except Exception:
+                continue
+
+    def finish_lane(self, name: str, depth: int) -> None:
+        """只收掉某一条子轨（depth>0），主轨与其它层不受影响。"""
+        lane = (name, depth)
+        with self._lock:
+            tid = self._tasks.pop(lane, None)
+            self._task_mode.pop(lane, None)
+            self._task_phase.pop(lane, None)
+            self._task_desc.pop(lane, None)
+        if tid is not None:
+            try:
+                self._progress.remove_task(tid)
+            except Exception:
+                pass
+        self._maybe_stop_if_idle()
 
     def finish(self, name: str) -> None:
         """移除该 source 的全部 task；若已无任何 task，停止 Live 以清除屏幕。"""
@@ -977,7 +1050,8 @@ class RichHub:
             tids = [self._tasks.pop(k) for k in keys]
             for k in keys:
                 self._task_mode.pop(k, None)
-            self._current_phase.pop(name, None)
+                self._task_phase.pop(k, None)
+                self._task_desc.pop(k, None)
             st = self._states.get(name)
             if st is not None and st.get("state") == "running":
                 st["state"] = "done"
@@ -1007,9 +1081,189 @@ class RichSink:
         if p.phase == "done":
             if p.message:
                 self._hub.log(self._name, p.message)
-            self._hub.finish(self._name)
+            depth = int(getattr(p, "depth", 0) or 0)
+            if depth > 0:                 # 只收本层子轨，主轨继续
+                self._hub.finish_lane(self._name, depth)
+            else:
+                self._hub.finish(self._name)
             return
         self._hub.report(self._name, p)
+
+
+# =========================================================================== #
+# 阶段进度（contextmanager）
+# =========================================================================== #
+#
+# 调用点不再手工拼 ``Progress(...)``、也不再各自写 ``last_tick`` 节流：
+#
+#     with stage(ctx.progress, "写入章节", total=len(chapters)) as st:
+#         for i, ch in enumerate(chapters, 1):
+#             ...
+#             st.update(done=i, current=ch.rel)
+#
+# 需要「总体 + 单个」两层时开子阶段（深层显示在上、主轨在下）：
+#
+#     with stage(ctx.progress, "分包下载", total=parts) as bar:
+#         for i, part in enumerate(parts, 1):
+#             with bar.child(f"分包 {i}/{parts}") as item:
+#                 got = download(..., on_bytes=item.on_bytes)
+#             bar.advance()
+
+_DEFAULT_STAGE_TICK = 0.05
+
+
+class ScopedSink:
+    """把下层上报的进度整体抬到某一层（给手工拼 ``Progress`` 的旧代码用）。
+
+    ``Stage`` 自己按绝对层级上报；本包装器只解决「模块不知道自己在第几层」：
+    pipeline 把步骤里的模块进度放进「当前步骤」这条子轨。
+    """
+
+    def __init__(self, sink: ProgressSink, base: int = 0) -> None:
+        self.target: ProgressSink = getattr(sink, "target", sink)
+        self.depth = int(base)
+
+    def __call__(self, p: Progress) -> None:
+        if isinstance(p, Progress):
+            self.target(replace(p, depth=self.depth + int(p.depth or 0)))
+        else:                       # _InfoEvent 等伪进度：层级无意义
+            self.target(p)
+
+
+class Stage:
+    """一级进度轨：进入发首帧、退出收条，内部自带节流。
+
+    同一层内一次只保留一条进度（``phase`` 变化即换条）；``child()`` /
+    ``sub_sink()`` 往下开一层，深层显示在上、主轨（depth=0）在下。
+    """
+
+    def __init__(self, sink: ProgressSink, title: str = "", total: int = 0, *,
+                 phase: str = "progress", depth: Optional[int] = None,
+                 bytes_total: int = 0, current: str = "",
+                 tick: float = _DEFAULT_STAGE_TICK) -> None:
+        self._target: ProgressSink = getattr(sink, "target", sink)
+        base = int(getattr(sink, "depth", 0) or 0)
+        self._depth = base if depth is None else base + int(depth)
+        self._title = title
+        self._phase = phase or "progress"
+        self._total = max(0, int(total or 0))
+        self._bytes_total = max(0, int(bytes_total or 0))
+        self._tick = max(0.0, float(tick or 0.0))
+        self._done = 0
+        self._bytes_done = 0
+        self._current = current
+        self._last = 0.0
+        self._lock = threading.Lock()
+        self._closed = False
+
+    # ---- 生命周期 ---- #
+
+    def __enter__(self) -> "Stage":
+        self.update(force=True)     # 首帧：建轨 / 归零
+        return self
+
+    def __exit__(self, *exc: object) -> bool:
+        self._finish()
+        return False                # 异常照常上抛
+
+    @property
+    def depth(self) -> int:
+        return self._depth
+
+    # ---- 上报 ---- #
+
+    def update(self, *, done: Optional[int] = None,
+               total: Optional[int] = None,
+               current: Optional[str] = None,
+               bytes_done: Optional[int] = None,
+               bytes_total: Optional[int] = None,
+               force: bool = False) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            if done is not None:
+                self._done = int(done)
+            if total is not None:
+                self._total = max(0, int(total))
+            if current is not None:
+                self._current = current
+            if bytes_done is not None:
+                self._bytes_done = int(bytes_done)
+            if bytes_total is not None:
+                self._bytes_total = max(0, int(bytes_total))
+        self._emit(force=force)
+
+    def advance(self, n: int = 1, current: Optional[str] = None) -> None:
+        """推进 ``n`` 步；到 100% 时强制发帧（不必等节流窗口）。"""
+        with self._lock:
+            if self._closed:
+                return
+            self._done += int(n)
+            done = self._done
+            final = self._total > 0 and done >= self._total
+        self.update(done=done, current=current, force=final)
+
+    def on_bytes(self, got: int) -> None:
+        """``stream_to_file`` 的 ``on_bytes`` 回调：只更新字节轨。"""
+        self.update(bytes_done=int(got))
+
+    # ---- 嵌套 ---- #
+
+    def sub_sink(self) -> ProgressSink:
+        """下一层的 sink：手工上报的 ``Progress`` 会自动落到 depth+1。"""
+        return ScopedSink(self._target, self._depth + 1)
+
+    def child(self, title: str = "", total: int = 0, **kw) -> "Stage":
+        """子阶段（depth+1）：``with st.child("单包", total=n) as item: ...``"""
+        return Stage(self.sub_sink(), title, total, **kw)
+
+    @property
+    def sink(self) -> ProgressSink:
+        """落在本层的 sink（交给只会 ``sink(Progress(...))`` 的代码）。"""
+        return ScopedSink(self._target, self._depth)
+
+    # ---- 内部 ---- #
+
+    def _emit(self, force: bool = False) -> None:
+        with self._lock:
+            now = time.monotonic()
+            if not force and self._tick > 0 \
+                    and (now - self._last) < self._tick:
+                return
+            self._last = now
+            p = Progress(
+                phase=self._phase, done=self._done, total=self._total,
+                bytes_done=self._bytes_done,
+                bytes_total=self._bytes_total, current=self._current,
+                depth=self._depth, title=self._title)
+
+        try:
+            self._target(p)
+        except Exception:           # 渲染失败不得打断业务
+            pass
+
+    def _finish(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+        self._emit(force=True)
+        try:
+            # 收条帧带上最终数值：手工消费 Progress 的调用方（测试 / 适配器）
+            # 也能从最后一帧拿到结果。
+            self._target(Progress(
+                phase="done", depth=self._depth, title=self._title,
+                done=self._done, total=self._total,
+                bytes_done=self._bytes_done, bytes_total=self._bytes_total,
+                current=self._current))
+        except Exception:
+            pass
+
+
+def stage(sink: ProgressSink, title: str = "", total: int = 0,
+          **kw) -> Stage:
+    """``with stage(ctx.progress, "标题", total=N) as st: ...``"""
+    return Stage(sink, title, total, **kw)
 
 
 # ---- 全局单例 ---- #
@@ -1042,7 +1296,7 @@ __all__ = [
     "capture_foreign_stderr",
     # 进度
     "Progress", "ProgressSink", "NullSink", "TeeSink",
-    "as_sink", "default_sink",
+    "as_sink", "default_sink", "stage", "Stage", "ScopedSink",
     # rich
     "RichHub", "RichSink", "get_rich_hub", "require_rich_hub",
     "rich_available",
