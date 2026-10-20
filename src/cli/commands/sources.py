@@ -13,7 +13,7 @@ from typing import Optional, TypedDict
 from ...content.library import Library
 from ...core.app_context import AppContext, install_app_context
 from ...core.config import AppConfig, ConfigError, SourceInfo
-from ...core.console import console, err_console, get_logger, get_rich_hub
+from ...core.console import console, err_console, get_logger
 from ...core.identifier import IdentifierError, resolve
 from ...pipeline.overrides import (apply_source_rules, load_rules,
                                    match_names)
@@ -155,7 +155,6 @@ def _run_update(args: argparse.Namespace, config: AppConfig,
         for s in todo
     ]
 
-    hub = get_rich_hub()
     console.print(
         f"[cyan]正在更新 {len(src_dicts)} 个源"
         f"（并行度 {jobs}）…[/cyan]")
@@ -169,7 +168,7 @@ def _run_update(args: argparse.Namespace, config: AppConfig,
     try:
         results = update_sources(
             src_dicts, config.vfs,
-            jobs=jobs, hub=hub,
+            jobs=jobs,
             lock_dir=config.lock_dir,
             registry=config.plugin_registry,
         )

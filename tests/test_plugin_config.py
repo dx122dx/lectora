@@ -264,7 +264,7 @@ def test_download_source_injects_settings(tmp_path: Path, app_env, monkeypatch):
     monkeypatch.setattr(mod, "build_steps",
                         lambda defn, registry=None: [(object(), {})])
 
-    def fake_run(steps, ctx, initial=None):
+    def fake_run(steps, ctx, initial=None, *, cancel=None):
         seen["settings"] = ctx.settings
         return None
 
@@ -287,7 +287,7 @@ def test_download_source_without_settings_file(tmp_path: Path, app_env,
     monkeypatch.setattr(mod, "build_steps",
                         lambda defn, registry=None: [(object(), {})])
     monkeypatch.setattr(mod, "run_steps",
-                        lambda steps, ctx, initial=None:
+                        lambda steps, ctx, initial=None, cancel=None:
                         seen.setdefault("settings", ctx.settings))
     src = {"name": "src", "namespace": "ns", "path": "Demo",
            "pipeline": [{"module": "builtin:noop", "params": {}}]}

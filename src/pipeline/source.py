@@ -97,12 +97,17 @@ def download_source(source: dict[str, Any],
                     sink: Optional[ProgressSink] = None,
                     lock_dir: Optional[Path] = None,
                     registry: "PluginRegistry | None" = None,
+                    task: Any = None,
                     ) -> tuple[int, int]:
     """执行单个源，返回 ``(目录数, 章节数)``。
 
     全程挂在该源的日志作用域里：装配（``build_steps``）、各模块内部，
     以及本函数打的开始 / 完成 INFO，都带 ``[ns:name]`` 前缀 —— 多源并行
     更新时每条日志都能看出出自哪个源。
+
+    ``task``：任务门面句柄。给了就由任务持有进度 / 子 token / 取消点
+    （token 收尾由任务统一 revoke）；不给则退回"自带 sink + 就地派生
+    token"的老路径（直调 / 单测）。
     """
     vfs = vfs_or_dir if isinstance(vfs_or_dir, VFS) else VFS(vfs_or_dir)
     # 已知键宽容校验（未知键放行；失败只记录、不改数据）
@@ -116,34 +121,47 @@ def download_source(source: dict[str, Any],
     with tag_scope(f"{ns}:{name}"):
         steps = build_steps(pipeline_def, registry=registry)
 
-        if sink is None:
-            sink = default_sink(f"源 {source.get('name', '?')}")
+        sink_out: ProgressSink
+        if task is not None:
+            sink_out = task.sink
+        elif sink is not None:
+            sink_out = sink
+        else:
+            sink_out = default_sink(f"源 {source.get('name', '?')}")
 
         def _log_msg(msg: str) -> None:
-            sink(Progress(phase="info", message=msg))
+            sink_out(Progress(phase="info", message=msg))
 
         _log.debug("download_source path=%s steps=%d",
                    source.get("path"), len(steps))
 
         # 每源一个 ephemeral token：能读 assets / content，能写本源三区
-        # （sources / plugins / modules，见 source_permissions）与 cache；
-        # 带 TTL，执行结束（finally）即吊销。由启动级 ROOT 派生。
+        # （sources / plugins / modules，见 source_permissions）与 cache。
+        # 有任务 → 由任务派生并统一回收；直调 → 就地派生 / finally 吊销。
         from ..core.app_context import AppContext
         from ..plugin.settings import load_settings
         from ..security import TokenKind, get_default_security
         sec = get_default_security()
         app_ctx = AppContext.current()
-        root = app_ctx.root_token
-        if root is None:
-            raise RuntimeError("AppContext 未携带 ROOT token")
-        token = sec.derive(root, list(source_permissions(ns, name)),
-                           kind=TokenKind.EPHEMERAL,
-                           prefix=f"sources/{ns}:{name}",
-                           ttl=_SOURCE_TOKEN_TTL, note=f"update:{ns}:{name}")
+        if task is not None:
+            token = task.derive_token(list(source_permissions(ns, name)),
+                                      ttl=_SOURCE_TOKEN_TTL)
+            if token is None:
+                raise RuntimeError(
+                    f"无法为源 {ns}:{name} 派生 token（调用者未授权）")
+        else:
+            root = app_ctx.root_token
+            if root is None:
+                raise RuntimeError("AppContext 未携带 ROOT token")
+            token = sec.derive(root, list(source_permissions(ns, name)),
+                               kind=TokenKind.EPHEMERAL,
+                               prefix=f"sources/{ns}:{name}",
+                               ttl=_SOURCE_TOKEN_TTL,
+                               note=f"update:{ns}:{name}")
 
         ctx = ModuleContext(
             vfs=vfs, http=default_http(),
-            progress=sink, retry=RetryPolicy(), log=_log_msg,
+            progress=sink_out, retry=RetryPolicy(), log=_log_msg,
             spec=dict(source), params={},
             work_dir=str(source.get("path") or "").strip("/"),
             lock_dir=lock_dir,
@@ -157,10 +175,12 @@ def download_source(source: dict[str, Any],
         _log.info("开始更新 path=%r", target)
         t0 = time.monotonic()
         try:
-            run_steps(steps, ctx, initial=initial)
+            run_steps(steps, ctx, initial=initial,
+                      cancel=task.check_cancel if task is not None else None)
         finally:
-            get_default_security().revoke(token)
-            sink(Progress(phase="done", message=""))
+            if task is None:
+                get_default_security().revoke(token)
+                sink_out(Progress(phase="done", message=""))
 
         n_dir, n_md = vfs.count(target)
         _log.info("更新完成 用时=%.1fs 目录=%d 章节=%d",
@@ -186,17 +206,27 @@ def _can_parallel(source: Any, *,
 def update_sources(sources: list[dict[str, Any]],
                    content_dir_or_vfs: VFS | str | Path, *,
                    jobs: int = 2,
-                   hub: Optional[Any] = None,
                    lock_dir: Optional[Path] = None,
                    registry: "PluginRegistry | None" = None,
                    ) -> dict[str, tuple[int, int, Optional[Exception]]]:
     """逐源更新（可并行的并发跑），返回 ``{源名: (目录数, 章节数, 异常)}``。
 
-    逐源失败不抛异常、不影响其它源；失败原因同时以 WARNING 上报（默认
-    INFO 级别即可见，无需开 debug），并在收尾的汇总 INFO 里点名。
+    每源一个 Task（key = 源 qualified name）：进度、子 token、取消点都归
+    任务；``jobs`` 仍限制同时跑多少个（worker 池提交后等待任务）。
+    逐源失败不抛异常、不影响其它源；收尾汇总里点名失败源。
     """
+    from ..core.app_context import AppContext
+    from ..tasks import get_task_manager
+
     vfs = (content_dir_or_vfs if isinstance(content_dir_or_vfs, VFS)
            else VFS(content_dir_or_vfs))
+    root = AppContext.current().root_token
+    if root is None:
+        raise RuntimeError("AppContext 未携带 ROOT token")
+    mgr = get_task_manager()
+    tasks: list[Any] = []
+    tasks_lock = threading.Lock()
+
     parallel: list[dict[str, Any]] = []
     serial: list[dict[str, Any]] = []
     for s in sources:
@@ -210,45 +240,58 @@ def update_sources(sources: list[dict[str, Any]],
     lock = threading.Lock()
 
     def _run_one(s: dict[str, Any]) -> tuple[int, int, Optional[Exception]]:
-        sink = (hub.make_sink(s["id"]) if hub is not None
-                else default_sink(s["id"]))
-        try:
-            n_dir, n_md = download_source(
-                s, vfs, sink=sink,
-                lock_dir=lock_dir,
-                registry=registry,
-            )
-            return (n_dir, n_md, None)
-        except Exception as e:
-            _log.warning("源 %s 更新失败：%s", s.get("id"), e)
-            _log.debug("source %s 失败详情", s.get("id"), exc_info=True)
-            return (0, 0, e)
+        sid = str(s.get("id") or s.get("name") or "")
+        task = mgr.create("source", sid, title=f"更新 {sid}", token=root,
+                          render=True)
+        box: dict[str, tuple[int, int]] = {}
 
-    if parallel:
-        n = max(1, min(int(jobs), len(parallel)))
-        q: "queue.Queue[dict[str, Any]]" = queue.Queue()
-        for s in parallel:
-            q.put(s)
+        def _fn(t: Any) -> None:
+            box["n"] = download_source(
+                s, vfs, task=t, lock_dir=lock_dir, registry=registry)
 
-        def worker() -> None:
-            while True:
-                try:
-                    s = q.get_nowait()
-                except queue.Empty:
-                    return
-                res = _run_one(s)
-                with lock:
-                    results[s["id"]] = res
+        with tasks_lock:
+            tasks.append(task)
+        mgr.submit(task, _fn)
+        snap = task.wait()
 
-        # spawn：worker 继承调用方的日志作用域（各 worker 内再压入自己的
-        # 源标签），线程之间互不影响。
-        threads = [spawn(worker, name=f"lgqm-src-{i}") for i in range(n)]
-        for t in threads:
-            while t.is_alive():
-                t.join(timeout=0.2)
+        if snap.get("state") == "done" and "n" in box:
+            return (*box["n"], None)
+        err = RuntimeError(snap.get("error") or snap.get("state") or "更新失败")
+        _log.warning("源 %s 更新失败：%s", sid, err)
+        _log.debug("source %s 失败详情", sid, exc_info=True)
+        return (0, 0, err)
 
-    for s in serial:
-        results[s["id"]] = _run_one(s)
+    try:
+        if parallel:
+            n = max(1, min(int(jobs), len(parallel)))
+            q: "queue.Queue[dict[str, Any]]" = queue.Queue()
+            for s in parallel:
+                q.put(s)
+
+            def worker() -> None:
+                while True:
+                    try:
+                        s = q.get_nowait()
+                    except queue.Empty:
+                        return
+                    res = _run_one(s)
+                    with lock:
+                        results[s["id"]] = res
+
+            # spawn：worker 继承调用方的日志作用域（各 worker 内再压入自己的
+            # 源标签），线程之间互不影响。
+            threads = [spawn(worker, name=f"lgqm-src-{i}") for i in range(n)]
+            for t in threads:
+                while t.is_alive():
+                    t.join(timeout=0.2)
+
+        for s in serial:
+            results[s["id"]] = _run_one(s)
+    except KeyboardInterrupt:
+        with tasks_lock:
+            for t in list(tasks):
+                t.cancel()
+        raise
 
     failed = sorted(n for n, (_d, _m, e) in results.items() if e is not None)
     _log.info("批量更新结束：成功 %d 失败 %d，用时 %.1fs%s",

@@ -61,7 +61,7 @@ def fake_pipeline(monkeypatch):
         return [(SimpleNamespace(manifest=SimpleNamespace(
             supports_parallel=True)), {})]
 
-    def _run(_steps, ctx, initial=None):
+    def _run(_steps, ctx, initial=None, *, cancel=None):
         ran.append((ctx.source_ns, ctx.source_name))
         if ctx.source_name in fail_names:
             raise RuntimeError("接口 404")
@@ -123,6 +123,17 @@ def test_update_sources_all_ok_has_no_failed_list(app_env, logs, fake_pipeline):
     infos = _texts(logs, logging.INFO)
     assert any("批量更新结束：成功 1 失败 0" in m for m in infos), infos
     assert not any("失败源" in m for m in infos), infos
+
+
+def test_update_sources_creates_tasks(app_env, fake_pipeline):
+    """每源一个 Task（key = 源 id），结束后状态落在门面里。"""
+    from src.tasks import get_task_manager
+
+    app_env()
+    update_sources([_source("ns", "src", "Demo")], _vfs(), jobs=1)
+    task = get_task_manager().get("source", "src")
+    assert task is not None
+    assert task.snapshot["state"] == "done"
 
 
 def _vfs():

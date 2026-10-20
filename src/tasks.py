@@ -588,7 +588,8 @@ class TaskManager:
         if hub is None:
             return None
         try:
-            return hub.make_sink(f"{task.kind}:{task.id}")
+            # 用 key 而不是内部 id：源更新等场景的轨道名保持可读
+            return hub.make_sink(f"{task.kind}:{task.key}")
         except Exception:
             return None
 

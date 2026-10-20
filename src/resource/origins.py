@@ -434,11 +434,9 @@ def _task_item(segs: list[str], dot_path: tuple[str, ...],
     rest = [urllib.parse.unquote(s) for s in segs[2:] if s]
 
     if ttype == "load":
-        # 占位符任务是下一阶段迁移对象：暂时仍读 RichHub 状态。
-        from ..core.console import get_rich_hub
-        hub = get_rich_hub()
-        st = hub.get_state(tid) if hub is not None else None
-        data = dict(st) if st else {"state": "idle"}
+        # 兼容入口：占位符任务按 key（章节 rel）查询；没有记录 = 未加载。
+        task = _task_manager().get("placeholder", tid)
+        data = dict(task.snapshot) if task is not None else {"state": "idle"}
         if dot_path:
             return _dig(data, dot_path)
         return JsonFile(_task_file(f"load-{tid}"), data)

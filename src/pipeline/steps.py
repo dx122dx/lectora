@@ -370,7 +370,8 @@ def run_subpipeline(pipeline_def: list[Any], work_dir: str,
                     sink: Optional[ProgressSink] = None,
                     lock_dir: Optional[Path] = None,
                     registry: "PluginRegistry | None" = None,
-                    token: Optional[TokenLike] = None) -> None:
+                    token: Optional[TokenLike] = None,
+                    cancel: Optional[Callable[[], None]] = None) -> None:
     if not isinstance(pipeline_def, list) or not pipeline_def:
         raise ValueError("pipeline_def 必须是非空数组")
     steps = build_steps(pipeline_def, registry=registry)
@@ -395,7 +396,7 @@ def run_subpipeline(pipeline_def: list[Any], work_dir: str,
     )
     initial = Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST})
     try:
-        run_steps(steps, ctx, initial=initial)
+        run_steps(steps, ctx, initial=initial, cancel=cancel)
     finally:
         sink(Progress(phase="done", message=""))
 

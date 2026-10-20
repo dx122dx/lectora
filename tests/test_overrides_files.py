@@ -66,7 +66,7 @@ def _patch_update(monkeypatch, calls: dict) -> None:
     """把更新路径上的重活全部换掉：不触网、不写盘、不建环境。"""
     import src.cli.commands.sources as mod
 
-    def fake_update(src_dicts, vfs, *, jobs, hub, lock_dir, registry):
+    def fake_update(src_dicts, vfs, *, jobs, lock_dir, registry):
         calls["src_dicts"] = src_dicts
         return {s["id"]: (1, 2, None) for s in src_dicts}
 

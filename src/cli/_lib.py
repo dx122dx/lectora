@@ -14,11 +14,12 @@ from typing import Optional
 from ..content.library import Library
 from ..core.app_context import AppContext, install_app_context
 from ..core.config import AppConfig
-from ..core.console import get_logger, require_rich_hub
+from ..core.console import get_logger
 from ..module.registry import get_module
 from ..pipeline import load_pipeline_file, run_subpipeline
 from ..security import (DEFAULT_TOKEN_PREFIX, TokenKind, TokenLike,
                         get_default_security)
+from ..tasks import get_task_manager
 
 # CLI 进程（应用自身）的权限：读内容 / 读资源 / 展开 base / 查配置 / 视图。
 # 写路径（open:// json://）不在这里发：更新源与占位符流水线各自按最小权限
@@ -71,27 +72,33 @@ def load_lib(config: AppConfig) -> Library:
 
     def _placeholder_runner(chapter, work_dir: str) -> None:
         log = get_logger("placeholder")
-        hub = require_rich_hub()
-        hub.start_task(work_dir)
-        sink = hub.make_sink(work_dir)
+        root = AppContext.current().root_token
+        task = get_task_manager().create(
+            "placeholder", work_dir, title=f"加载 {work_dir}",
+            token=root, render=True)
 
-        try:
+        def _run(t) -> None:
             pf = load_pipeline_file(chapter, config.data_dir)
             log.debug("占位符加载 rel=%s pipeline=%s token=%s",
                       work_dir, pf.steps, bool(pf.token))
             run_subpipeline(
                 pf.steps, work_dir, config.vfs,
-                sink=sink,
+                sink=t.sink,
                 lock_dir=config.lock_dir,
                 registry=registry,
                 token=pf.token,
+                cancel=t.check_cancel,
             )
-            log.debug("占位符加载完成 rel=%s", work_dir)
-        except Exception as e:
-            log.error("占位符加载失败 rel=%s: %s", work_dir, e, exc_info=True)
-            if hub is not None:
-                hub.set_error(work_dir, f"{type(e).__name__}: {e}")
-            raise
+
+        mgr = get_task_manager()
+        mgr.submit(task, _run)
+        # VFS.read 是同步契约：提交后必须等到结束再返回章节
+        snap = task.wait()
+        if snap.get("state") != "done":
+            err = snap.get("error") or snap.get("state")
+            log.error("占位符加载失败 rel=%s: %s", work_dir, err)
+            raise RuntimeError(err)
+        log.debug("占位符加载完成 rel=%s", work_dir)
 
     lib = Library(config,
                   plugin_resolver=get_module,
