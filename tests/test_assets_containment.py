@@ -260,6 +260,18 @@ class _FakeNoopHttp:
         raise RuntimeError("no network in tests")
 
 
+class TestImageCacheTask:
+    def test_sink_is_persistent_task(self, env):
+        """图片预热走 persistent 任务：运行期不被容量淘汰。"""
+        from src.tasks import get_task_manager
+
+        store = _make_store(env)
+        assert store._get_sink() is not None
+        task = get_task_manager().get("image-cache", "image-cache")
+        assert task is not None
+        assert task.persistent is True
+
+
 # =========================================================================== #
 # cache fastpath：包含性 + 鉴权
 # =========================================================================== #

@@ -22,6 +22,7 @@ from ...core.identifier import IdentifierError
 from ...plugin.contribution import KIND_SCRIPT, Contribution
 from ...plugin.script import PluginScript, ScriptContext, derive_script_token
 from ...plugin.settings import load_settings
+from ...tasks import get_task_manager
 from .._lib import load_lib
 
 _log = get_logger("cli.scripts")
@@ -196,21 +197,39 @@ def _cmd_run(args: argparse.Namespace, config: AppConfig) -> int:
             f"环境缺少可用的 ROOT token[/red]")
         return 1
 
+    mgr = get_task_manager()
+    task = mgr.create("script", contrib.qualified_name,
+                      title=f"脚本 {contrib.qualified_name}",
+                      token=env.root_token, render=True)
+    task.adopt_token(token)          # 收尾统一 revoke（保留 script/<ns> 分区）
+
     from ...resource.uri import UriFacade, get_default_registry
 
-    ctx = ScriptContext(
-        uri=UriFacade(get_default_registry(), token),
-        ident=contrib.ident,
-        settings=load_settings(config.data_dir, ns),
-    )
-    _log.info("脚本执行 %s argv=%r", contrib.qualified_name, argv)
-    try:
-        code = script.run(ctx, argv)
-    except Exception as e:  # noqa: BLE001（脚本是插件代码，异常不该打崩 CLI）
-        _log.exception("脚本 %s 执行异常", contrib.qualified_name)
-        err_console.print(f"[red]脚本执行失败：{type(e).__name__}: {e}[/red]")
+    box: dict = {}
+
+    def _run(t) -> None:
+        ctx = ScriptContext(
+            uri=UriFacade(get_default_registry(), token),
+            ident=contrib.ident,
+            settings=load_settings(config.data_dir, ns),
+            progress=t.sink,
+        )
+        _log.info("脚本执行 %s argv=%r", contrib.qualified_name, argv)
+        try:
+            box["code"] = script.run(ctx, argv)
+        except Exception:
+            _log.exception("脚本 %s 执行异常", contrib.qualified_name)
+            raise
+
+    mgr.submit(task, _run)
+    snap = task.wait()
+    if snap.get("state") != "done":
+        err_console.print(
+            f"[red]脚本执行失败：{snap.get('error') or snap.get('state')}[/red]")
         err_console.print("[dim]加 -clog.level=DEBUG 可看完整堆栈[/dim]")
         return 1
+
+    code = box.get("code")
     if code is None:
         return 0
     try:

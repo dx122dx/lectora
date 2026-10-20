@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from ..core.config import ConfigError
-from ..core.console import get_logger
+from ..core.console import Progress, get_logger
 from ..core.identifier import Identifier
 from ..module.permissions import resolve_placeholders
 
@@ -77,15 +77,17 @@ class ScriptContext:
     自己的受限 token），追加贡献一律经 ``ctx.contribute``。
     """
 
-    __slots__ = ("_uri", "_ident", "_settings", "_log")
+    __slots__ = ("_uri", "_ident", "_settings", "_log", "_progress")
 
     def __init__(self, *, uri: "UriFacade", ident: Identifier,
                  settings: Optional[dict] = None,
-                 log: Optional[Callable[[str], None]] = None) -> None:
+                 log: Optional[Callable[[str], None]] = None,
+                 progress: Optional[Callable] = None) -> None:
         self._uri = uri
         self._ident = ident
         self._settings = dict(settings or {})
         self._log = log or get_logger(f"plugin.script.{ident.namespace}").info
+        self._progress = progress
 
     # ------------------------------------------------------------------ #
     # 暴露的能力
@@ -115,6 +117,22 @@ class ScriptContext:
     def log(self) -> Callable[[str], None]:
         """写一条信息级日志（``ctx.log("...")``）。"""
         return self._log
+
+    def progress(self, message: str = "", *, done: int = 0,
+                 total: int = 0) -> None:
+        """上报一条脚本进度（可选 ``done/total``）。
+
+        只给 ``message`` → 状态栏文案；给 ``done/total`` → 计入任务进度。
+        """
+        if self._progress is None:
+            if message:
+                self._log(message)
+            return
+        if total or done:
+            self._progress(Progress(phase="progress", done=done,
+                                    total=total, current=message))
+        elif message:
+            self._progress(Progress(phase="info", message=message))
 
     @property
     def settings(self) -> dict[str, Any]:

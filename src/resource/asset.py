@@ -226,7 +226,7 @@ _DOWNLOAD_WORKERS = 8
 _RESOLVE_DEPTH = 5
 _WARM_TICK_SEC = 0.1          # 进度上报节流（秒）
 _WAIT_TIMEOUT = 120.0         # wait 默认超时（秒）；负值 = 不限
-_SINK_NAME = "image-cache"    # 进度条 task 名
+
 _MIN_BATCH = 5                # 窗口小于此数不画进度条
 
 
@@ -293,6 +293,7 @@ class AssetStore:
 
         # ---- 进度（窗口语义） ---- #
         self._sink: Optional[ProgressSink] = None
+        self._task: Any = None
         self._win_total = 0
         self._win_done = 0
         self._win_active = False
@@ -466,12 +467,12 @@ class AssetStore:
         if self._sink is not None:
             return self._sink
         try:
-            from ..core.console import get_rich_hub
-            hub = get_rich_hub()
-            if hub is None:
-                return None
-            hub.start_task(_SINK_NAME)
-            self._sink = hub.make_sink(_SINK_NAME)
+            from ..tasks import get_task_manager
+            task = get_task_manager().get_or_create(
+                "image-cache", "image-cache", title="图片预热",
+                persistent=True)
+            self._task = task
+            self._sink = task.sink
         except Exception:
             return None
         return self._sink
@@ -500,10 +501,14 @@ class AssetStore:
             with self._dl_cond:
                 self._win_closed = True
                 self._win_shown = False
-            try:
-                sink(Progress(phase="done"))
-            except Exception:
-                pass
+            task, self._task = self._task, None
+            self._sink = None
+            if task is not None:
+                try:
+                    from ..tasks import get_task_manager
+                    get_task_manager().finish(task)
+                except Exception:
+                    pass
             return
 
         now = time.monotonic()

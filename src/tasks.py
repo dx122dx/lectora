@@ -156,6 +156,13 @@ class Task:
         """任务内的阶段进度：``with task.stage("下载", total=n) as st: ...``"""
         return Stage(self.sink, title, total, **kw)
 
+    def adopt_token(self, token: Any) -> None:
+        """接管一枚**外部派生**的子 token（收尾时统一 revoke）。"""
+        if token is None:
+            return
+        with self._manager._lock:
+            self._owned_tokens.append(token)
+
     def check_cancel(self) -> None:
         if self._cancel.is_set():
             raise TaskCancelled(f"任务已取消：{self.kind}:{self.key}")

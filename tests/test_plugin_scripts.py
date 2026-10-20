@@ -216,6 +216,16 @@ class TestScriptContext:
         assert ctx.settings == {"base_url": "u"}
         assert repr(ctx) == "ScriptContext(plug:add-book)"
 
+    def test_progress_reports_to_sink(self):
+        seen: list = []
+        ctx = ScriptContext(uri=None, ident=Identifier("plug", "add-book"),
+                            progress=seen.append)
+        ctx.progress("开始")
+        ctx.progress("下载", done=1, total=3)
+        assert [(p.phase, p.message or p.current, p.done, p.total)
+                for p in seen] == [
+            ("info", "开始", 0, 0), ("progress", "下载", 1, 3)]
+
     @pytest.mark.parametrize("attr", [
         "assets_dir", "root_token", "vfs", "config", "http", "lock_dir",
         "out_dir", "data_dir", "tasks_dir", "typo",
@@ -685,6 +695,16 @@ class TestCmdScriptsRun:
         out = capsys.readouterr().out
         assert "ARGV=--force|--url|X" in out
         assert "PLUGIN=plug" in out            # 上下文拿到了插件身份
+
+    def test_run_creates_task(self, tmp_path):
+        from src.tasks import get_task_manager
+
+        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        _run_code(config, "run", name="plug:echo", argv=[],
+                  reserved_tail=None)
+        task = get_task_manager().get("script", "plug:echo")
+        assert task is not None
+        assert task.snapshot["state"] == "done"
 
     def test_reserved_params_pass_through_after_terminator(self, tmp_path,
                                                           capsys):
