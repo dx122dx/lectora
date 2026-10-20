@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """sources 子命令：``list``（列表）/ ``info``（详情）/ ``update``（更新）。
 
-旧名 ``update``（顶层命令）已改名：别名仍可被 argparse 识别，但在派发前就被
-拦下（只提示、不执行，见 ``cli/_parser.py`` 与 ``cli/_main.py``）。
+顶层 ``update`` 是旧名（现在须写 ``main.py sources update``）：在派发前拦下，
+只提示、不执行（见 ``cli/_parser.py`` 与 ``cli/_main.py``）。
 """
 from __future__ import annotations
 

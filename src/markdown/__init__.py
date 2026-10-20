@@ -1,9 +1,7 @@
 # -*- coding: utf-8 -*-
 """统一 Markdown 层（``src/markdown``）：**一次解析、多路渲染**。
 
-升级前是四套各自为政的实现（``resource/render.py`` 走 Python-Markdown +
-正则改 HTML、``content/frontmatter.md_to_text`` 正则剥壳、``builtins/export.py``
-的行级正则 + DOCX 原文照抄），本包把它们收成一条链：
+网页 / 纯文本 / DOCX 共用同一条链，避免各写一套正则导致语义分叉：
 
     解析（markdown-it-py + 自写脚注/任务列表）
       → 节点树（nodes.Block / nodes.Inline，哑数据）
@@ -55,7 +53,7 @@ __all__ = [
 def parse_safe(md_text: str) -> list[Block]:
     """解析；**异常不向上抛** —— 回退成「单个段落 = 原文」。
 
-    整本导出时个别脏章节不该打断全流程（与升级前「渲染失败也不中断」一致）。
+    整本导出时个别脏章节不该打断全流程。
     """
     try:
         return parse(md_text)

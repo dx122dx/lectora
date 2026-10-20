@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """重试策略与执行器：manifest 默认 + source.method.params.retry 覆盖。
 
-``RetryPolicy`` 只描述策略；:func:`retry_call` 是唯一执行器 ——
-此前 fetch / scan 各自手写 ``for i in range(attempts)`` 循环。
+``RetryPolicy`` 只描述策略；:func:`retry_call` 是唯一执行器，保证各来源的
+重试语义（尤其 Ctrl-C 不被吞）一致。
 """
 from __future__ import annotations
 

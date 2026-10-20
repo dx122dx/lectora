@@ -1,14 +1,12 @@
 # -*- coding: utf-8 -*-
 """插件注册表：统一登记表的**只读投影** + 诊断信息。
 
-改造前这里是五个平级容器（``modules`` / ``sources`` / ``formats`` /
-``manifests`` / ``status``），每个类别一套形状、一套写法。现在**唯一真值**是
-:attr:`PluginRegistry.contributions`（:class:`ContributionRegistry`），
-``modules`` / ``sources`` / ``formats`` 降级为从登记表派生的**只读投影属性**：
+**唯一真值**是 :attr:`PluginRegistry.contributions`
+（:class:`ContributionRegistry`）；``modules`` / ``sources`` / ``formats``
+是它派生出的**只读投影属性**：
 
-- 读法保持不变（``registry.modules.items()`` / ``list(registry.sources)``），
-  于是 ``module.registry.get_module``、``AppConfig.sources()`` /
-  ``AppConfig.formats()`` 三处既有消费点**零改动**；
+- 读法沿用容器形态（``registry.modules.items()`` / ``list(registry.sources)``），
+  消费点不必改；
 - 投影每次访问都新建容器 —— 调用方改它不会影响登记表（**写必须走**
   ``contributions.contribute``，这也是登记表能作为唯一真值的前提）。
 

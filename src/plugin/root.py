@@ -24,9 +24,9 @@
     - **插件内部的跨顶层包 import 也共享同一批对象**：插件同时有
       ``modules/`` 与 ``scripts/`` 时，``scripts/x.py`` 里的
       ``from modules import common`` 必须拿到与 ref 直取同一份
-      ``modules.common``。按 ``(entry, top_pkg)`` 分桶的旧实现会得到第二
-      份，且窗口内新导入的 ``modules.*`` 会被留在 ``sys.modules`` 里
-      泄漏出插件命名空间。
+      ``modules.common``。若只按 ``(entry, top_pkg)`` 分桶，跨顶层包的
+      import 会拿到第二份，且窗口内新导入的 ``modules.*`` 会被留在
+      ``sys.modules`` 里泄漏出插件命名空间。
 """
 from __future__ import annotations
 

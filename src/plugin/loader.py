@@ -28,7 +28,7 @@ class _Skip(Exception):
 
 
 # --------------------------------------------------------------------------- #
-# 信任表路径（K3：data/lock/plugin-lock.json）
+# 信任表路径（data/lock/plugin-lock.json）
 # --------------------------------------------------------------------------- #
 
 def _trusted_path(config: "AppConfig") -> Path:
@@ -195,8 +195,8 @@ def _register(manifest: PluginManifest, root: PluginRoot,
               registry: PluginRegistry) -> None:
     """把声明列表登记进贡献表 —— 类别表驱动，**一条循环覆盖全部类别**。
 
-    此前是四条平行分支（模块 / bundle / 数据源 / 导出格式），新增一类就要再写
-    一条；现在每类别的解析与展开都在 ``KIND_SPECS`` 里（见 ``plugin/kinds.py``）。
+    每个类别的解析与展开都在 ``KIND_SPECS`` 里（见 ``plugin/kinds.py``），
+    新增类别不需要在这里加分支。
     """
     ns = manifest.id
     for decl in manifest.declarations:

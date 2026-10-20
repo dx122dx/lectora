@@ -96,8 +96,7 @@ class Response:
     ``uri`` 由 Registry 补全（Runner 可留空）。
 
     失败构造**唯一入口**是 ``Response.fail()``：错误细节只存在于
-    ``data: ErrorInfo``（``resp.data["message"]`` / ``resp.data["code"]``），
-    不再有独立的 error 字段。
+    ``data: ErrorInfo``（``resp.data["message"]`` / ``resp.data["code"]``）。
     """
     kind: str = "error"
     uri: Optional[ParsedURI] = None

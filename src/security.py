@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 """Token 管理：四类凭证 + gitignore 风格通配符匹配（permissions）+ fail-closed。
 
-契约（2026-09-27 拍板，详见 docs/internal_uri.md）：
+契约（见 docs/internal_uri.md）：
 
 - TokenKind 四类::
 
     root        启动时由 ``SecurityManager.take_root()`` **一次性取走**的
                 根 token，存放在 ``AppContext.root_token``；**其余所有
-                token 都由它派生**（无父签发的 ``issue`` 已删除；ROOT 不可
-                经 URI 或 ``derive`` 再造，manager 取走后也无法再给出）。
+                token 都由它派生**（ROOT 不可经 URI 或 ``derive`` 再造，
+                manager 取走后也无法再给出）。
     runtime     进程内临时 token，内部标识 / 访问控制，不落盘。
     persistent  持久化 token，用于外部访问 / 存储；落盘只存 digest+元数据。
     ephemeral   临时操作 token，绝对 TTL，过期自动失效。
@@ -204,7 +204,7 @@ class TokenDigest(str):
     _HEXLEN = 64
 
     def __new__(cls, hexdigest: str) -> "TokenDigest":
-        # 只接受 64 位 hex；不再二次 hash —— 这就是从存储读回来的路径
+        # 只接受 64 位 hex（这是从存储读回来的路径，不能再 hash）
         if len(hexdigest) != cls._HEXLEN:
             raise ValueError(f"invalid digest length: {len(hexdigest)}")
         try:

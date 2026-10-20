@@ -254,8 +254,8 @@ class VFS:
 
         口径与 :meth:`list` / :meth:`count_children` **完全一致**：走
         :meth:`_candidates`，即跳过 ``.`` 前缀的隐藏条目与 ``_index.md``，
-        也不会递归进隐藏目录（旧实现用 ``os.walk``，会把 ``.cache`` 之类
-        的隐藏目录计成卷、把其中的 md 计成章节，与列表/搜索对不上）。
+        也不会递归进隐藏目录（``os.walk`` 会把 ``.cache`` 之类的隐藏目录计成
+        卷、把其中的 md 计成章节，与列表/搜索对不上）。
         """
         d = self._dir_path(_norm(rel))
         if d is None or not d.is_dir():
@@ -320,8 +320,8 @@ class VFS:
         if has_dotdot(rel):
             return None
         p = (self._root.joinpath(*parts)).resolve()
-        # Issue 3：字符串前缀比较会让 ``content-backup`` 这类同名前缀的
-        # 兄弟目录被误判为「在根内」，改用路径包含语义（core.paths 唯一实现）。
+        # 字符串前缀比较会让 ``content-backup`` 这类同名前缀的兄弟目录被
+        # 误判为「在根内」，这里走 core.paths 的路径包含语义。
         if not is_contained(p, self._root):
             return None
         return p

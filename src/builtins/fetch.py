@@ -305,7 +305,7 @@ def _fetch_api(params: dict, content_subdir: str, target: Path,
     ctx.log(f"查询 {repo}@{branch} 目录树 …")
     tree = _fetch_tree(repo, branch, ctx)
     prefix = content_subdir.rstrip("/") + "/"
-    # queue.Queue：原来是 list.pop(0) + 锁（O(n²)，且每取一项都要拿锁）
+    # queue.Queue：多线程按序取任务，不必自己拿锁（list.pop(0) 还是 O(n²)）
     blobs: queue.Queue = queue.Queue()
     for e in tree:
         if (e.get("type") == "blob"

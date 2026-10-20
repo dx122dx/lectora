@@ -9,7 +9,6 @@
     external/<url>             -> str
     config/exports[$formats]   -> JsonFile | value
     fonts/local                -> list[FontFace]（本机字体清单；只读本机目录）
-    modules/<ns>:<bare>[/<f>]  -> ModuleView | value（裸名按 builtin）
     task/item/export/<tid>     -> JsonFile | value
     task/item/export/<tid>/<f> -> Path      （来自 task data 的 files）
     task/item/load/<key>       -> JsonFile | value
@@ -59,10 +58,9 @@ __all__ = [
 
 # 任务表：tid -> task dict。server 侧通过 ctx.tasks 拿到同一份。
 #
-# Issue 7：原先表无上限、无淘汰，导出线程的写与 URI 读也不同步。
-# 现在所有读写（含导出线程的回调写）都必须持 ``_TASKS_LOCK``；
-# 新增上限与完成态 TTL 淘汰（``_TASKS_FINISHED`` 单独记时间，
-# 不污染会被 JSON 序列化的 task 数据）。
+# 导出线程的写与 URI 读并发，所有读写都必须持 ``_TASKS_LOCK``；表有容量
+# 上限，完成态按 TTL 淘汰（``_TASKS_FINISHED`` 单独记时间，不污染会被 JSON
+# 序列化的 task 数据）。
 TASKS: dict[str, dict] = {}
 _TASKS_LOCK = threading.RLock()
 _TASKS_MAX = 200               # 表容量上限（超出且无已结束任务可回收 → busy）
@@ -208,7 +206,7 @@ def parse_resource(
     *,
     default_file: str = "constants.json",
 ) -> tuple[str, tuple[str, ...]]:
-    """解析资源路径为 ``(file_rel, dot_path)``（同旧语义）。"""
+    """解析资源路径为 ``(file_rel, dot_path)``。"""
     raw = (path or "").strip().lstrip("/")
     if not raw:
         return (default_file, ())
@@ -417,13 +415,6 @@ def _resolve_fonts(path: str, params: dict,
 
 
 # =========================================================================== #
-# modules：模块能力（manifest 视图）
-# =========================================================================== #
-
-# 退役（层 6）：``get://modules/<ns>:<bare>[/<字段>…]`` 并入
-# ``get://contribution/all/info/module/<ns>/<id>[/<字段>…]`` —— 模块清单与能力视图
-# 现在与其它登记项走同一张注册表、同一套三件套视图，不必再维护第二个 origin。
-# =========================================================================== #
 # task：item -> JsonFile / value / Path；new -> 创建并返回 URI
 # =========================================================================== #
 
@@ -499,7 +490,7 @@ def _task_item(segs: list[str], dot_path: tuple[str, ...],
         raise ResourceError(f"未知任务类型：{ttype}",
                             code=ERROR_CODE_UNSUPPORTED)
 
-    # Issue 7：快照必须在锁内取（导出线程会并发改同一个 dict）
+    # 快照必须在锁内取（导出线程会并发改同一个 dict）
     with _TASKS_LOCK:
         task = TASKS.get(tid)
         if task is None:
@@ -1208,7 +1199,7 @@ def _resolve_contribution(path: str, params: dict,
 
     if verb == "info":
         c = _contrib_find(layer, spec, ns, bare)
-        if fields:                   # 钻**载荷**（等价旧 get://modules/…/字段）
+        if fields:                   # 钻**载荷**字段
             return _dig(_payload_view(c.kind, c.data), fields)
         return _contrib_view(c)
 

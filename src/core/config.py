@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 """全应用配置：字段元数据 + 装配 + 读写 + 数据源/导出格式模型。
 
-合并原 ``config`` + ``config_io``——配置的读写与装配从同一入口进出，
-拆两个文件只能带来循环 import。
+配置的读写与装配放在同一入口：拆成两个文件只会带来循环 import。
 
 FIELDS 用**嵌套字典**表达层级（结构即层级）：
     FIELDS = {"plugin": {"trusted": Field(...)}}
@@ -20,7 +19,7 @@ FIELDS 用**嵌套字典**表达层级（结构即层级）：
     -cKEY=VALUE  >  --config FILE  >  data/config.json  >  内置默认
                      ↑ 存在时忽略 data/config.json
 
-目录（K3 后）：
+目录：
     data/config.json              默认配置
     data/sources.json             数据源
     data/exports.json             导出格式
@@ -762,7 +761,7 @@ def source_from_item(item: dict, *,
 
     raw_id = str(item.get("id") or "").strip()
     if not raw_id:
-        # 旧约定把 ``name`` 当标识：不静默接受（否则表现为「数据源全没了」）
+        # 不拿 name 兜底：静默接受会让缺 id 表现为「数据源全没了」
         legacy = str(item.get("name") or "").strip()
         hint = "（旧字段 name 不再作标识）" if legacy else ""
         raise SourceConfigError(
@@ -838,7 +837,6 @@ def normalize_formats(items: list[dict], *,
             raise ConfigError(f"导出格式项必须是对象：{item!r}")
         raw_id = str(item.get("id") or "").strip()
         if not raw_id:
-            # 旧约定把 ``name`` 当标识：不静默接受
             raise ConfigError(
                 "导出格式缺少 id（旧字段 name 不再作标识）：把 \"name\" 改成 "
                 "\"id\"；人读名另写在 \"name\"（可省）")
@@ -893,7 +891,7 @@ def find_format(formats: list[dict], fmt_name: str) -> Optional[dict]:
 
 
 # =========================================================================== #
-# 装配（原 config_io.py）
+# 装配
 # =========================================================================== #
 
 def load_config(
@@ -906,22 +904,19 @@ def load_config(
 
     优先级（从低到高）：
         1. ``data_dir/config.json``（仅当 ``config_file`` 未指定时）
-        2. ``config_file``（指定时完全替代 #1）
+        2. ``config_file``（指定时完全替代上一个来源）
         3. ``cli_overrides``（``-cKEY=VALUE`` 形式，字典键支持 ``.`` 嵌套）
     """
     merged: dict = {}
 
-    # 1) data/config.json（仅当未指定 --config 时）
     if config_file is None and data_dir is not None:
         default_cfg = Path(data_dir) / "config.json"
         if default_cfg.is_file():
             merged = deep_merge(merged, read_json(default_cfg))
 
-    # 2) --config FILE（覆盖默认）
     if config_file is not None:
         merged = deep_merge(merged, read_json(config_file))
 
-    # 3) -cKEY=VALUE（最高优先级；用 dotty 处理 . 嵌套）
     if cli_overrides:
         d = dotty(merged)
         for k, v in cli_overrides.items():
@@ -1021,13 +1016,10 @@ class AppConfig:
                     f"未知的 -c 键：{k}{hint}\n"
                     f"    可用：{', '.join(hint_keys)}")
 
-        # ---- 1) root ----
         self.project_root = self._resolve_root(ov, root)
 
-        # ---- 2) data（引导）----
         self.data_dir = self._resolve_data_dir(ov)
 
-        # ---- 3) load_config ----
         self._config_file: Optional[Path] = (
             Path(config_file).expanduser().resolve()
             if config_file is not None else None
@@ -1039,7 +1031,6 @@ class AppConfig:
                 data_dir=self.data_dir,
             )
 
-        # ---- 4) 逐字段 ----
         for path, f in ALL_FIELDS:
             value = _lookup_nested(raw, path)
             if value is _MISSING:
@@ -1051,7 +1042,6 @@ class AppConfig:
                 dotted = ".".join(path)
                 raise ValueError(f"-c{dotted} 无效：{e}") from e
 
-        # ---- 4.2) Web 权限组 + cookie 有效期 + 核对码（早失败，错误带完整键名）----
         self.server_auth_cookie_days = max(
             0, int(self.server_auth_cookie_days))
         self.server_auth_token_ttl = int(self.server_auth_token_ttl)
@@ -1071,8 +1061,6 @@ class AppConfig:
                 "server.auth.asking-code.length 不能为负："
                 "0 = 不使用核对码，正数 = 核对码位数")
         if self.server_auth_asking_code_length > ASKING_CODE_MAX_LEN:
-            # 位数要人工手敲比对；离谱的值还会让前端按位数分配内存
-            # （曾把页面卡成「面板打开但空白」），因此在配置层就挡掉。
             raise ValueError(
                 "server.auth.asking-code.length 过大（上限 "
                 f"{ASKING_CODE_MAX_LEN} 位）：核对码要人工手敲，"

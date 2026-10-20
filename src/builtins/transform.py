@@ -3,7 +3,6 @@
 
 统一输出 ``builtin:chapters``（data: list[Chapter]）。
 
-注：``pick-halu`` 已迁移到插件 ``lgqm.halu.lu``，改名为 ``pick-content``。
 placeholder pipeline 文件位置：``data/lock/pipeline-{hash}.json``。
 """
 from __future__ import annotations

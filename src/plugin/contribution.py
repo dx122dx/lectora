@@ -1,9 +1,8 @@
 # -*- coding: utf-8 -*-
 """统一贡献登记模型：``Contribution`` + ``ContributionRegistry``。
 
-「插件能提供什么」此前按类别各有一套容器与解析分支（模块、捆绑类型、数据源、
-导出格式），新增一类就要再写一条通道。这里把每一件登记项收敛成同一个记录
-形状 —— **三件套 + 载荷 + 来源**::
+「插件能提供什么」各由一套容器与解析分支处理会增加通道数；这里把每一件
+登记项收敛成同一个记录形状 —— **三件套 + 载荷 + 来源**::
 
     Contribution(kind, ident, data, name, description, source)
 
@@ -169,8 +168,8 @@ class ContributionRegistry:
              namespace: Optional[str] = None) -> list[Contribution]:
         """该 kind 的全部贡献（可按命名空间过滤）。
 
-        按 ``(ns, bare)`` 稳定排序 —— 此前顺序取决于插件加载顺序（
-        ``priority`` 可配），同一份配置两次运行可能拿到不同顺序。
+        按 ``(ns, bare)`` 稳定排序 —— 插入顺序取决于插件加载顺序（
+        ``priority`` 可配），不排序会让同一份配置两次运行拿到不同顺序。
         """
         out = [c for ns, items in (self._items.get(kind) or {}).items()
                if namespace is None or ns == namespace

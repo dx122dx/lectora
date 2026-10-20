@@ -16,8 +16,8 @@ def total_items(groups: list[dict]) -> int:
 def safe_name(s: str) -> str:
     """清洗字符串以用作文件名（保留中英文、数字与少量符号）。
 
-    危险字符（``core.paths.DANGEROUS_FILENAME_CHARS``）一律换成 ``_``：
-    此前只处理 ``/`` ``\\``，``a:b`` 会被静默删成 ``ab`` 与 ``ab`` 撞名。
+    危险字符（``core.paths.DANGEROUS_FILENAME_CHARS``）一律换成 ``_``，
+    而不是删掉：删掉会让 ``a:b`` 与 ``ab`` 变成同一个名字。
     """
     keep: list[str] = []
     for ch in s:

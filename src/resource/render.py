@@ -1,14 +1,12 @@
 # -*- coding: utf-8 -*-
-"""[deprecated] Markdown → HTML 渲染：统一 md 层的薄包装。
+"""Markdown → HTML 渲染的兼容层：三个公开名保持签名不变。
 
-正文渲染已迁到 ``src.markdown``（一次解析、多路渲染）：图片与链接的语义由
-渲染期的策略回调决定，不再「先渲染成 HTML 再正则改回去」。本模块保留三个
-公开名只为兼容既有调用方：
+正文渲染在 ``src.markdown``（一次解析、多路渲染），图片与链接的语义由渲染期
+的策略回调决定。本模块只做转发：
 
     render_markdown         → ``markdown.parse_safe`` + ``markdown.render_html``
-    split_image_line        → 行级「文本 + 图片」拆分（docx 路径与图片预热仍在
-                              使用；新代码请用 ``markdown.collect_images``）
-    extract_image_blocks    → 全仓已无调用方，仅为兼容外部保留
+    split_image_line        → 行级「文本 + 图片」拆分（docx 路径与图片预热在用）
+    extract_image_blocks    → 仅为兼容外部调用方保留
 
 新代码请直接 ``from ..markdown import ...``。
 """
@@ -35,9 +33,9 @@ def render_markdown(md_text: str, store: Optional[AssetStore] = None,
                     token: "TokenLike | None" = None, md_path: str = "",
                     *, allow_download: bool = True,
                     stream: bool = False) -> str:
-    """[deprecated] Markdown → HTML5 片段；转调统一 md 层。
+    """Markdown → HTML5 片段；转调统一 md 层。
 
-    参数语义与升级前一致（``md_path`` 旧实现同样未使用，保留仅为签名兼容）：
+    参数语义与 ``markdown`` 层一致（``md_path`` 未使用，保留仅为签名兼容）：
 
     - ``stream=True``：图片只把**内部** src（assets / content）包装成
       ``/api/internal?uri=``，其余原样；不下载、不阻塞；
@@ -56,7 +54,7 @@ def render_markdown(md_text: str, store: Optional[AssetStore] = None,
 
 
 def split_image_line(line: str) -> tuple[str, list[tuple[str, str]]]:
-    """[deprecated] 把一行拆成「去图片后的文本 + [(alt, src)]」。
+    """把一行拆成「去图片后的文本 + [(alt, src)]」。
 
     行级启发式（超过 500 字符的行直接放弃）；图片收集的新写法是
     ``markdown.collect_images``（与渲染同源，不会出现预热与渲染不一致）。
@@ -73,7 +71,7 @@ def split_image_line(line: str) -> tuple[str, list[tuple[str, str]]]:
 
 
 def extract_image_blocks(md_text: str) -> list[tuple[str, str, str]]:
-    """[deprecated] 扫出全文的 ``(alt, src, 所在行)``；已无调用方。
+    """扫出全文的 ``(alt, src, 所在行)``。
 
     新写法：``markdown.parse_safe`` + ``markdown.collect_images``。
     """

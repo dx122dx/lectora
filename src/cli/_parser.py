@@ -21,12 +21,10 @@ from .commands.plugins import cmd_plugins
 from .commands.scripts import cmd_scripts
 from .commands.sources import cmd_sources
 
-# 项目根：src/cli/_parser.py 的 parent 是 src/cli，parent.parent 是 src，
-# parent.parent.parent 是项目根。
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
-#: 旧命令名（``sources`` 的前身）：处理是「提示改名 + 退出 2、不执行」，
-#: 由 ``cli/_main.py`` 在 argparse 之前按首个位置参数拦下。
+#: 顶层旧命令名：处理是「提示改名 + 退出 2、不执行」，由 ``cli/_main.py``
+#: 在 argparse 之前按首个位置参数拦下。
 LEGACY_SOURCES_CMD = "update"
 
 
@@ -195,7 +193,7 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
     （那会重复构造 AppConfig，触发重复告警）。
     """
     # epilog 直接给 rich markup：由 RichArgumentParser 原样交给 Rich 渲染
-    # （不再预渲染成字符串——手写空格对齐的长表格在宽字符下会错位）。
+    # （预渲染成字符串就得手写空格对齐，宽字符下会错位）。
     p = RichArgumentParser(
         prog="main.py",
         description="临高启明本地阅读器。",
@@ -278,7 +276,7 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
     e.set_defaults(func=cmd_export)
 
     # ---- sources（子命令式：list / info / update）----
-    # 旧名 update 不再挂别名：_main.py 在 argparse 之前按首个位置参数拦下
+    # 旧名 update 不挂别名：_main.py 在 argparse 之前按首个位置参数拦下
     # （只提示、不执行）——避免出现 "unrecognized arguments" 这类噪声。
     u = sub.add_parser("sources", help="查看 / 更新数据源")
     ssub = u.add_subparsers(dest="sources_cmd", required=True,

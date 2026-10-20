@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """统一 HTTP 客户端：curl_cffi（每线程 Session 复用连接）+ urllib 兜底。
 
-关键改进：
+设计要点：
     - curl_cffi 的顶层 ``requests.get()`` 每次创建新 Session，不复用连接；
       这里为**每个工作线程**维持一个 Session，跨请求复用 TCP/TLS。
     - TLS 栈级错误才降级到 urllib；其它错误直接抛给调用方。

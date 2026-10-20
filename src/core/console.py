@@ -1,24 +1,12 @@
 # -*- coding: utf-8 -*-
 """统一控制台：日志 + 进度 + rich Live 状态。
 
-合并原 ``log`` / ``progress`` / ``rich_sink`` 三个模块——它们共享同一个
-``err_console``（rich Console），日志要暂停 Live、进度要恢复 Live、
-``set_error`` 要写状态，三方互相耦合，拆文件只能跨文件调私有成员。
-
-公开 API 与旧模块一一对应：
-
-    日志：      console / err_console / setup_logging / get_logger /
-                out / ok / info / warn / error
-    进度：      Progress / ProgressSink / NullSink / TeeSink / as_sink /
-                default_sink / stage / Stage / ScopedSink
-    Rich：      RichHub / RichSink / get_rich_hub / require_rich_hub /
-                rich_available
+日志、进度、状态共享同一个 ``err_console``（rich Console）：日志要暂停 Live、
+进度要恢复 Live、``set_error`` 要写状态，三者耦合到必须放在同一模块。
 
 rich 是**硬依赖**（``requirements.txt``；本模块顶层 import ``rich.console``），
 因此不存在"无 rich 的手写降级"分支：取不到 hub 即装配错误，
-由 :func:`require_rich_hub` 显式报错（旧 ``ConsoleSink`` 已删除）。
-
-命名沿用旧名以最大程度减少下游改动。
+由 :func:`require_rich_hub` 显式报错。
 """
 from __future__ import annotations
 
@@ -72,7 +60,7 @@ def get_output_console() -> Console:
 
 
 # =========================================================================== #
-# 日志（原 core/log.py）
+# 日志
 # =========================================================================== #
 
 _LEVELS = {
@@ -539,7 +527,7 @@ def ask_code(title: str, lines: Optional[list[str]] = None,
 
 
 # =========================================================================== #
-# 进度（原 core/progress.py）
+# 进度
 # =========================================================================== #
 
 @dataclass
@@ -639,10 +627,9 @@ def default_sink(name: str = "进度") -> ProgressSink:
 
 
 # =========================================================================== #
-# Rich Hub（原 core/rich_sink.py）
+# Rich Hub
 # =========================================================================== #
 
-# 内部日志：合并后统一挂 core.console
 _log = get_logger("core.console")
 
 _MAX_LOGS = 40
@@ -1111,7 +1098,7 @@ class RichSink:
 # 阶段进度（contextmanager）
 # =========================================================================== #
 #
-# 调用点不再手工拼 ``Progress(...)``、也不再各自写 ``last_tick`` 节流：
+# 调用点用 stage 拿进度，不手工拼 ``Progress(...)``、也不各自写节流：
 #
 #     with stage(ctx.progress, "写入章节", total=len(chapters)) as st:
 #         for i, ch in enumerate(chapters, 1):
@@ -1130,7 +1117,7 @@ _DEFAULT_STAGE_TICK = 0.05
 
 
 class ScopedSink:
-    """把下层上报的进度整体抬到某一层（给手工拼 ``Progress`` 的旧代码用）。
+    """把下层上报的进度整体抬到某一层（给手工拼 ``Progress`` 的调用方用）。
 
     ``Stage`` 自己按绝对层级上报；本包装器只解决「模块不知道自己在第几层」：
     pipeline 把步骤里的模块进度放进「当前步骤」这条子轨。

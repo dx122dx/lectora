@@ -257,8 +257,8 @@ def load_pipeline_file(chapter: Chapter, data_dir: Path) -> PipelineFile:
 
     data_root = Path(data_dir).resolve()
     ph_file = (data_root / rel).resolve()
-    # Issue 3：``str.startswith`` 会让 ``<data_dir>-backup`` 这类同名前缀
-    # 的兄弟目录通过校验，改用路径包含语义。
+    # ``str.startswith`` 会让 ``<data_dir>-backup`` 这类同名前缀的兄弟目录
+    # 通过校验，这里用路径包含语义。
     if not ph_file.is_relative_to(data_root):
         raise ValueError(f"pipeline 路径越界: {rel!r}")
     if not ph_file.is_file():

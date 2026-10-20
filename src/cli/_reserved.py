@@ -3,18 +3,16 @@
 
 为什么要统一：这四个开关都必须在 argparse **之前**剥离 —— ``-D`` 决定 hook
 安装与项目根、``-c`` 决定 AppConfig 怎么装配、``--config`` 决定读哪份配置、
-``--no-plugins`` 是应急开关。此前它们分散在三个 ``_extract_*`` 函数与
-``cli/_main.py`` 的一处裸循环里，各扫一遍原始 argv，优先级只能靠调用点的
-排列顺序表达（先 ``-c`` 后 ``-D``、``--no-plugins`` 最后赋值覆盖）。现在只有
-一个入口 :func:`extract_reserved`，优先级在函数体里一眼可见。
+``--no-plugins`` 是应急开关。分成多个 ``_extract_*`` 各扫一遍原始 argv 时，
+优先级只能靠调用点的排列顺序表达；只有一个入口 :func:`extract_reserved`，
+优先级在函数体里一眼可见。
 
 终止符 ``--``：首个**裸** ``--``（token 恰好等于 ``"--"``）之后的 token
 **一律不再解析**保留参数，而是原样交给消费者 —— ``scripts run`` 的脚本参数
 就是靠它躲开 ``-c`` / ``-D`` 的剥离。分隔符**本身保留**在交给 argparse 的
-token 流里，让 argparse 自己的 ``--`` 语义（其后按位置参数处理）继续生效，
-因此非脚本命令的既有行为完全不变（``main.py list -- X`` 与改造前一致）。
+token 流里，让 argparse 自己的 ``--`` 语义（其后按位置参数处理）继续生效。
 
-行为细节（逐条保持改造前的语义 —— 统一不等于改语义）：
+行为细节：
 
 - ``-D`` 只收 :data:`BOOT_KEYS`，其它键 → 打印错误并 ``sys.exit(2)``；
 - ``-c`` **不**剥离引导键（留给 argparse 报未知选项，提示用户改用 ``-D``）；
@@ -23,7 +21,7 @@ token 流里，让 argparse 自己的 ``--`` 语义（其后按位置参数处�
   ``-Dtype.mode=trace`` 到达进程时就是 ``-Dtype`` ``.mode=trace``）；
 - ``--config`` 缺值时把 ``--config`` 留在 token 流里（交给 argparse 报错）；
 - ``--no-plugins`` 在**头段**任意位置生效，且**覆盖** ``-cplugin.enabled=true``
-  （对应改造前"先建字典、最后再赋值"的优先级）；
+  （先建字典、最后再赋值，故开关胜出）；
 - ``-cplugin:<ns>:<key>=<value>``：**本次运行**覆盖该插件的配置（不落盘、不进
   ``plugins config`` 的读写），键支持点分路径、值按标量解析（与 ``plugins config
   set`` 同一份实现）；形态不合法 → 打印用法并 ``sys.exit(2)``。
@@ -208,7 +206,7 @@ def extract_reserved(argv: Sequence[str]) -> ReservedArgs:
         i += 1
 
     if no_plugins:
-        # 后置赋值：与改造前"最后再赋"的优先级一致（覆盖 -cplugin.enabled=true）
+        # 最后再赋：--no-plugins 必须盖住 -cplugin.enabled=true
         overrides["plugin.enabled"] = "false"
 
     if tail is None:

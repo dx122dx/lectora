@@ -227,10 +227,10 @@ def _txt_body(lib, groups: list[dict], opts: dict, st=None) -> str:
 
 
 def _txt_body_legacy(lib, groups: list[dict], opts: dict, st=None) -> str:
-    """旧 TXT（TXT (Legacy)）：``md_to_text`` 正则剥壳，与升级前逐字一致。
+    """TXT (Legacy)：``md_to_text`` 正则剥壳。
 
-    新 TXT 会有意保留列表标记 / 表格制表符 / 脚注编号，个别场景可能就想要
-    旧观感（Markdown 标记被剥掉、表格仍是字面 ``| a | b |``）→ 两条路并存。
+    新 TXT 有意保留列表标记 / 表格制表符 / 脚注编号；需要「标记被剥掉、表格
+    仍是字面 ``| a | b |``」这种观感时走这条。
     """
     from ..content.frontmatter import md_to_text
 

@@ -116,14 +116,14 @@ class PassthroughLinks:
 
 
 class LibraryLinks:
-    """站内链接 / wiki 链接改写（原 ``Library._rewrite_links`` 的语义）。
+    """站内链接 / wiki 链接改写。
 
-    四分支（与升级前完全一致）：
+    四分支：
 
     1. 锚点（``#`` / ``mailto:`` / ``data:`` …）→ 原样；
     2. 外链（``http(s)`` / ``//``）→ 原 href + ``target`` / ``rel``；
     3. 站内链接命中 VFS → ``href="#"`` + ``data-vfs-path`` / ``data-vfs-kind``
-       （前端 JS 据此跳转，**这是要保留的旧协议**）；
+       （前端 JS 据此跳转，是稳定协议）；
     4. 未命中且有 ``wiki_base`` / ``wiki_path`` → 拼成 wiki 绝对 URL
        + ``target`` / ``rel``。
     """
@@ -138,7 +138,7 @@ class LibraryLinks:
     # ---- 对外 ---- #
     def rewrite(self, href: str, text: str = "") -> tuple[str, dict[str, str]]:
         # 站内 / 相对 href 的可读原文由解析层还原（``parser._href``）；
-        # 这里再兜一层 HTML 实体反转义（旧实现同样这么做）
+        # 这里再兜一层 HTML 实体反转义
         raw = _html.unescape(str(href or "")).strip()
         if not raw or is_anchor(raw):
             return raw, {}
@@ -156,7 +156,7 @@ class LibraryLinks:
                else urllib.parse.urljoin(self._wiki_base + self._wiki_path, raw))
         return url, {"target": "_blank", "rel": "noopener"}
 
-    # ---- 站内候选路径解析（原 ``Library._resolve_href``） ---- #
+    # ---- 站内候选路径解析 ---- #
     def resolve_href(self, href: str) -> Optional[tuple[str, str]]:
         if is_anchor(href) or is_external(href):
             return None

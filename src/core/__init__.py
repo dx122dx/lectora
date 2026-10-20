@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 """核心基础设施：错误类型、标识符、配置、HTTP、进度、重试、契约。
 
-P3 后 VFS 实现已迁至 ``src.content.vfs``——本模块不再 re-export。
-URI 相关在 ``src.resource.uri``。
+VFS 实现在 ``src.content.vfs``，URI 相关在 ``src.resource.uri``。
 """
 from . import types as bundle_registry
 from .app_context import (AppContext, AppContextError, app_context,

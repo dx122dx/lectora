@@ -31,7 +31,6 @@ def check_requirements(root: PluginRoot) -> list[str]:
     missing: list[str] = []
 
     for lineno, raw in enumerate(text.splitlines(), start=1):
-        # 剥行内注释：`\s+#` 前置空白保证 URL 片段（`x#frag`）不被误伤
         # 剥整行注释与行内注释；`(^|\s+)#` 不误伤 URL 片段（`x#frag`）
         line = re.sub(r"(^|\s+)#.*$", "", raw).strip()
         if not line:

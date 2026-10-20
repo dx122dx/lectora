@@ -19,7 +19,7 @@
 - **``id`` 是命名空间与唯一识别指标**：登记表的 ``Identifier.namespace``、信任表
   键、``data/plugins/<id>/``、assets 命名空间段、脚本 token 前缀全用它。
 - **``name`` 只是展示名**（可省，省略时展示回落到 ``id``）—— 两者不互相顶替。
-- **目录名只是文件夹名**：不再校验「目录名 == 身份」（那是把两件事混成一件）。
+- **目录名只是文件夹名**：目录名与身份是两件事，不校验二者相等。
 - **顶层只留元数据**。``user_params`` 是插件配置（``data/plugins/<id>/config.json``）
   的可配置键提示，**不是**贡献项，因此留在顶层；
 - **贡献项一律进 ``provides``**（类别 → 声明），由 ``plugin/kinds.py`` 的类别表
@@ -45,11 +45,10 @@ from ..core.paths import has_dotdot
 from .kinds import ContributionDecl, parse_provides
 from .root import PluginRoot
 
-#: 支持的声明结构版本。只有 2：仓内插件与测试夹具一次性迁移，不保留 v1 兼容
-#: 分支（旧字段会明确报错并给出迁移写法）。
+#: 支持的声明结构版本。不保留旧版兼容分支：旧字段会明确报错并给出迁移写法。
 SUPPORTED_API_VERSIONS = (2,)
 
-#: v2 起移入 ``provides`` 的旧顶层字段（出现即报错，不做静默兼容）。
+#: 已移入 ``provides`` 的顶层字段（出现即报错，不做静默兼容）。
 _LEGACY_CONTRIB_FIELDS = ("modules", "bundles", "sources", "export_configs")
 
 
@@ -154,7 +153,7 @@ def parse_manifest(root: PluginRoot) -> PluginManifest:
     if not version:
         raise ConfigError("plugin.json 缺少 version")
 
-    # ---- 旧字段（v1 形态）：明确报错 + 迁移写法 ---- #
+    # ---- 旧字段：明确报错 + 迁移写法 ---- #
     legacy = [k for k in _LEGACY_CONTRIB_FIELDS if k in raw]
     if legacy:
         fields = "、".join(repr(k) for k in legacy)

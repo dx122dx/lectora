@@ -3,8 +3,8 @@
 
 ``RichArgumentParser`` 重写 ``print_help``：usage / description / 选项组 /
 子命令 / epilog 全部交给 Rich ``Console``（epilog 仍是 rich markup，原样
-``print(markup=True)``）。此前是把 markup 预先渲染成带 ANSI 的字符串交给
-argparse 当 epilog 打印，靠手写空格对齐的表格在宽字符 / 长文本下会错位。
+``print(markup=True)``）。交给 argparse 打印则要靠手写空格对齐，宽字符 /
+长文本下必然错位。
 
 颜色探测沿用 isatty + ``NO_COLOR`` + ``TERM≠dumb``；非 TTY 下输出纯文本，
 无控制序列。除 ``rich``（已是硬依赖）外不引入新依赖。

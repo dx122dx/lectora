@@ -145,9 +145,8 @@ def export(lib: Library, targets: list[dict], fmt_name: str,
     registry = getattr(lib.config, "plugin_registry", None)
     pipeline_def = ensure_export_files(pipeline_def)
 
-    # Issue 9：旧实现在这里装配一次（结果丢弃），run_steps 时又装配一次；
-    # 每次都会 get_module（可能 import 插件模块）并整链 link_modules 校验。
-    # 现在只装配一次，并复用同一份结果 —— 失败时机不变（仍在昂贵操作之前）。
+    # 装配只做一次并复用同一份结果：每次 build_steps 都会 get_module（可能
+    # import 插件模块）并整链 link_modules 校验。失败仍发生在昂贵操作之前。
     pipeline_def = _merge_options(pipeline_def, options or {}, registry)
     steps = build_steps(pipeline_def, registry=registry)
 

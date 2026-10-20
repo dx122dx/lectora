@@ -76,7 +76,7 @@ def _split_qualified(source: dict[str, Any]) -> tuple[str, str]:
     - 否则命名空间默认 ``"builtin"``。
     """
     ns = str(source.get("namespace") or "").strip()
-    # 变量名沿用：这里的 name 是**标识**（人读名不参与路由）
+    # 这里的 name 是**标识**（人读名不参与路由）
     name = str(source.get("id") or "").strip()
     if ns:
         return ns, name

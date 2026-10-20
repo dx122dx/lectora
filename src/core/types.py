@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""核心契约与类型注册表。
-
-合并原 ``contracts`` + ``bundles``——都是"数据契约 + 类型登记"。
+"""核心契约与类型注册表（"数据契约 + 类型登记"）。
 
 - ``Bundle`` / ``BundleGroup``：pipeline 数据载体
 - ``Chapter`` / ``Node`` / ``ExportItem``：内容模型

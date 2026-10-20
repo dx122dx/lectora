@@ -125,7 +125,7 @@ def _is_auth_error(code: str) -> bool:
 
 
 def _http_status(code: str, default: int = 404) -> int:
-    """语义码 → HTTP 状态码（Issue 4：不再匹配中文文案）。"""
+    """语义码 → HTTP 状态码：按 ``resp.data["code"]`` 翻译，不看文案。"""
     if _is_auth_error(code):
         return 401
     if code in (ERROR_CODE_MALFORMED, ERROR_CODE_UNSUPPORTED):
@@ -137,7 +137,7 @@ def _http_status(code: str, default: int = 404) -> int:
 
 def _qint(qs: dict, key: str, default: int, *,
           lo: int = 0, hi: int = 10_000) -> int:
-    """取整型 query 参数（Issue 10：裸 ``int()`` 遇脏参数会抛穿 handler）。"""
+    """取整型 query 参数；脏值回落 ``default``，不抛穿 handler。"""
     raw = (qs.get(key) or [""])[0]
     try:
         n = int(str(raw or default))
@@ -147,7 +147,7 @@ def _qint(qs: dict, key: str, default: int, *,
 
 
 def _is_svg(name: str, ctype: str) -> bool:
-    """是否 SVG 内容（Issue 2：SVG 一律转附件下载）。"""
+    """是否 SVG 内容（SVG 一律转附件下载）。"""
     return str(name or "").lower().endswith(".svg") or str(
         ctype or "").startswith("image/svg+xml")
 
@@ -156,7 +156,7 @@ def _read_cookie(handler, name: str) -> str:
     """从请求头的 Cookie 里取指定 key 的值；没有 → ""。
 
     交给 ``http.cookies.SimpleCookie``：quoted-string / 转义 / 同名重复都
-    由标准库处理（旧实现按 ``;`` 手工切分 + ``startswith`` 前缀匹配）。
+    由标准库处理。
     """
     raw = handler.headers.get("Cookie") or ""
     if not raw:
@@ -187,10 +187,9 @@ def _set_cookie_header(value: str, ttl: Optional[float] = None) -> str:
 
 
 # ``/api/auth/check`` 的探针 URI：必须落在**任何一次签发都必然包含**的
-# 权限上（required 组 manage 的 ``@self``）。旧探针 ``get://config/exports
-# $formats`` 依赖 ``config`` 组 —— 那是 default 组、用户可以不勾选，一旦
-# 没有该权限，`authed` 恒为 False → 前端把"已授权"误判成"未授权"
-# 反复弹授权面板。与 ``/api/auth/info`` 保持同一个探针。
+# 权限上（required 组 manage 的 ``@self``）。依赖 default 组会让 `authed`
+# 随用户勾选变 False → 前端把"已授权"误判成"未授权"、反复弹授权面板。
+# 与 ``/api/auth/info`` 用同一个探针。
 _AUTH_PROBE = "get://security/tokens/query/@self"
 
 
@@ -339,7 +338,7 @@ def _permission_lines(picked: tuple[str, ...], ttl: float = 0,
     """控制台询问用的说明行：``▸`` 树状列表（组名 + 组内授权模式）。
 
     出参是**已排版**的 rich 标记行，由 ``core.console`` 的 ``ask_confirm`` /
-    ``ask_code`` 原样打印（不再统一加缩进）；用户可控的组名 / 模式一律
+    ``ask_code`` 原样打印；用户可控的组名 / 模式一律
     :func:`..core.console.markup_escape` 转义后再拼进标记里。
 
     ``ttl`` / ``max_ttl`` 是本次签发的有效期与续期上限（秒；0 = 不限制）：
@@ -514,7 +513,7 @@ def _versioned_index(text: str) -> str:
 
 
 def _index_page() -> str:
-    """读取静态首页；读不到时返回可读的错误页（Issue 10：不裸抛）。"""
+    """读取静态首页；读不到时返回可读的错误页，不裸抛。"""
     p = _STATIC_DIR / "index.html"
     try:
         mt = p.stat().st_mtime_ns
@@ -583,7 +582,7 @@ def _module_view(name: str, tok: Optional[TokenLike]) -> Optional[ModuleView]:
     失败（无权限 / 未知模块）返回 ``None`` 并记 WARNING：调用方跳过该模块，
     不让整张格式表失败。
     """
-    # 身份拆两段 <ns>/<id>（裸名按 builtin，与旧 modules 面的默认口径一致）
+    # 身份拆两段 <ns>/<id>（裸名按 builtin）
     ns, sep, bare = name.partition(":")
     if not sep:
         ns, bare = "builtin", name
@@ -727,7 +726,7 @@ class ExportHandler(BaseHTTPRequestHandler):
                   download_name: Optional[str] = None,
                   cache: str = "no-store",
                   sandbox: bool = True) -> None:
-        """发响应体 + 安全头（Issue 2）。
+        """发响应体 + 安全头。
 
         - ``X-Content-Type-Options: nosniff``：禁止浏览器 MIME 嗅探改判类型；
         - ``Content-Security-Policy: sandbox``：内容作为**文档**打开时以沙箱
@@ -769,7 +768,7 @@ class ExportHandler(BaseHTTPRequestHandler):
         }.get(fp.suffix, "application/octet-stream")
         try:
             body = fp.read_bytes()
-        except OSError as e:                       # Issue 10：不裸抛
+        except OSError as e:                       # 不裸抛
             _log.error("静态资源读取失败 %s: %s", fp, e)
             self._err("静态资源不可读", 404)
             return
@@ -920,7 +919,7 @@ class ExportHandler(BaseHTTPRequestHandler):
         data = asset.read_bytes()
         ctype = (mimetypes.guess_type(asset.name)[0]
                  or "application/octet-stream")
-        # Issue 2：SVG 一律转附件（<img> 内联不受影响，直接导航变下载）
+        # SVG 一律转附件（<img> 内联不受影响，直接导航变下载）
         name = download_name or (
             asset.name if _is_svg(asset.name, ctype) else None)
         self._put_body(200, data, ctype, download_name=name)
@@ -930,14 +929,14 @@ class ExportHandler(BaseHTTPRequestHandler):
 
     def _fail_response(self, msg: str = "服务端内部错误",
                        code: int = 500) -> None:
-        """Issue 10 兜底：响应头可能已发出，写失败也只记录不抛出。"""
+        """兜底响应：响应头可能已发出，写失败也只记录不抛出。"""
         try:
             self._err(msg, code)
         except Exception as e:  # noqa: BLE001
             _log.debug("兜底响应发送失败（客户端可能已断开）: %s", e)
 
     def do_GET(self) -> None:  # noqa: N802
-        # Issue 10：异常不再穿出 BaseHTTPRequestHandler（否则空响应 + 断连）
+        # 异常不得穿出 BaseHTTPRequestHandler（否则空响应 + 断连）
         try:
             self._do_get()
         except _CLIENT_GONE as e:
@@ -1529,8 +1528,7 @@ def serve(library: Library, export_dir: str | Path, host: str = "127.0.0.1",
           port: int = 8000, open_browser: bool = False) -> None:
     """阻塞运行 Web 服务器。Ctrl+C 停止。
 
-    运行环境（目录 / 配置 / ROOT token）全部经 ``AppContext`` 读取 ——
-    本函数不再自带 project_dir / config_dir 参数。
+    运行环境（目录 / 配置 / ROOT token）全部经 ``AppContext`` 读取。
     """
     export_dir = Path(export_dir)
     export_dir.mkdir(parents=True, exist_ok=True)

@@ -57,7 +57,7 @@ def _is_http_url(u: str) -> bool:
 
 
 # =========================================================================== #
-# 图片字节原语（原 core/images.py）
+# 图片字节原语
 # =========================================================================== #
 
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
@@ -384,13 +384,9 @@ class AssetStore:
              timeout: Optional[float] = None) -> None:
         """阻塞直到这批 URL 全部完成（成功 / 失败 / 非 http 都算完成）。
 
-        Issue 6：旧实现只减去 ``_dl_done``，于是
-
-        - 已失败项（在 ``_dl_failed`` 里）永远留在 pending；
-        - 非 http URL（``submit`` 按契约跳过、永不入队）也永远留在 pending；
-
-        两者都会让每次请求挂满 ``_WAIT_TIMEOUT``，把 ThreadingHTTPServer
-        的线程池耗光。
+        「完成」必须同时减去 ``_dl_failed``：失败项与永不入队的非 http URL
+        若留在 pending，每次请求都会挂满 ``_WAIT_TIMEOUT``，把
+        ThreadingHTTPServer 的线程池耗光。
         """
         pending = {str(u) for u in urls if u and _is_http_url(u)}
         if not pending:
@@ -576,13 +572,12 @@ class AssetStore:
             return asset
         if not allow_download:
             return None
-        # Issue 6：一个都没入队（非 http / 已缓存 / 已失败）时不必等待，
+        # 一个都没入队（非 http / 已缓存 / 已失败）时不必等待，
         # 否则每次都要等到超时才返回。
         #
         # 「别人正在下载」**必须等**：``submit`` 对在途 URL 返回 0（去重），
-        # 此时若直接判 ``asset.exists()``，读到的是「还在下载」的状态 →
-        # 同一张图被并发请求 / 预热刚入队时，先到的那条请求拿到 404（图片
-        # 加载失败时有时无的根源）。
+        # 此时直接判 ``asset.exists()`` 读到的是「还在下载」→ 同一张图被并发
+        # 请求 / 预热刚入队时，先到的那条请求拿到 404。
         if self.submit([url]) or self._inflight(url):
             self.wait([url])
         if not asset.exists():
@@ -647,7 +642,7 @@ class AssetStore:
             return None
         if has_dotdot(rel):
             return None
-        # 鉴权：唯一入口是 resolve（此前这里直接 return，绕过了 check）。
+        # 鉴权唯一入口是 resolve：这里不自行判断权限。
         resp = self.registry.resolve(uri, token=token)
         if not resp.ok:
             _log.debug("cache fastpath 未通过鉴权 uri=%s", uri)

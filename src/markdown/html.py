@@ -1,16 +1,16 @@
 # -*- coding: utf-8 -*-
 """HTML 渲染器：节点树 → HTML5 片段（网页 / PDF / EPUB 共用）。
 
-契约（**只加不删**，老调用方与 CSS 都不用改）：
+契约（**只加不删**，调用方与 CSS 不必改）：
 
-保持不变的旧表示（deprecated，但短期内必须继续产出）：
+稳定的表示（CSS / 前端依赖这些类名与属性）：
 
 - 图片缺失 → ``<span class="img-missing" title="图片不可用：src">🖼 图片加载失败</span>``
 - 站内链接 → ``<a href="#" data-vfs-path="…" data-vfs-kind="md|dir">``
 - 外链 → 原 href + ``target="_blank" rel="noopener"``
-- 段落 / 标题 / 列表 / 引用 / 表格沿用原来的标签形态
+- 段落 / 标题 / 列表 / 引用 / 表格沿用既有标签形态
 
-本轮新增（新结构，旧 CSS 只需要补几条规则）：
+结构化输出：
 
 - 图片 → ``<figure><img …>[<figcaption>alt</figcaption>]</figure>``
   （有替代文字才出图题；缺图同样包在 ``<figure>`` 里，沿用 ``img-missing`` 类名）
@@ -229,7 +229,7 @@ class _Ctx:
         if url == "":
             return ""
         if url is None:
-            # 旧协议：缺失图片的占位（CSS / 前端依赖 img-missing）
+            # 缺失图片的占位（CSS / 前端依赖 img-missing）
             title = _esc_attr(f"图片不可用：{n.href}")
             return (f'<figure><span class="img-missing" title="{title}">'
                     f'🖼 图片加载失败</span></figure>')

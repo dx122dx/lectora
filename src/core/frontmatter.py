@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Front matter 解析原语（core 层无业务依赖）。
 
-供 ``core.types.Chapter`` 与 ``content.frontmatter`` 使用。
+``core.types.Chapter`` 与 ``content.frontmatter`` 共用。
 """
 from __future__ import annotations
 
