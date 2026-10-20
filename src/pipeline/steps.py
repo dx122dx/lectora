@@ -23,8 +23,8 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import (TYPE_CHECKING, Any, Iterable, NotRequired, Optional,
-                    TypedDict, cast)
+from typing import (TYPE_CHECKING, Any, Callable, Iterable, NotRequired,
+                    Optional, TypedDict, cast)
 
 from ..content.vfs import VFS
 from ..core import types as B
@@ -110,24 +110,32 @@ def _source_tag(ctx: ModuleContext) -> str:
 
 
 def run_steps(steps: list[tuple[Module, dict]], ctx: ModuleContext,
-              initial: Optional[Bundle] = None) -> Optional[Bundle]:
+              initial: Optional[Bundle] = None, *,
+              cancel: Optional[Callable[[], None]] = None
+              ) -> Optional[Bundle]:
     """顺序执行 pipeline；全程挂在该执行域的日志作用域里。
 
     因此模块内部（含内置与插件）的每条日志都带 ``[ns:name]`` 前缀 ——
     多源并行更新时不必靠时间猜日志出自哪个源。
+
+    ``cancel``：每个步骤开始前的协作检查点（通常传 ``Task.check_cancel``）。
     """
     with tag_scope(_source_tag(ctx)):
-        return _run_steps(steps, ctx, initial=initial)
+        return _run_steps(steps, ctx, initial=initial, cancel=cancel)
 
 
 def _run_steps(steps: list[tuple[Module, dict]], ctx: ModuleContext,
-               initial: Optional[Bundle] = None) -> Optional[Bundle]:
+               initial: Optional[Bundle] = None, *,
+               cancel: Optional[Callable[[], None]] = None
+               ) -> Optional[Bundle]:
     bundle: Optional[Bundle] = initial
     n = len(steps)
 
     # 外层 = 步骤 i/N（主轨，最下）；各模块自己的进度经步骤 sink 落到上一层。
     with stage(ctx.progress, "总进度", total=n) as run:
         for i, (module, params) in enumerate(steps, 1):
+            if cancel is not None:
+                cancel()                 # 协作式取消：步骤边界检查
             errs = module.manifest.validate_params(params)
             if errs:
                 raise ValueError(

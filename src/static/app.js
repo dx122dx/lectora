@@ -1124,7 +1124,8 @@ async function pollExport(taskId){
     let running=false;
     const iv=setInterval(async()=>{
       try{
-        const s=await (await apiFetch('/api/export/status?task='+taskId)).json();
+        const s=await (await apiFetch('/api/task?kind=export&key='
+                                       +encodeURIComponent(taskId))).json();
         if(s.state==='running'){
           // 第一次收到 running 就把结果行换成「正在导出」—— 还停在发起时
           // 那句「创建中」的文案上，会让人以为任务卡在创建阶段。
@@ -1136,7 +1137,7 @@ async function pollExport(taskId){
           clearInterval(iv);
           $('exp-progress').style.display='none';
           if(s.state==='done'){
-            const names=s.files||[];
+            const names=Object.keys(s.files||{});
             $('export-result').innerHTML='✔ 已生成：'+
               names.map(x=>` <a class="dl" data-task="${esc(taskId)}" data-file="${esc(x)}">⬇ ${esc(x)}</a>`).join(' ');
             $('export-result').className='ok';
@@ -1147,6 +1148,8 @@ async function pollExport(taskId){
               });
             });
             resolve();
+          }else if(s.state==='cancelled'){
+            reject(new Error('导出已取消'));
           }else{
             reject(new Error(s.error||'导出失败'));
           }
@@ -1161,7 +1164,7 @@ async function pollExport(taskId){
 
 async function downloadFile(taskId,name){
   try{
-    const r=await apiFetch('/exports/'+encodeURIComponent(taskId)
+    const r=await apiFetch('/tasks/export/'+encodeURIComponent(taskId)
                            +'/'+encodeURIComponent(name));
     if(!r.ok) throw new Error('HTTP '+r.status);
     const blob=await r.blob();

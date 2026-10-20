@@ -18,19 +18,19 @@ def cmd_browse(args: argparse.Namespace, config: AppConfig) -> None:
     log = get_logger("cli.browse")
     host = args.host or config.server_host
     port = args.port if args.port is not None else config.server_port
-    log.debug("cmd_browse host=%r port=%r out=%r open=%s",
-              host, port, args.out, args.open)
+    log.debug("cmd_browse host=%r port=%r output=%r open=%s",
+              host, port, args.output, args.open)
 
     from ...webview.server import serve
-    if args.out:
-        config.export_dir = Path(args.out).expanduser().resolve()
+    output = (Path(args.output).expanduser().resolve()
+              if args.output else None)
     if (err := config.sources_error()) is not None:
         err_console.print(f"[yellow]提示：数据源配置存在问题。\n  {err}[/yellow]")
     if (err := config.formats_error()) is not None:
         err_console.print(f"[yellow]提示：导出格式配置存在问题。\n  {err}[/yellow]")
     lib = load_lib(config)
-    serve(lib, config.export_dir, host=host, port=port,
-          open_browser=args.open)
+    serve(lib, config.tasks_dir, host=host, port=port,
+          open_browser=args.open, output_dir=output)
 
 
 # --------------------------------------------------------------------------- #

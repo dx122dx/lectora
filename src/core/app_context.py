@@ -62,7 +62,7 @@ class AppContext:
     data_dir: Path
     assets_dir: Path
     lock_dir: Path
-    export_dir: Path
+    tasks_dir: Path
     vfs: "VFS"
     lib: "Library"
     config: Any = None
@@ -70,7 +70,7 @@ class AppContext:
 
     def __post_init__(self) -> None:
         # frozen dataclass 的字段归一化：str / 相对路径统一成绝对路径
-        for f in ("data_dir", "assets_dir", "lock_dir", "export_dir"):
+        for f in ("data_dir", "assets_dir", "lock_dir", "tasks_dir"):
             object.__setattr__(self, f, Path(getattr(self, f)).expanduser())
 
     # ---- 读取 ---- #
@@ -130,7 +130,7 @@ class AppContext:
             data_dir=config.data_dir,
             assets_dir=lib.assets_dir,
             lock_dir=config.lock_dir,
-            export_dir=config.export_dir,
+            tasks_dir=config.tasks_dir,
             vfs=lib.vfs,
             lib=lib,
             config=config,

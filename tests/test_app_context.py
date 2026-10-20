@@ -33,7 +33,7 @@ def _make(tmp_path, name: str = "c1") -> AppContext:
         data_dir=tmp_path / name / "data",
         assets_dir=tmp_path / name / "assets",
         lock_dir=tmp_path / name / "data" / "lock",
-        export_dir=tmp_path / name / "exports",
+        tasks_dir=tmp_path / name / "tasks",
         vfs=vfs, lib=lib, config=None,
     )
 

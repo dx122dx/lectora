@@ -218,7 +218,7 @@ class TestScriptContext:
 
     @pytest.mark.parametrize("attr", [
         "assets_dir", "root_token", "vfs", "config", "http", "lock_dir",
-        "out_dir", "data_dir", "export_dir", "typo",
+        "out_dir", "data_dir", "tasks_dir", "typo",
     ])
     def test_not_exposed(self, attr):
         """core 层对象、目录、拼错的属性一律 AttributeError（fail-closed）。
@@ -589,7 +589,7 @@ def _project(tmp_path: Path, scripts: dict, *,
     ``perms``：脚本名 → ``uri_permissions``（不给 = 不声明 —— 用于测「没声明权限
     就写不进去」）。
     """
-    for d in ("data", "content", "assets", "exports"):
+    for d in ("data", "content", "assets", "tasks"):
         (tmp_path / d).mkdir(parents=True, exist_ok=True)
     plug = tmp_path / "plugins" / "plug"
     (plug / "scripts").mkdir(parents=True, exist_ok=True)

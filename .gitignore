@@ -10,5 +10,5 @@ __pycache__/
 # runtime data
 /assets/
 /content/
-/exports/
+/tasks/
 /data/

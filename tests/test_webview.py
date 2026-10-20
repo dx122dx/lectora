@@ -224,15 +224,15 @@ def env(tmp_path, app_env, root_token):
         root_token, ["get://security/tokens/*/@self"],
         prefix="manage", note="manage")))
 
-    export_dir = tmp_path / "exports"
-    export_dir.mkdir()
+    tasks_dir = tmp_path / "tasks"
+    tasks_dir.mkdir()
 
     # core 层环境（含 assets / lib / config）：HTTP 请求跑在别的线程，
     # 靠进程级回退可见
     app_env(assets=lib.assets_dir, content=content, data=tmp_path / "data",
-            exports=export_dir, lib=lib, config=config)
+            tasks=tasks_dir, lib=lib, config=config)
 
-    srv = ExportServer(("127.0.0.1", 0), lib, export_dir)
+    srv = ExportServer(("127.0.0.1", 0), lib, tasks_dir)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     yield srv, lib, tmp_path
@@ -1347,19 +1347,19 @@ class TestApiAuthRenew:
 class TestExports:
     def test_no_cookie_401(self, env):
         srv, _, _ = env
-        code, _ = _get(srv, "/exports/nosuchtask/x.txt")
+        code, _ = _get(srv, "/tasks/export/nosuchtask/x.txt")
         assert code == 401
 
     def test_bad_name_403(self, env):
         """缺 tid 的旧式路径 → 403（不再按文件名直接读盘）。"""
         srv, lib, _ = env
-        code, _ = _get(srv, "/exports/nope.txt", token=lib._test_token)
+        code, _ = _get(srv, "/tasks/export/nope.txt", token=lib._test_token)
         assert code == 403
 
     def test_missing(self, env):
         """任务不存在 → 404。"""
         srv, lib, _ = env
-        code, _ = _get(srv, "/exports/nosuchtask/x.txt",
+        code, _ = _get(srv, "/tasks/export/nosuchtask/x.txt",
                        token=lib._test_token)
         assert code == 404
 
@@ -1367,34 +1367,32 @@ class TestExports:
         """产物名里的 ·（）等标点不得被判成非法文件名（自动命名会带它们）。"""
         srv, lib, _ = env
         name = quote("临高·本地（33 篇） 第一卷·第一卷 选定.txt")
-        code, _ = _get(srv, f"/exports/nosuchtask/{name}",
+        code, _ = _get(srv, f"/tasks/export/nosuchtask/{name}",
                        token=lib._test_token)
         assert code == 404          # 通关文件名校验 → 任务不存在
 
     def test_download_ok(self, env):
         """产物下载 200：Content-Length 与实际字节一致（流式分块写出）。"""
-        from src.resource import origins
+        from src.tasks import get_task_manager
 
-        srv, lib, tmp = env
+        srv, lib, _ = env
         blob = b"PK\x03\x04" + bytes(range(256)) * 400      # ~100KB，跨多块
-        p = tmp / "exports" / "out.epub"
-        p.write_bytes(blob)
         tid = "task-dl"
-        origins.TASKS[tid] = {
-            "state": "done", "done": 1, "total": 1, "current": "", "error": "",
-            "files": {"out.epub": str(p)},
-        }
+        mgr = get_task_manager()
+        task = mgr.create("export", tid)
+        p = task.product_dir() / "out.epub"
+        p.write_bytes(blob)
+        task.add_file("out.epub", p)
+        mgr.finish(task)
+
         host, port = srv.server_address[:2]
-        req = Request(f"http://{host}:{port}/exports/{tid}/out.epub",
+        req = Request(f"http://{host}:{port}/tasks/export/{tid}/out.epub",
                       headers={"Cookie": f"lgqm_token={lib._test_token}"})
-        try:
-            with urlopen(req, timeout=5) as resp:
-                assert resp.status == 200
-                assert int(resp.headers["Content-Length"]) == len(blob)
-                assert "attachment" in resp.headers["Content-Disposition"]
-                assert resp.read() == blob
-        finally:
-            origins.TASKS.pop(tid, None)
+        with urlopen(req, timeout=5) as resp:
+            assert resp.status == 200
+            assert int(resp.headers["Content-Length"]) == len(blob)
+            assert "attachment" in resp.headers["Content-Disposition"]
+            assert resp.read() == blob
 
 
 # --------------------------------------------------------------------------- #

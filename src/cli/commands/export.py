@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+import time
 from pathlib import Path
 from typing import TypedDict
 
 from ...content.library import Library
 from ...core.config import AppConfig, ConfigError
-from ...core.console import Progress as _Progress
-from ...core.console import console, err_console, get_logger, require_rich_hub
-from ...pipeline.export import export
+from ...core.console import console, err_console, get_logger
+from ...pipeline.export import (EXPORT_PERMISSIONS, EXPORT_TOKEN_TTL,
+                                export_task)
+from ...tasks import get_task_manager
 from ...pipeline.overrides import (apply_format_rules, load_rules,
                                    match_names)
 from .._lib import app_runtime_token, load_lib
@@ -83,8 +86,8 @@ def _spec_target(lib: Library, spec: str) -> dict:
 
 def cmd_export(args: argparse.Namespace, config: AppConfig) -> None:
     log = get_logger("cli.export")
-    log.debug("cmd_export format=%r spec=%s out=%r name=%r override=%s",
-              args.format, args.spec, args.out, args.name,
+    log.debug("cmd_export format=%r spec=%s output=%r name=%r override=%s",
+              args.format, args.spec, args.output, args.name,
               getattr(args, "override", None))
 
     if (err := config.formats_error()) is not None:
@@ -147,40 +150,55 @@ def cmd_export(args: argparse.Namespace, config: AppConfig) -> None:
         "page_numbers": not args.no_page_numbers,
         "warm_images": warm_images,
     }
-    out_dir = (Path(args.out).expanduser().resolve() if args.out
-               else config.export_dir)
+    output = (Path(args.output).expanduser().resolve()
+              if args.output else None)
 
     log.debug("cmd_export warm_images=%s", warm_images)
 
-    hub = require_rich_hub()
-    hub.start_task("export")
-    sink = hub.make_sink("export")
+    mgr = get_task_manager()
+    task = mgr.create(
+        "export", f"cli-{os.getpid()}-{time.time_ns()}",
+        title=f"导出 {args.format}", token=app_runtime_token(), render=True)
+    child = task.derive_token(list(EXPORT_PERMISSIONS),
+                              ttl=EXPORT_TOKEN_TTL)
+
+    mgr.submit(task, lambda t: export_task(
+        t, lib, targets, args.format, opts, name=args.name or "",
+        token=child,
+        fmt_override=fmt if (file_rules or rules) else None))
 
     try:
-        # token = CLI 进程的应用身份（导出线程再按最小权限派生自己的子 token）
-        files = export(lib, targets, args.format, opts, out_dir,
-                       name=args.name or "", progress=sink,
-                       fmt_override=fmt if (file_rules or rules) else None,
-                       token=app_runtime_token())
+        snap = task.wait()
     except KeyboardInterrupt:
+        task.cancel()
+        task.wait(5)
         err_console.print("\n[yellow]导出已中断。[/yellow]")
         raise
-    except ConfigError as e:
-        err_console.print(f"[red]\n配置错误: {e}[/red]")
-        sys.exit(1)
-    except Exception as e:
-        err_console.print(f"[red]\n导出失败: {e}[/red]")
-        sys.exit(1)
-    finally:
-        try:
-            sink(_Progress(phase="done"))
-        except Exception:
-            pass
 
+    state = snap.get("state")
+    if state == "cancelled":
+        err_console.print("\n[yellow]导出已取消。[/yellow]")
+        sys.exit(130)
+    if state != "done":
+        err_console.print(
+            f"[red]\n导出失败: {snap.get('error') or state}[/red]")
+        sys.exit(1)
+
+    product = task.product_dir()
+    files = sorted(Path(p) for p in (snap.get("files") or {}).values())
     console.print(
-        f"[green]✔ 已导出 {len(files)} 个文件到 {out_dir}:[/green]")
+        f"[green]✔ 已导出 {len(files)} 个文件到 {product}:[/green]")
     for f in files:
         console.print(f"  {f}")
+
+    if output is not None:
+        try:
+            copied = task.copy_out(output)
+        except Exception as e:  # noqa: BLE001 —— 产物已在 product，可重试
+            err_console.print(f"[red]复制到 {output} 失败: {e}[/red]")
+            sys.exit(1)
+        console.print(
+            f"[green]↪ 已复制 {len(copied)} 个文件到 {output}[/green]")
 
 
 __all__ = ["cmd_export"]

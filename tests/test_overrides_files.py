@@ -149,33 +149,23 @@ def test_broken_json_in_override_dir_exits_1(project: Path, capsys):
 # export 链
 # --------------------------------------------------------------------------- #
 
-class _FakeHub:
-    def start_task(self, _name: str) -> None:
-        pass
-
-    def make_sink(self, _name: str):
-        from src.core.console import NullSink
-        return NullSink()
-
-
 def _patch_export(monkeypatch, calls: dict) -> None:
     import src.cli.commands.export as mod
 
-    def fake_export(_lib, _targets, _fmt, _opts, _out, *, name, progress,
-                    fmt_override, token):
+    def fake_export(task, _lib, _targets, _fmt, _opts, *, name="",
+                    token=None, fmt_override=None):
         calls["fmt_override"] = fmt_override
         return []
 
-    monkeypatch.setattr(mod, "export", fake_export)
+    monkeypatch.setattr(mod, "export_task", fake_export)
     monkeypatch.setattr(mod, "load_lib", lambda cfg: object())
     monkeypatch.setattr(mod, "_expand_targets",
                         lambda lib, specs: [{"path": "", "kind": "dir"}])
-    monkeypatch.setattr(mod, "require_rich_hub", lambda: _FakeHub())
     monkeypatch.setattr(mod, "app_runtime_token", lambda: None)
 
 
 def _export_args(**kw) -> argparse.Namespace:
-    base = dict(format="builtin:docx", spec=[""], out=None, name="",
+    base = dict(format="builtin:docx", spec=[""], output=None, name="",
                 override=[], font=None, size=None, line_height=None,
                 page_size=None, margin_top=None, margin_bottom=None,
                 margin_left=None, margin_right=None, encoding=None,

@@ -18,7 +18,7 @@
 {
   "root": ".",
   "content": "content",
-  "exports": "exports",
+  "tasks": "tasks",
   "assets": "assets",
   "sources": ["data/sources.json"],
   "export-config": ["data/exports.json"],
@@ -91,7 +91,7 @@
 |---|---|---|---|
 | `root` | path | `.` | 项目根目录 |
 | `content` | path | `content` | 章节库根目录 |
-| `exports` | path | `exports` | 导出目录 |
+| `tasks` | path | `tasks` | 任务工作/产物根目录（`temp/` 与 `product/` 两区） |
 | `assets` | path | `assets` | 资源缓存根目录 |
 | `sources` | path_list | `data/sources.json` | 数据源配置文件 |
 | `export-config` | path_list | `data/exports.json` | 导出格式配置 |

@@ -53,51 +53,10 @@ _log = get_logger("resource.origins")
 
 __all__ = [
     "AssetRef", "parse_resource", "ORIGIN_RESOLVERS", "register_origin",
-    "TASKS", "is_contained",
+    "is_contained",
 ]
 
-# 任务表：tid -> task dict。server 侧通过 ctx.tasks 拿到同一份。
-#
-# 导出线程的写与 URI 读并发，所有读写都必须持 ``_TASKS_LOCK``；表有容量
-# 上限，完成态按 TTL 淘汰（``_TASKS_FINISHED`` 单独记时间，不污染会被 JSON
-# 序列化的 task 数据）。
-TASKS: dict[str, dict] = {}
-_TASKS_LOCK = threading.RLock()
-_TASKS_MAX = 200               # 表容量上限（超出且无已结束任务可回收 → busy）
-_TASKS_TTL = 30 * 60.0         # 已结束任务的保留时长（秒）
-_TASKS_FINISHED: dict[str, float] = {}
-_TASK_DONE_STATES = ("done", "error")
 
-# 导出线程所需的最小权限（由调用者 token 派生子 token 时收敛到这些通配符）
-_EXPORT_PERMISSIONS = (
-    "get://content/**",
-    "get://assets/**",
-    "url-bases://assets/**",
-    "get://config/**",
-)
-_EXPORT_TOKEN_TTL = 30 * 60.0    # 导出子 token 的绝对 TTL（秒）
-
-
-def _gc_tasks() -> None:
-    """任务表回收（**须在 ``_TASKS_LOCK`` 内调用**）。
-
-    两级策略：先淘汰结束超过 TTL 的；仍超限则按结束时刻从旧到新继续
-    回收（只回收已结束任务，运行中的任务永远不会被淘汰）。
-    """
-    now = time.monotonic()
-    expired = [tid for tid, at in _TASKS_FINISHED.items()
-               if now - at >= _TASKS_TTL]
-    for tid in expired:
-        TASKS.pop(tid, None)
-        _TASKS_FINISHED.pop(tid, None)
-
-    if len(TASKS) <= _TASKS_MAX:
-        return
-    for tid, _at in sorted(_TASKS_FINISHED.items(), key=lambda kv: kv[1]):
-        if len(TASKS) <= _TASKS_MAX:
-            break
-        TASKS.pop(tid, None)
-        _TASKS_FINISHED.pop(tid, None)
 
 
 # =========================================================================== #
@@ -434,19 +393,15 @@ def _dig(data: Any, parts: tuple[str, ...]) -> Any:
     return cur
 
 
-def _task_file(tid: str) -> Path:
+def _task_file(label: str) -> Path:
     """任务数据的落盘位置（仅作 JsonFile 的 path；不实际写盘）。"""
-    return Path(_env().export_dir) / f"{tid}.json"
+    return Path(_env().tasks_dir) / f"{label}.json"
 
 
-class TaskData(TypedDict, total=False):
-    """任务数据 dict 的已知键契约（其余键放行）。"""
-    state: str
-    done: int
-    total: int
-    current: str
-    files: dict[str, Any]
-    error: str
+def _task_manager() -> Any:
+    """任务门面单例（延迟 import，避免 resource → tasks 的模块级依赖）。"""
+    from ..tasks import get_task_manager
+    return get_task_manager()
 
 
 class RenewView(TypedDict, total=False):
@@ -474,10 +429,12 @@ def _task_item(segs: list[str], dot_path: tuple[str, ...],
     if len(segs) < 2:
         raise ResourceError("task/item 缺少 type 或 id",
                             code=ERROR_CODE_MALFORMED)
-    ttype, tid = segs[0], segs[1]
-    rest = [s for s in segs[2:] if s]
+    ttype = urllib.parse.unquote(segs[0])
+    tid = urllib.parse.unquote(segs[1])
+    rest = [urllib.parse.unquote(s) for s in segs[2:] if s]
 
     if ttype == "load":
+        # 占位符任务是下一阶段迁移对象：暂时仍读 RichHub 状态。
         from ..core.console import get_rich_hub
         hub = get_rich_hub()
         st = hub.get_state(tid) if hub is not None else None
@@ -486,23 +443,13 @@ def _task_item(segs: list[str], dot_path: tuple[str, ...],
             return _dig(data, dot_path)
         return JsonFile(_task_file(f"load-{tid}"), data)
 
-    if ttype != "export":
-        raise ResourceError(f"未知任务类型：{ttype}",
-                            code=ERROR_CODE_UNSUPPORTED)
+    task = _task_manager().get(ttype, tid)
+    if task is None:
+        raise ResourceError(f"任务不存在：{tid}",
+                            code=ERROR_CODE_NOT_FOUND)
+    data = task.snapshot
 
-    # 快照必须在锁内取（导出线程会并发改同一个 dict）
-    with _TASKS_LOCK:
-        task = TASKS.get(tid)
-        if task is None:
-            raise ResourceError(f"任务不存在：{tid}",
-                                code=ERROR_CODE_NOT_FOUND)
-        data = dict(task)
-
-    # 已知键宽容校验（未知键放行；失败只记录、不改数据）
-    from ..typecheck import check_meta
-    check_meta(data, TaskData, where=f"task/{tid}")
-
-    # 产物：从 task data 的 files（dict[str, str]）里取；这里包回 Path
+    # 产物：从快照的 files（dict[str, str]）里取；这里包回 Path
     if rest:
         files = data.get("files") or {}
         fname = "/".join(rest)
@@ -511,152 +458,66 @@ def _task_item(segs: list[str], dot_path: tuple[str, ...],
             raise ResourceError(f"任务 {tid} 没有产物：{fname}",
                                 code=ERROR_CODE_NOT_FOUND)
         path = Path(p)
-        # 兜底：产物必须落在 export_dir 内（产物由 export-files 写入
-        # out_dir = export_dir）。与 assets origin 同口径再校验一次，
-        # 防 task data 被写坏后借下载分支越界读任意文件。
-        if not is_contained(path, Path(_env().export_dir)):
+        # 产物必须落在该任务的 product 目录内（防快照被写坏越界读）
+        if not is_contained(path, task.product_dir()):
             raise ResourceError(f"产物路径越界：{path}",
                                 code=ERROR_CODE_MALFORMED)
         return path
 
     if dot_path:
         return _dig(data, dot_path)
-    return JsonFile(_task_file(tid), data)
+    return JsonFile(_task_file(f"task-{ttype}-{tid}"), data)
 
 
 def _task_new(segs: list[str], params: dict,
               token: "TokenLike | None" = None) -> str:
-    """new/export/<fmt>：origin 创建任务，返回该任务的 URI。
+    """new/export/<fmt>：创建导出任务并提交，返回任务 URI。
 
-    ``token`` = 创建者身份（导出线程用的子 token 由它派生）；缺省为空 →
-    派生结果为 ``None``（导出会以未授权失败，不越权）。
+    ``token`` = 创建者身份；任务门面按它派生最小权限子 token，任务收尾
+    时统一回收。缺省为空 → 导出会以未授权失败，不越权。
     """
     if not segs or segs[0] != "export":
         raise ResourceError(f"不支持创建任务：{segs[0] if segs else '(空)'}",
                             code=ERROR_CODE_UNSUPPORTED)
-    fmt = segs[1] if len(segs) > 1 else str(params.get("format") or "")
+    fmt = (urllib.parse.unquote(segs[1]) if len(segs) > 1
+           else str(params.get("format") or ""))
     if not fmt:
         raise ResourceError("缺少导出格式", code=ERROR_CODE_MALFORMED)
-
-    env = _env()
-    lib, export_dir = env.lib, env.export_dir
 
     targets = params.get("targets") or []
     if not isinstance(targets, list) or not targets:
         raise ResourceError("缺少导出目标", code=ERROR_CODE_MALFORMED)
 
-    tid = uuid.uuid4().hex[:12]
-    task = {
-        "state": "running", "done": 0, "total": 1,
-        "current": "", "files": {}, "error": "",
-    }
-
     # 入参 targets 已知键宽容校验（ExportTarget：path / kind）；失败只记录
     from ..typecheck import check_meta
     for t in targets:
         if isinstance(t, dict):
-            check_meta(t, ExportTarget, where=f"task/new/{tid}/target")
-    with _TASKS_LOCK:
-        _gc_tasks()
-        # 全是运行中任务且已满 → 拒绝（不可淘汰别人的进行中任务）
-        if len(TASKS) >= _TASKS_MAX:
-            raise ResourceError("任务过多，请稍后再试",
-                                code=ERROR_CODE_BUSY)
-        TASKS[tid] = task
+            check_meta(t, ExportTarget, where=f"task/new/export/target")
 
-    # 导出在**后台线程**里跑，创建者不在场 → 用调用者 token 派生一个
-    # 只够导出用的子 token（最小权限 + 随任务结束失效）。
-    _start_export(tid, task, lib, Path(export_dir), targets, fmt,
-                  params.get("options") or {},
-                  str(params.get("name") or ""),
-                  _derive_export_token(token, ttl=_EXPORT_TOKEN_TTL))
-    return Url(f"get://task/item/export/{tid}")
+    from ..pipeline.export import (EXPORT_PERMISSIONS, EXPORT_TOKEN_TTL,
+                                   export_task)
 
+    env = _env()
+    mgr = _task_manager()
+    key = uuid.uuid4().hex[:12]
+    task = mgr.create("export", key, title=f"导出 {fmt}", token=token,
+                      render=True)
+    child = task.derive_token(list(EXPORT_PERMISSIONS),
+                              ttl=EXPORT_TOKEN_TTL)
+    output = str(params.get("output") or "")
 
-def _derive_export_token(token: "TokenLike | None", *,
-                         ttl: float) -> "TokenLike | None":
-    """由调用者 token 派生导出线程用的子 token（EPHEMERAL + 最小权限）。
-
-    父未携带 / 未授权导出所需的任一权限 → ``None``（导出会以 401 失败，
-    不越权）。
-
-    ``ttl`` 还会**夹紧到父 token 的剩余寿命**：网页 token 是短有效期
-    （``server.auth.token-ttl``），比它长的固定 TTL 会被 ``derive`` 拒掉
-    （「派生 token 的 TTL 不得晚于父 token」）—— 那正是网页导出起不来的
-    原因。父不过期（ROOT / 永不过期）时保持原 TTL。
-    """
-    if token is None:
-        return None
-    from ..security import TokenKind, get_default_security
-    sec = get_default_security()
-    grants = sec.granted_subset(token, _EXPORT_PERMISSIONS)
-    if not grants:
-        _log.warning("调用者 token 不具备导出所需权限，派生为空")
-        return None
-    # ``granted_subset`` 只查授权范围（不判过期），过期的父要在这里挡掉：
-    # 否则 ``derive`` 会以「父 token 未识别」抛异常，导出起不来且看不出原因。
-    info = sec.lookup(token)
-    if info is None:
-        _log.warning("调用者 token 未识别或已过期，不派生导出 token")
-        return None
-    if info.expires_at > 0:
-        # 留 1 秒余量：``derive`` 内部会**重新读一次时钟**，夹紧到「正好等于
-        # 父截止」会因毫秒级推进再次越界（同一个错换个地方报）。
-        remain = info.expires_at - time.time() - 1.0
-        if remain <= 0:
-            _log.warning("调用者 token 已过期（或只剩不到 1 秒），不派生")
-            return None
-        ttl = min(ttl, remain)
-    return sec.derive(token, grants, kind=TokenKind.EPHEMERAL,
-                      prefix="export-tasks", ttl=ttl, note="export task")
-
-
-def _start_export(tid: str, task: dict, lib: Any, export_dir: Path,
-                  targets: list, fmt: str, options: dict,
-                  name: str, token: "TokenLike | None") -> None:
-    from ..core.console import Progress, require_rich_hub
-    from ..pipeline.export import export
-
-    hub = require_rich_hub()
-    hub_key = f"export-{tid}"
-    hub.start_task(hub_key)
-    sink = hub.make_sink(hub_key)
-
-    def _dual(p: Progress) -> None:
-        # sink 在锁外调用（进度渲染可能较慢，不该占着表锁）
-        sink(p)
-        if p.phase in ("info", "done"):
-            return
-        with _TASKS_LOCK:
-            task["done"] = p.done or p.bytes_done
-            task["total"] = p.total or p.bytes_total or 1
-            task["current"] = p.current or p.message or ""
-
-    def _finish(state: str, **fields: Any) -> None:
-        with _TASKS_LOCK:
-            task["state"] = state
-            task.update(fields)
-            _TASKS_FINISHED[tid] = time.monotonic()
-
-    def _run() -> None:
-        try:
-            files = export(lib, targets, fmt, options, export_dir,
-                           name=name, progress=_dual, token=token)
-            # 产物路径存**字符串**：``task/item`` 会把整个 task data 当
-            # ``JsonFile`` 序列化（Path 不是 JSON 类型，会 500）；下载分支
-            # （``task/item/export/<tid>/<f>``）再包回 Path。
-            _finish("done", files={f.name: str(f) for f in files})
-        except Exception as e:  # noqa: BLE001 任务线程：只记录到 task
-            _finish("error", error=str(e))
-            if hub is not None:
-                hub.set_error(hub_key, str(e))
-        finally:
+    def _run(t: Any) -> None:
+        export_task(t, env.lib, targets, fmt,
+                    params.get("options") or {},
+                    name=str(params.get("name") or ""), token=child)
+        if output:
             try:
-                sink(Progress(phase="done"))
-            except Exception:
-                pass
+                t.copy_out(output)
+            except Exception as e:  # noqa: BLE001 —— 复制失败不影响产物
+                _log.warning("导出产物复制失败 %s: %s", output, e)
 
-    threading.Thread(target=_run, daemon=True).start()
+    mgr.submit(task, _run)
+    return Url(f"get://task/item/export/{key}")
 
 
 def _resolve_task(path: str, params: dict,

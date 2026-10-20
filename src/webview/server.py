@@ -697,9 +697,11 @@ def _formats_view(formats: Any, tok: Optional[TokenLike]) -> list[FormatView]:
 class ExportServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, addr, library: Library, export_dir: Path) -> None:
+    def __init__(self, addr, library: Library, tasks_dir: Path,
+                 output_dir: Optional[Path] = None) -> None:
         self.library = library
-        self.export_dir = export_dir
+        self.tasks_dir = tasks_dir
+        self.output_dir = output_dir
         super().__init__(addr, ExportHandler)
 
     @property
@@ -1245,36 +1247,30 @@ class ExportHandler(BaseHTTPRequestHandler):
                 return
             self._json(_formats_view(resp.data, tok))
             return
-        if path == "/api/export/status":
-            tid = (qs.get("task") or [""])[0]
-            if not tid:
-                return self._err("缺少 task", 400)
+        if path == "/api/task":
+            kind = (qs.get("kind") or [""])[0]
+            key = (qs.get("key") or [""])[0]
+            if not kind or not key:
+                return self._err("缺少 kind / key", 400)
             resp = get_default_registry().resolve(
-                f"get://task/item/export/{tid}", token=tok)
+                f"get://task/item/{kind}/{quote(key, safe='')}", token=tok)
             if not self._reply(resp, not_found="任务不存在"):
                 return
-            t = resp.data.data
-            files = t.get("files") or {}
-            self._json({
-                "state": t.get("state", ""),
-                "done": t.get("done", 0), "total": t.get("total", 1),
-                "current": t.get("current", ""),
-                "files": list(files),
-                "error": t.get("error", ""),
-            })
+            self._json(resp.data.data)
             return
 
-        if path.startswith("/exports/"):
-            tail = path[len("/exports/"):]
-            tid, _, fname = tail.partition("/")
+        if path.startswith("/tasks/"):
+            tail = path[len("/tasks/"):]
+            kind, _, rest = tail.partition("/")
+            tid, _, fname = rest.partition("/")
             # 产物名只允许**单段**：task/files 的键是 basename（safe_name 已把
             # 分隔符换成 `_`），多段路径不可能命中，明确拒绝并区分两类原因。
-            if not is_valid_filename(tid):
-                return self._err("任务 id 不合法", 403)
+            if not is_valid_filename(kind) or not is_valid_filename(tid):
+                return self._err("任务标识不合法", 403)
             if not fname or not is_valid_filename(fname):
                 return self._err("产物名不合法（只能是单段文件名）", 403)
             resp = get_default_registry().resolve(
-                f"get://task/item/export/{tid}/{fname}", token=tok)
+                f"get://task/item/{kind}/{tid}/{fname}", token=tok)
             if not self._reply(resp, not_found="文件不存在"):
                 return
             with resp.data as f:
@@ -1366,7 +1362,8 @@ class ExportHandler(BaseHTTPRequestHandler):
         resp = get_default_registry().resolve(
             f"get://task/new/export/{fmt}", token=self._token(),
             targets=clean, options=options,
-            name=str(payload.get("name") or ""))
+            name=str(payload.get("name") or ""),
+            output=str(self.server.output_dir or ""))
         if not resp.ok:
             code, msg = _err_info(resp)
             return self._err(msg or "导出失败", _http_status(code, default=400))
@@ -1524,15 +1521,18 @@ def _open_url(url: str) -> None:
         pass
 
 
-def serve(library: Library, export_dir: str | Path, host: str = "127.0.0.1",
-          port: int = 8000, open_browser: bool = False) -> None:
+def serve(library: Library, tasks_dir: str | Path, host: str = "127.0.0.1",
+          port: int = 8000, open_browser: bool = False,
+          output_dir: Optional[str | Path] = None) -> None:
     """阻塞运行 Web 服务器。Ctrl+C 停止。
 
     运行环境（目录 / 配置 / ROOT token）全部经 ``AppContext`` 读取。
+    ``output_dir`` 非空时，每个完成的导出任务会额外复制一份到该目录。
     """
-    export_dir = Path(export_dir)
-    export_dir.mkdir(parents=True, exist_ok=True)
-    server = ExportServer((host, port), library, export_dir)
+    tasks_dir = Path(tasks_dir)
+    tasks_dir.mkdir(parents=True, exist_ok=True)
+    server = ExportServer((host, port), library, tasks_dir,
+                          Path(output_dir) if output_dir else None)
     url = server.url
     from ..core.console import console
     console.print(f"\n  [green]本地阅读器已启动[/green]: {url}"

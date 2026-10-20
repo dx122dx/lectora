@@ -75,12 +75,12 @@ def env(tmp_path, app_env, root_token):
     setattr(lib, "_test_token", str(get_default_security().derive(
         root_token, DEFAULT_PERMISSIONS, note="stream-test")))
 
-    export_dir = tmp_path / "exports"
-    export_dir.mkdir()
+    tasks_dir = tmp_path / "tasks"
+    tasks_dir.mkdir()
     app_env(assets=lib.assets_dir, content=content, data=tmp_path / "data",
-            exports=export_dir, lib=lib, config=config)
+            tasks=tasks_dir, lib=lib, config=config)
 
-    srv = ExportServer(("127.0.0.1", 0), lib, export_dir)
+    srv = ExportServer(("127.0.0.1", 0), lib, tasks_dir)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     yield srv, lib, content

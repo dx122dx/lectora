@@ -211,8 +211,8 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
                    help="监听地址（默认取 -cserver.host）")
     b.add_argument("--port", type=int, default=None,
                    help="监听端口（默认取 -cserver.port）")
-    b.add_argument("-o", "--out", default=None,
-                   help="导出目录（覆盖 -cexports）")
+    b.add_argument("-o", "--output", default=None,
+                   help="WebView 导出完成后额外复制的目录")
     b.add_argument("--open", action="store_true",
                    help="启动后自动打开浏览器")
     b.set_defaults(func=cmd_browse)
@@ -245,8 +245,8 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
                    help="目标（rel / 范围 / 逗号分隔）；空 = 全部")
     e.add_argument("-f", "--format", default="builtin:docx",
                    help=f"格式（可用: {fmt_names}）")
-    e.add_argument("-o", "--out", default=None,
-                   help="输出目录（覆盖 -cexports）")
+    e.add_argument("-o", "--output", default=None,
+                   help="导出完成后从 tasks/product 复制到的位置")
     e.add_argument("--font", default="", help="字体（render 支持时生效）")
     e.add_argument("--size", type=float, default=None, help="字号 pt")
     e.add_argument("--line-height", type=float, default=None, help="行距倍数")

@@ -46,7 +46,7 @@ def env(tmp_path, token, app_env):
     reg = UriRegistry()
     register_builtin_runners(reg)
     # 环境（assets 根）由 core 层的 AppContext 提供；身份显式传参
-    app_env(assets=assets, content=content, exports=content)
+    app_env(assets=assets, content=content, tasks=content)
     return SimpleNamespace(assets=assets, content=content, reg=reg,
                            token=token)
 
@@ -258,69 +258,6 @@ def _make_store(env):
 class _FakeNoopHttp:
     def get_bytes(self, url, *a, **kw):
         raise RuntimeError("no network in tests")
-
-
-class TestTaskTableGovernance:
-    """容量上限 + 完成态回收 + 快照在锁内。"""
-
-    def test_gc_drops_finished_past_ttl(self):
-        import src.resource.origins as O
-        try:
-            O.TASKS["t1"] = {"state": "done"}
-            O._TASKS_FINISHED["t1"] = time.monotonic() - O._TASKS_TTL - 1
-            with O._TASKS_LOCK:
-                O._gc_tasks()
-            assert "t1" not in O.TASKS
-            assert "t1" not in O._TASKS_FINISHED
-        finally:
-            O.TASKS.pop("t1", None)
-            O._TASKS_FINISHED.pop("t1", None)
-
-    def test_running_task_survives_gc(self):
-        import src.resource.origins as O
-        try:
-            O.TASKS["run"] = {"state": "running"}
-            with O._TASKS_LOCK:
-                O._gc_tasks()
-            assert "run" in O.TASKS, "运行中的任务不应被回收"
-        finally:
-            O.TASKS.pop("run", None)
-
-    def test_capacity_full_rejects_new_task(self, env):
-        import src.resource.origins as O
-        saved = dict(O.TASKS)
-        try:
-            O.TASKS.clear()
-            O._TASKS_FINISHED.clear()
-            for i in range(O._TASKS_MAX):
-                O.TASKS[f"run{i}"] = {"state": "running"}
-            with pytest.raises(Exception) as ei:
-                O._task_new(["export", "EPUB"], {"targets": ["a/b"]})
-            assert "任务过多" in str(ei.value)
-        finally:
-            O.TASKS.clear()
-            O.TASKS.update(saved)
-            O._TASKS_FINISHED.clear()
-
-    def test_recycle_oldest_finished_when_over_cap(self):
-        import src.resource.origins as O
-        try:
-            O.TASKS.clear()
-            O._TASKS_FINISHED.clear()
-            now = time.monotonic()
-            for i in range(O._TASKS_MAX):
-                tid = f"f{i}"
-                O.TASKS[tid] = {"state": "done"}
-                O._TASKS_FINISHED[tid] = now - (O._TASKS_MAX - i)
-            O.TASKS["new-running"] = {"state": "running"}
-            with O._TASKS_LOCK:
-                O._gc_tasks()
-            assert len(O.TASKS) <= O._TASKS_MAX
-            assert "new-running" in O.TASKS
-            assert "f0" not in O.TASKS          # 最旧的已被回收
-        finally:
-            O.TASKS.clear()
-            O._TASKS_FINISHED.clear()
 
 
 # =========================================================================== #

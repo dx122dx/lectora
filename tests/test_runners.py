@@ -51,7 +51,7 @@ def ctx(tmp_path, runner_token, app_env):
     content.mkdir()
     # 环境（assets 根 / vfs / lib / config）由 core 层的 AppContext 提供；
     # 本夹具保留的只是「身份 + 便于写文件的目录引用」。
-    app_env(assets=assets, content=content, exports=assets)
+    app_env(assets=assets, content=content, tasks=assets)
     return SimpleNamespace(
         assets_dir=assets,
         vfs=SimpleNamespace(root=content),
@@ -528,96 +528,91 @@ class TestContributionAllLayer:
 
 
 class TestTaskOrigin:
-    """task：new 由 origin 创建并返回 URI；item 返回 JsonFile / value / Path。"""
+    """task：new 由门面创建并返回 URI；item 返回 JsonFile / value / Path。"""
+
+    @staticmethod
+    def _manager():
+        from src.tasks import get_task_manager
+        return get_task_manager()
 
     def test_new_then_item(self, reg, ctx, patch_env, monkeypatch):
-        from src.resource import origins
+        import importlib
+        import threading
 
-        monkeypatch.setattr(origins, "_start_export",
-                            lambda *a, **k: None)
+        P = importlib.import_module("src.pipeline.export")
+
+        gate = threading.Event()
+        monkeypatch.setattr(P, "export_task", lambda *a, **k: gate.wait(2))
         patch_env(lib=object())
 
         r = reg.resolve("get://task/new/export/EPUB", token=ctx.access_token,
                         targets=[{"path": "a", "kind": "md"}])
         assert r.ok and r.kind == "url"
-        tid = str(r.data).rsplit("/", 1)[-1]
-        try:
-            assert tid in origins.TASKS
+        key = str(r.data).rsplit("/", 1)[-1]
+        task = self._manager().get("export", key)
+        assert task is not None
 
-            item = reg.resolve(f"get://task/item/export/{tid}", token=ctx.access_token)
-            assert item.ok and isinstance(item.data, JsonFile)
+        item = reg.resolve(f"get://task/item/export/{key}",
+                           token=ctx.access_token)
+        assert item.ok and isinstance(item.data, JsonFile)
 
-            state = reg.resolve(f"get://task/item/export/{tid}$state", token=ctx.access_token)
-            assert state.ok and state.data == "running"
+        state = reg.resolve(f"get://task/item/export/{key}$state",
+                            token=ctx.access_token)
+        assert state.ok and state.data == "running"
 
-            p = ctx.assets_dir / "a.epub"
-            p.write_bytes(b"PK")
-            origins.TASKS[tid]["files"] = {"a.epub": p}
-            f = reg.resolve(f"get://task/item/export/{tid}/a.epub", token=ctx.access_token)
-            assert f.ok and f.kind == "open"
-            with f.data as fh:
-                assert fh.read() == b"PK"
-        finally:
-            origins.TASKS.pop(tid, None)
+        p = task.product_dir() / "a.epub"
+        p.write_bytes(b"PK")
+        task.add_file("a.epub", p)
+        f = reg.resolve(f"get://task/item/export/{key}/a.epub",
+                        token=ctx.access_token)
+        assert f.ok and f.kind == "open"
+        with f.data as fh:
+            assert fh.read() == b"PK"
+        gate.set()
+        task.wait(2)
 
     def test_finished_task_is_json_serializable(self, reg, ctx, patch_env):
-        """产物字典存字符串路径：task data 要能当 JsonFile 序列化（不炸 Path）。
-
-        回归：导出完成后 ``/api/export/status``（= ``task/item`` 的 JsonFile）
-        曾因 ``files`` 里是 ``Path`` 而 500。
-        """
-        from src.resource import origins
-
+        """产物字典存字符串路径：快照要能当 JsonFile 序列化（不炸 Path）。"""
         patch_env(lib=object())
-        tid = "task-json"
-        origins.TASKS[tid] = {
-            "state": "done", "done": 1, "total": 1, "current": "", "error": "",
-            "files": {"a.txt": str(ctx.assets_dir / "a.txt")},
-        }
-        try:
-            item = reg.resolve(f"get://task/item/export/{tid}",
-                               token=ctx.access_token)
-            assert item.ok and isinstance(item.data, JsonFile)
-            data = item.data                      # JsonFile → JSON round-trip
-            assert data["files"]["a.txt"].endswith("a.txt")
-            # 下载分支仍能包回 Path 并打开
-            (ctx.assets_dir / "a.txt").write_text("x", encoding="utf-8")
-            f = reg.resolve(f"get://task/item/export/{tid}/a.txt",
-                            token=ctx.access_token)
-            assert f.ok and f.kind == "open"
-            with f.data as fh:
-                assert fh.read() == b"x"
-        finally:
-            origins.TASKS.pop(tid, None)
+        mgr = self._manager()
+        task = mgr.create("export", "task-json")
+        p = task.product_dir() / "a.txt"
+        p.write_text("x", encoding="utf-8")
+        task.add_file("a.txt", p)
+        mgr.finish(task)
 
-    def test_product_outside_export_dir_rejected(self, reg, ctx, patch_env,
-                                                 tmp_path):
-        """产物越出 export_dir（task data 被写坏）→ 拒绝，不越界读文件。"""
-        from src.resource import origins
+        item = reg.resolve("get://task/item/export/task-json",
+                           token=ctx.access_token)
+        assert item.ok and isinstance(item.data, JsonFile)
+        data = item.data                          # JsonFile → JSON round-trip
+        assert data["files"]["a.txt"].endswith("a.txt")
+        f = reg.resolve("get://task/item/export/task-json/a.txt",
+                        token=ctx.access_token)
+        assert f.ok and f.kind == "open"
+        with f.data as fh:
+            assert fh.read() == b"x"
 
+    def test_product_outside_task_dir_rejected(self, reg, ctx, patch_env,
+                                               tmp_path):
+        """产物越出该任务的 product 目录 → 拒绝，不越界读文件。"""
         patch_env(lib=object())
+        mgr = self._manager()
+        task = mgr.create("export", "task-escape")
         outside = tmp_path / "outside.txt"
         outside.write_text("secret", encoding="utf-8")
-        tid = "task-escape"
-        origins.TASKS[tid] = {
-            "state": "done", "done": 1, "total": 1, "current": "", "error": "",
-            "files": {"x.txt": str(outside)},
-        }
-        try:
-            r = reg.resolve(f"get://task/item/export/{tid}/x.txt",
-                            token=ctx.access_token)
-            assert not r.ok
-            assert r.data["code"] == "malformed"
-        finally:
-            origins.TASKS.pop(tid, None)
+        mgr.finish(task, files={"x.txt": outside})
+
+        r = reg.resolve("get://task/item/export/task-escape/x.txt",
+                        token=ctx.access_token)
+        assert not r.ok
+        assert r.data["code"] == "malformed"
 
     def test_missing_task(self, reg, ctx, patch_env):
-        from src.resource import origins
         patch_env(lib=object())
-        r = reg.resolve("get://task/item/export/nosuchtask", token=ctx.access_token)
+        r = reg.resolve("get://task/item/export/nosuchtask",
+                        token=ctx.access_token)
         assert not r.ok
         assert "任务不存在" in r.data["message"]
-        origins.TASKS.pop("nosuchtask", None)
 
 
 # --------------------------------------------------------------------------- #
@@ -628,43 +623,51 @@ class TestExportTokenTtl:
     """网页导出由**浏览器 token** 派生子 token：父只有 10 分钟 / 24 小时，
     固定 30 分钟的 TTL 会被 derive 拒掉（网页导出直接起不来）。"""
 
-    def test_clamped_to_parent_remaining(self, root_token):
-        from src.resource.origins import (_EXPORT_PERMISSIONS,
-                                          _derive_export_token)
+    @staticmethod
+    def _task(tmp_path, parent):
+        from src.tasks import TaskManager
+        mgr = TaskManager(root=tmp_path / "tasks", render=False)
+        return mgr.create("export", "k", token=parent)
+
+    def test_clamped_to_parent_remaining(self, tmp_path, root_token):
+        from src.pipeline.export import EXPORT_PERMISSIONS
         from src.security import TokenKind, get_default_security
 
         sec = get_default_security()
-        parent = sec.derive(root_token, _EXPORT_PERMISSIONS,
+        parent = sec.derive(root_token, EXPORT_PERMISSIONS,
                             kind=TokenKind.PERSISTENT, ttl=60, note="p")
-        child = _derive_export_token(parent, ttl=30 * 60.0)   # 比父的寿命长
+        child = self._task(tmp_path, parent).derive_token(
+            list(EXPORT_PERMISSIONS), ttl=30 * 60.0)   # 比父的寿命长
         assert child is not None, "父只剩 60 秒时也必须能派生（夹紧后）"
         p_info, c_info = sec.lookup(parent), sec.lookup(child)
         assert p_info is not None and c_info is not None
         assert 0 < c_info.expires_at <= p_info.expires_at
 
-    def test_parent_without_expiry_keeps_ttl(self, root_token):
+    def test_parent_without_expiry_keeps_ttl(self, tmp_path, root_token):
         """父不过期（ROOT 口径）时保持原 TTL，不缩水。"""
         import time
 
-        from src.resource.origins import (_EXPORT_PERMISSIONS,
-                                          _derive_export_token)
+        from src.pipeline.export import EXPORT_PERMISSIONS
         from src.security import get_default_security
 
         sec = get_default_security()
-        child = _derive_export_token(root_token, ttl=30 * 60.0)
+        child = self._task(tmp_path, root_token).derive_token(
+            list(EXPORT_PERMISSIONS), ttl=30 * 60.0)
         assert child is not None
         info = sec.lookup(child)
         assert info is not None
         assert info.expires_at - time.time() > 25 * 60
 
-    def test_expired_parent_yields_none(self, root_token):
+    def test_expired_parent_yields_none(self, tmp_path, root_token):
         """父已过期：不派生（导出会以 401 失败），而不是抛 ValueError。"""
-        from src.resource.origins import (_EXPORT_PERMISSIONS,
-                                          _derive_export_token)
+        import time
+
+        from src.pipeline.export import EXPORT_PERMISSIONS
         from src.security import TokenKind, get_default_security
 
         sec = get_default_security()
-        parent = sec.derive(root_token, _EXPORT_PERMISSIONS,
+        parent = sec.derive(root_token, EXPORT_PERMISSIONS,
                             kind=TokenKind.PERSISTENT, ttl=0.01)
         time.sleep(0.05)
-        assert _derive_export_token(parent, ttl=30 * 60.0) is None
+        assert self._task(tmp_path, parent).derive_token(
+            list(EXPORT_PERMISSIONS), ttl=30 * 60.0) is None

@@ -14,8 +14,10 @@ bundle.meta 中会携带 ``targets``，供 writer 判断"是否作为 dir 导出
 """
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict
+from typing import (TYPE_CHECKING, Any, Callable, NotRequired, Optional,
+                    TypedDict)
 
 from ..content.library import Library
 from ..core import types as B
@@ -30,8 +32,18 @@ from ..module.registry import get_module
 from .naming import (auto_name, chain_label, safe_name,  # noqa: F401
                      total_items)
 
-if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
+if TYPE_CHECKING:  # 仅类型：security / tasks 在运行期懒 import（避免循环）
     from ..security import TokenLike
+    from ..tasks import Task
+
+# 导出任务所需的最小权限（由创建者 token 派生）与子 token 绝对 TTL
+EXPORT_PERMISSIONS = (
+    "get://content/**",
+    "get://assets/**",
+    "url-bases://assets/**",
+    "get://config/**",
+)
+EXPORT_TOKEN_TTL = 30 * 60.0
 
 
 class PlanGroup(TypedDict, total=False):
@@ -54,12 +66,15 @@ def plan_groups(lib: Library, items: list[dict]) -> list[dict]:
     return groups
 
 
-def _load_chapters(lib: Library, items: list[dict],
-                   progress: ProgressSink) -> list[Chapter]:
+def _load_chapters(lib: Library, items: list[dict], progress: ProgressSink,
+                   cancel: Optional[Callable[[], None]] = None
+                   ) -> list[Chapter]:
     out: list[Chapter] = []
     total = len(items)
     with stage(progress, "载入章节", total=total) as st:
         for i, it in enumerate(items, 1):
+            if cancel is not None:
+                cancel()             # 协作式取消：章节边界检查
             ch = lib.vfs.read(it["path"], load=False)
             if ch is None:
                 continue
@@ -123,7 +138,8 @@ def export(lib: Library, targets: list[dict], fmt_name: str,
            options: Optional[dict], out_dir: str | Path, name: str = "",
            progress: Optional[ProgressSink] = None,
            fmt_override: Optional[dict] = None,
-           token: Optional["TokenLike"] = None) -> list[Path]:
+           token: Optional["TokenLike"] = None,
+           cancel: Optional[Callable[[], None]] = None) -> list[Path]:
     """执行导出。``progress`` 为 None 时使用 NullSink（无进度）。
 
     ``token``：**本次导出使用的调用者身份**（``TokenLike | None``；由创建
@@ -153,10 +169,12 @@ def export(lib: Library, targets: list[dict], fmt_name: str,
     sink: ProgressSink = progress or NullSink()
     sink(Progress(phase="info", message=f"展开目标：{fmt_name}"))
 
+    if cancel is not None:
+        cancel()
     items = lib.collect(targets)
     if not items:
         raise ValueError("所选目标不含任何章节")
-    chapters = _load_chapters(lib, items, sink)
+    chapters = _load_chapters(lib, items, sink, cancel)
 
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -179,7 +197,7 @@ def export(lib: Library, targets: list[dict], fmt_name: str,
         data=chapters,
         meta={"kind": B.BUILTIN_CHAPTERS, "targets": list(targets)},
     )
-    final = run_steps(steps, ctx, initial=initial)
+    final = run_steps(steps, ctx, initial=initial, cancel=cancel)
 
     files: list[Path] = []
     if final is not None and final.meta:
@@ -191,7 +209,34 @@ def export(lib: Library, targets: list[dict], fmt_name: str,
     return files
 
 
+def export_task(task: "Task", lib: Library, targets: list[dict], fmt_name: str,
+                options: Optional[dict], name: str = "",
+                token: Optional["TokenLike"] = None,
+                fmt_override: Optional[dict] = None) -> list[Path]:
+    """任务版导出：staging → product，并把产物登记到 task。
+
+    staging 在 ``tasks/temp/export/<id>``；成功后逐个搬到
+    ``tasks/product/export/<id>``（同盘 move）。失败/取消时 temp 由
+    :class:`src.tasks.Task` 统一清理，不留半成品。
+    """
+    staging = task.temp_dir("out")
+    files = export(lib, targets, fmt_name, options, staging, name=name,
+                   progress=task.sink, fmt_override=fmt_override,
+                   token=token, cancel=task.check_cancel)
+    product = task.product_dir()
+    moved: list[Path] = []
+    for src in files:
+        dest = product / src.name
+        if dest.exists():
+            dest.unlink()
+        shutil.move(str(src), dest)
+        task.add_file(dest.name, dest)
+        moved.append(dest)
+    return moved
+
+
 __all__ = [
-    "export", "plan_groups", "ensure_export_files",
+    "export", "export_task", "plan_groups", "ensure_export_files",
     "safe_name", "auto_name", "chain_label", "total_items",
+    "EXPORT_PERMISSIONS", "EXPORT_TOKEN_TTL",
 ]

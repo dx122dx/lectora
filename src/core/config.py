@@ -151,7 +151,7 @@ DEFAULT_AUTH_GROUPS: dict[str, AuthGroupSpec] = {
         "type": "default",
     },
     "export": {
-        "label": "创建并查询导出任务（会写 exports/）",
+        "label": "创建并查询导出任务（产物写 tasks/product/）",
         "permission": ["get://task/new/export/**",
                        "get://task/item/export/**"],
         "type": "default",
@@ -207,9 +207,9 @@ FIELDS: dict[str, Any] = {
     "content": Field("content_dir", "path", "content",
                      relative=True,
                      description="章节库根目录（VFS 根）"),
-    "exports": Field("export_dir", "path", "exports",
-                     relative=True,
-                     description="导出文件输出目录"),
+    "tasks": Field("tasks_dir", "path", "tasks",
+                   relative=True,
+                   description="任务工作/产物根目录（temp 与 product 两区）"),
     "assets": Field("assets_dir", "path", "assets",
                     relative=True,
                     description="资源缓存根目录"),
@@ -961,7 +961,7 @@ class AppConfig:
     project_root: Path
     data_dir: Path
     content_dir: Path
-    export_dir: Path
+    tasks_dir: Path
     assets_dir: Path
     sources_files: list[Path]
     export_config_files: list[Path]

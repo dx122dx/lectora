@@ -115,13 +115,16 @@ def _reset_singletons():
     from src.core.app_context import reset_app_context
     from src.resource.uri import reset_default_registry
     from src.security import reset_default_security
+    from src.tasks import reset_task_manager
     reset_default_registry()
     reset_default_security()
     reset_app_context()
+    reset_task_manager()
     yield
     reset_default_registry()
     reset_default_security()
     reset_app_context()
+    reset_task_manager()
 
 
 @pytest.fixture
@@ -138,19 +141,19 @@ def app_env(tmp_path: Path, root_token):
     """
     from src.core.app_context import AppContext, install_app_context
 
-    def build(*, assets=None, content=None, data=None, exports=None,
+    def build(*, assets=None, content=None, data=None, tasks=None,
               lib: Any = None, config=None) -> AppContext:
         assets_dir = Path(assets or tmp_path / "assets")
         content_dir = Path(content or tmp_path / "content")
         data_dir = Path(data or tmp_path / "data")
-        export_dir = Path(exports or tmp_path / "exports")
-        for d in (assets_dir, content_dir, data_dir, export_dir):
+        tasks_dir = Path(tasks or tmp_path / "tasks")
+        for d in (assets_dir, content_dir, data_dir, tasks_dir):
             d.mkdir(parents=True, exist_ok=True)
         # lib 只是环境容器：默认给空壳（需要时用 patch_env(lib=...) 换）
         stub_lib = cast("Library", SimpleNamespace())
         ctx = AppContext(
             data_dir=data_dir, assets_dir=assets_dir,
-            lock_dir=data_dir / "lock", export_dir=export_dir,
+            lock_dir=data_dir / "lock", tasks_dir=tasks_dir,
             vfs=VFS(content_dir), lib=lib or stub_lib,
             config=config,
             # 启动级 ROOT token（所有 token 的派生源）随环境注入

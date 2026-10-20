@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Optional
 
 from ..content.library import Library
@@ -52,9 +53,21 @@ def app_runtime_token() -> TokenLike:
     return _app_token
 
 
+_legacy_warned = False
+
+
 def load_lib(config: AppConfig) -> Library:
     """装配 Library：注入 placeholder 执行器（携带插件 registry）。"""
     registry = config.plugin_registry
+
+    global _legacy_warned
+    if not _legacy_warned:
+        _legacy_warned = True
+        legacy = Path(config.project_root) / "exports"
+        if legacy.is_dir():
+            get_logger("cli").info(
+                "检测到旧导出目录 %s；已改用 %s，可手动删除旧目录",
+                legacy, Path(config.tasks_dir) / "product")
 
     def _placeholder_runner(chapter, work_dir: str) -> None:
         log = get_logger("placeholder")
