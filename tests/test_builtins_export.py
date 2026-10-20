@@ -270,7 +270,7 @@ class TestXmlSafeTextOutlets:
 
 
 class TestDocxXmlSafe:
-    """含控制字符的章节要能导出 docx（此前 ``add_run`` 抛 ValueError）。"""
+    """含控制字符的章节要能导出 docx（直接 ``add_run`` 会抛 ValueError）。"""
 
     @staticmethod
     def _chapter() -> object:

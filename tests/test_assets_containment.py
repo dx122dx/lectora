@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""路径包含性回归（Issue 1 / Issue 3）。
+"""路径包含性回归。
 
-- Issue 1：assets 五 category 的 ``..`` 越界——读与写（open:// mode=w）
-  都必须被拒，且不能逃出 assets_dir。
-- Issue 3：``str.startswith`` 的前缀漏洞——``content-backup`` /
-  ``assets-backup`` 这类同名前缀兄弟目录不得被判为「在根内」。
+- assets 五 category 的 ``..`` 越界：读与写（open:// mode=w）都必须被拒，
+  且不能逃出 assets_dir。
+- 字符串前缀判定的漏洞：``content-backup`` / ``assets-backup`` 这类同名前缀
+  兄弟目录不得被判为「在根内」。
 """
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ class TestIsContained:
         assert is_contained(root, root)
 
     def test_sibling_prefix_false(self, tmp_path):
-        """Issue 3：同名前缀的兄弟目录不得算作在根内。"""
+        """同名前缀的兄弟目录不得算作在根内。"""
         root = tmp_path / "root"
         sibling = tmp_path / "root-backup"
         root.mkdir()
@@ -132,7 +132,7 @@ class TestAssetRefLocate:
 
 class TestResolveContainment:
     def test_read_via_uri_rejected(self, env):
-        """Issue 1 读侧：read://assets/raw/../../../secret.txt 必须拿不到内容。"""
+        """读侧：``read://assets/raw/../../../secret.txt`` 必须拿不到内容。"""
         r = env.reg.resolve(
             "read://assets/raw/../../../secret.txt", token=env.token)
         assert not r.ok
@@ -145,7 +145,7 @@ class TestResolveContainment:
         assert not r.ok
 
     def test_open_write_rejected(self, env):
-        """Issue 1 写侧：不得在根目录之外创建文件。"""
+        """写侧：不得在根目录之外创建文件。"""
         outside = env.assets.parent / "pwned.txt"
         r = env.reg.resolve(
             "open://assets/local/../../../pwned.txt?mode=w", token=env.token)
@@ -168,7 +168,7 @@ class TestResolveContainment:
 
 class TestVfsContainment:
     def test_sibling_dir_not_reachable(self, tmp_path):
-        """Issue 3：VFS 不得读到 ``<root>-backup`` 兄弟目录。"""
+        """VFS 不得读到 ``<root>-backup`` 兄弟目录。"""
         from src.content.vfs import VFS
         root = tmp_path / "content"
         sibling = tmp_path / "content-backup"
@@ -183,7 +183,7 @@ class TestVfsContainment:
 
 class TestPipelineDefContainment:
     def test_sibling_prefix_rejected(self, tmp_path):
-        """Issue 3：pipeline 定义不得取自 data_dir 的兄弟目录。"""
+        """pipeline 定义不得取自 data_dir 的兄弟目录。"""
         from src.pipeline.steps import load_pipeline_def
         data_root = tmp_path / "data"
         sibling = tmp_path / "data-backup"
@@ -207,11 +207,11 @@ class TestPipelineDefContainment:
 
 
 # =========================================================================== #
-# Issue 6 / 7：下载等待挂起 与 任务表治理
+# 下载等待挂起 与 任务表治理
 # =========================================================================== #
 
 class TestWaitNoHang:
-    """Issue 6：wait() 必须把「失败项」与「非 http」也算作完成。"""
+    """wait() 必须把「失败项」与「非 http」也算作完成。"""
 
     def test_failed_url_returns_immediately(self, env):
         store = _make_store(env)
@@ -222,7 +222,7 @@ class TestWaitNoHang:
         assert time.monotonic() - t0 < 1.0
 
     def test_non_http_url_returns_immediately(self, env):
-        """非 http URL 永不入队 —— 旧实现会把它挂到超时。"""
+        """非 http URL 永不入队 —— 不能把它挂到超时。"""
         store = _make_store(env)
         t0 = time.monotonic()
         store.wait(["get://assets/cache/x.png"], timeout=30.0)
@@ -261,7 +261,7 @@ class _FakeNoopHttp:
 
 
 class TestTaskTableGovernance:
-    """Issue 7：容量上限 + 完成态回收 + 快照在锁内。"""
+    """容量上限 + 完成态回收 + 快照在锁内。"""
 
     def test_gc_drops_finished_past_ttl(self):
         import src.resource.origins as O
@@ -349,7 +349,7 @@ class TestCacheFastpath:
         assert asset.read_bytes() == b"png-bytes"
 
     def test_requires_token(self, env, tok):
-        """无 token → 不再放行（旧实现绕过 SecurityManager.check）。"""
+        """无 token → 不放行：鉴权只走 ``SecurityManager.check``。"""
         store = _make_store(env)
         self._put_cache(env)
         assert store.local("get://assets/cache/hit.png", None) is None

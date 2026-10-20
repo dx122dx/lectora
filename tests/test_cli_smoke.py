@@ -226,7 +226,7 @@ class TestPlugins:
         assert r.returncode == 2
 
     def test_option_style_removed(self):
-        """选项式（--list/--info/…）已废弃。"""
+        """选项式（--list/--info/…）必须报错：只认子命令。"""
         r = _run("plugins", "--list")
         assert r.returncode == 2
 
@@ -294,7 +294,7 @@ class TestSourcesSubcommands:
         assert _run("sources").returncode == 2
 
     def test_option_style_removed(self):
-        """选项式（--list/--info/--update）已废弃。"""
+        """选项式（--list/--info/--update）必须报错：只认子命令。"""
         assert _run("sources", "--update").returncode == 2
 
     def test_list_rejects_name(self):
@@ -469,7 +469,7 @@ class TestScriptsCommand:
         assert '"book_id": "51"' in r.stdout
 
     def test_run_rejects_old_flags(self):
-        """旧 flag 形态（``--book-id``）已废弃：argparse 直接报错。"""
+        """``--book-id`` 这类 flag 不被接受：argparse 直接报错。"""
         r = _run(_TRUST, "scripts", "run", "sudugu:add-book",
                  "--book-id", "51")
         assert r.returncode != 0

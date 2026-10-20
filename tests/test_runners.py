@@ -517,7 +517,7 @@ class TestContributionAllLayer:
         assert r.data["code"] == "unauthorized"
 
     def test_retired_modules_uri_is_unauthorized(self, reg, ctx, patch_env, tok):
-        """旧面已退役：``get://modules/...`` 连鉴权都过不了（不在任何权限面里）。
+        """``get://modules/...`` 连鉴权都过不了（不在任何权限面里）。
 
         这也顺带钉住「鉴权先于 path 解析」的顺序：未授权时不碰 origin，
         不会泄露「这个 origin 还在不在」。

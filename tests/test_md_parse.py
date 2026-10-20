@@ -102,8 +102,8 @@ def test_footnote_inside_code_stays_literal():
 def test_cjk_adjacent_emphasis_rescued():
     """CommonMark 的左右翼规则在 CJK 开标点前会漏解析 —— 必须补救成 strong。
 
-    ``作品**《标题》**版权`` 这种写法在旧实现（Python-Markdown）里是能认的，
-    不补救就会在网页 / DOCX / TXT 里露出字面星号。
+    ``作品**《标题》**版权`` 这种写法很常见，不补救就会在网页 / DOCX / TXT
+    里露出字面星号。
     """
     for text in ("作品**《标题》**版权", "他说**“引号”**里的", "文**。**句"):
         b = parse(text)[0]

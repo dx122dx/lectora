@@ -35,7 +35,7 @@ def _root(sec: SecurityManager) -> Token:
 
 
 def _mint(sec: SecurityManager, permissions, **kw) -> Token:
-    """由 ROOT 派生一个 token（``issue`` 已删除，所有 token 从 ROOT 派生）。"""
+    """由 ROOT 派生一个 token（所有 token 都从 ROOT 派生）。"""
     return sec.derive(_root(sec), permissions, **kw)
 
 
@@ -699,7 +699,7 @@ class TestDeriveTtlInheritance:
         p_info = sec.lookup(parent)
         c_info = sec.lookup(child)
         assert p_info is not None and c_info is not None
-        assert c_info.expires_at > 0            # 旧实现这里会是 0（永不过期）
+        assert c_info.expires_at > 0            # 派生不得把「不过期」放大给子
         assert c_info.expires_at <= p_info.expires_at + 1e-3
 
     def test_ttl_none_of_eternal_parent_stays_eternal(self):
@@ -723,7 +723,7 @@ class TestNormRequestDecodes:
         sec = SecurityManager()
         tok = _mint(sec, ["get://security/tokens/revoke/*"],
                     kind=TokenKind.RUNTIME)
-        # 解码后是两段 → 单段模式不覆盖（旧实现按 %2F 字面串放行）
+        # 解码后是两段 → 单段模式不覆盖（按 %2F 字面串判定会放行）
         assert sec.check(tok, "get://security/tokens/revoke/a%2Fb") is not None
         assert sec.check(tok, "get://security/tokens/revoke/zone") is None
 

@@ -93,7 +93,7 @@ class TestResolvePlaceholders:
         assert resolve_placeholders((), "plug", "x") == ()
 
     def test_module_manifest_delegates(self):
-        """抽实现不改语义：模块侧行为与改造前逐条一致。"""
+        """模块侧的行为逐条不变。"""
         m = ModuleManifest(id="mod", io={}, uri_permissions=(
             "get://assets/sources/{ns}:{name}/**",
             "get://assets/sources/{ns}:{name}/missing-{oops}/**",
@@ -254,8 +254,7 @@ class TestScriptContextContribute:
     """``ctx.contribute`` = 一次 ``get://contribution/dynamic/new/...``。
 
     用**真** UriFacade + 真 token（``app_env`` 给环境、``root_token`` 给根）：
-    不再有「host 直写」那条旁路 —— 凭证没声明权限就写不进去，这是本项改造的
-    核心断言。
+    没有「host 直写」旁路 —— 凭证没声明权限就写不进去，这是核心断言。
     """
 
     ITEM = {"description": "测试源", "path": "T/b/",

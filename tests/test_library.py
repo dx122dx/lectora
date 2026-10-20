@@ -70,9 +70,9 @@ def lib(tmp_path, content_root):
 class TestDirWithoutIndex:
     """中间目录自身没有 ``_index.md`` 时仍可浏览（网页 404 的回归点）。
 
-    网页链路是 ``/api/chapter`` → ``Library.get_md`` → ``VFS.read``；此前无索引的
-    目录返回 ``None`` → 「章节不存在」。速读谷的 ``Sudugu/``（只放书、自身无索引）
-    就是这么打不开的。
+    网页链路是 ``/api/chapter`` → ``Library.get_md`` → ``VFS.read``；无索引的
+    目录若返回 ``None`` 就会变成「章节不存在」。速读谷的 ``Sudugu/``（只放书、
+    自身无索引）正是这种形态。
     """
 
     @staticmethod
@@ -478,8 +478,7 @@ class TestCountPaths:
 class TestReadonlyToken:
     """只读身份：Library **不持有身份**（环境归 AppContext，身份归调用链）。
 
-    原先 Library 在构造时自己 issue 一个 token 挂在 ``access_token`` 上，
-    等于把调用链级的东西塞进了进程级容器；现在由调用方自带 token，
+    token 是调用链级的（由调用方传入），放进进程级容器就是把两层身份混成一件；
     只读能力体现在 token 的权限集（DEFAULT_PERMISSIONS）里。
     """
 

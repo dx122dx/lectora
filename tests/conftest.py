@@ -85,7 +85,7 @@ def root_token():
 
 @pytest.fixture
 def make_token(root_token):
-    """工厂 fixture：由 ROOT 派生一个 token（``issue`` 已删除）。
+    """工厂 fixture：由 ROOT 派生一个 token。
 
     ``make_token(permissions, kind=..., prefix=...)`` → ``Token``。
     """

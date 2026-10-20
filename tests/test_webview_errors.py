@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""webview 层的错误与安全回归（Issue 2 / 4 / 8 / 10）。
+"""webview 层的错误与安全回归。
 
-- Issue 2：远程 SVG 不得内联回显（nosniff + sandbox + 附件下载）
-- Issue 4：HTTP 状态码按 ``resp.data["code"]`` 翻译，不再匹配中文文案
-- Issue 8：鉴权探针是真实资源，不再依赖「必然失败的调用」
-- Issue 10：脏整型参数 / 首页缺失 / handler 异常都不穿出，返回可读错误
+- 远程 SVG 不得内联回显（nosniff + sandbox + 附件下载）
+- HTTP 状态码按 ``resp.data["code"]`` 翻译，不匹配中文文案
+- 鉴权探针是真实资源，不依赖「必然失败的调用」
+- 脏整型参数 / 首页缺失 / handler 异常都不穿出，返回可读错误
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from src.webview import server as S
 
 
 class TestHttpStatusMapping:
-    """Issue 4：语义码 → 状态码的唯一翻译表。"""
+    """语义码 → 状态码的唯一翻译表。"""
 
     @pytest.mark.parametrize("code,status", [
         (ERROR_CODE_UNAUTHORIZED, 401),
@@ -47,7 +47,7 @@ class TestHttpStatusMapping:
 
 
 class TestSvgHardening:
-    """Issue 2。"""
+    """SVG 不得内联回显（nosniff + sandbox + 附件下载）。"""
 
     def test_is_svg_detects_name_and_ctype(self):
         assert S._is_svg("a.svg", "image/svg+xml")
@@ -199,7 +199,7 @@ class TestSafePathCharset:
 
 
 class TestQueryInt:
-    """Issue 10：脏参数不得抛穿 handler。"""
+    """脏参数不得抛穿 handler。"""
 
     @pytest.mark.parametrize("raw,expect", [
         (["12"], 12),      # 正常

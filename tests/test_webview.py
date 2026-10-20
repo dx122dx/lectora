@@ -203,7 +203,7 @@ def env(tmp_path, app_env, root_token):
     config = AppConfig(root=tmp_path)
     lib = Library(config)
 
-    # 供测试使用的浏览器会话 token（模拟 cookie）：由 ROOT 派生（issue 已删除）
+    # 供测试使用的浏览器会话 token（模拟 cookie）：由 ROOT 派生
     from src.security import DEFAULT_PERMISSIONS, get_default_security
     setattr(lib, "_test_token", str(get_default_security().derive(
         root_token, DEFAULT_PERMISSIONS, note="test",
@@ -1409,7 +1409,7 @@ class TestNotFound:
 
 
 # --------------------------------------------------------------------------- #
-# HEAD（A5：静态资源/首页回头部，其余 405；此前是 501）
+# HEAD（静态资源/首页回头部，其余 405）
 # --------------------------------------------------------------------------- #
 
 class TestHead:

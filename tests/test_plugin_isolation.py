@@ -44,7 +44,7 @@ class TestSharedNamespace:
         root = PluginRoot("plug", folder=_make_plugin(tmp_path / "plug"))
         a = root.import_module("modules.a")
         b = root.import_module("modules.b")
-        assert a.common is b.common            # 旧实现：两份独立副本
+        assert a.common is b.common            # 不允许两份独立副本
 
     def test_shared_state_survives_second_load(self, tmp_path):
         """第一个 ref 改的模块级状态，第二个 ref 必须看得到。"""
@@ -84,10 +84,10 @@ class TestCrossPluginIsolation:
 class TestCrossTopPackageSharing:
     """插件内部的**跨顶层包** import（``scripts/`` 引 ``modules/``）。
 
-    旧实现按 ``(entry, top_pkg)`` 分桶：``scripts.add`` 的窗口只认领
-    ``scripts*``，于是 ``from modules import common`` 会导入**第二份**
-    ``modules``（模块级状态分裂），并且新导入的 ``modules.*`` 会被留在
-    ``sys.modules`` 里泄漏出插件命名空间。
+    若按 ``(entry, top_pkg)`` 分桶：``scripts.add`` 的窗口只认领 ``scripts*``，
+    于是 ``from modules import common`` 会导入**第二份** ``modules``（模块级状态
+    分裂），并且新导入的 ``modules.*`` 会被留在 ``sys.modules`` 里泄漏出插件
+    命名空间。
     """
 
     @staticmethod

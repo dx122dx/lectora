@@ -146,7 +146,7 @@ class TestExtractHead:
         assert r.argv == ["list"]
 
     def test_config_missing_value_stays(self):
-        """缺值不在剥离期报错：留在流里交给 argparse（与改造前一致）。"""
+        """缺值不在剥离期报错：留在流里交给 argparse。"""
         r = extract_reserved(["list", "--config"])
         assert r.config_file is None
         assert r.argv == ["list", "--config"]
@@ -157,7 +157,7 @@ class TestExtractHead:
         assert r.argv == ["list"]
 
     def test_no_plugins_wins_over_c(self):
-        """与改造前"最后再赋值"的优先级一致。"""
+        """--no-plugins 后置赋值，故覆盖 -cplugin.enabled=true。"""
         r = extract_reserved(["-cplugin.enabled=true", "--no-plugins", "list"])
         assert r.overrides["plugin.enabled"] == "false"
 
@@ -336,7 +336,6 @@ class TestTerminatorEndToEnd:
         """``--`` 只停**保留参数解析**，不改变 argparse 自己的结构语义。
 
         分隔符原样进入 argparse 流，所以 ``-- list`` 依旧被分派到 list 子命令
-        （与改造前一致）—— 被停掉的只有保留参数：``--no-plugins`` 在头段，
-        照常生效。
+        —— 被停掉的只有保留参数：``--no-plugins`` 在头段，照常生效。
         """
         assert _run("--no-plugins", "--", "list").returncode == 0

@@ -1,15 +1,15 @@
 # -*- coding: utf-8 -*-
-"""不退化守门：新渲染 vs 升级前的参考实现（逐项对照）。
+"""不退化守门：新渲染 vs 参考实现（逐项对照）。
 
 三条对照：
 
-1. **HTML**：与 Python-Markdown（``extra`` + ``sane_lists``，升级前的解析器）
-   比「可见文字」—— 标签剥掉后必须一致，确保换解析器没丢内容 / 没串行。
-   唯一有意为之的差异是图题（``figcaption``），比较前先摘掉；
-2. **纯文本**：新 TXT 渲染器与旧剥壳（``md_to_text``）比「词条没丢」，
-   差异只允许出现在结构标记（列表标记 / 制表符 / 图片占位）；
+1. **HTML**：与 Python-Markdown（``extra`` + ``sane_lists``）比「可见文字」——
+   标签剥掉后必须一致，确保换解析器没丢内容 / 没串行。唯一有意为之的差异是
+   图题（``figcaption``），比较前先摘掉；
+2. **纯文本**：TXT 渲染器与 ``md_to_text`` 剥壳比「词条没丢」，差异只允许出现
+   在结构标记（列表标记 / 制表符 / 图片占位）；
 3. **DOCX**：导出物里必须**没有**字面 markdown 标记（``&gt;`` 引用、``| --- |``
-   表格），且表格 / 超链接是真实 Word 结构 —— 升级前是行级原文照抄。
+   表格），且表格 / 超链接是真实 Word 结构。
 
 另外守一条收敛不变式：**图片预热集合 == 渲染器真正输出的图片数**
 （``collect_images`` 与渲染同源解析，不会出现「预热了渲染不认」）。
@@ -129,7 +129,7 @@ def test_html_no_literal_markup_leftovers():
     assert "**整理版**" not in out               # 粗体不再是字面星号
     assert "<strong>整理版</strong>" in out
     assert 'class="language-py"' in out
-    # CJK 相邻强调的补救：升级前 Python-Markdown 认得，新实现也不许露出星号
+    # CJK 相邻强调的补救：不许露出星号
     assert "<strong>《天变崇祯二年》</strong>" in out
 
 
