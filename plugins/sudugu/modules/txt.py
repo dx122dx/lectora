@@ -126,7 +126,7 @@ def _read_prev_meta(ctx: ModuleContext, cache: str) -> dict[int, dict]:
 def _probe(ctx: ModuleContext, uri: str) -> Optional[int]:
     """探测缓存命中：``get://`` 打得开且非空 → 字节数，否则 ``None``。
 
-    半截文件（0 字节）不算命中 —— 与旧实现的 ``st_size > 0`` 同口径。
+    半截文件（0 字节）不算命中。
     """
     resp = ctx.uri.send("get", uri)
     if not resp.ok:
@@ -232,9 +232,8 @@ class TitleSplitter:
     """按目录标题扫描正文的**流式**切分器（不持有全文）。
 
     ``feed(chunk)`` 可任意切块（含把一行切成两半、CRLF 跨块）；
-    ``finish()`` 返回 ``{toc 下标: 原始行列表}``。语义与旧的一次性
-    ``split_lines(text, ...)`` 完全一致，但峰值内存从「全文 + 全文行表」
-    降到「单包 + 当前章缓冲」。
+    ``finish()`` 返回 ``{toc 下标: 原始行列表}``。峰值内存是「单包 + 当前章
+    缓冲」，而不是「全文 + 全文行表」。
     """
 
     def __init__(self, titles: list[str], covered: list[int]) -> None:
@@ -299,7 +298,7 @@ def split_lines(text: str, titles: list[str], covered: list[int]
                 ) -> dict[int, list[str]]:
     """用目录标题当指针扫描正文，返回 ``{toc 下标: 原始行列表}``。
 
-    薄包装（保持旧签名）：新代码用 :class:`TitleSplitter` 逐块喂入。
+    一次性切分的薄包装；流式场景请直接用 :class:`TitleSplitter`。
     """
     sp = TitleSplitter(titles, covered)
     sp.feed(text)
@@ -505,8 +504,8 @@ def _run_split_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
     author = str(book.get("author") or "")
 
     titles = [str(x.get("title") or "") for x in toc]
-    # 逐包喂入流式切分器：不把整本拼成一个大字符串再 split（旧实现
-    # 峰值 ≈ 全文 ×3：chunks + join + 行表）。
+    # 逐包喂入流式切分器：整本拼成大字符串再 split 的峰值 ≈ 全文 ×3
+    # （chunks + join + 行表）。
     splitter = TitleSplitter(titles, covered)
     for d in sorted(downloaded, key=lambda x: int(x.get("p") or 0)):
         f = root / str(d["file"])

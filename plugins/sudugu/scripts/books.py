@@ -23,7 +23,7 @@ DEFAULTS: dict[str, Any] = {
     "jitter": 0.6,
     "read_timeout": 30.0,
     "html_fallback": True,
-    #: 加书时是否联网抓书名（关掉 = 旧脚本的 ``--offline``；失败本来也会回退）
+    #: 加书时是否联网抓书名（关掉 = 不联网；失败本来也会回退）
     "title_fetch": True,
 }
 
@@ -114,7 +114,7 @@ def fetch_title(book_id: str, *, base_url: str = BASE_URL,
     """抓一次书籍页拿书名（1 个请求，走插件自带节流）。失败返回 ``None``。
 
     用 ``get-book`` 模块自己的 ``retry`` 策略（与模块同口径）；域名自愈留给模块，
-    这里与旧脚本一致只用默认域名。失败**只告警**：书名拿不到就用 book_id 兜底。
+    这里只用默认域名。失败**只告警**：书名拿不到就用 book_id 兜底。
     """
     base = base_url.rstrip("/")
     url = f"{base}/{_book.resolve_book_id(book_id, base)}/"

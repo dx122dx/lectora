@@ -8,9 +8,6 @@
 走 ``delete://assets/modules/sudugu:get-txt/cache/<id>``（目录删除需显式
 ``recursive`` —— 由脚本自己声明，不劳使用者操心）；所需权限声明在 ``plugin.json``
 的 ``provides.scripts.clear-cache``。**已入库内容不受影响**。
-
-（旧版把缓存藏在 ``content/.cache/`` 下的插件子目录；那个位置已废弃，脚本不再清理，
-确认没用的可以手动删。）
 """
 from __future__ import annotations
 
@@ -40,7 +37,7 @@ def run(ctx: Any, argv: list) -> int:
         print(f"已清空中转缓存：{rel}（{int(info.get('removed') or 0)} 个条目）")
         return 0
     if info.get("code") == "not_found":
-        # 与旧脚本一致：没东西可清算「没清到」，退出码 1
+        # 没东西可清 = 没清到，退出码 1
         print(f"没有可清空的缓存：{rel}")
         return 1
     print(f"✗ 清缓存失败：{info.get('message') or resp.data}", file=sys.stderr)

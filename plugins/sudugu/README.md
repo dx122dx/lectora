@@ -131,12 +131,7 @@ python main.py sources update sudugu-51
   用 `--force`）；
 - 清缓存用 `python main.py scripts run sudugu:clear-cache <id>`（走
   `delete://assets/modules/sudugu:get-txt/cache/<id>`，所需权限写在
-  `plugin.json` 的 `provides.scripts.clear-cache`）
-  （走 `delete://` 删那个目录），或手动删。
-
-> 旧版把缓存藏在 `<content>/.cache/` 下的插件子目录；该位置已废弃，脚本
-> 不再清理它，确认没用的可以直接删掉。切换位置后第一次 `sources update`
-> 需要重新下载整本。
+  `plugin.json` 的 `provides.scripts.clear-cache`）。
 
 注意：缓存只加速下载，最终切章仍以书籍页目录为准（`split-txt` 校验），
 缺失范围仍交给 `fill-chapters` 用单章 HTML 兜底。
