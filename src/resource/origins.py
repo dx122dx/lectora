@@ -11,7 +11,7 @@
     fonts/local                -> list[FontFace]（本机字体清单；只读本机目录）
     task/item/export/<tid>     -> JsonFile | value
     task/item/export/<tid>/<f> -> Path      （来自 task data 的 files）
-    task/item/load/<key>       -> JsonFile | value
+    task/item/<kind>/<key>     -> JsonFile | value
     task/new/export/<fmt>      -> str       （origin 创建任务，返回其 URI）
     security/tokens/<op>/...   -> TokenStr | dict | bool （token 管理；
                                   derive / query / test / covers / revoke / @self）
@@ -433,14 +433,6 @@ def _task_item(segs: list[str], dot_path: tuple[str, ...],
     tid = urllib.parse.unquote(segs[1])
     rest = [urllib.parse.unquote(s) for s in segs[2:] if s]
 
-    if ttype == "load":
-        # 兼容入口：占位符任务按 key（章节 rel）查询；没有记录 = 未加载。
-        task = _task_manager().get("placeholder", tid)
-        data = dict(task.snapshot) if task is not None else {"state": "idle"}
-        if dot_path:
-            return _dig(data, dot_path)
-        return JsonFile(_task_file(f"load-{tid}"), data)
-
     task = _task_manager().get(ttype, tid)
     if task is None:
         raise ResourceError(f"任务不存在：{tid}",
@@ -518,6 +510,28 @@ def _task_new(segs: list[str], params: dict,
     return Url(f"get://task/item/export/{key}")
 
 
+def _task_list(params: dict) -> list[dict]:
+    """list?kind=&state=：任务快照列表（只读）。"""
+    return _task_manager().list(
+        kind=str(params.get("kind") or params.get("type") or ""),
+        state=str(params.get("state") or ""))
+
+
+def _task_cancel(segs: list[str]) -> dict:
+    """cancel/<kind>/<key>：请求取消（协作式），返回取消后的快照。"""
+    if len(segs) < 2:
+        raise ResourceError("task/cancel 缺少 kind 或 key",
+                            code=ERROR_CODE_MALFORMED)
+    kind = urllib.parse.unquote(segs[0])
+    key = urllib.parse.unquote(segs[1])
+    mgr = _task_manager()
+    task = mgr.get(kind, key)
+    if task is None:
+        raise ResourceError(f"任务不存在：{key}", code=ERROR_CODE_NOT_FOUND)
+    mgr.cancel(task)
+    return dict(task.snapshot)
+
+
 def _resolve_task(path: str, params: dict,
                   token: "TokenLike | None" = None) -> Any:
     raw = (path or "").strip().lstrip("/")
@@ -532,6 +546,10 @@ def _resolve_task(path: str, params: dict,
         return _task_new(segs[1:], params, token)
     if head == "item":
         return _task_item(segs[1:], dot_path, params)
+    if head == "list":
+        return _task_list(params)
+    if head == "cancel":
+        return _task_cancel(segs[1:])
     raise ResourceError(f"未知 task 路径：{path}",
                         code=ERROR_CODE_UNSUPPORTED)
 

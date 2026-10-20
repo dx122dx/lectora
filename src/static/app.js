@@ -617,7 +617,8 @@ async function waitLoadDone(path,seq){
   for(;;){
     if(seq!==chapterSeq) return;
     try{
-      const s=await (await apiFetch('/api/load-status?key='+encodeURIComponent(path))).json();
+      const s=await (await apiFetch('/api/task?kind=placeholder&key='
+                                    +encodeURIComponent(path))).json();
       if(s.state!=='running') return;
       let msg=s.message||s.phase||'处理中…';
       let prog=s.total>0?`  ${s.done}/${s.total}`:'';
@@ -639,7 +640,8 @@ async function openChapter(path){
   const pollLoop=(async()=>{
     while(!stopPoll && seq===chapterSeq){
       try{
-        const s=await (await apiFetch('/api/load-status?key='+encodeURIComponent(path))).json();
+        const s=await (await apiFetch('/api/task?kind=placeholder&key='
+                                      +encodeURIComponent(path))).json();
         if(stopPoll || seq!==chapterSeq) return;
         if(s.state==='running'){
           const bar=rd.querySelector('.loading-bar');
@@ -679,7 +681,8 @@ async function openChapter(path){
     // 查最终状态：延迟加载失败时显示横幅
     let loadError=null;
     try{
-      const s=await (await fetch('/api/load-status?key='+encodeURIComponent(path))).json();
+      const s=await (await apiFetch('/api/task?kind=placeholder&key='
+                                    +encodeURIComponent(path))).json();
       if(s.state==='error') loadError=s.error||s.message||'加载失败';
     }catch(e){}
 

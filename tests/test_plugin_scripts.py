@@ -19,6 +19,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -201,8 +202,9 @@ class TestExpandScript:
 
 class TestScriptContext:
     @staticmethod
-    def _ctx(*, facade=None, settings=None) -> ScriptContext:
-        return ScriptContext(uri=facade, ident=Identifier("plug", "add-book"),
+    def _ctx(*, facade: Any = None, settings=None) -> ScriptContext:
+        return ScriptContext(uri=cast(Any, facade or _FakeFacade()),
+                             ident=Identifier("plug", "add-book"),
                              settings=settings)
 
     def test_exposed_capabilities(self):
@@ -218,7 +220,8 @@ class TestScriptContext:
 
     def test_progress_reports_to_sink(self):
         seen: list = []
-        ctx = ScriptContext(uri=None, ident=Identifier("plug", "add-book"),
+        ctx = ScriptContext(uri=cast(Any, _FakeFacade()),
+                            ident=Identifier("plug", "add-book"),
                             progress=seen.append)
         ctx.progress("开始")
         ctx.progress("下载", done=1, total=3)
@@ -331,7 +334,8 @@ class TestScriptContextContribute:
 
     def test_non_dict_payload_rejected(self):
         with pytest.raises(ConfigError, match="必须是对象"):
-            self._ctx(None).contribute(KIND_SOURCE, "b", "nope")
+            self._ctx(None).contribute(
+                KIND_SOURCE, "b", "nope")  # type: ignore
 
     def test_without_permission_rejected(self, app_env, root_token):
         """**越权被拒**：凭证没声明这条权限 → 写不进去，且一个字节都不落盘。"""
@@ -704,7 +708,7 @@ class TestCmdScriptsRun:
                   reserved_tail=None)
         task = get_task_manager().get("script", "plug:echo")
         assert task is not None
-        assert task.snapshot["state"] == "done"
+        assert task.snapshot.get("state") == "done"
 
     def test_reserved_params_pass_through_after_terminator(self, tmp_path,
                                                           capsys):
@@ -764,9 +768,11 @@ class TestCmdScriptsRun:
 
         again = _load(AppConfig(root=tmp_path,
                                 overrides={"plugin.trusted": "true"}))
-        names = [c.qualified_name for c in again.plugin_registry.sources]
+        reg = again.plugin_registry
+        assert reg is not None
+        names = [c.qualified_name for c in reg.sources]
         assert names == ["plug:book-1"]
-        assert again.plugin_registry.sources[0].description == "脚本加的书"
+        assert reg.sources[0].description == "脚本加的书"
 
     def test_contribute_needs_declared_permission(self, tmp_path, capsys):
         """没声明权限 → 脚本写不进去：CLI 退出码 1，且**不落盘**。"""

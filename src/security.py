@@ -100,7 +100,7 @@ DEFAULT_PERMISSIONS = (
     # 任务按需收窄：只放行导出任务的创建与查询，不放行整个 task origin
     "get://task/new/export/**",
     "get://task/item/export/**",
-    "get://task/item/load/**",
+    "get://task/item/placeholder/**",
 )
 
 # ROOT token 的授权：gitignore 风格通配符（**无 kind 特判** —— root 只是

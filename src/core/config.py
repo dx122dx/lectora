@@ -147,7 +147,7 @@ DEFAULT_AUTH_GROUPS: dict[str, AuthGroupSpec] = {
     },
     "load": {
         "label": "查询占位符章节的加载状态",
-        "permission": ["get://task/item/load/**"],
+        "permission": ["get://task/item/placeholder/**"],
         "type": "default",
     },
     "export": {

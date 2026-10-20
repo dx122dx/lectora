@@ -335,7 +335,7 @@ class TaskManager:
             return self._tasks.get((kind, key))
 
     def find(self, key: str) -> Optional[Task]:
-        """按 key 跨类型查（WebView 的 load-status 用）；运行中优先。"""
+        """按 key 跨类型查（WebView 只给章节 rel 时用）；运行中优先。"""
         with self._lock:
             matched = [t for (_, k), t in self._tasks.items() if k == key]
         if not matched:

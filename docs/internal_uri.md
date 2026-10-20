@@ -96,11 +96,16 @@ URL 整体（已 unquote）：origin 产出 `Url`（`str` 子类），`get` 返�
 | `contribution/all/info/…/<id>/<字段>` | value（逐段下钻**载荷**；`$<点路径>` 同义） |
 | `contribution/static/list` `info/…` | 同上，只读声明层（内置 + 插件自带） |
 | `contribution/dynamic/list` `info` `new` `remove/…` | 同上；`new` / `remove` 可写（须显式授权） |
-| `task/item/export/<tid>` | `JsonFile` |
-| `task/item/export/<tid>$<dot>` | value |
-| `task/item/export/<tid>/<fname>` | `Path`（来自 task data 的 `files`） |
-| `task/item/load/<key>` | `JsonFile` |
+| `task/item/<kind>/<key>` | `JsonFile`（`TaskSnapshot`；kind ∈ export / placeholder / source / script / image-cache） |
+| `task/item/<kind>/<key>$<dot>` | value |
+| `task/item/<kind>/<key>/<fname>` | `Path`（来自快照 `files`，限该任务 product 目录内） |
+| `task/list?kind=&state=` | `list[TaskSnapshot]` |
+| `task/cancel/<kind>/<key>` | `TaskSnapshot`（请求取消，协作式） |
 | `task/new/export/<fmt>` | `Url`（origin 创建任务，返回其 URI） |
+
+任务 key 段一律 `quote(safe="")`（章节 rel 含 `/`）；快照字段见
+`src/tasks.py::TaskSnapshot`（state / phase / done / total / current /
+message / logs / error / files / elapsed / persistent）。
 
 ## 内容模型：origin 产出内容，Runner 只校验类型
 

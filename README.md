@@ -131,7 +131,7 @@ src/
 plugins/            站点插件（各带 sources.json 与模块）
 docs/               配置 / 内部 URI 规范
 tests/              pytest 测试
-data/ assets/ content/ exports/   运行期数据（不入 git）
+data/ assets/ content/ tasks/     运行期数据（不入 git）
 ```
 
 ## 更多文档

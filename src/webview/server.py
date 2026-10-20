@@ -1049,19 +1049,6 @@ class ExportHandler(BaseHTTPRequestHandler):
             self._stream_items(stream, head={"total": stream.total},
                                item_type=SearchHit)
             return
-        if path == "/api/load-status":
-            key = (qs.get("key") or [""])[0]
-            if not key:
-                self._json({"state": "idle"})
-                return
-            resp = get_default_registry().resolve(
-                f"get://task/item/load/{key}", token=tok)
-            if not resp.ok:
-                code, msg = _err_info(resp)
-                if _is_auth_error(code):
-                    return self._err(msg, 401)
-                self._json({"state": "idle"})
-                return
             self._json(resp.data.data)
             return
         if path == "/api/count":
@@ -1187,7 +1174,7 @@ class ExportHandler(BaseHTTPRequestHandler):
             # 鉴权 + 分派一起走。无 cookie / 无效 cookie → 401。
             # 占位符加载还在跑 → 先返回 loading，让前端轮询，不阻塞首屏
             st = get_default_registry().resolve(
-                f"get://task/item/load/{p}", token=tok)
+                f"get://task/item/placeholder/{quote(p, safe='')}", token=tok)
             if st.ok and str(st.data.data.get("state") or "") == "running":
                 self._json({"state": "loading", "path": p})
                 return

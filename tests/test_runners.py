@@ -614,6 +614,21 @@ class TestTaskOrigin:
         assert not r.ok
         assert "任务不存在" in r.data["message"]
 
+    def test_list_and_cancel(self, reg, ctx, patch_env):
+        patch_env(lib=object())
+        tok = ctx.access_token          # runner 夹具带 get://task/**
+        mgr = self._manager()
+        mgr.create("placeholder", "A/1")
+
+        listed = reg.resolve("get://task/list?kind=placeholder", token=tok)
+        assert listed.ok
+        assert [s["key"] for s in listed.data] == ["A/1"]
+
+        cancelled = reg.resolve("get://task/cancel/placeholder/A%2F1",
+                                token=tok)
+        assert cancelled.ok
+        assert cancelled.data["state"] == "cancelled"
+
 
 # --------------------------------------------------------------------------- #
 # 导出子 token 的 TTL：不得晚于父（网页 token 是短有效期）

@@ -387,8 +387,14 @@ python main.py -cplugin:sudugu:http.timeout=5 sources update …
       },
       "export": {
         "label": "创建并查询导出任务",
-        "permission": ["get://task/new/export", "get://task/item/export"],
+        "permission": ["get://task/new/export/**",
+                       "get://task/item/export/**"],
         "type": "optional"
+      },
+      "load": {
+        "label": "查询占位符章节的加载状态",
+        "permission": ["get://task/item/placeholder/**"],
+        "type": "default"
       }
     }
   }

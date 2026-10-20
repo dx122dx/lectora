@@ -262,15 +262,15 @@ class TestHubLanes:
         finally:
             hub.stop()
 
-    def test_state_ignores_lanes(self):
+    def test_lane_does_not_override_main(self):
+        """子轨的字节数不能串到主轨（状态已归任务门面，这里只验渲染）。"""
         hub = self._hub()
         try:
             hub.report("s", _c.Progress(phase="download", done=1, total=4))
             hub.report("s", _c.Progress(phase="download", bytes_done=999,
                                         depth=1))
-            st = hub.get_state("s")
-            assert (st["phase"], st["done"], st["total"]) == \
-                ("download", 1, 4)
+            task = hub._task_by_id(hub._tasks[("s", 0)])
+            assert (task.completed, task.total) == (1, 4)
         finally:
             hub.stop()
 

@@ -584,27 +584,37 @@ class TestApiFormats:
 
 
 # --------------------------------------------------------------------------- #
-# /api/load-status
+# /api/task
 # --------------------------------------------------------------------------- #
 
-class TestApiLoadStatus:
-    def test_no_key(self, env):
-        """没有 key 时不碰任务表，直接 idle（无需授权）。"""
+class TestApiTask:
+    def test_missing_params_400(self, env):
         srv, _, _ = env
-        code, data = _json_dict(srv, "/api/load-status")
-        assert code == 200
-        assert data == {"state": "idle"}
+        code, _ = _json_any(srv, "/api/task")
+        assert code == 400
 
     def test_no_cookie_401(self, env):
         srv, _, _ = env
-        code, _ = _json_any(srv, "/api/load-status?key=no-such")
+        code, _ = _json_any(srv, "/api/task?kind=placeholder&key=no-such")
         assert code == 401
 
-    def test_unknown_key(self, env):
+    def test_unknown_task_404(self, env):
         srv, lib, _ = env
-        code, _ = _json_dict(srv, "/api/load-status?key=no-such",
-                             token=lib._test_token)
+        code, _ = _json_any(srv, "/api/task?kind=placeholder&key=no-such",
+                            token=lib._test_token)
+        assert code == 404
+
+    def test_placeholder_snapshot(self, env):
+        from src.tasks import get_task_manager
+
+        srv, lib, _ = env
+        get_task_manager().create("placeholder", "A/1")
+        code, data = _json_dict(
+            srv, "/api/task?kind=placeholder&key=A%2F1",
+            token=lib._test_token)
         assert code == 200
+        assert data["state"] == "pending"
+        assert data["key"] == "A/1"
 
 
 # --------------------------------------------------------------------------- #
@@ -1341,7 +1351,7 @@ class TestApiAuthRenew:
 
 
 # --------------------------------------------------------------------------- #
-# /exports
+# /tasks
 # --------------------------------------------------------------------------- #
 
 class TestExports:

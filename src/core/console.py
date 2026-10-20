@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """统一控制台：日志 + 进度 + rich Live 状态。
 
-日志、进度、状态共享同一个 ``err_console``（rich Console）：日志要暂停 Live、
-进度要恢复 Live、``set_error`` 要写状态，三者耦合到必须放在同一模块。
+日志与进度共享同一个 ``err_console``（rich Console）：日志要暂停 Live、
+进度要恢复 Live，耦合到必须放在同一模块。**任务状态不在这里**：状态归
+:mod:`src.tasks`，本模块只负责渲染。
 
 rich 是**硬依赖**（``requirements.txt``；本模块顶层 import ``rich.console``），
 因此不存在"无 rich 的手写降级"分支：取不到 hub 即装配错误，
@@ -632,8 +633,6 @@ def default_sink(name: str = "进度") -> ProgressSink:
 
 _log = get_logger("core.console")
 
-_MAX_LOGS = 40
-
 
 def rich_available() -> bool:
     try:
@@ -723,23 +722,6 @@ def _build_progress(target: Console):
     )
 
 
-class _InfoEvent:
-    """给 _record_progress_locked 用的伪 Progress。"""
-    __slots__ = ("phase", "message", "done", "total", "bytes_done",
-                 "bytes_total", "current", "depth", "title")
-
-    def __init__(self, message: str) -> None:
-        self.phase = "info"
-        self.message = message
-        self.done = 0
-        self.total = 0
-        self.bytes_done = 0
-        self.bytes_total = 0
-        self.current = ""
-        self.depth = 0
-        self.title = ""
-
-
 class RichHub:
     """全进程进度条中枢：一个 rich.Progress，多 source × 多轨（depth）task。"""
 
@@ -755,7 +737,6 @@ class RichHub:
         self._task_mode: dict[tuple, str] = {}
         self._task_phase: dict[tuple, str] = {}
         self._task_desc: dict[tuple, str] = {}
-        self._states: dict[str, dict] = {}
 
         self._lock = threading.Lock()
         self._started = False
@@ -827,96 +808,12 @@ class RichHub:
     def make_sink(self, name: str) -> "RichSink":
         return RichSink(self, name)
 
-    # ---- 状态快照 ---- #
-
-    def _ensure_state_locked(self, name: str) -> dict:
-        st = self._states.get(name)
-        if st is None:
-            st = {
-                "state": "running",
-                "phase": "",
-                "done": 0,
-                "total": 0,
-                "message": "",
-                "logs": [],
-                "error": "",
-                "started_at": time.monotonic(),
-                "finished_at": 0.0,
-            }
-            self._states[name] = st
-        return st
-
-    def start_task(self, name: str) -> None:
-        """为某个 name 显式开一个状态位。"""
-        with self._lock:
-            self._states[name] = {
-                "state": "running",
-                "phase": "",
-                "done": 0,
-                "total": 0,
-                "message": "",
-                "logs": [],
-                "error": "",
-                "started_at": time.monotonic(),
-                "finished_at": 0.0,
-            }
-
-    def _record_progress_locked(self, name: str, p) -> None:
-        st = self._ensure_state_locked(name)
-        phase = p.phase or ""
-        if phase == "info":
-            if p.message:
-                st["message"] = p.message
-                stamp = time.strftime("%H:%M:%S")
-                st["logs"].append(f"{stamp} {p.message}")
-                if len(st["logs"]) > _MAX_LOGS:
-                    del st["logs"][:len(st["logs"]) - _MAX_LOGS]
-            return
-        if phase == "done":
-            st["state"] = "done"
-            st["finished_at"] = time.monotonic()
-            return
-        if phase:
-            st["phase"] = phase
-            total = p.total or p.bytes_total
-            done = p.done or p.bytes_done
-            if total > 0:
-                st["total"] = int(total)
-            if done > 0 or total > 0:
-                st["done"] = int(done)
-            if p.current:
-                st["message"] = p.current
-            if p.message:
-                st["message"] = p.message
-
-    def set_error(self, name: str, error: str) -> None:
-        _log.debug("set_error name=%s error=%s", name, error)
-        with self._lock:
-            st = self._ensure_state_locked(name)
-            st["state"] = "error"
-            st["error"] = error
-            st["message"] = f"失败：{error}"
-            st["finished_at"] = time.monotonic()
-
-    def get_state(self, name: str) -> Optional[dict]:
-        with self._lock:
-            st = self._states.get(name)
-            if st is None:
-                return None
-            snap = dict(st)
-            snap["logs"] = list(st.get("logs") or [])
-            snap["elapsed"] = (snap.get("finished_at") or time.monotonic()) \
-                - snap.get("started_at", time.monotonic())
-            return snap
-
     # ---- 日志 ---- #
 
     def log(self, name: str, message: str) -> None:
         self._ensure_started()
         line = self._Text.assemble((f"[{name}] ", "cyan"), message)
         self._progress.console.print(line, highlight=False)
-        with self._lock:
-            self._record_progress_locked(name, _InfoEvent(message))
 
     # ---- 进度 ---- #
 
@@ -926,11 +823,6 @@ class RichHub:
         if not phase:
             return
         depth = int(getattr(p, "depth", 0) or 0)
-
-        # 状态快照（WebView）只认主轨：「总体」语义不随细节轨道漂移。
-        if depth == 0:
-            with self._lock:
-                self._record_progress_locked(name, p)
 
         # 与 Progress.percent / is_final 同一优先级：**有 count 计数就用
         # count**，只给了 bytes 才用 bytes。「既报分包数又顺带报已下字节」
@@ -1056,10 +948,6 @@ class RichHub:
                 self._task_mode.pop(k, None)
                 self._task_phase.pop(k, None)
                 self._task_desc.pop(k, None)
-            st = self._states.get(name)
-            if st is not None and st.get("state") == "running":
-                st["state"] = "done"
-                st["finished_at"] = time.monotonic()
         for tid in tids:
             try:
                 self._progress.remove_task(tid)
@@ -1130,7 +1018,7 @@ class ScopedSink:
     def __call__(self, p: Progress) -> None:
         if isinstance(p, Progress):
             self.target(replace(p, depth=self.depth + int(p.depth or 0)))
-        else:                       # _InfoEvent 等伪进度：层级无意义
+        else:                       # 非 Progress 伪事件：层级无意义
             self.target(p)
 
 
