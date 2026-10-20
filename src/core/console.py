@@ -5,7 +5,7 @@
 进度要恢复 Live，耦合到必须放在同一模块。**任务状态不在这里**：状态归
 :mod:`src.tasks`，本模块只负责渲染。
 
-rich 是**硬依赖**（``requirements.txt``；本模块顶层 import ``rich.console``），
+rich 是**硬依赖**（``pyproject.toml``；本模块顶层 import ``rich.console``），
 因此不存在"无 rich 的手写降级"分支：取不到 hub 即装配错误，
 由 :func:`require_rich_hub` 显式报错。
 """
@@ -647,7 +647,7 @@ def require_rich_hub() -> RichHub:
     hub = get_rich_hub()
     if hub is None:                         # pragma: no cover - rich 是硬依赖
         raise RuntimeError(
-            "rich 未安装：reader 的日志/进度依赖 rich（见 requirements.txt）")
+            "rich 未安装：reader 的日志/进度依赖 rich（见 pyproject.toml）")
     return hub
 
 

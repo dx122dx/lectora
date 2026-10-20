@@ -7,7 +7,8 @@
 需要 Python ≥ 3.10。
 
 ```bash
-pip install -r requirements.txt
+uv sync                     # 运行依赖
+uv sync --group dev         # 额外装测试依赖（pytest / xdist / cov）
 
 python3 main.py browse                       # 启动 Web 阅读器 → http://127.0.0.1:8000
 python3 main.py sources list                  # 列出数据源
@@ -142,6 +143,7 @@ data/ assets/ content/ tasks/     运行期数据（不入 git）
 ## 测试与覆盖率
 
 ```bash
+uv sync --group dev                     # 先装测试依赖
 pytest -q -n auto                       # 跑测试（快，xdist 并行）
 pytest -q                               # 串行跑测试
 ```
@@ -150,7 +152,7 @@ pytest -q                               # 串行跑测试
 
 ```bash
 coverage erase
-coverage run -m pytest -q              # 串行，尊重 .coveragerc 的 source
+coverage run -m pytest -q              # 串行，尊重 pyproject.toml 的 [tool.coverage]
 coverage report
 ```
 

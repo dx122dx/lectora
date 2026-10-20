@@ -2,8 +2,8 @@
 """CLI 冒烟测试：以子进程方式跑 ``main.py``，检查退出码与关键输出。
 
 每个子进程显式走 ``coverage run --parallel-mode``，让 pytest-cov 在
-session 末尾自动 combine 父子数据（需要 .coveragerc / pyproject.toml
-里 ``parallel = true`` + ``branch = true``）。
+session 末尾自动 combine 父子数据（需要 pyproject.toml 的
+``[tool.coverage.run]`` 里 ``parallel = true`` + ``branch = true``）。
 """
 from __future__ import annotations
 

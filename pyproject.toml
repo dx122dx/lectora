@@ -1,0 +1,41 @@
+[project]
+name = "reader"
+version = "0.1.0"
+description = "临高启明本地阅读器：目录树浏览与 txt / docx / pdf / epub 导出"
+readme = "README.md"
+requires-python = ">=3.10"
+
+dependencies = [
+    "python-docx>=1.1.0",
+    "weasyprint>=60.0",
+    "pillow>=9.0",
+    "fonttools>=4.40.0",
+    "markdown-it-py>=4.0",
+    "curl-cffi>=0.6.0",
+    "ebooklib>=0.18",
+    "rich>=13.0",
+    "pyyaml>=6.0",
+    "packaging>=23.0",
+    "dotty-dict>=1.3",
+    "trycast>=1.3",
+    "typeguard>=4.6",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=7",
+    "pytest-xdist>=3.0",
+    "pytest-cov>=5.0",
+    "markdown>=3.5",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+parallel = true
+branch = true
+source = ["src", "plugins"]
+
+[tool.coverage.paths]
+source = ["src", "plugins"]
