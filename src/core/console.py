@@ -675,11 +675,20 @@ def _fmt_bytes(n: float) -> str:
     return f"{n / 1073741824:.2f} GB"
 
 
+def _fmt_eta(seconds: Optional[float]) -> str:
+    """剩余时间文本；未知（None / 无样本）返回空串，不画 ``--:--:--`` 占位。"""
+    if seconds is None:
+        return ""
+    seconds = max(0, int(seconds))
+    minutes, sec = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours:d}:{minutes:02d}:{sec:02d}"
+
+
 def _build_progress(target: Console):
     from rich.progress import BarColumn
     from rich.progress import Progress as RichProgress
-    from rich.progress import (ProgressColumn, TaskProgressColumn, TextColumn,
-                               TimeRemainingColumn)
+    from rich.progress import ProgressColumn, TaskProgressColumn, TextColumn
     from rich.text import Text
 
     class _AdaptiveSizeColumn(ProgressColumn):
@@ -705,13 +714,21 @@ def _build_progress(target: Console):
                 return Text(f"{speed / 1048576:.2f} MB/s")
             return Text(f"{speed:.1f} 项/s")
 
+    class _AdaptiveTimeColumn(ProgressColumn):
+        """剩余时间：算不出就不显示（总进度 / 分包计数前期都没有样本）。"""
+
+        def render(self, task):
+            if task.total is None:
+                return Text("")
+            return Text(_fmt_eta(task.time_remaining))
+
     return RichProgress(
         TextColumn("[bold blue]{task.description}"),
         BarColumn(bar_width=None),
         TaskProgressColumn(),
         _AdaptiveSizeColumn(),
         _AdaptiveSpeedColumn(),
-        TimeRemainingColumn(),
+        _AdaptiveTimeColumn(),
         console=target,            # 与日志同流，避免 Live 与日志互相覆盖
         transient=False,
         refresh_per_second=30,

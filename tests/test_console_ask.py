@@ -275,6 +275,25 @@ class TestHubLanes:
             hub.stop()
 
 
+class TestEtaColumn:
+    """剩余时间只在对得上号时显示：算不出就留空，不画 ``--:--:--``。"""
+
+    def test_fmt_eta_unknown_is_blank(self):
+        assert _c._fmt_eta(None) == ""
+        assert _c._fmt_eta(0) == "0:00:00"
+        assert _c._fmt_eta(3661) == "1:01:01"
+
+    def test_indeterminate_task_hides_eta(self):
+        hub = _c.RichHub()
+        try:
+            hub.report("s", _c.Progress(phase="download", done=1))
+            task = hub._task_by_id(hub._tasks[("s", 0)])
+            col = hub._progress.columns[-1]
+            assert str(col.render(task)) == ""
+        finally:
+            hub.stop()
+
+
 class TestAskBlockLayout:
     """统一版式：空行 + 黄色标题 + 说明行**原样**输出（不再统一加缩进）。"""
 
