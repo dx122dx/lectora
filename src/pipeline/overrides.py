@@ -248,14 +248,8 @@ def _parse_selector_dict(raw: dict[str, Any], *, prefix: str,
         raise OverrideError(
             f"{prefix}selector 不认识的键：{sorted(unknown)}{hint}")
 
-    raw_cat = raw.get("category")
-    if raw_cat is None:
-        # 带 identifier（目标名）的规则天然是 source 类别（唯一可推断的组合）
-        inferred = ("source",) if "identifier" in raw else None
-        categories = _categories(inferred, prefix=prefix,
-                                 default_category=default_category)
-    else:
-        categories = _categories(raw_cat, prefix=prefix, default_category=None)
+    categories = _categories(raw.get("category"), prefix=prefix,
+                             default_category=default_category)
 
     return Selector(
         categories=categories,
@@ -764,8 +758,8 @@ def _load_file(path: Path) -> list[Rule]:
             raise ConfigError(str(e), path=path) from e
         if not rule.selector.categories:
             raise ConfigError(
-                f"{path.name}[{i}]：规则必须能推断出 category"
-                f"（写 {'/'.join(CATEGORIES)}，或带 source 字段）", path=path)
+                f"{path.name}[{i}]：规则缺少 category："
+                f"{' / '.join(CATEGORIES)} 之一", path=path)
         rules.append(rule)
     return rules
 

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """覆盖引擎（src/pipeline/overrides.py）：解析、匹配、应用、目录加载。
 
-覆盖计划里的全部要点：两种规则形态（点赋值 / replace）、category 解析与推断、
+覆盖计划里的全部要点：两种规则形态（点赋值 / replace）、category 解析与上下文补齐、
 逗号列表与切分、`!` 废弃、对象键校验、五形态匹配（含裸名唯一性）、三入口 apply、
 目录合并与签名缓存、告警去重、语法错 fail-fast。
 """
@@ -80,10 +80,22 @@ def test_selector_str_bang_rejected():
         parse_selector("sc!path")
 
 
-def test_selector_dict_infers_source():
+def test_selector_dict_does_not_infer_category():
+    """对象 selector 不按字段组合猜类别；没有上下文就是「未指定」。"""
     sel = parse_selector({"identifier": "sc", "module": "get-repo"})
-    assert sel.categories == ("source",)
+    assert sel.categories == ()
     assert sel.targets == ("sc",) and sel.modules == ("get-repo",)
+
+
+def test_selector_dict_category_from_context():
+    sel = parse_selector({"identifier": "sc"}, default_category="export")
+    assert sel.categories == ("export",)
+
+
+def test_selector_dict_null_identifier_stays_unspecified():
+    """``identifier`` 写空/``null`` 不得被当成「source + 全选目标」。"""
+    sel = parse_selector({"identifier": None})
+    assert sel.categories == () and sel.targets is None
 
 
 def test_load_rules_requires_category(tmp_path: Path):
