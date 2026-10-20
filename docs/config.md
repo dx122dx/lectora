@@ -153,20 +153,35 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 | `export` | 导出格式 | 格式名（如 `builtin:docx`） |
 | `pipeline` | 占位符流水线（`data/lock/pipeline-<hash>.json`） | `<hash>`（支持 `pipeline/*`） |
 
-两种写法（等价）：
+字符串与对象两种写法（等价），完整示例：
 
 ```json
 [
-    "source/sc@get-repo$strategy=tarball",
-    {"selector": "source/sc@get-repo$strategy", "value": "tarball"},
-    {"selector": {"category": "source", "module": "sudugu:get-book"},
-     "path": "base_url", "value": "https://suduguu.com/"},
-    {"selector": {"identifier": "lgqm.halu.lu:*", "module": "*"},
-     "path": "retry.max_times", "value": 100},
-    {"selector": {"category": "source", "identifier": "…", "module": "builtin:scan-html"},
-     "replace": {"name": "some:new-scan-html", "params": {"…": "…"}}}
+  "source/lgqm.huijiwiki.com:huijiwiki@builtin:scan-html$retry.max_times=100",
+  "source/lgqm.halu.lu:lzjluzijie,lgqm.halu.lu:sc@builtin:get-repo$retry.delay=3.0",
+  "pipeline/f26e1f1d7726980e$retry.max_times=100",
+  {"selector": {"category": "source", "module": "builtin:get-repo"},
+   "path": "strategy", "value": "tarball"},
+  {"selector": {"category": "source", "identifier": "sudugu:*",
+                "module": "sudugu:get-txt"},
+   "path": "min_interval", "value": 2.5},
+  {"selector": {"category": "source",
+                "identifier": ["lgqm.halu.lu:*", "sudugu:*"],
+                "module": ["builtin:get-repo", "builtin:scan-html"]},
+   "path": "retry.max_times", "value": 100},
+  {"selector": {"category": "source", "identifier": "lgqm.huijiwiki.com:huijiwiki",
+                "module": "builtin:process-html"},
+   "replace": {"name": "builtin:process-html", "params": {"split_on": "h3"}}},
+  {"selector": {"category": "export", "identifier": "builtin:txt",
+                "module": "builtin:txt-render"},
+   "replace": {"name": "builtin:txt-render-legacy", "params": {"encoding": "gb18030"}}}
 ]
 ```
+
+- 前三条是字符串形态：单目标 + 指定模块、逗号多目标、占位符流水线（按 hash）；
+- 第 4、5 条按模块 / 命名空间圈定范围（第 4 条不写 `identifier` = 所有源）；
+- 第 6 条演示数组 selector（`identifier` / `module` 都可给列表）；
+- 最后两条是 `replace`：源侧换模块参数，导出格式把 `txt-render` 换成 legacy。
 
 - **字符串**：`[category/]NAME[,NAME...][@M1,M2]$PATH=VALUE`
   - `$` 之后是**相对 `params`** 的 dot 路径（支持数字索引，如 `a.0.b`）；
@@ -178,8 +193,10 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
   - 或改用 `replace`（与 `path`/`value` 互斥）：`name` 覆盖 pipeline 项的
     `module`，`params` **整块替换**（不做深合并）。
 
-**category 从哪来**：显式（`category` 字段 / `category/` 前缀）> 带 `identifier`
-字段的对象规则推断为 `source`（其余省略即报错）。
+**category 从哪来**：只有两处 —— 规则自己写（`category` 字段 / `category/`
+前缀），或命令行按当下命令补（`--override`：`sources` → `source`、
+`export` → `export`）。不按字段组合猜类别：文件形态没有上下文，**必须显式写**，
+否则加载即报错。
 
 **匹配（NAME 与 module 通用）**：`*` 任意 / `ns:*` 按空间 /
 `*:bare` 同名跨空间（可多命中）/ `ns:bare` 精确 / 裸 `bare` 唯一匹配
