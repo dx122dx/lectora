@@ -128,8 +128,7 @@
   指同一个格式；
 - 模块支持的选项以模块 manifest 为唯一权威：
   `get://contribution/all/info/module/<ns>/<id>` 给出 `user_params` /
-  `params_schema`（`enum` = 闭合取值，`examples` = 建议值），导出面板按它显示选项
-  （旧 `get://modules/<ns>:<bare>` 已退役，见 `docs/internal_uri.md`）。
+  `params_schema`（`enum` = 闭合取值，`examples` = 建议值），导出面板按它显示选项。
 
 内置 TXT 渲染有两个模块，选项相同、输出观感不同：
 
@@ -188,7 +187,7 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 
 **优先级**：命令行 `--override` > 覆盖表（`-cKEY=VALUE` 属配置体系，不参与）。
 `--override` 与文件共用同一套 selector，类别可省（按命令上下文补：
-`sources` → `source`，`export` → `export`）；`NAME!PATH=VALUE` 旧形态已废弃。
+`sources` → `source`，`export` → `export`）。
 
 **错误口径**：文件语法错 / 路径越界（写了 `params.` 前缀）/ 非法 category →
 立即报错（退出 1）；写错目标名或模块名只记 WARNING、不中断（同一告警进程内
@@ -294,7 +293,7 @@ get://contribution/<static|dynamic>/<verb>/<kind>/<ns>/<bare>
 
 | 层 | 动作 | 说明 |
 |---|---|---|
-| `all` | `list` / `info` | 静态 + 动态**合并读**（同 id 动态层覆盖；承接退役的 `get://modules/`） |
+| `all` | `list` / `info` | 静态 + 动态**合并读**（同 id 动态层覆盖） |
 | `static` | `list` / `info` | 内置 + 插件声明，**只读** |
 | `dynamic` | `list` / `info` / `new` / `remove` | 本文件（`data/plugins/<ns>/contributions.json`），可增删 |
 
@@ -510,29 +509,14 @@ python main.py -Dtype.mode=debug -Dtype.strict=true browse
 
 ```
 main(argv)
-  ├── _extract_overrides(argv)  → cli_overrides: dict[str, str]
-  ├── 剥离 --config FILE        → config_file: Path | None
-  ├── AppConfig.from_args(args, default_root)
-  │     └── AppConfig.__init__(root, overrides, raw=load_config(...))
-  │           └── 逐字段：raw > overrides > default
-  └── setup_logging(config.log_level, config.log_file)
+  ├── extract_reserved(argv)  → overrides / config_file / tail
+  ├── AppConfig(root, overrides, config_file=…)
+  │     └── load_config(cli_overrides, config_file, data_dir) → 逐字段 _coerce
+  └── setup_logging(config.log_level, config.log_file, config.log_stream)
 ```
 
-`load_config(*, cli_overrides, config_file, data_dir)`：
-
-```python
-merged = {}
-if config_file is None and (data_dir / "config.json").is_file():
-    merged = deep_merge(merged, read_json(data_dir / "config.json"))
-if config_file is not None:
-    merged = deep_merge(merged, read_json(config_file))
-if cli_overrides:
-    d = dotty(merged)
-    for k, v in cli_overrides.items():
-        d[k] = v
-    merged = dict(d)
-return merged
-```
+`load_config` 按「`data/config.json` → `--config` → `-c`」的顺序合并，再把合并
+结果交给 `ALL_FIELDS` 逐项取值与校验。
 
 ## 使用示例
 

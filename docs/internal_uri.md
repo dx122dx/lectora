@@ -11,8 +11,9 @@
 
     <runner>://<origin_type>/<path>[?<query>]
 
-- `runner`      ∈ `get` / `read` / `open` / `json` / `url-bases`
-- `origin_type` ∈ `assets` / `content` / `external`
+- `runner`      ∈ `get` / `read` / `open` / `json` / `url-bases` / `library` / `delete`
+- `origin_type` ∈ `assets` / `content` / `external` / `config` / `fonts` /
+  `task` / `security` / `contribution`
 - `path`        由 origin_type 解析；`query` 原样交 runner
 
 例：
@@ -83,7 +84,7 @@
 
 URL 整体（已 unquote）：origin 产出 `Url`（`str` 子类），`get` 返回 `kind="url"`，**不下载**。
 
-### config / modules / task
+### config / fonts / contribution / task
 
 | path | 产出内容 |
 |---|---|
@@ -134,7 +135,7 @@ value，都由 origin 决定；Runner 不认识 origin-type 与 path。文件类
 | kind | data |
 |---|---|
 | `open` | file handle（**文件类内容的统一形态**，绝对路径，可用 `f.name`） |
-| `bytes` | 文件字节（保留兼容；文件类现在统一走 `open`） |
+| `bytes` | 文件字节（文件类内容统一走 `open`） |
 | `url` | 单个 URL（external / 新建任务的 URI） |
 | `urls` | 候选 URL 列表（url-bases） |
 | `json` | `JsonFile` |
@@ -144,9 +145,9 @@ value，都由 origin 决定；Runner 不认识 origin-type 与 path。文件类
 | `error` | `ErrorInfo`（`code` / `message` / `origin` / `extra`） |
 
 失败响应的唯一构造入口是 `Response.fail()`；消费方读 `resp.data["code"]` /
-`resp.data["message"]`（不再有独立的 `error` 字段）。
+`resp.data["message"]`。
 
-## 鉴权（SecurityManager，2026-09-27 改约）
+## 鉴权（SecurityManager）
 
 单例 `SecurityManager`：token → 一组**已授权 URI 权限模式**（gitignore 风格通配符）。
 
@@ -159,8 +160,8 @@ value，都由 origin 决定；Runner 不认识 origin-type 与 path。文件类
 manager 手里只剩 digest+元数据，**无法重建**该 token），随
 `AppContext.root_token` 注入 —— 它是启动级凭证，只存在于环境里。
 它只是持有通配符授权的**普通 token**（没有 kind 特判，可直接使用）；
-**其余所有 token 都由它派生**：`issue` 已删除、`kind=root` 不可派生
-（没有任何"再造一枚 root"的途径），也没有"无父签发"的入口。
+**其余所有 token 都由它派生**：`kind=root` 不可派生（没有"再造一枚 root"的
+途径），也不存在"无父签发"的入口。
 
     ROOT_PERMISSIONS（gitignore 风格）
     *://**                         任意 runner 的任意路径
@@ -240,11 +241,6 @@ runtime token（prefix=`app`），沿调用链显式传给 `Library.get_md` / `e
 **name** 是供人读取的字符串（可空，空时由消费方在**展示层**回落 id 的裸名部分）；
 **desc** 是一句话说明（不放名称）。
 
-> **退役**：`get://modules/<ns>:<bare>[/<字段>]` 已并入
-> `contribution/all/info/module/<ns>/<id>` —— 模块清单与能力视图同走一张注册表，
-> 字段下钻钻的是载荷。权限模式随之改为 `get://contribution/all/**`
-> （**只读面**，不含 `dynamic/new|remove`）；写动作仍须显式声明。
-
 - `kind` 收**单数**类别名（`module` / `bundle` / `source` / `format` / `script`）；
 - 身份是 `ns` / `bare` **两段**，视图带 `id = "ns:bare"`：
   `{"id","kind","ns","bare","description","source","data"?}`；
@@ -296,7 +292,7 @@ cookie 带 `Max-Age`（`server.auth.cookie-days`，0 = 会话级）—— 服务
 
 二者都要求 token 持 ``get://security/tokens/*/@self``（内置 ``manage`` 组，required）。
 
-申请流程（2026-09-27 权限组改约；同日补 6 位人工核对码）：
+申请流程：
 
 1. 权限组在 `config.json` 的 `server.auth.groups` 里定义：组名 →
    `{label, permission[], type}`；`permission` 是 gitignore 风格**通配符**
