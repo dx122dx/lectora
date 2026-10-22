@@ -207,9 +207,6 @@ FIELDS: dict[str, Any] = {
     "content": Field("content_dir", "path", "content",
                      relative=True,
                      description="章节库根目录（VFS 根）"),
-    "tasks": Field("tasks_dir", "path", "tasks",
-                   relative=True,
-                   description="任务工作/产物根目录（temp 与 product 两区）"),
     "assets": Field("assets_dir", "path", "assets",
                     relative=True,
                     description="资源缓存根目录"),
@@ -300,6 +297,40 @@ FIELDS: dict[str, Any] = {
         "warm-images": Field("export_warm_images", "bool", True,
                              description="导出时预热图片"
                                          "（下载到本地缓存）"),
+    },
+
+    # -------- 任务 -------- #
+    "tasks": {
+        "dir": Field("tasks_dir", "path", "tasks",
+                     relative=True,
+                     description="任务工作/产物根目录（temp 与 product 两区）"),
+        "task-ttl": Field(
+            "tasks_task_ttl", "float", 1800.0,
+            description="无产物结束态任务在内存表保留的秒数；0 = 不自动回收"),
+        "max-tasks": Field(
+            "tasks_max_tasks", "int", 200,
+            description="无产物结束态任务的表容量；0 = 不限"),
+        "stale-after": Field(
+            "tasks_stale_after", "float", 3600.0,
+            description="运行中任务无心跳多久判僵尸（秒）；0 = 不判"),
+        "log-limit": Field(
+            "tasks_log_limit", "int", 200,
+            description="每个任务保留的日志条数；0 = 不保留"),
+        "product-ttl": Field(
+            "tasks_product_ttl", "float", 86400.0,
+            description="普通任务产物的保留秒数；0 = 不自动过期"),
+        "web-product-ttl": Field(
+            "tasks_web_product_ttl", "float", 7200.0,
+            description="网页导出产物的保留秒数；0 = 不自动过期"),
+        "product-max-size": Field(
+            "tasks_product_max_size", "int", 2147483648,
+            description="产物总量上限（字节）；0 = 不限"),
+        "orphan-grace": Field(
+            "tasks_orphan_grace", "float", 3600.0,
+            description="无索引归属的产物目录宽限秒数"),
+        "sweep-interval": Field(
+            "tasks_sweep_interval", "float", 600.0,
+            description="后台清理周期（秒）；0 = 不启动后台清理"),
     },
 
     # -------- 类型检查 -------- #
@@ -697,6 +728,7 @@ class ConfigRaw(TypedDict, total=False):
     log: dict[str, Any]
     server: dict[str, Any]
     export: dict[str, Any]
+    tasks: dict[str, Any]         # tasks.dir + 生命周期策略
     type: dict[str, Any]
 
 
@@ -962,6 +994,15 @@ class AppConfig:
     data_dir: Path
     content_dir: Path
     tasks_dir: Path
+    tasks_task_ttl: float
+    tasks_max_tasks: int
+    tasks_stale_after: float
+    tasks_log_limit: int
+    tasks_product_ttl: float
+    tasks_web_product_ttl: float
+    tasks_product_max_size: int
+    tasks_orphan_grace: float
+    tasks_sweep_interval: float
     assets_dir: Path
     sources_files: list[Path]
     export_config_files: list[Path]
@@ -1031,6 +1072,10 @@ class AppConfig:
                 data_dir=self.data_dir,
             )
 
+        tasks_raw = raw.get("tasks", _MISSING)
+        if tasks_raw is not _MISSING and not isinstance(tasks_raw, dict):
+            raise ValueError("tasks 必须是对象")
+
         for path, f in ALL_FIELDS:
             value = _lookup_nested(raw, path)
             if value is _MISSING:
@@ -1068,6 +1113,21 @@ class AppConfig:
         self.server_auth_asking_code_shown_in_console = bool(
             self.server_auth_asking_code_shown_in_console)
         self.server_auth_groups = normalize_auth_groups(self.server_auth_groups)
+
+        for attr, key in (
+            ("tasks_task_ttl", "tasks.task-ttl"),
+            ("tasks_stale_after", "tasks.stale-after"),
+            ("tasks_product_ttl", "tasks.product-ttl"),
+            ("tasks_web_product_ttl", "tasks.web-product-ttl"),
+            ("tasks_orphan_grace", "tasks.orphan-grace"),
+            ("tasks_sweep_interval", "tasks.sweep-interval"),
+            ("tasks_max_tasks", "tasks.max-tasks"),
+            ("tasks_log_limit", "tasks.log-limit"),
+            ("tasks_product_max_size", "tasks.product-max-size"),
+        ):
+            if getattr(self, attr) < 0:
+                raise ValueError(
+                    f"-c{key} 无效：不能为负（0 = 不自动执行 / 不限制）")
 
         # ---- 4.5) 类型检查模式 ----
         from ..typecheck import Mode, apply_config

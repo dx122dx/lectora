@@ -607,6 +607,64 @@ class TestOverrideNaming:
         assert out["pipeline"][0]["params"]["encoding"] == "gbk"
 
 
+class TestTasksConfig:
+    def test_defaults(self, project: Path):
+        cfg = AppConfig(root=project)
+        assert cfg.tasks_dir == (project / "tasks").resolve()
+        assert cfg.tasks_task_ttl == 1800
+        assert cfg.tasks_max_tasks == 200
+        assert cfg.tasks_stale_after == 3600
+        assert cfg.tasks_log_limit == 200
+        assert cfg.tasks_product_ttl == 86400
+        assert cfg.tasks_web_product_ttl == 7200
+        assert cfg.tasks_product_max_size == 2147483648
+        assert cfg.tasks_orphan_grace == 3600
+        assert cfg.tasks_sweep_interval == 600
+
+    def test_nested_keys(self, project: Path):
+        cfg = AppConfig(root=project, overrides={
+            "tasks.dir": "var/tasks",
+            "tasks.product-ttl": "60",
+            "tasks.web-product-ttl": "30",
+            "tasks.product-max-size": "1024",
+            "tasks.sweep-interval": "5",
+        })
+        assert cfg.tasks_dir == (project / "var" / "tasks").resolve()
+        assert cfg.tasks_product_ttl == 60
+        assert cfg.tasks_web_product_ttl == 30
+        assert cfg.tasks_product_max_size == 1024
+        assert cfg.tasks_sweep_interval == 5
+
+    def test_tasks_must_be_object(self, project: Path):
+        (project / "data" / "config.json").write_text(
+            '{"tasks": "tasks"}', encoding="utf-8")
+        with pytest.raises(ValueError, match="tasks 必须是对象"):
+            AppConfig(root=project)
+
+    def test_bare_tasks_key_rejected(self, project: Path):
+        with pytest.raises(ValueError, match="未知的 -c 键"):
+            AppConfig(root=project, overrides={"tasks": "x"})
+
+    def test_negative_rejected(self, project: Path):
+        with pytest.raises(ValueError, match="不能为负"):
+            AppConfig(root=project,
+                      overrides={"tasks.product-ttl": "-1"})
+
+    def test_zero_means_disabled_or_unlimited(self, project: Path):
+        cfg = AppConfig(root=project, overrides={
+            "tasks.task-ttl": "0",
+            "tasks.max-tasks": "0",
+            "tasks.product-ttl": "0",
+            "tasks.product-max-size": "0",
+            "tasks.sweep-interval": "0",
+        })
+        assert cfg.tasks_task_ttl == 0
+        assert cfg.tasks_max_tasks == 0
+        assert cfg.tasks_product_ttl == 0
+        assert cfg.tasks_product_max_size == 0
+        assert cfg.tasks_sweep_interval == 0
+
+
 class TestBootKeys:
     """引导键（`-D` 专用）：`-c` 的「可用」提示里不列它们。"""
 
