@@ -1404,6 +1404,29 @@ class TestExports:
             assert "attachment" in resp.headers["Content-Disposition"]
             assert resp.read() == blob
 
+    def test_download_survives_manager_restart(self, env):
+        """任务元数据落盘：进程重启后仍能查询并下载已完成产物。"""
+        from src.tasks import get_task_manager, reset_task_manager
+
+        srv, lib, _ = env
+        tid = "task-restart"
+        mgr = get_task_manager()
+        task = mgr.create("export", tid, web=True)
+        p = task.product_dir() / "out.txt"
+        p.write_bytes(b"hello")
+        task.add_file("out.txt", p)
+        mgr.finish(task)
+
+        reset_task_manager()
+        restored = get_task_manager().get("export", tid)
+        assert restored is not None
+        assert restored.snapshot["state"] == "done"
+
+        code, body = _get(srv, f"/tasks/export/{tid}/out.txt",
+                           token=lib._test_token)
+        assert code == 200
+        assert body == b"hello"
+
 
 # --------------------------------------------------------------------------- #
 # 404

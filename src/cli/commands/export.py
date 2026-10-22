@@ -156,6 +156,7 @@ def cmd_export(args: argparse.Namespace, config: AppConfig) -> None:
     log.debug("cmd_export warm_images=%s", warm_images)
 
     mgr = get_task_manager()
+    mgr.cleanup(force_sweep=True)
     task = mgr.create(
         "export", f"cli-{os.getpid()}-{time.time_ns()}",
         title=f"导出 {args.format}", token=app_runtime_token(), render=True)

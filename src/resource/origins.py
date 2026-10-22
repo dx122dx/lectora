@@ -448,10 +448,15 @@ def _task_item(segs: list[str], dot_path: tuple[str, ...],
             raise ResourceError(f"任务 {tid} 没有产物：{fname}",
                                 code=ERROR_CODE_NOT_FOUND)
         path = Path(p)
-        # 产物必须落在该任务的 product 目录内（防快照被写坏越界读）
-        if not is_contained(path, task.product_dir()):
+        # 产物必须落在该任务的 product 目录内（防快照被写坏越界读）。
+        # 用 product_path（不建目录）：只读查询不得复活已清理的目录。
+        if not is_contained(path, task.product_path()):
             raise ResourceError(f"产物路径越界：{path}",
                                 code=ERROR_CODE_MALFORMED)
+        if not path.is_file():
+            raise ResourceError(f"任务 {tid} 的产物已清理：{fname}",
+                                code=ERROR_CODE_NOT_FOUND)
+        task.touch_product()
         return path
 
     if dot_path:
@@ -491,7 +496,7 @@ def _task_new(segs: list[str], params: dict,
     mgr = _task_manager()
     key = uuid.uuid4().hex[:12]
     task = mgr.create("export", key, title=f"导出 {fmt}", token=token,
-                      render=True)
+                      render=True, web=True)
     child = task.derive_token(list(EXPORT_PERMISSIONS),
                               ttl=EXPORT_TOKEN_TTL)
     output = str(params.get("output") or "")

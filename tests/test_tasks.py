@@ -2,15 +2,22 @@
 """统一任务门面：生命周期 / 进度 / 工作目录 / 取消 / 淘汰 / 身份。"""
 from __future__ import annotations
 
+import json
+import os
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from src.core.console import Progress
-from src.tasks import (MAX_TASKS, STALE_AFTER, TASK_TTL, TaskManager,
+from src.tasks import (TaskManager, TaskPolicy, default_task_policy,
                        task_root)
+
+
+def _policy(**overrides) -> TaskPolicy:
+    return replace(default_task_policy(), **overrides)
 
 
 @pytest.fixture
@@ -220,21 +227,22 @@ class TestCleanup:
     def test_ttl_expiry(self, mgr):
         t = mgr.create("demo", "k")
         mgr.finish(t)
-        assert mgr.cleanup(now=time.monotonic() + TASK_TTL + 1) == 1
+        assert mgr.cleanup(now=time.monotonic()
+                           + mgr.policy.task_ttl + 1) == 1
         assert mgr.get("demo", "k") is None
 
     def test_capacity_evicts_oldest_finished(self, mgr):
-        for i in range(MAX_TASKS + 5):
+        for i in range(mgr.policy.max_tasks + 5):
             t = mgr.create("demo", f"k{i}")
             mgr.finish(t)
         mgr.cleanup()
-        assert len(mgr.list()) <= MAX_TASKS
+        assert len(mgr.list()) <= mgr.policy.max_tasks
         assert mgr.get("demo", "k0") is None
 
     def test_persistent_not_evicted_by_capacity(self, mgr):
         keep = mgr.create("image-cache", "cache", persistent=True)
         mgr.finish(keep)
-        for i in range(MAX_TASKS + 5):
+        for i in range(mgr.policy.max_tasks + 5):
             t = mgr.create("demo", f"k{i}")
             mgr.finish(t)
         mgr.cleanup()
@@ -243,7 +251,7 @@ class TestCleanup:
     def test_stale_running_marked_error(self, mgr):
         gate = threading.Event()
         t = _run(mgr, fn=lambda _t: gate.wait(2))
-        t.last_progress_at = time.monotonic() - STALE_AFTER - 1
+        t.last_progress_at = time.monotonic() - mgr.policy.stale_after - 1
         mgr.cleanup()
         assert t.snapshot["state"] == "error"
         assert "超时" in t.snapshot["error"]
@@ -253,11 +261,115 @@ class TestCleanup:
     def test_persistent_stale_exempt(self, mgr):
         gate = threading.Event()
         t = _run(mgr, persistent=True, fn=lambda _t: gate.wait(2))
-        t.last_progress_at = time.monotonic() - STALE_AFTER - 1
+        t.last_progress_at = time.monotonic() - mgr.policy.stale_after - 1
         mgr.cleanup()
         assert t.snapshot["state"] == "running"
         gate.set()
         t.wait(2)
+
+
+class TestPersistence:
+    def test_index_survives_restart(self, tmp_path):
+        root = tmp_path / "tasks"
+        mgr = TaskManager(root=root, render=False)
+        t = mgr.create("export", "k")
+        p = t.product_dir() / "a.txt"
+        p.write_text("hello", encoding="utf-8")
+        t.add_file("a.txt", p)
+        mgr.finish(t)
+        assert (root / "index.json").is_file()
+
+        mgr2 = TaskManager(root=root, render=False)
+        restored = mgr2.get("export", "k")
+        assert restored is not None
+        snap = restored.snapshot
+        assert snap["state"] == "done"
+        assert snap["files"]["a.txt"] == str(p)
+        assert Path(snap["files"]["a.txt"]).read_text(
+            encoding="utf-8") == "hello"
+
+    def test_running_entry_interrupted_on_restart(self, tmp_path):
+        root = tmp_path / "tasks"
+        mgr = TaskManager(root=root, render=False)
+        t = mgr.create("export", "k")
+        (t.temp_dir("out") / "part").write_text("x", encoding="utf-8")
+        t.product_dir()
+
+        mgr2 = TaskManager(root=root, render=False)
+        assert mgr2.get("export", "k") is None
+        assert not (root / "temp" / "export" / t.id).exists()
+        assert not (root / "product" / "export" / t.id).exists()
+
+    def test_task_without_dirs_not_persisted(self, tmp_path):
+        root = tmp_path / "tasks"
+        mgr = TaskManager(root=root, render=False)
+        mgr.finish(mgr.create("demo", "k"))
+        data = json.loads((root / "index.json").read_text(encoding="utf-8"))
+        assert data["tasks"] == []
+
+    def test_product_path_does_not_create(self, mgr):
+        t = mgr.create("export", "k")
+        assert not t.product_path().exists()
+        assert not t.product_path("sub").exists()
+
+
+class TestProductLifecycle:
+    @staticmethod
+    def _export(mgr: TaskManager, key: str, size: int = 1, **kw) -> object:
+        task = mgr.create("export", key, **kw)
+        p = task.product_dir() / "a.bin"
+        p.write_bytes(b"x" * size)
+        task.add_file("a.bin", p)
+        mgr.finish(task)
+        return task
+
+    def test_product_ttl_removes_dir_and_metadata(self, tmp_path):
+        mgr = TaskManager(root=tmp_path / "tasks", render=False)
+        task = self._export(mgr, "k")
+        task.finished_wall = time.time() - mgr.policy.product_ttl - 1
+        assert mgr.cleanup() == 1
+        assert mgr.get("export", "k") is None
+        assert not (mgr.root / "product" / "export" / task.id).exists()
+
+    def test_web_ttl_and_access_refresh(self, tmp_path):
+        mgr = TaskManager(root=tmp_path / "tasks", render=False,
+                          policy=_policy(web_product_ttl=10.0))
+        task = self._export(mgr, "web", web=True)
+        task.finished_wall = time.time() - 20
+        task.touch_product()               # 访问续期：仍保留
+        mgr.cleanup()
+        assert mgr.get("export", "web") is task
+
+        task.last_access_wall = time.time() - 20
+        assert mgr.cleanup() == 1          # 长时间不访问：回收
+        assert mgr.get("export", "web") is None
+
+    def test_size_cap_evicts_oldest(self, tmp_path):
+        mgr = TaskManager(root=tmp_path / "tasks", render=False,
+                          policy=_policy(product_max_size=10))
+        old = self._export(mgr, "old", size=8)
+        old.finished_wall = time.time() - 10
+        new = self._export(mgr, "new", size=8)
+        assert mgr.cleanup() == 1
+        assert mgr.get("export", "old") is None
+        assert mgr.get("export", "new") is new
+        assert not (mgr.root / "product" / "export" / old.id).exists()
+
+    def test_orphan_product_old_removed_fresh_kept(self, tmp_path):
+        root = tmp_path / "tasks"
+        mgr = TaskManager(root=root, render=False)
+        old = root / "product" / "export" / "old"
+        old.mkdir(parents=True)
+        (old / "a.bin").write_bytes(b"x")
+        cutoff = max(mgr.policy.product_ttl, mgr.policy.orphan_grace) + 10
+        stamp = time.time() - cutoff
+        os.utime(old, (stamp, stamp))
+        fresh = root / "product" / "export" / "fresh"
+        fresh.mkdir(parents=True)
+
+        mgr.cleanup(force_sweep=True)
+        assert not old.exists()
+        assert fresh.exists()
 
 
 class TestToken:

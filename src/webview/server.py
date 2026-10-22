@@ -1518,6 +1518,10 @@ def serve(library: Library, tasks_dir: str | Path, host: str = "127.0.0.1",
     """
     tasks_dir = Path(tasks_dir)
     tasks_dir.mkdir(parents=True, exist_ok=True)
+    from ..tasks import get_task_manager
+    manager = get_task_manager()
+    manager.cleanup(force_sweep=True)
+    manager.start_sweeper()
     server = ExportServer((host, port), library, tasks_dir,
                           Path(output_dir) if output_dir else None)
     url = server.url
