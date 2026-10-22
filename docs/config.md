@@ -18,7 +18,6 @@
 {
   "root": ".",
   "content": "content",
-  "tasks": "tasks",
   "assets": "assets",
   "sources": ["data/sources.json"],
   "export-config": ["data/exports.json"],
@@ -64,6 +63,19 @@
 
   "export": {
     "warm-images": true
+  },
+
+  "tasks": {
+    "dir": "tasks",
+    "task-ttl": 1800,
+    "max-tasks": 200,
+    "stale-after": 3600,
+    "log-limit": 200,
+    "product-ttl": 86400,
+    "web-product-ttl": 7200,
+    "product-max-size": 2147483648,
+    "orphan-grace": 3600,
+    "sweep-interval": 600
   }
 }
 ```
@@ -77,6 +89,7 @@
 | `server.auth.token-max-ttl` | `-cserver.auth.token-max-ttl=…` |
 | `server.auth.groups` | `-cserver.auth.groups=…`（值 = JSON 文本） |
 | `export.warm-images` | `-cexport.warm-images=…` |
+| `tasks.product-ttl` | `-ctasks.product-ttl=…` |
 
 - **没有 kebab 别名**：`-clog-level=…` 不等于 `log.level`，会报「未知的 -c 键」并给出就近建议；
 - 顶层 key 本身含 `-` 的原样保留（`-cexport-config=…`）；
@@ -91,7 +104,6 @@
 |---|---|---|---|
 | `root` | path | `.` | 项目根目录 |
 | `content` | path | `content` | 章节库根目录 |
-| `tasks` | path | `tasks` | 任务工作/产物根目录（`temp/` 与 `product/` 两区） |
 | `assets` | path | `assets` | 资源缓存根目录 |
 | `sources` | path_list | `data/sources.json` | 数据源配置文件 |
 | `export-config` | path_list | `data/exports.json` | 导出格式配置 |
@@ -112,8 +124,32 @@
 | `server.auth.asking-code.length` | int | `6` | 授权人工核对码位数：`0` = 不使用（退回 y/N），正数 = N 位数字；**负数非法**，上限 `64`（超出即拒绝：位数要人工手敲，且前端会按位数分配内存） |
 | `server.auth.asking-code.shown-in-console` | bool | `true` | 是否把核对码打印到服务端控制台（浏览器窗口**始终**显示） |
 | `export.warm-images` | bool | `true` | 导出时预热图片 |
+| `tasks.dir` | path | `tasks` | 任务工作/产物根目录（`temp/` 与 `product/` 两区） |
+| `tasks.task-ttl` | float | `1800` | 无产物结束态任务在内存表保留秒数；`0` = 不自动回收 |
+| `tasks.max-tasks` | int | `200` | 无产物结束态任务表容量；`0` = 不限 |
+| `tasks.stale-after` | float | `3600` | 运行中任务无心跳判僵尸秒数；`0` = 不判 |
+| `tasks.log-limit` | int | `200` | 每任务保留日志条数；`0` = 不保留 |
+| `tasks.product-ttl` | float | `86400` | 普通任务产物保留秒数；`0` = 不自动过期 |
+| `tasks.web-product-ttl` | float | `7200` | 网页导出产物保留秒数；`0` = 不自动过期 |
+| `tasks.product-max-size` | int | `2147483648` | 产物总量上限（字节）；`0` = 不限 |
+| `tasks.orphan-grace` | float | `3600` | 无索引归属的产物目录宽限秒数 |
+| `tasks.sweep-interval` | float | `600` | 后台清理周期秒数；`0` = 不启动后台清理 |
 | `type.mode` | str | `productive` | 类型安全模式：`trace` / `debug` / `productive` / `optimized`（见下） |
 | `type.strict` | bool | `false` | 边界校验失败是否抛错（默认仅记录告警） |
+
+### 任务产物生命周期（tasks.*）
+
+- 任务元数据落盘 `tasks/index.json`，进程重启后已结束任务仍可查询、下载产物；
+  半成品（重启时的 running / pending）会被清理，不进入索引。
+- 普通产物按 `tasks.product-ttl` 保留；网页导出按更短的
+  `tasks.web-product-ttl`，每次下载/读取产物都会刷新活跃时间，长期不访问才回收。
+- 产物总量超过 `tasks.product-max-size` 时，按完成时间从旧到新淘汰。
+- 索引里没有归属的 `product` 目录（历史残留）在 mtime 超过
+  `max(product-ttl, orphan-grace)` 后清理，刚创建的目录受宽限期保护。
+- `tasks.sweep-interval` 控制后台清理周期；`0` 只关闭后台线程，服务启动与
+  CLI 导出前仍会强制扫描一次。
+- TTL / 体积为 `0` 表示关闭对应限制；`max-tasks` / `log-limit` 为 `0`
+  分别表示不限、不保留日志。
 
 ## 数据源 / 导出格式的命名（ns:bare）
 

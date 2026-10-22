@@ -107,6 +107,10 @@ URL 整体（已 unquote）：origin 产出 `Url`（`str` 子类），`get` 返�
 `src/tasks.py::TaskSnapshot`（state / phase / done / total / current /
 message / logs / error / files / elapsed / persistent）。
 
+任务元数据写入 `tasks/index.json`：进程重启后已结束任务仍可查询与下载；
+重启时的 running / pending 半成品会被清理。网页导出产物使用较短的
+`tasks.web-product-ttl`，每次读取产物都会刷新活跃时间，长期不访问后回收。
+
 ## 内容模型：origin 产出内容，Runner 只校验类型
 
     Parser    只做语法切分（runner / origin_type / path / query）
