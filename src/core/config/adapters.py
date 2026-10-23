@@ -20,10 +20,17 @@ class ConfigType(Protocol):
     ``label`` 是帮助表 / 文档里的类型名（与旧字符串 type 完全一致）；
     ``py_type`` 是存根里用的 Python 注解文本；``adapt`` 把原始值转成该字段
     的 Python 值，非法输入抛 ``ValueError``。
+
+    ``label`` / ``py_type`` 声明为**只读**成员：实现侧两种写法都有 ——
+    frozen dataclass 字段（``IntType.label``）与 property（``PathType.label``），
+    两者都不可写；协议若声明成可变成员，实现侧就一律判为不兼容。
     """
 
-    label: str
-    py_type: str
+    @property
+    def label(self) -> str: ...
+
+    @property
+    def py_type(self) -> str: ...
 
     def adapt(self, raw: Any, *, root: Path) -> Any: ...
 
