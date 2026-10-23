@@ -4,17 +4,21 @@ from __future__ import annotations
 
 import difflib
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from dotty_dict import dotty
 
 from .adapters import _to_path
 from .contracts import ConfigRaw
 from .errors import ConfigError
+from .config_tree import build_tree
 from .fields import (ALL_FIELDS, FIELD_BY_PATH, _MISSING, _lookup_nested,
                      split_key)
 from .io import deep_merge, read_json
 from .sources import (SourceInfo, find_format, load_formats, load_sources)
+
+if TYPE_CHECKING:
+    from .config_tree import ConfigTree
 
 
 # =========================================================================== #
@@ -189,6 +193,9 @@ class AppConfig:
 
         apply_config(self.type_mode, self.type_strict)
 
+        # 嵌套快照（只读视图；修改不回写字段）
+        self._tree = build_tree(lambda f: getattr(self, f.name))
+
         # ---- 5) 缓存 ----
         self._plugin_registry = None
         self._sources: Optional[list[SourceInfo]] = None
@@ -255,6 +262,15 @@ class AppConfig:
     @property
     def config_file(self) -> Optional[Path]:
         return self._config_file
+
+    @property
+    def tree(self) -> "ConfigTree":
+        """嵌套 attr-like 配置快照：``cfg.tree.server.auth.token_ttl``。
+
+        段名由 id 派生（``-`` → ``_``）；装配完成后一次性生成，
+        修改快照不会回写 ``AppConfig``。
+        """
+        return self._tree
 
     def __repr__(self) -> str:
         return f"AppConfig(root={self.project_root})"
