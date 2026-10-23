@@ -63,7 +63,7 @@ def _build_config_table() -> Table:
             default_repr = os.pathsep.join(str(x) for x in f.default)
         else:
             default_repr = str(f.default)
-        table.add_row(Text(key), Text(f.type), Text(default_repr),
+        table.add_row(Text(key), Text(f.type.label), Text(default_repr),
                       Text(f.description))
     return table
 

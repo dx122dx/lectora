@@ -8,7 +8,7 @@ from typing import Optional
 
 from dotty_dict import dotty
 
-from .adapters import _coerce, _to_path
+from .adapters import _to_path
 from .contracts import ConfigRaw
 from .errors import ConfigError
 from .fields import (ALL_FIELDS, FIELD_BY_PATH, _MISSING, _lookup_nested,
@@ -178,7 +178,7 @@ class AppConfig:
                 value = f.default
             try:
                 setattr(self, f.name,
-                        _coerce(f, value, self.project_root))
+                        f.type.adapt(value, root=self.project_root))
             except ValueError as e:
                 dotted = ".".join(path)
                 raise ValueError(f"-c{dotted} 无效：{e}") from e

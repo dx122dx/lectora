@@ -64,7 +64,7 @@ class TestFieldIndex:
     def test_field_by_name(self):
         f = FIELD_BY_NAME.get("plugin_trusted")
         assert f is not None
-        assert f.type == "bool"
+        assert f.type.label == "bool"
 
     def test_kebab_top_level(self):
         f = FIELD_BY_PATH.get(("export-config",))
