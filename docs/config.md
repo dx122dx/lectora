@@ -98,7 +98,7 @@
 
 ## 完整字段表
 
-见 `src/core/config.py` 顶部 `FIELDS` 常量表（唯一来源）。
+见 `src/core/config/fields.py` 的 `FIELDS`（唯一来源）。
 
 | KEY | 类型 | 默认 | 说明 |
 |---|---|---|---|
@@ -150,6 +150,37 @@
   CLI 导出前仍会强制扫描一次。
 - TTL / 体积为 `0` 表示关闭对应限制；`max-tasks` / `log-limit` 为 `0`
   分别表示不限、不保留日志。
+
+## Field 元数据与校验
+
+`FIELDS` 的每个叶子是一个 `Field`，它同时是**默认值、类型转换、取值约束与说明**的来源：
+
+| 属性 | 作用 |
+|---|---|
+| `name` | `AppConfig` 上的 Python 属性名（如 `server_auth_token_ttl`） |
+| `type` | `ConfigType` 适配器实例：负责原始值 → Python 值。`IntType` / `FloatType` 可带 `min` / `max`（闭区间）与 `strict`（`False` 时越界钳到边界，用于「负数没意义、归零即可」的字段） |
+| `default` | 缺省值；配置文件里没写就用它 |
+| `description` | `--help` 键表与本文档字段表里的说明 |
+| `validator` | 特异性处理（权限组归一、`type.mode` 枚举等）；入参是适配后的值，返回替换值，非法抛 `ValueError` |
+
+- 字段 id = 它在 `FIELDS` 里的路径（`".".join(path)`），不在 `Field` 上重复；
+- 字段错误统一包成 `{id} 无效：…`（值可能来自 `-c`、`--config` 或 `data/config.json`，所以不写 `-c` 前缀）；
+- 已知顶层段（`plugin` / `log` / `server` / `export` / `tasks` / `type` …）**必须是对象**，写成字符串等会直接报错；未知顶层键继续放行（已知键宽容）。
+
+### 嵌套快照 cfg.tree
+
+装配完成后 `AppConfig.tree` 提供一份只读快照，按 id 层级访问，段名里的 `-` 换成 `_`：
+
+```python
+cfg.tree.server.auth.token_ttl     # == cfg.server_auth_token_ttl
+cfg.tree.tasks.product_ttl         # == cfg.tasks_product_ttl
+cfg.tree.export_config             # == cfg.export_config_files
+```
+
+- 运行时是 `types.SimpleNamespace`；静态类型在 `src/core/config/config_tree.pyi`，
+  由 `tools/gen_config_stub.py` 从 `FIELDS` 生成（生成物入库，勿手改）；
+- 快照在装配完成后一次性生成：修改它**不会**回写 `AppConfig`（list / dict 为深拷贝）；
+- 现有代码继续用扁平属性，迁移到 `tree` 不是必需的。
 
 ## 数据源 / 导出格式的命名（ns:bare）
 
@@ -256,7 +287,7 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 | `assets/` | 缓存 / 插件 / 模块**多方** | 可能较大但非必须 | 删了可重建（缓存、中转、渲染产物） |
 
 一句话：**用户意图放 `data`，运行期产物放 `assets`**。逐条落点见
-`src/core/config.py` 模块 docstring 的目录表；插件自己的可写数据一律在
+`src/core/config/__init__.py` 模块 docstring 的目录表；插件自己的可写数据一律在
 `data/plugins/<ns>/` 下（`config.json` + `contributions.json`）。
 
 内容侧的一条相关口径：`content/<卷>/` 若**只有子目录、自己没有 `_index.md`**
