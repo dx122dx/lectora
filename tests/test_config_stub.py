@@ -19,8 +19,11 @@ def _module(path: Path) -> ast.Module:
 
 
 def _ann_attrs(cls: ast.ClassDef) -> dict[str, str]:
-    return {node.target.id: ast.unparse(node.annotation)
-            for node in cls.body if isinstance(node, ast.AnnAssign)}
+    out: dict[str, str] = {}
+    for node in cls.body:
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            out[node.target.id] = ast.unparse(node.annotation)
+    return out
 
 
 class TestTreeStub:
