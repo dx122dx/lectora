@@ -14,11 +14,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
-from .adapters import (BOOL, FLOAT, INT, JSON, PATH, PATH_LIST, PATH_OPT, STR,
-                       ConfigType)
-from .validation import (DEFAULT_AUTH_GROUPS, asking_code_length,
-                         clamp_min_zero, non_negative, normalize_auth_groups,
-                         type_mode_value)
+from .adapters import (BOOL, INT, JSON, PATH, PATH_LIST, PATH_OPT, STR,
+                       ConfigType, FloatType, IntType)
+from .validation import (ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS,
+                         normalize_auth_groups, type_mode_value)
 
 # =========================================================================== #
 # Field
@@ -42,8 +41,6 @@ class Field:
 # =========================================================================== #
 # FIELDS（嵌套结构）
 # =========================================================================== #
-
-_TASKS_NON_NEGATIVE = "0 = 不自动执行 / 不限制"
 
 FIELDS: dict[str, Any] = {
     # -------- 路径 -------- #
@@ -97,22 +94,19 @@ FIELDS: dict[str, Any] = {
         # 网页授权（权限组 / cookie 有效期）
         "auth": {
             "cookie-days": Field(
-                "server_auth_cookie_days", INT, 30,
+                "server_auth_cookie_days", IntType(min=0, strict=False), 30,
                 description="浏览器授权 cookie 的有效天数；"
                             "0 = 会话级（关浏览器即失效）；"
-                            "token-max-ttl 生效时改由它决定 cookie 存活",
-                validator=clamp_min_zero),
+                            "token-max-ttl 生效时改由它决定 cookie 存活"),
             "token-ttl": Field(
-                "server_auth_token_ttl", INT, 86400,
+                "server_auth_token_ttl", IntType(min=0), 86400,
                 description="browse token 单次有效期（秒）：页面会自动续期，"
                             "默认 86400 = 24 小时；"
-                            "0 = 不过期",
-                validator=non_negative("0 = 不过期，正数 = 单次有效期秒数")),
+                            "0 = 不过期"),
             "token-max-ttl": Field(
-                "server_auth_token_max_ttl", INT, 2592000,
+                "server_auth_token_max_ttl", IntType(min=0), 2592000,
                 description="token 续期的绝对上限（自签发起算的秒数）："
-                            "默认 2592000 = 30 天；0 = 不限制",
-                validator=non_negative("0 = 不限制，正数 = 续期绝对上限秒数")),
+                            "默认 2592000 = 30 天；0 = 不限制"),
             "groups": Field(
                 "server_auth_groups", JSON, DEFAULT_AUTH_GROUPS,
                 description="网页可申请的权限组：组名 → {label, permission[]"
@@ -121,10 +115,11 @@ FIELDS: dict[str, Any] = {
                 validator=normalize_auth_groups),
             "asking-code": {
                 "length": Field(
-                    "server_auth_asking_code_length", INT, 6,
+                    "server_auth_asking_code_length",
+                    IntType(min=0, max=ASKING_CODE_MAX_LEN), 6,
                     description="网页授权的人工核对码位数：0 = 不使用核对码"
-                                "（退回 y/N 确认），正数 = N 位数字；负数非法",
-                    validator=asking_code_length),
+                                "（退回 y/N 确认），正数 = N 位数字；"
+                                f"上限 {ASKING_CODE_MAX_LEN}"),
                 "shown-in-console": Field(
                     "server_auth_asking_code_shown_in_console", BOOL, True,
                     description="是否把核对码打印到服务端控制台"
@@ -145,41 +140,32 @@ FIELDS: dict[str, Any] = {
         "dir": Field("tasks_dir", PATH, "tasks",
                      description="任务工作/产物根目录（temp 与 product 两区）"),
         "task-ttl": Field(
-            "tasks_task_ttl", FLOAT, 1800.0,
-            description="无产物结束态任务在内存表保留的秒数；0 = 不自动回收",
-            validator=non_negative(_TASKS_NON_NEGATIVE)),
+            "tasks_task_ttl", FloatType(min=0), 1800.0,
+            description="无产物结束态任务在内存表保留的秒数；0 = 不自动回收"),
         "max-tasks": Field(
-            "tasks_max_tasks", INT, 200,
-            description="无产物结束态任务的表容量；0 = 不限",
-            validator=non_negative(_TASKS_NON_NEGATIVE)),
+            "tasks_max_tasks", IntType(min=0), 200,
+            description="无产物结束态任务的表容量；0 = 不限"),
         "stale-after": Field(
-            "tasks_stale_after", FLOAT, 3600.0,
-            description="运行中任务无心跳多久判僵尸（秒）；0 = 不判",
-            validator=non_negative(_TASKS_NON_NEGATIVE)),
+            "tasks_stale_after", FloatType(min=0), 3600.0,
+            description="运行中任务无心跳多久判僵尸（秒）；0 = 不判"),
         "log-limit": Field(
-            "tasks_log_limit", INT, 200,
-            description="每个任务保留的日志条数；0 = 不保留",
-            validator=non_negative(_TASKS_NON_NEGATIVE)),
+            "tasks_log_limit", IntType(min=0), 200,
+            description="每个任务保留的日志条数；0 = 不保留"),
         "product-ttl": Field(
-            "tasks_product_ttl", FLOAT, 86400.0,
-            description="普通任务产物的保留秒数；0 = 不自动过期",
-            validator=non_negative(_TASKS_NON_NEGATIVE)),
+            "tasks_product_ttl", FloatType(min=0), 86400.0,
+            description="普通任务产物的保留秒数；0 = 不自动过期"),
         "web-product-ttl": Field(
-            "tasks_web_product_ttl", FLOAT, 7200.0,
-            description="网页导出产物的保留秒数；0 = 不自动过期",
-            validator=non_negative(_TASKS_NON_NEGATIVE)),
+            "tasks_web_product_ttl", FloatType(min=0), 7200.0,
+            description="网页导出产物的保留秒数；0 = 不自动过期"),
         "product-max-size": Field(
-            "tasks_product_max_size", INT, 2147483648,
-            description="产物总量上限（字节）；0 = 不限",
-            validator=non_negative(_TASKS_NON_NEGATIVE)),
+            "tasks_product_max_size", IntType(min=0), 2147483648,
+            description="产物总量上限（字节）；0 = 不限"),
         "orphan-grace": Field(
-            "tasks_orphan_grace", FLOAT, 3600.0,
-            description="无索引归属的产物目录宽限秒数",
-            validator=non_negative(_TASKS_NON_NEGATIVE)),
+            "tasks_orphan_grace", FloatType(min=0), 3600.0,
+            description="无索引归属的产物目录宽限秒数"),
         "sweep-interval": Field(
-            "tasks_sweep_interval", FLOAT, 600.0,
-            description="后台清理周期（秒）；0 = 不启动后台清理",
-            validator=non_negative(_TASKS_NON_NEGATIVE)),
+            "tasks_sweep_interval", FloatType(min=0), 600.0,
+            description="后台清理周期（秒）；0 = 不启动后台清理"),
     },
 
     # -------- 类型检查 -------- #

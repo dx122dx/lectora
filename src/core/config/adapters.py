@@ -78,24 +78,56 @@ class StrType:
         return str(raw) if raw is not None else ""
 
 
+def _check_bounds(value: Any, lo: Any, hi: Any,
+                  strict: bool) -> Any:
+    """闭区间检查；``strict=False`` 时越界钳到边界而不是报错。"""
+    if lo is not None and value < lo:
+        if strict:
+            raise ValueError(f"不能小于 {lo}")
+        return lo
+    if hi is not None and value > hi:
+        if strict:
+            raise ValueError(f"不能大于 {hi}")
+        return hi
+    return value
+
+
+@dataclass(frozen=True)
 class IntType:
-    label = "int"
+    """整数适配器。
+
+    ``min`` / ``max`` 是闭区间；``strict=False`` 时越界值钳到边界
+    （用于「负数没有意义、归一成 0 即可」的字段）。
+    """
+
+    min: int | None = None
+    max: int | None = None
+    strict: bool = True
+    label: str = "int"
 
     def adapt(self, raw: Any, *, root: Path) -> int:
         try:
-            return int(raw)
+            value = int(raw)
         except (TypeError, ValueError) as e:
             raise ValueError(f"需要整数，得到 {raw!r}") from e
+        return _check_bounds(value, self.min, self.max, self.strict)
 
 
+@dataclass(frozen=True)
 class FloatType:
-    label = "float"
+    """浮点适配器；``min`` / ``max`` / ``strict`` 语义同 :class:`IntType`。"""
+
+    min: float | None = None
+    max: float | None = None
+    strict: bool = True
+    label: str = "float"
 
     def adapt(self, raw: Any, *, root: Path) -> float:
         try:
-            return float(raw)
+            value = float(raw)
         except (TypeError, ValueError) as e:
             raise ValueError(f"需要数字，得到 {raw!r}") from e
+        return _check_bounds(value, self.min, self.max, self.strict)
 
 
 class BoolType:

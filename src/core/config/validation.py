@@ -2,7 +2,7 @@
 """配置值校验：Web 权限组与内置默认组。"""
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any
 
 from .contracts import AuthGroupSpec
 
@@ -103,32 +103,6 @@ def normalize_auth_groups(raw: Any) -> dict[str, AuthGroupSpec]:
 # 契约：入参是适配后的值；返回替换值（可做归一），非法抛 ValueError。
 # 理由文本**不含键名**——键名由装配循环统一加前缀（"{id} 无效：…"）。
 
-def non_negative(reason: str) -> Callable[[Any], Any]:
-    """非负校验器：0 是各字段的「关闭 / 不限」语义，负数一律拒绝。"""
-    def check(value: Any) -> Any:
-        if value < 0:
-            raise ValueError(f"不能为负（{reason}）")
-        return value
-
-    return check
-
-
-def clamp_min_zero(value: Any) -> Any:
-    """把负值钳到 0（cookie 天数没有负数语义，静默归一即可）。"""
-    return max(0, value)
-
-
-def asking_code_length(value: Any) -> Any:
-    """核对码位数：0 = 不使用，正数 = 位数；负数 / 超上限拒绝。"""
-    if value < 0:
-        raise ValueError("不能为负（0 = 不使用核对码，正数 = 核对码位数）")
-    if value > ASKING_CODE_MAX_LEN:
-        raise ValueError(
-            f"过大（上限 {ASKING_CODE_MAX_LEN} 位）：核对码要人工手敲，"
-            "这个位数不切实际")
-    return value
-
-
 def type_mode_value(value: Any) -> Any:
     """校验类型检查模式；合法即原样返回（值仍以字符串保存）。"""
     from ...typecheck import Mode
@@ -139,6 +113,5 @@ def type_mode_value(value: Any) -> Any:
 
 __all__ = [
     "AUTH_GROUP_TYPES", "ASKING_CODE_MAX_LEN", "DEFAULT_AUTH_GROUPS",
-    "normalize_auth_groups",
-    "asking_code_length", "clamp_min_zero", "non_negative", "type_mode_value",
+    "normalize_auth_groups", "type_mode_value",
 ]
