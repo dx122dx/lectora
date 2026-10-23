@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from ..core.config import ConfigError, write_json_atomic
 from .contribution import Contribution, source_dynamic
