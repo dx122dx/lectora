@@ -398,6 +398,9 @@ def _run_get_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
                     continue
 
             ctx.log(f"下载分包 {i}/{total}：{label}")
+            # 失败分支要么 continue 要么 raise → 走到下面时 got 必已赋值；
+            # 显式初始化只为让类型检查器也证得出这一点。
+            got = 0
             try:
                 resp = ctx.uri.send("open", uri, mode="wb")
                 if not resp.ok:

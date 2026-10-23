@@ -266,6 +266,8 @@ def _run_txt_render_impl(bundle, ctx, *, body_builder) -> Bundle:
     targets = (bundle.meta or {}).get("targets") or []
     groups = _group_by_volume(_lib(), chapters, targets)
     total = sum(len(g["chapters"]) for g in groups)
+    # body 在 with 块内赋值，静态检查器不算「必赋值」→ 先给初值。
+    body = ""
     with stage(ctx.progress, "渲染 TXT", total=total) as st:
         body = body_builder(_lib(), groups, ctx.params, st)
     fname = f"{ctx.out_name}.txt"
