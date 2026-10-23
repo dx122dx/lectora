@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 
 import pytest
+from rich.progress import ProgressColumn
 
 from src.core import console as _c
 
@@ -225,6 +226,7 @@ class TestHubProgressMode:
                                         bytes_done=1024))
             tid = hub._tasks[("s", 0)]
             task = hub._task_by_id(tid)
+            assert task is not None
             assert task.completed == task.total == 4
         finally:
             hub.stop()
@@ -270,6 +272,7 @@ class TestHubLanes:
             hub.report("s", _c.Progress(phase="download", bytes_done=999,
                                         depth=1))
             task = hub._task_by_id(hub._tasks[("s", 0)])
+            assert task is not None
             assert (task.completed, task.total) == (1, 4)
         finally:
             hub.stop()
@@ -288,7 +291,9 @@ class TestEtaColumn:
         try:
             hub.report("s", _c.Progress(phase="download", done=1))
             task = hub._task_by_id(hub._tasks[("s", 0)])
+            assert task is not None
             col = hub._progress.columns[-1]
+            assert isinstance(col, ProgressColumn)
             assert str(col.render(task)) == ""
         finally:
             hub.stop()

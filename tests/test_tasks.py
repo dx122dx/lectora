@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from src.core.console import Progress
-from src.tasks import (TaskManager, TaskPolicy, default_task_policy,
+from src.tasks import (Task, TaskManager, TaskPolicy, default_task_policy,
                        task_root)
 
 
@@ -315,7 +315,7 @@ class TestPersistence:
 
 class TestProductLifecycle:
     @staticmethod
-    def _export(mgr: TaskManager, key: str, size: int = 1, **kw) -> object:
+    def _export(mgr: TaskManager, key: str, size: int = 1, **kw) -> Task:
         task = mgr.create("export", key, **kw)
         p = task.product_dir() / "a.bin"
         p.write_bytes(b"x" * size)

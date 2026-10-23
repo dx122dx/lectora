@@ -174,7 +174,8 @@ class TestWhitelist:
 
     def test_upsert_rejects_non_dict_item(self, tmp_path):
         with pytest.raises(ConfigError, match="必须是对象"):
-            upsert_overlay(tmp_path, "plug", KIND_SOURCE, "nope")
+            # 故意传错类型：验的是运行时的类型拦截，不是静态类型
+            upsert_overlay(tmp_path, "plug", KIND_SOURCE, "nope")  # type: ignore[arg-type]
 
     def test_upsert_rejects_cross_namespace(self, tmp_path):
         """``name: "other:x"`` 这类跨命名空间注入必须挡住。"""

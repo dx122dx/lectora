@@ -337,13 +337,18 @@ def _source(name: str, pipeline: list, *, namespace: str = "builtin",
                       default=True, namespace=namespace)
 
 
+def _steps(src: SourceInfo) -> list:
+    """源的管线步骤（``SourceInfo.pipeline`` 可空 → 空列表兜底）。"""
+    return src.pipeline or []
+
+
 def test_apply_source_rules_point_assign():
     src = _source("sc", _pipeline_steps(), namespace="lgqm.halu.lu")
     rules = [parse_rule(
         "source/lgqm.halu.lu:sc@builtin:get-repo$strategy=tarball")]
     out = apply_source_rules([src], rules, all_names=["lgqm.halu.lu:sc"])
-    assert out[0].pipeline[0]["params"]["strategy"] == "tarball"
-    assert src.pipeline[0]["params"]["strategy"] == "api"
+    assert _steps(out[0])[0]["params"]["strategy"] == "tarball"
+    assert _steps(src)[0]["params"]["strategy"] == "api"
 
 
 def test_apply_source_rules_namespace_wildcard():
@@ -351,8 +356,8 @@ def test_apply_source_rules_namespace_wildcard():
     b = _source("b", _pipeline_steps(), namespace="ns2")
     rules = [parse_rule("source/ns1:*$force=true")]
     out = apply_source_rules([a, b], rules)
-    assert out[0].pipeline[0]["params"]["force"] is True
-    assert out[1].pipeline[0]["params"] == {"strategy": "api"}
+    assert _steps(out[0])[0]["params"]["force"] is True
+    assert _steps(out[1])[0]["params"] == {"strategy": "api"}
 
 
 def test_apply_source_rules_module_miss_is_silent(caplog):
@@ -364,8 +369,8 @@ def test_apply_source_rules_module_miss_is_silent(caplog):
                 namespace="ns")
     rules = [parse_rule("source/ns:*@sudugu:get-book$book_id=1")]
     out = apply_source_rules([a, b], rules)
-    assert out[0].pipeline[0]["params"] == {}            # a 没有该模块 → 跳过
-    assert out[1].pipeline[0]["params"] == {"book_id": 1}
+    assert _steps(out[0])[0]["params"] == {}            # a 没有该模块 → 跳过
+    assert _steps(out[1])[0]["params"] == {"book_id": 1}
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
@@ -385,7 +390,7 @@ def test_apply_source_rules_keeps_other_fields():
                                       "module": "builtin:get-repo"},
                          "replace": {"params": {"only": 1}}})]
     out = apply_source_rules([src], rules, all_names=["builtin:a"])
-    assert out[0].pipeline[0]["params"] == {"only": 1}
+    assert _steps(out[0])[0]["params"] == {"only": 1}
     assert out[0].path == src.path and out[0].default is True
 
 
