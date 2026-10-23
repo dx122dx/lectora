@@ -669,6 +669,23 @@ class TestTasksConfig:
         assert cfg.tasks_sweep_interval == 0
 
 
+class TestSectionShape:
+    """已知顶层段必须是对象；未知段继续放行（已知键宽容）。"""
+
+    @pytest.mark.parametrize("section", ["plugin", "log", "server",
+                                         "export", "tasks", "type"])
+    def test_section_must_be_object(self, project: Path, section: str):
+        (project / "data" / "config.json").write_text(
+            json.dumps({section: "x"}), encoding="utf-8")
+        with pytest.raises(ValueError, match=f"{section} 必须是对象"):
+            AppConfig(root=project)
+
+    def test_unknown_section_tolerated(self, project: Path):
+        (project / "data" / "config.json").write_text(
+            json.dumps({"unknown-section": "x"}), encoding="utf-8")
+        AppConfig(root=project)
+
+
 class TestBootKeys:
     """引导键（`-D` 专用）：`-c` 的「可用」提示里不列它们。"""
 

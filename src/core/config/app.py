@@ -12,8 +12,8 @@ from .adapters import _to_path
 from .contracts import ConfigRaw
 from .errors import ConfigError
 from .config_tree import build_tree
-from .fields import (ALL_FIELDS, FIELD_BY_PATH, _MISSING, _lookup_nested,
-                     split_key)
+from .fields import (ALL_FIELDS, FIELD_BY_PATH, FIELDS, _MISSING,
+                     _lookup_nested, split_key)
 from .io import deep_merge, read_json
 from .sources import (SourceInfo, find_format, load_formats, load_sources)
 
@@ -171,9 +171,14 @@ class AppConfig:
                 data_dir=self.data_dir,
             )
 
-        tasks_raw = raw.get("tasks", _MISSING)
-        if tasks_raw is not _MISSING and not isinstance(tasks_raw, dict):
-            raise ValueError("tasks 必须是对象")
+        # 已知顶层段必须对象：非对象时 _lookup_nested 会静默取不到值、
+        # 整段回落默认，问题只会表现为「我配的没生效」。
+        for section, table in FIELDS.items():
+            if not isinstance(table, dict):
+                continue
+            value = raw.get(section, _MISSING)
+            if value is not _MISSING and not isinstance(value, dict):
+                raise ValueError(f"{section} 必须是对象")
 
         for path, f in ALL_FIELDS:
             value = _lookup_nested(raw, path)
