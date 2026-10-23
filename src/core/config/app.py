@@ -15,7 +15,6 @@ from .fields import (ALL_FIELDS, FIELD_BY_PATH, _MISSING, _lookup_nested,
                      split_key)
 from .io import deep_merge, read_json
 from .sources import (SourceInfo, find_format, load_formats, load_sources)
-from .validation import ASKING_CODE_MAX_LEN, normalize_auth_groups
 
 
 # =========================================================================== #
@@ -177,61 +176,17 @@ class AppConfig:
             if value is _MISSING:
                 value = f.default
             try:
-                setattr(self, f.name,
-                        f.type.adapt(value, root=self.project_root))
+                value = f.type.adapt(value, root=self.project_root)
+                if f.validator is not None:
+                    value = f.validator(value)
             except ValueError as e:
                 dotted = ".".join(path)
-                raise ValueError(f"-c{dotted} 无效：{e}") from e
-
-        self.server_auth_cookie_days = max(
-            0, int(self.server_auth_cookie_days))
-        self.server_auth_token_ttl = int(self.server_auth_token_ttl)
-        if self.server_auth_token_ttl < 0:
-            raise ValueError(
-                "server.auth.token-ttl 不能为负：0 = 不过期，"
-                "正数 = 单次有效期秒数")
-        self.server_auth_token_max_ttl = int(self.server_auth_token_max_ttl)
-        if self.server_auth_token_max_ttl < 0:
-            raise ValueError(
-                "server.auth.token-max-ttl 不能为负：0 = 不限制，"
-                "正数 = 续期绝对上限秒数")
-        self.server_auth_asking_code_length = int(
-            self.server_auth_asking_code_length)
-        if self.server_auth_asking_code_length < 0:
-            raise ValueError(
-                "server.auth.asking-code.length 不能为负："
-                "0 = 不使用核对码，正数 = 核对码位数")
-        if self.server_auth_asking_code_length > ASKING_CODE_MAX_LEN:
-            raise ValueError(
-                "server.auth.asking-code.length 过大（上限 "
-                f"{ASKING_CODE_MAX_LEN} 位）：核对码要人工手敲，"
-                "这个位数不切实际")
-        self.server_auth_asking_code_shown_in_console = bool(
-            self.server_auth_asking_code_shown_in_console)
-        self.server_auth_groups = normalize_auth_groups(self.server_auth_groups)
-
-        for attr, key in (
-            ("tasks_task_ttl", "tasks.task-ttl"),
-            ("tasks_stale_after", "tasks.stale-after"),
-            ("tasks_product_ttl", "tasks.product-ttl"),
-            ("tasks_web_product_ttl", "tasks.web-product-ttl"),
-            ("tasks_orphan_grace", "tasks.orphan-grace"),
-            ("tasks_sweep_interval", "tasks.sweep-interval"),
-            ("tasks_max_tasks", "tasks.max-tasks"),
-            ("tasks_log_limit", "tasks.log-limit"),
-            ("tasks_product_max_size", "tasks.product-max-size"),
-        ):
-            if getattr(self, attr) < 0:
-                raise ValueError(
-                    f"-c{key} 无效：不能为负（0 = 不自动执行 / 不限制）")
+                raise ValueError(f"{dotted} 无效：{e}") from e
+            setattr(self, f.name, value)
 
         # ---- 4.5) 类型检查模式 ----
-        from ...typecheck import Mode, apply_config
+        from ...typecheck import apply_config
 
-        try:
-            Mode.parse(self.type_mode)
-        except ValueError as e:
-            raise ValueError(f"-ctype.mode 无效：{e}") from e
         apply_config(self.type_mode, self.type_strict)
 
         # ---- 5) 缓存 ----

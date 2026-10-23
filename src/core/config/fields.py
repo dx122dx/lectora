@@ -12,11 +12,13 @@ id 由它在 FIELDS 里的路径派生（``".".join(path)``），不在 Field �
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable, Optional
 
 from .adapters import (BOOL, FLOAT, INT, JSON, PATH, PATH_LIST, PATH_OPT, STR,
                        ConfigType)
-from .validation import DEFAULT_AUTH_GROUPS
+from .validation import (DEFAULT_AUTH_GROUPS, asking_code_length,
+                         clamp_min_zero, non_negative, normalize_auth_groups,
+                         type_mode_value)
 
 # =========================================================================== #
 # Field
@@ -33,11 +35,15 @@ class Field:
     type: ConfigType               # 类型适配器（负责类型转换）
     default: Any = None
     description: str = ""
+    # 取值校验 / 归一：入参为适配后的值，返回替换值，非法抛 ValueError
+    validator: Optional[Callable[[Any], Any]] = None
 
 
 # =========================================================================== #
 # FIELDS（嵌套结构）
 # =========================================================================== #
+
+_TASKS_NON_NEGATIVE = "0 = 不自动执行 / 不限制"
 
 FIELDS: dict[str, Any] = {
     # -------- 路径 -------- #
@@ -94,26 +100,31 @@ FIELDS: dict[str, Any] = {
                 "server_auth_cookie_days", INT, 30,
                 description="浏览器授权 cookie 的有效天数；"
                             "0 = 会话级（关浏览器即失效）；"
-                            "token-max-ttl 生效时改由它决定 cookie 存活"),
+                            "token-max-ttl 生效时改由它决定 cookie 存活",
+                validator=clamp_min_zero),
             "token-ttl": Field(
                 "server_auth_token_ttl", INT, 86400,
                 description="browse token 单次有效期（秒）：页面会自动续期，"
                             "默认 86400 = 24 小时；"
-                            "0 = 不过期"),
+                            "0 = 不过期",
+                validator=non_negative("0 = 不过期，正数 = 单次有效期秒数")),
             "token-max-ttl": Field(
                 "server_auth_token_max_ttl", INT, 2592000,
                 description="token 续期的绝对上限（自签发起算的秒数）："
-                            "默认 2592000 = 30 天；0 = 不限制"),
+                            "默认 2592000 = 30 天；0 = 不限制",
+                validator=non_negative("0 = 不限制，正数 = 续期绝对上限秒数")),
             "groups": Field(
                 "server_auth_groups", JSON, DEFAULT_AUTH_GROUPS,
                 description="网页可申请的权限组：组名 → {label, permission[]"
                             "（通配符）, type: required|default|optional}；"
-                            "配置后整体覆盖内置默认"),
+                            "配置后整体覆盖内置默认",
+                validator=normalize_auth_groups),
             "asking-code": {
                 "length": Field(
                     "server_auth_asking_code_length", INT, 6,
                     description="网页授权的人工核对码位数：0 = 不使用核对码"
-                                "（退回 y/N 确认），正数 = N 位数字；负数非法"),
+                                "（退回 y/N 确认），正数 = N 位数字；负数非法",
+                    validator=asking_code_length),
                 "shown-in-console": Field(
                     "server_auth_asking_code_shown_in_console", BOOL, True,
                     description="是否把核对码打印到服务端控制台"
@@ -135,31 +146,40 @@ FIELDS: dict[str, Any] = {
                      description="任务工作/产物根目录（temp 与 product 两区）"),
         "task-ttl": Field(
             "tasks_task_ttl", FLOAT, 1800.0,
-            description="无产物结束态任务在内存表保留的秒数；0 = 不自动回收"),
+            description="无产物结束态任务在内存表保留的秒数；0 = 不自动回收",
+            validator=non_negative(_TASKS_NON_NEGATIVE)),
         "max-tasks": Field(
             "tasks_max_tasks", INT, 200,
-            description="无产物结束态任务的表容量；0 = 不限"),
+            description="无产物结束态任务的表容量；0 = 不限",
+            validator=non_negative(_TASKS_NON_NEGATIVE)),
         "stale-after": Field(
             "tasks_stale_after", FLOAT, 3600.0,
-            description="运行中任务无心跳多久判僵尸（秒）；0 = 不判"),
+            description="运行中任务无心跳多久判僵尸（秒）；0 = 不判",
+            validator=non_negative(_TASKS_NON_NEGATIVE)),
         "log-limit": Field(
             "tasks_log_limit", INT, 200,
-            description="每个任务保留的日志条数；0 = 不保留"),
+            description="每个任务保留的日志条数；0 = 不保留",
+            validator=non_negative(_TASKS_NON_NEGATIVE)),
         "product-ttl": Field(
             "tasks_product_ttl", FLOAT, 86400.0,
-            description="普通任务产物的保留秒数；0 = 不自动过期"),
+            description="普通任务产物的保留秒数；0 = 不自动过期",
+            validator=non_negative(_TASKS_NON_NEGATIVE)),
         "web-product-ttl": Field(
             "tasks_web_product_ttl", FLOAT, 7200.0,
-            description="网页导出产物的保留秒数；0 = 不自动过期"),
+            description="网页导出产物的保留秒数；0 = 不自动过期",
+            validator=non_negative(_TASKS_NON_NEGATIVE)),
         "product-max-size": Field(
             "tasks_product_max_size", INT, 2147483648,
-            description="产物总量上限（字节）；0 = 不限"),
+            description="产物总量上限（字节）；0 = 不限",
+            validator=non_negative(_TASKS_NON_NEGATIVE)),
         "orphan-grace": Field(
             "tasks_orphan_grace", FLOAT, 3600.0,
-            description="无索引归属的产物目录宽限秒数"),
+            description="无索引归属的产物目录宽限秒数",
+            validator=non_negative(_TASKS_NON_NEGATIVE)),
         "sweep-interval": Field(
             "tasks_sweep_interval", FLOAT, 600.0,
-            description="后台清理周期（秒）；0 = 不启动后台清理"),
+            description="后台清理周期（秒）；0 = 不启动后台清理",
+            validator=non_negative(_TASKS_NON_NEGATIVE)),
     },
 
     # -------- 类型检查 -------- #
@@ -170,7 +190,8 @@ FIELDS: dict[str, Any] = {
                                   " / productive（默认，仅外部边界校验）"
                                   " / optimized（全部关闭）；"
                                   "hook 安装早于配置装配，改模式请用"
-                                  " -Dtype.mode= 或环境变量 READER_TYPE_MODE"),
+                                  " -Dtype.mode= 或环境变量 READER_TYPE_MODE",
+                      validator=type_mode_value),
         "strict": Field("type_strict", BOOL, False,
                         description="外部边界校验失败是否抛错"
                                     "（默认只告警记录，不中断）"),

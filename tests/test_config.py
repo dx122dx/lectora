@@ -290,7 +290,8 @@ class TestAskingCode:
         with pytest.raises(ValueError) as ei:
             AppConfig(root=project, overrides={
                 "server.auth.asking-code.length": "-1"})
-        assert "asking-code.length 不能为负" in str(ei.value)
+        assert "server.auth.asking-code.length" in str(ei.value)
+        assert "不能为负" in str(ei.value)
 
     def test_max_length_ok(self, project: Path):
         cfg = AppConfig(root=project, overrides={
@@ -302,7 +303,8 @@ class TestAskingCode:
         with pytest.raises(ValueError) as ei:
             AppConfig(root=project, overrides={
                 "server.auth.asking-code.length": "1145141919810"})
-        assert "asking-code.length 过大" in str(ei.value)
+        assert "server.auth.asking-code.length" in str(ei.value)
+        assert "过大" in str(ei.value)
         with pytest.raises(ValueError):
             AppConfig(root=project, overrides={
                 "server.auth.asking-code.length": str(ASKING_CODE_MAX_LEN + 1)})
@@ -353,13 +355,15 @@ class TestTokenTtl:
         with pytest.raises(ValueError) as ei:
             AppConfig(root=project,
                       overrides={"server.auth.token-ttl": "-1"})
-        assert "token-ttl 不能为负" in str(ei.value)
+        assert "server.auth.token-ttl" in str(ei.value)
+        assert "不能为负" in str(ei.value)
 
     def test_negative_max_ttl_rejected(self, project: Path):
         with pytest.raises(ValueError) as ei:
             AppConfig(root=project,
                       overrides={"server.auth.token-max-ttl": "-1"})
-        assert "token-max-ttl 不能为负" in str(ei.value)
+        assert "server.auth.token-max-ttl" in str(ei.value)
+        assert "不能为负" in str(ei.value)
 
     def test_non_integer_rejected(self, project: Path):
         with pytest.raises(ValueError):
