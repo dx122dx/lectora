@@ -20,9 +20,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from src.core.config.adapters import (BoolType, FloatType, IntType,  # noqa: E402
-                                      JsonType, PathListType, PathType,
-                                      StrType)
 from src.core.config.fields import FIELDS, Field  # noqa: E402
 
 TARGET = ROOT / "src" / "core" / "config" / "config_tree.pyi"
@@ -55,22 +52,8 @@ def _attr(key: str) -> str:
 
 
 def _py_type(field: Field) -> str:
-    t = field.type
-    if isinstance(t, PathType):
-        return "Optional[Path]" if t.optional else "Path"
-    if isinstance(t, PathListType):
-        return "list[Path]"
-    if isinstance(t, IntType):
-        return "int"
-    if isinstance(t, FloatType):
-        return "float"
-    if isinstance(t, BoolType):
-        return "bool"
-    if isinstance(t, JsonType):
-        return "dict[str, Any]"
-    if isinstance(t, StrType):
-        return "str"
-    raise TypeError(f"{field.name}: 未知适配器 {type(t).__name__}")
+    """注解文本由适配器自己给出（``ConfigType.py_type``），这里不做类型分派。"""
+    return field.type.py_type
 
 
 # --------------------------------------------------------------------------- #
@@ -82,7 +65,7 @@ def _render_pyi() -> str:
         HEADER,
         "from __future__ import annotations\n\n",
         "from pathlib import Path\n",
-        "from typing import Any, Callable\n\n",
+        "from typing import Any, Callable, Optional\n\n",
         "from .fields import Field\n",
     ]
     for prefix, table in _nodes(FIELDS):

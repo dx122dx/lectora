@@ -107,3 +107,13 @@ class TestPaths:
         assert FLOAT.label == "float"
         assert BOOL.label == "bool"
         assert JSON.label == "json"
+
+    def test_py_types(self):
+        assert STR.py_type == "str"
+        assert INT.py_type == "int"
+        assert FLOAT.py_type == "float"
+        assert BOOL.py_type == "bool"
+        assert JSON.py_type == "dict[str, Any]"
+        assert PATH.py_type == "Path"
+        assert PATH_OPT.py_type == "Optional[Path]"
+        assert PATH_LIST.py_type == "list[Path]"

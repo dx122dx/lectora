@@ -18,10 +18,12 @@ class ConfigType(Protocol):
     """字段类型适配器。
 
     ``label`` 是帮助表 / 文档里的类型名（与旧字符串 type 完全一致）；
-    ``adapt`` 把原始值转成该字段的 Python 值，非法输入抛 ``ValueError``。
+    ``py_type`` 是存根里用的 Python 注解文本；``adapt`` 把原始值转成该字段
+    的 Python 值，非法输入抛 ``ValueError``。
     """
 
     label: str
+    py_type: str
 
     def adapt(self, raw: Any, *, root: Path) -> Any: ...
 
@@ -73,6 +75,7 @@ def _to_json(raw: Any) -> Any:
 
 class StrType:
     label = "str"
+    py_type = "str"
 
     def adapt(self, raw: Any, *, root: Path) -> str:
         return str(raw) if raw is not None else ""
@@ -104,6 +107,7 @@ class IntType:
     max: int | None = None
     strict: bool = True
     label: str = "int"
+    py_type = "int"
 
     def adapt(self, raw: Any, *, root: Path) -> int:
         try:
@@ -121,6 +125,7 @@ class FloatType:
     max: float | None = None
     strict: bool = True
     label: str = "float"
+    py_type = "float"
 
     def adapt(self, raw: Any, *, root: Path) -> float:
         try:
@@ -132,6 +137,7 @@ class FloatType:
 
 class BoolType:
     label = "bool"
+    py_type = "bool"
 
     def adapt(self, raw: Any, *, root: Path) -> bool:
         if isinstance(raw, bool):
@@ -141,6 +147,7 @@ class BoolType:
 
 class JsonType:
     label = "json"
+    py_type = "dict[str, Any]"
 
     def adapt(self, raw: Any, *, root: Path) -> Any:
         return _to_json(raw)
@@ -157,6 +164,10 @@ class PathType:
     def label(self) -> str:
         return "path_optional" if self.optional else "path"
 
+    @property
+    def py_type(self) -> str:
+        return "Optional[Path]" if self.optional else "Path"
+
     def adapt(self, raw: Any, *, root: Path) -> Path | None:
         if self.optional:
             s = str(raw or "").strip()
@@ -171,6 +182,7 @@ class PathListType:
 
     relative: bool = True
     label: str = "path_list"
+    py_type = "list[Path]"
 
     def adapt(self, raw: Any, *, root: Path) -> list[Path]:
         return _to_path_list(raw, root, self.relative)
