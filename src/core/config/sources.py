@@ -1,0 +1,204 @@
+# -*- coding: utf-8 -*-
+"""数据源与导出格式模型。"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Optional
+
+from ..identifier import BUILTIN_NAMESPACE, Identifier
+from .contracts import FormatItem, SourceItem
+from .errors import ConfigError, FormatConfigError, SourceConfigError
+from .io import _as_path_list, _load_json_list
+
+
+@dataclass
+class SourceInfo:
+    #: 标识的裸名部分（``id`` 的本地部分，见 :attr:`identifier`）。
+    id: str
+    #: **供人读取**的名字（可空 —— 例如还不知道书名的数据源）；展示层回落 ``id``。
+    name: str = ""
+    description: str = ""
+    path: str = "."
+    method: dict[str, object] = field(default_factory=dict)
+    pipeline: Optional[list] = None
+    parallel: Optional[bool] = None
+    default: bool = True
+    namespace: str = "builtin"
+
+    @property
+    def identifier(self) -> Identifier:
+        return Identifier(self.namespace, self.id)
+
+    @property
+    def qualified_name(self) -> str:
+        return self.identifier.qualified
+
+    @property
+    def type(self) -> str:
+        return str(self.method.get("type") or "")
+
+    @property
+    def params(self) -> dict[str, object]:
+        p = self.method.get("params")
+        if isinstance(p, dict):
+            return dict(p)
+        return {k: v for k, v in self.method.items() if k != "type"}
+
+    def local_root(self, content_dir: Path) -> Path:
+        if self.path in ("", "."):
+            return content_dir
+        return content_dir / self.path
+
+    def index_file(self, content_dir: Path) -> Path:
+        return self.local_root(content_dir) / "_index.md"
+
+
+def source_from_item(item: dict, *,
+                     namespace: str = BUILTIN_NAMESPACE) -> SourceInfo:
+    """把 sources.json 里的一项转成 ``SourceInfo``。
+
+    - ``id`` 可写 ``ns:bare``（与模块引用 / 导出格式同一套命名）：里面带 ``:``
+      时以它为准，否则用默认 ``namespace``（本地配置 = builtin，插件配置 =
+      插件命名空间）；
+    - ``name`` 是**人读名**（如书名），原样带过来、不参与解析；
+    - pipeline 里的 str 项在此归一化为 ``{"module": ..., "params": {}}``，
+      后续代码永远看到 dict。
+    """
+    from ...module.pipeline import normalize_pipeline
+
+    raw_id = str(item.get("id") or "").strip()
+    if not raw_id:
+        # 不拿 name 兜底：静默接受会让缺 id 表现为「数据源全没了」
+        legacy = str(item.get("name") or "").strip()
+        hint = "（旧字段 name 不再作标识）" if legacy else ""
+        raise SourceConfigError(
+            f"数据源缺少 id{hint}：把 \"name\" 改成 \"id\"；人读名另写在 "
+            f"\"name\"（可省）")
+    try:
+        ident = Identifier.parse(raw_id, default_namespace=namespace)
+    except ValueError as e:
+        raise SourceConfigError(
+            f"数据源 id 非法：{raw_id!r}（{e}）") from e
+
+    method_raw = item.get("method")
+    method: dict[str, object] = (
+        method_raw if isinstance(method_raw, dict) else {})
+
+    pipeline_raw = item.get("pipeline")
+    pipeline: Optional[list] = None
+    if isinstance(pipeline_raw, list):
+        pipeline = normalize_pipeline(pipeline_raw)
+
+    # 布尔解析与 _coerce 同口径：裸 bool("false") == True 会把开关反着开
+    def _as_bool(v: Any) -> bool:
+        return (v if isinstance(v, bool)
+                else str(v).strip().lower() in ("1", "true", "yes", "on"))
+
+    parallel: Optional[bool] = None
+    if "parallel" in item:
+        parallel = _as_bool(item.get("parallel"))
+
+    return SourceInfo(
+        id=ident.name,
+        name=str(item.get("name") or "").strip(),
+        description=str(item.get("description", "")),
+        path=str(item.get("path", ".")),
+        method=method,
+        pipeline=pipeline,
+        parallel=parallel,
+        default=_as_bool(item.get("default", True)),
+        namespace=ident.namespace,
+    )
+
+
+# =========================================================================== #
+# 加载器
+# =========================================================================== #
+
+def load_sources(sources_files) -> list[SourceInfo]:
+    out: list[SourceInfo] = []
+    for p in _as_path_list(sources_files):
+        if not p.is_file():
+            continue
+        try:
+            raw = _load_json_list(p, kind="数据源", schema=SourceItem)
+            out.extend(source_from_item(item) for item in raw)
+        except ConfigError as e:
+            raise SourceConfigError(str(e), path=p) from e
+    return out
+
+
+def normalize_formats(items: list[dict], *,
+                      namespace: str = BUILTIN_NAMESPACE) -> list[dict]:
+    """归一导出格式：``id`` → ``ns:bare``，``pipeline`` str 项 → dict。
+
+    与数据源同一套命名（``Identifier``）：裸名按 ``namespace`` 补齐（本地
+    配置 = ``builtin``，插件配置 = 插件命名空间）；非法 id 早失败。返回**新**
+    dict（不改调用方数据）。``name``（人读名）与 ``description`` 原样带过。
+    """
+    from ...module.pipeline import normalize_pipeline
+
+    out: list[dict] = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise ConfigError(f"导出格式项必须是对象：{item!r}")
+        raw_id = str(item.get("id") or "").strip()
+        if not raw_id:
+            raise ConfigError(
+                "导出格式缺少 id（旧字段 name 不再作标识）：把 \"name\" 改成 "
+                "\"id\"；人读名另写在 \"name\"（可省）")
+        try:
+            ident = Identifier.parse(raw_id, default_namespace=namespace)
+        except ValueError as e:
+            raise ConfigError(f"导出格式 id 非法：{raw_id!r}（{e}）") from e
+        fmt = dict(item)
+        fmt["id"] = ident.qualified
+        pl = fmt.get("pipeline")
+        if isinstance(pl, list):
+            fmt["pipeline"] = normalize_pipeline(pl)
+        out.append(fmt)
+    return out
+
+
+def load_formats(config_files, *,
+                 namespace: str = BUILTIN_NAMESPACE) -> list[dict]:
+    """读导出格式：``id`` 归一成 ``ns:bare``，pipeline 归一成 dict 列表。"""
+    out: list[dict] = []
+    for p in _as_path_list(config_files):
+        if not p.is_file():
+            continue
+        try:
+            raw = _load_json_list(p, kind="导出格式", schema=FormatItem)
+            out.extend(normalize_formats(raw, namespace=namespace))
+        except ConfigError as e:
+            raise FormatConfigError(str(e), path=p) from e
+    return out
+
+
+def format_identifier(fmt: dict) -> Identifier:
+    """格式的命名标识（``id`` 的 ``ns:bare``；裸名按 ``builtin``）。"""
+    return Identifier.parse(str(fmt.get("id") or ""),
+                            default_namespace=BUILTIN_NAMESPACE)
+
+
+def find_format(formats: list[dict], fmt_name: str) -> Optional[dict]:
+    """按 ``ns:bare`` 查找（裸名按 ``builtin`` 补齐）；未找到 → ``None``。"""
+    try:
+        want = Identifier.parse(str(fmt_name or ""),
+                                default_namespace=BUILTIN_NAMESPACE)
+    except ValueError:
+        return None
+    for f in formats:
+        try:
+            if format_identifier(f) == want:
+                return f
+        except ValueError:          # 名字非法的项跳过（读入时已拦）
+            continue
+    return None
+
+
+__all__ = [
+    "SourceInfo", "source_from_item", "load_sources", "normalize_formats",
+    "load_formats", "format_identifier", "find_format",
+]
