@@ -784,11 +784,14 @@ def _payload_view(kind: str, data: Any) -> Any:
 
     from ..plugin.contribution import KIND_MODULE, KIND_SCRIPT
 
-    if kind == KIND_MODULE and hasattr(data, "manifest"):
-        return data.manifest.view()
-    if dataclasses.is_dataclass(data):
-        if kind == KIND_SCRIPT and hasattr(data, "manifest"):
-            return dataclasses.asdict(data.manifest)
+    # manifest 只取一次：is_dataclass 会把 data 收窄成 DataclassInstance，
+    # 再从它上面取属性静态检查器认不出（且 asdict 只吃实例、不吃类）。
+    manifest = getattr(data, "manifest", None)
+    if kind == KIND_MODULE and manifest is not None:
+        return manifest.view()
+    if dataclasses.is_dataclass(data) and not isinstance(data, type):
+        if kind == KIND_SCRIPT and manifest is not None:
+            return dataclasses.asdict(manifest)
         return dataclasses.asdict(data)
     return data
 
