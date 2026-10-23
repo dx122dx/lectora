@@ -56,8 +56,13 @@ class TaskState(StrEnum):
     CANCELLED = "cancelled"
 
 
-class TaskSnapshot(TypedDict, total=False):
-    """任务快照（URI / WebView / CLI 共用的唯一 schema）。"""
+class TaskSnapshot(TypedDict):
+    """任务快照（URI / WebView / CLI 共用的唯一 schema）。
+
+    **全部键必填**：唯一的构造点 :meth:`TaskManager.snapshot` 每次都填满
+    全部字段；声明成 ``total=False`` 会把「键一定在」的事实瞒掉 —— 消费方
+    既拿不到保证，静态检查还会逐个报「键可能缺失」。
+    """
     id: str
     kind: str
     key: str
