@@ -287,6 +287,7 @@ class TestBootKeys:
 
     @pytest.mark.parametrize("arg", [
         "-croot=.", "-cdata=.", "-ctype.mode=debug", "-ctype.strict=true",
+        "-cconfig.fail-fast=true",
     ])
     def test_c_rejects_boot_keys(self, arg):
         r = _run("list", "-cplugin.enabled=false", arg)
@@ -301,7 +302,9 @@ class TestBootKeys:
     def test_d_rejects_other_keys(self):
         r = _run("-Dlog.level=DEBUG", "list", "-cplugin.enabled=false")
         assert r.returncode == 2
-        assert "-D 只接受引导键" in r.stdout + r.stderr
+        # 引导键清单变长后 rich 会折行，匹配前先把换行去掉
+        out = (r.stdout + r.stderr).replace("\n", "")
+        assert "-D 只接受引导键" in out
 
 
 # --------------------------------------------------------------------------- #

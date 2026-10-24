@@ -5,8 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .adapters import to_bool
 from .fields import split_key
-from .loader import (check_structure, load_config, load_values,
+from .loader import (_FAIL_FAST_KEY, check_structure, load_config, load_values,
                      resolve_data_dir, resolve_root, validate_overrides)
 from .snapshot import build_snapshot
 
@@ -52,9 +53,11 @@ class AppConfig:
                 data_dir=self.data_dir,
             )
 
-        check_structure(raw, injected=ov)
+        strict = to_bool(ov.get(_FAIL_FAST_KEY, ""))
+        check_structure(raw, injected=ov, strict=strict)
         self.snapshot = build_snapshot(load_values(
-            raw, self.project_root, cli_paths={split_key(k) for k in ov}))
+            raw, self.project_root, cli_paths={split_key(k) for k in ov},
+            strict=strict))
 
         # 类型检查模式是全局副作用：装配完成后立即生效
         from ...typecheck import apply_config

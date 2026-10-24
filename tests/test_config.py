@@ -693,4 +693,37 @@ class TestBootKeys:
         from src.core.config import _BOOT_KEYS
         from src.typecheck import CLI_MODE_KEY, CLI_STRICT_KEY
         assert set(_BOOT_KEYS) == {"root", "data",
-                                   CLI_MODE_KEY, CLI_STRICT_KEY}
+                                   CLI_MODE_KEY, CLI_STRICT_KEY,
+                                   "config.fail-fast"}
+
+
+class TestFailFast:
+    """``-Dconfig.fail-fast=true``：配置问题汇总后报错退出（一次看全）。"""
+
+    def test_unknown_key_raises(self, project: Path):
+        (project / "data" / "config.json").write_text(
+            json.dumps({"contnet": "x"}), encoding="utf-8")
+        with pytest.raises(ValueError) as ei:
+            AppConfig(root=project, overrides={"config.fail-fast": "true"})
+        assert "配置有误" in str(ei.value)
+        assert "contnet" in str(ei.value)
+
+    def test_value_error_raises(self, project: Path):
+        (project / "data" / "config.json").write_text(
+            json.dumps({"content": 123}), encoding="utf-8")
+        with pytest.raises(ValueError) as ei:
+            AppConfig(root=project, overrides={"config.fail-fast": "true"})
+        assert "需要路径字符串" in str(ei.value)
+
+    def test_problems_are_aggregated(self, project: Path):
+        """一次看全：多个问题都列出来，不是首条即停。"""
+        (project / "data" / "config.json").write_text(
+            json.dumps({"contnet": "x", "log": {"lvl": "DEBUG"}}),
+            encoding="utf-8")
+        with pytest.raises(ValueError) as ei:
+            AppConfig(root=project, overrides={"config.fail-fast": "true"})
+        msg = str(ei.value)
+        assert "contnet" in msg and "log.lvl" in msg
+
+    def test_clean_config_passes(self, project: Path):
+        AppConfig(root=project, overrides={"config.fail-fast": "true"})

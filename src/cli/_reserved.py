@@ -40,7 +40,7 @@ from ..core.console import err_console
 #: 引导键：必须早于 src 子模块加载 / 配置装配生效，只能经 ``-D`` 传入
 #: （``-c`` 一律按未知键拒绝）。与 ``typecheck.CLI_MODE_KEY``、
 #: ``core.config._BOOT_KEYS`` 保持一致（有对齐测试守着）。
-BOOT_KEYS = ("root", "data", "type.mode", "type.strict")
+BOOT_KEYS = ("root", "data", "type.mode", "type.strict", "config.fail-fast")
 
 _TERMINATOR = "--"
 _NO_PLUGINS = "--no-plugins"

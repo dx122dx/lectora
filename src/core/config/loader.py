@@ -33,7 +33,15 @@ _DATA_KEY = "data"
 #: 引导键：只有 ``-D`` 能传（``cli/_reserved.py`` 的剥离阶段就把它们排除在
 #: ``-c`` 之外——不认识、交 argparse 报错）。``type.mode`` / ``type.strict``
 #: 必须早于 hook 安装点（``src/__init__.py``），取值与 ``typecheck`` 一致。
-_BOOT_KEYS = (_ROOT_KEY, _DATA_KEY, "type.mode", "type.strict")
+#: ``config.fail-fast`` 决定配置诊断是「告警 + 回落」还是「汇总后报错退出」。
+_BOOT_KEYS = (_ROOT_KEY, _DATA_KEY, "type.mode", "type.strict",
+              "config.fail-fast")
+
+#: 引导键的路径形态（``-c`` 校验按完整路径判定，不只单段）。
+_BOOT_PATHS = {split_key(k) for k in _BOOT_KEYS}
+
+#: 引导键：配置诊断是「告警 + 回落」还是「汇总后报错退出」。
+_FAIL_FAST_KEY = "config.fail-fast"
 
 
 # =========================================================================== #
@@ -89,7 +97,7 @@ def validate_overrides(overrides: dict[str, str]) -> None:
             raise ValueError(
                 f"空的 -c 键：{k!r}"
                 f"（正确形式：-cKEY=VALUE）")
-        if len(path) == 1 and path[0] in _BOOT_KEYS:
+        if path in _BOOT_PATHS:
             continue
         if path not in FIELD_BY_PATH:
             sugg = difflib.get_close_matches(
@@ -137,16 +145,27 @@ def resolve_data_dir(overrides: dict, project_root: Path) -> Path:
 # 原始 dict → 字段值
 # =========================================================================== #
 
-def check_structure(raw: dict, *, injected: Iterable[str] = ()) -> None:
+def _report(problems: list[str], *, strict: bool) -> None:
+    """逐条告警；``strict`` 时汇总抛一次错（一次看全，而不是首条即停）。"""
+    for problem in problems:
+        _log.warning("%s", problem)
+    if strict and problems:
+        raise ConfigError("配置有误：\n  " + "\n  ".join(problems))
+
+
+def check_structure(raw: dict, *, injected: Iterable[str] = (),
+                    strict: bool = False) -> None:
     """按 ``FIELDS`` 键树走一遍：未知键 / 段形态异常 → WARNING + 忽略该键。
 
-    只告警、不抛错、不改 raw：被忽略的段在下游 ``_lookup_nested`` 里自然取不
-    到值，从而回落该字段的默认值。
+    只告警、不改 raw：被忽略的段在下游 ``_lookup_nested`` 里自然取不到值，
+    从而回落该字段的默认值。``strict`` 时改为汇总后报错退出。
 
     ``injected`` 是命令行注入的键（``-c`` / ``-D``）：``root`` / ``data`` 这类
     引导键不属于配置键树，不算未知键。
     """
-    _walk(raw, FIELDS, (), _injected_top(injected))
+    problems: list[str] = []
+    _walk(raw, FIELDS, (), _injected_top(injected), problems)
+    _report(problems, strict=strict)
 
 
 def _injected_top(keys: Iterable[str]) -> set[str]:
@@ -160,7 +179,7 @@ def _injected_top(keys: Iterable[str]) -> set[str]:
 
 
 def _walk(raw: dict, table: dict, prefix: tuple[str, ...],
-          allow: Collection[str]) -> None:
+          allow: Collection[str], problems: list[str]) -> None:
     for key, value in raw.items():
         if not prefix and key in allow:
             continue
@@ -169,26 +188,29 @@ def _walk(raw: dict, table: dict, prefix: tuple[str, ...],
         if child is None:
             sugg = difflib.get_close_matches(
                 key, list(table), n=1, cutoff=0.6)
-            _log.warning("未知配置键 %s%s", path,
-                         f"（是否想输入：{'.'.join(prefix + (sugg[0],))}）"
-                         if sugg else "")
+            problems.append(
+                f"未知配置键 {path}"
+                + (f"（是否想输入：{'.'.join(prefix + (sugg[0],))}）"
+                   if sugg else ""))
             continue
         if isinstance(child, dict):
             if not isinstance(value, dict):
-                _log.warning("配置段 %s 必须是对象，实际是 %s；已忽略该段，"
-                             "其下字段回落默认值", path, type(value).__name__)
+                problems.append(
+                    f"配置段 {path} 必须是对象，实际是 {type(value).__name__}；"
+                    "已忽略该段，其下字段回落默认值")
                 continue
-            _walk(value, child, prefix + (key,), ())
+            _walk(value, child, prefix + (key,), (), problems)
 
 
 def load_values(raw: dict, root: Path, *,
-                cli_paths: Collection[tuple[str, ...]] = ()) \
-        -> dict[tuple[str, ...], Any]:
+                cli_paths: Collection[tuple[str, ...]] = (),
+                strict: bool = False) -> dict[tuple[str, ...], Any]:
     """逐字段 adapt + validate，返回 ``{path: value}``。
 
     值不合形态时（适配器 / validator 抛 ``ConfigAdaptFallback``）**告警 + 回落**：
     回落值取信号里的替代值，没有就用 ``Field.default``，再走一遍 adapt +
-    validator（与「字段缺失」同一条路径）。配置写错不该让程序起不来。
+    validator（与「字段缺失」同一条路径）。配置写错不该让程序起不来；
+    ``strict`` 时改为汇总后报错退出。
 
     ``cli_paths`` 是命令行覆盖的字段路径：它们的值是**文本**，先经
     ``from_cli`` 解码再 adapt。
@@ -211,8 +233,7 @@ def load_values(raw: dict, root: Path, *,
             problems.append(f"{dotted} 无效：{e.message}（回落为 {fallback!r}）")
             value = _reflow(f, fallback, dotted, root)
         values[path] = value
-    for problem in problems:
-        _log.warning("%s", problem)
+    _report(problems, strict=strict)
     return values
 
 
