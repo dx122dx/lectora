@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
+from ...sentinels import MISSING
 from .adapters import (BOOL, JSON, PATH, PATH_LIST, PATH_OPT, STR,
                        ConfigType, FloatType, IntType)
 from .validation import (ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS,
@@ -202,18 +203,15 @@ ALL_FIELDS: tuple[tuple[tuple[str, ...], Field], ...] = tuple(
 FIELD_BY_PATH: dict[tuple[str, ...], Field] = dict(ALL_FIELDS)
 
 
-_MISSING = object()
-
-
 def _lookup_nested(data: dict, path: tuple[str, ...]) -> Any:
-    """按 path 从嵌套 dict 取值；缺失返回 ``_MISSING``。
+    """按 path 从嵌套 dict 取值；缺失返回 ``MISSING``。
 
     与 ``data.get(k)`` 的区别：显式写入 ``None`` 也视为"命中"（返回 None）。
     """
     cur: Any = data
     for seg in path:
         if not isinstance(cur, dict) or seg not in cur:
-            return _MISSING
+            return MISSING
         cur = cur[seg]
     return cur
 

@@ -15,8 +15,9 @@ from urllib.request import Request, urlopen
 import pytest
 
 from src.content.library import Library
-from src.core.session import Session, _UNSET
+from src.core.session import Session
 from src.core.config import AppConfig
+from src.sentinels import UNSET
 from src.webview.server import ExportServer, _collect_internal_uris, _json_safe
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
@@ -1413,7 +1414,7 @@ class TestExports:
         task.add_file("out.txt", p)
         mgr.finish(task)
 
-        sess._tasks = _UNSET              # 模拟进程重启：丢掉内存表，从索引重建
+        sess._tasks = UNSET               # 模拟进程重启：丢掉内存表，从索引重建
         restored = sess.tasks.get("export", tid)
         assert restored is not None
         assert restored.snapshot["state"] == "done"

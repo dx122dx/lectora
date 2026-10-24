@@ -19,6 +19,7 @@ dependencies = [
     "dotty-dict>=1.3",
     "trycast>=1.3",
     "typeguard>=4.6",
+    "typing_extensions>=4.16",
 ]
 
 [dependency-groups]

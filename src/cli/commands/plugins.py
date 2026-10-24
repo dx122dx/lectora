@@ -26,9 +26,10 @@ from ...core.session import Session
 from ...pipeline.overrides import parse_scalar
 from ...plugin.kinds import summarize
 from ...plugin.loader import PluginInfo, _trusted_path, discover_plugins
-from ...plugin.settings import (MISSING, dot_get, dot_set, dot_unset,
+from ...plugin.settings import (dot_get, dot_set, dot_unset,
                                 load_settings, save_settings, settings_path)
 from ...plugin.trust import load_trusted, make_trusted_entry, save_trusted
+from ...sentinels import MISSING
 
 
 def _filter(infos: list[PluginInfo],

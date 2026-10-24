@@ -166,7 +166,7 @@ class TestList:
 
     def test_list_does_not_build_env(self, project, capsys):
         """只读命令停在配置层：不建 VFS、不取 ROOT。"""
-        from src.core.session import _UNSET
+        from src.sentinels import UNSET
 
         sess = Session(AppConfig(root=project),
                        argparse.Namespace(names=[], sources_cmd="list",
@@ -176,8 +176,8 @@ class TestList:
             cmd_sources(sess)
         capsys.readouterr()
         assert sess._ctx is None
-        assert sess._root_token is _UNSET            # 没取 ROOT
-        assert sess._security is _UNSET              # 连安全管理器都没建
+        assert sess._root_token is UNSET             # 没取 ROOT
+        assert sess._security is UNSET               # 连安全管理器都没建
         assert not (project / "content").exists()
 
 

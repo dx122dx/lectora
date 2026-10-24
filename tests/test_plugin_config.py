@@ -19,10 +19,11 @@ from src.core.config import ConfigError
 from src.core.http import default_http
 from src.module.context import ModuleContext, PluginContext
 from src.pipeline.source import download_source
-from src.plugin.settings import (MISSING, cli_overrides, dot_get, dot_parts,
+from src.plugin.settings import (cli_overrides, dot_get, dot_parts,
                                  dot_set, dot_unset, load_settings,
                                  save_settings, set_cli_overrides,
                                  settings_path)
+from src.sentinels import MISSING
 
 
 # --------------------------------------------------------------------------- #

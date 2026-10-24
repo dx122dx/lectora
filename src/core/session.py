@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Generator, Optional
 
+from ..sentinels import UNSET
 from .config import AppConfig
 from .console import get_logger, setup_logging, shutdown_logging
 
@@ -31,8 +32,6 @@ def _empty_args() -> argparse.Namespace:
     return argparse.Namespace()
 
 _log = get_logger("core.session")
-
-_UNSET: Any = object()
 
 #: CLI 进程（应用自身）的权限：读内容 / 读资源 / 展开 base / 查配置 / 视图。
 #: 写路径（open:// json://）不在这里发：更新源与占位符流水线各自按最小权限
@@ -77,11 +76,11 @@ class Session:
         self._closed = False
         self._closing = False
         self._ctx: Optional["AppContext"] = None
-        self._registry: Any = _UNSET
-        self._tasks: Any = _UNSET
-        self._security: Any = _UNSET
-        self._uri_registry: Any = _UNSET
-        self._root_token: Any = _UNSET
+        self._registry: Any = UNSET
+        self._tasks: Any = UNSET
+        self._security: Any = UNSET
+        self._uri_registry: Any = UNSET
+        self._root_token: Any = UNSET
         self._app_token: Any = None
         self._legacy_warned = False
 
@@ -145,11 +144,11 @@ class Session:
             if self._ctx is not None:
                 self._ctx.reload()
             self._ctx = None
-            self._registry = _UNSET
-            self._tasks = _UNSET
-            self._security = _UNSET
-            self._uri_registry = _UNSET
-            self._root_token = _UNSET
+            self._registry = UNSET
+            self._tasks = UNSET
+            self._security = UNSET
+            self._uri_registry = UNSET
+            self._root_token = UNSET
             self._app_token = None
             self._closing = False
             self._closed = True
@@ -195,7 +194,7 @@ class Session:
         """插件注册表（``load_plugins=False`` 的会话给 ``None``）。"""
         self._ensure_open()
         with self._lock:
-            if self._registry is _UNSET:
+            if self._registry is UNSET:
                 if (not self._load_plugins
                         or not self.config.snapshot.plugin.enabled):
                     self._registry = None
@@ -208,7 +207,7 @@ class Session:
     def security(self) -> "SecurityManager":
         self._ensure_open()
         with self._lock:
-            if self._security is _UNSET:
+            if self._security is UNSET:
                 from ..security import SecurityManager
                 self._security = SecurityManager(
                     persist_path=self.config.data_dir / "lock" / "tokens.json")
@@ -219,7 +218,7 @@ class Session:
         """启动级 ROOT（一次性取走，随后缓存）。"""
         self._ensure_open()
         with self._lock:
-            if self._root_token is _UNSET:
+            if self._root_token is UNSET:
                 self._root_token = self.security.take_root()
             return self._root_token
 
@@ -244,7 +243,7 @@ class Session:
     def tasks(self):
         self._ensure_open()
         with self._lock:
-            if self._tasks is _UNSET:
+            if self._tasks is UNSET:
                 from ..tasks import (TaskManager, default_task_policy,
                                     task_policy_from_config)
                 policy = (task_policy_from_config(self.config)
@@ -258,7 +257,7 @@ class Session:
     def uri_registry(self):
         self._ensure_open()
         with self._lock:
-            if self._uri_registry is _UNSET:
+            if self._uri_registry is UNSET:
                 from ..resource.runners import register_builtin_runners
                 from ..resource.uri import UriRegistry
                 reg = UriRegistry()

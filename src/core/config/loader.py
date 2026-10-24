@@ -12,9 +12,10 @@ from typing import Any, Optional
 
 from dotty_dict import dotty
 
+from ...sentinels import MISSING
 from .adapters import _to_path
 from .contracts import ConfigRaw
-from .fields import (ALL_FIELDS, FIELD_BY_PATH, FIELDS, _MISSING,
+from .fields import (ALL_FIELDS, FIELD_BY_PATH, FIELDS,
                      _lookup_nested, split_key)
 from .io import deep_merge, read_json
 
@@ -135,8 +136,8 @@ def check_sections(raw: dict) -> None:
     for section, table in FIELDS.items():
         if not isinstance(table, dict):
             continue
-        value = raw.get(section, _MISSING)
-        if value is not _MISSING and not isinstance(value, dict):
+        value = raw.get(section, MISSING)
+        if value is not MISSING and not isinstance(value, dict):
             raise ValueError(f"{section} 必须是对象")
 
 
@@ -149,7 +150,7 @@ def load_values(raw: dict, root: Path) -> dict[tuple[str, ...], Any]:
     values: dict[tuple[str, ...], Any] = {}
     for path, f in ALL_FIELDS:
         value = _lookup_nested(raw, path)
-        if value is _MISSING:
+        if value is MISSING:
             value = f.default
         try:
             value = f.type.adapt(value, root=root)

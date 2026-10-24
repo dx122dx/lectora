@@ -18,13 +18,11 @@ from ..core.console import NullSink, ProgressSink
 from ..core.http import HttpHelper
 from ..core.retry import RetryPolicy
 from ..json_file import JsonFile
+from ..sentinels import UNSET
 
 if TYPE_CHECKING:
     from ..resource.uri import UriFacade
     from ..security import TokenLike
-
-
-_UNSET: Any = object()
 
 
 @dataclass
@@ -63,7 +61,7 @@ class ModuleContext:
 
     def __post_init__(self) -> None:
         self._uri_cache: Any = None
-        self._constants_cache: Any = _UNSET
+        self._constants_cache: Any = UNSET
 
     @property
     def uri(self) -> "UriFacade":
@@ -76,7 +74,7 @@ class ModuleContext:
 
     @property
     def constants(self) -> Optional["JsonFile"]:
-        if self._constants_cache is _UNSET:
+        if self._constants_cache is UNSET:
             self._constants_cache = self._make_constants()
         return self._constants_cache
 

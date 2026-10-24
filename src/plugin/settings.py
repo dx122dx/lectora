@@ -24,6 +24,7 @@ from typing import Any
 
 from ..core.config import ConfigError, read_text_smart, write_json_atomic
 from ..core.console import get_logger
+from ..sentinels import MISSING
 
 _log = get_logger("plugin.settings")
 
@@ -61,8 +62,7 @@ def cli_overrides(ns: str) -> dict[str, Any]:
 # （``a.b=1`` 落到嵌套 dict），因此放在数据层而不是命令层。
 # --------------------------------------------------------------------------- #
 
-#: ``dot_get`` 的"没这个键"哨兵（``None`` 是合法值，不能拿它当缺失）。
-MISSING: Any = object()
+#: ``dot_get`` 的"没这个键"哨兵见 :data:`src.sentinels.MISSING`。
 
 
 def dot_parts(key: str) -> list[str]:
@@ -214,7 +214,7 @@ def _migrate_legacy(data_dir: Path | str, ns: str, path: Path) -> None:
     _log.info("插件配置已搬迁到新位置：%s → %s", old, path)
 
 
-__all__ = ["CONFIG_NAME", "MISSING", "plugins_root", "plugin_dir",
+__all__ = ["CONFIG_NAME", "plugins_root", "plugin_dir",
            "settings_path", "load_settings", "save_settings",
            "set_cli_overrides", "cli_overrides",
            "dot_parts", "dot_get", "dot_set", "dot_unset"]
