@@ -7,6 +7,7 @@
 模块要访问资源一律走 ``ctx.uri``（内部 URI），不直接拼路径、不碰 Library。
 """
 from __future__ import annotations
+from ..core.session import Session, SessionError
 
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -67,9 +68,9 @@ class ModuleContext:
     @property
     def uri(self) -> "UriFacade":
         if self._uri_cache is None:
-            from ..resource.uri import UriFacade, get_default_registry
+            from ..resource.uri import UriFacade
             # facade **只有身份**（调用者 token），环境由 AppContext 提供
-            self._uri_cache = UriFacade(get_default_registry(),
+            self._uri_cache = UriFacade(Session.current().uri_registry,
                                         self.access_token)
         return self._uri_cache
 
@@ -89,7 +90,11 @@ class ModuleContext:
             return None
         ns = (self.source_ns or "builtin").strip() or "builtin"
         rel = f"assets/sources/{ns}:{self.source_name}/constants.json"
-        resp = self.uri.send("json", rel)
+        try:
+            facade = self.uri
+        except SessionError:          # 只容忍「环境缺失」，不吞解析期错误
+            return None
+        resp = facade.send("json", rel)
         if not resp.ok or not isinstance(resp.data, JsonFile):
             return None
         return resp.data

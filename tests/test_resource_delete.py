@@ -12,8 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from src.resource.runners import DeleteRunner
-from src.resource.uri import get_default_registry
-from src.security import get_default_security
+from src.core.session import Session
 
 
 def _runner() -> DeleteRunner:
@@ -33,6 +32,8 @@ class TestRunnerGuards:
 
     def test_no_app_context(self):
         """环境缺失 → internal（不是把相对路径当目标乱删）。"""
+        from src.core.session import reset_session
+        reset_session()
         resp = _runner().run(Path("a.png"), {})
         assert not resp.ok
         assert resp.data["code"] == "internal"
@@ -115,14 +116,14 @@ class TestDelete:
 
 class TestThroughRegistry:
     def test_registered(self):
-        assert get_default_registry().has("delete", "assets") is True
+        assert Session.current().uri_registry.has("delete", "assets") is True
 
     def test_end_to_end_file(self, app_env, root_token):
         env = app_env()
         target = env.assets_dir / "cache" / "a.png"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"x")
-        resp = get_default_registry().resolve("delete://assets/cache/a.png",
+        resp = Session.current().uri_registry.resolve("delete://assets/cache/a.png",
                                               token=root_token)
         assert resp.ok
         assert resp.data == {"removed": 1, "recursive": False}
@@ -137,7 +138,7 @@ class TestThroughRegistry:
         (d / "part-1.txt").write_bytes(b"x")
         (d / "sub" / "part-2.txt").write_bytes(b"x")
         uri = "delete://assets/modules/sudugu:get-txt/cache/51"
-        reg = get_default_registry()
+        reg = Session.current().uri_registry
 
         resp = reg.resolve(uri, token=root_token)          # 缺 recursive
         assert not resp.ok
@@ -151,7 +152,7 @@ class TestThroughRegistry:
 
     def test_end_to_end_missing_is_not_found(self, app_env, root_token):
         app_env()
-        resp = get_default_registry().resolve(
+        resp = Session.current().uri_registry.resolve(
             "delete://assets/cache/nope.png", token=root_token)
         assert not resp.ok
         assert resp.data["code"] == "not_found"
@@ -162,9 +163,9 @@ class TestThroughRegistry:
         target = env.assets_dir / "cache" / "a.png"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"x")
-        limited = get_default_security().derive(
+        limited = Session.current().security.derive(
             root_token, ["get://assets/**"], prefix="limited")
-        resp = get_default_registry().resolve("delete://assets/cache/a.png",
+        resp = Session.current().uri_registry.resolve("delete://assets/cache/a.png",
                                               token=limited)
         assert not resp.ok
         assert resp.data["code"] == "unauthorized"
@@ -175,7 +176,7 @@ class TestThroughRegistry:
         target = env.assets_dir / "cache" / "a.png"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"x")
-        resp = get_default_registry().resolve("delete://assets/cache/a.png")
+        resp = Session.current().uri_registry.resolve("delete://assets/cache/a.png")
         assert not resp.ok
         assert resp.data["code"] == "unauthenticated"
         assert target.exists()

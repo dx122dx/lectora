@@ -22,6 +22,7 @@ from typing import Any, Optional
 
 from ...core.config import AppConfig, ConfigError
 from ...core.console import console, err_console, get_logger
+from ...core.session import Session
 from ...pipeline.overrides import parse_scalar
 from ...plugin.kinds import summarize
 from ...plugin.loader import PluginInfo, _trusted_path, discover_plugins
@@ -292,8 +293,10 @@ def _config_unset(config: AppConfig, info: PluginInfo, key: str) -> int:
     return 0
 
 
-def cmd_plugins(args: argparse.Namespace, config: AppConfig) -> None:
+def cmd_plugins(session: Session) -> None:
     """按子命令分派：list / info / check / trust / untrust / config。"""
+    args = session.args
+    config = session.config
     log = get_logger("cli.plugins")
     infos = discover_plugins(config)
     action = str(getattr(args, "plugins_cmd", "") or "")

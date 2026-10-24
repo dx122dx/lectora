@@ -19,9 +19,8 @@ import pytest
 from src.core.identifier import Identifier
 from src.plugin.contribution import KIND_MODULE, KIND_SOURCE, source_plugin
 from src.plugin.registry import PluginRegistry
-from src.resource.uri import get_default_registry
-from src.security import (DEFAULT_PERMISSIONS, TokenKind,
-                          get_default_security)
+from src.security import (DEFAULT_PERMISSIONS, TokenKind)
+from src.core.session import Session
 
 ITEM = {"description": "脚本加的书", "path": "T/b/",
         "pipeline": [{"module": "plug:noop", "params": {}}]}
@@ -46,12 +45,12 @@ def env(app_env):
 
 
 def _resolve(uri: str, token=None, **params):
-    return get_default_registry().resolve(uri, token=token, **params)
+    return Session.current().uri_registry.resolve(uri, token=token, **params)
 
 
 def _token(root, perms=("get://contribution/dynamic/new/source/plug/*",),
            prefix="script/plug"):
-    return get_default_security().derive(root, list(perms),
+    return Session.current().security.derive(root, list(perms),
                                          kind=TokenKind.EPHEMERAL,
                                          prefix=prefix, ttl=60)
 
@@ -72,11 +71,11 @@ def _new(env, token, name: str = "book-2", **params):
 
 class TestRegistered:
     def test_get_runner_registered(self):
-        assert get_default_registry().has("get", "contribution") is True
+        assert Session.current().uri_registry.has("get", "contribution") is True
 
     def test_no_other_op(self):
         """管理面统一走 ``get``（与 ``get × security`` 同例），不新增 op。"""
-        assert get_default_registry().has("delete", "contribution") is False
+        assert Session.current().uri_registry.has("delete", "contribution") is False
 
 
 # --------------------------------------------------------------------------- #
@@ -336,7 +335,7 @@ class TestAuthorization:
     def test_default_permissions_do_not_cover_contribution(self, env,
                                                            root_token):
         """``get://contribution/...`` 不在任何默认权限集里。"""
-        tok = get_default_security().derive(
+        tok = Session.current().security.derive(
             root_token, DEFAULT_PERMISSIONS, kind=TokenKind.RUNTIME,
             prefix="app", ttl=60)
         resp = _resolve("get://contribution/static/list/module", tok)

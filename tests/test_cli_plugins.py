@@ -10,6 +10,7 @@ argparse 层的约束（无子命令 = 退出 2、``list`` 不接受 NAME、``tr
 """
 from __future__ import annotations
 
+
 import argparse
 import json
 from pathlib import Path
@@ -21,6 +22,7 @@ from src.core.config import AppConfig
 from src.plugin.loader import _trusted_path, discover_plugins
 from src.plugin.settings import load_settings
 from src.plugin.trust import load_trusted
+from src.core.session import Session, session_scope
 
 
 # --------------------------------------------------------------------------- #
@@ -58,9 +60,13 @@ def _make_broken(project: Path, folder: str) -> None:
 
 
 def _run(config: AppConfig, cmd: str, *, names=(), **extra) -> None:
+    """每次调用一个**新** Session：plugins 命令只用配置，不加载插件。"""
     fields = {"plugins_cmd": cmd, "names": list(names)}
     fields.update(extra)
-    cmd_plugins(argparse.Namespace(**fields), config)
+    sess = Session(config, argparse.Namespace(**fields),
+                   load_plugins=False, configure_logging=False)
+    with session_scope(sess, global_fallback=True):
+        cmd_plugins(sess)
 
 
 def _run_code(config: AppConfig, cmd: str, *, names=(), **extra) -> int:

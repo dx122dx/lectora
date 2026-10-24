@@ -4,8 +4,10 @@
 VFS 实现在 ``src.content.vfs``，URI 相关在 ``src.resource.uri``。
 """
 from . import types as bundle_registry
-from .app_context import (AppContext, AppContextError, app_context,
-                          install_app_context, reset_app_context)
+from .app_context import AppContext
+from .session import (Session, SessionError, current as current_session,
+                      install_session, maybe_current as maybe_current_session,
+                      reset_session, session_scope)
 from .config import (ALL_FIELDS, FIELD_BY_PATH, FIELDS, AppConfig,
                      ConfigError, Field, FormatConfigError, SourceConfigError,
                      SourceInfo, find_format, format_identifier, load_config,
@@ -27,9 +29,10 @@ from .types import (Bundle, BundleGroup, BundleManifest, BundleMeta,
 from ..typecheck import is_meta, meta_errors
 
 __all__ = [
-    # app context（进程级环境；不含身份）
-    "AppContext", "AppContextError",
-    "app_context", "install_app_context", "reset_app_context",
+    # session（进程级唯一入口）/ 运行期环境值对象
+    "Session", "SessionError", "current_session", "maybe_current_session",
+    "install_session", "reset_session", "session_scope",
+    "AppContext",
     # contracts
     "Bundle", "BundleGroup",
     "Chapter", "Node", "ExportItem",

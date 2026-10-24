@@ -9,14 +9,15 @@
 from __future__ import annotations
 
 from src.pipeline.source import source_permissions
-from src.security import TokenKind, TokenLike, get_default_security
+from src.security import TokenKind, TokenLike
+from src.core.session import Session
 
 _NS = "sudugu"
 _NAME = "sudugu-51"
 
 
 def _token(root_token) -> TokenLike:
-    sec = get_default_security()
+    sec = Session.current().security
     return sec.derive(root_token, list(source_permissions(_NS, _NAME)),
                       kind=TokenKind.EPHEMERAL,
                       prefix=f"sources/{_NS}:{_NAME}", ttl=60,
@@ -26,7 +27,7 @@ def _token(root_token) -> TokenLike:
 class TestSourcePermissions:
     def test_owned_zones_allowed(self, root_token):
         tok = _token(root_token)
-        sec = get_default_security()
+        sec = Session.current().security
         for uri in (
             f"json://assets/sources/{_NS}:{_NAME}/constants.json",
             f"open://assets/sources/{_NS}:{_NAME}/cache/x.bin",
@@ -43,7 +44,7 @@ class TestSourcePermissions:
 
     def test_other_zones_denied(self, root_token):
         tok = _token(root_token)
-        sec = get_default_security()
+        sec = Session.current().security
         for uri in (
             "json://assets/plugins/other.org/urls.json",
             "open://assets/modules/other.org:get-txt/meta.json",
@@ -55,7 +56,7 @@ class TestSourcePermissions:
 
     def test_modules_pattern_requires_colon_wildcard(self, root_token):
         """反例：把 ``:*`` 写丢就匹配不到模块 URI（回归守卫）。"""
-        sec = get_default_security()
+        sec = Session.current().security
         wrong = sec.derive(
             root_token, [f"json://assets/modules/{_NS}/**"],
             kind=TokenKind.EPHEMERAL, prefix="t-wrong", ttl=60)

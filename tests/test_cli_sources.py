@@ -6,6 +6,7 @@ argparse 层拒绝，见 ``tests/test_cli_smoke.py`` 的子进程用例。
 """
 from __future__ import annotations
 
+
 import argparse
 import json
 from pathlib import Path
@@ -16,6 +17,7 @@ import pytest
 from src.cli._overrides import _override_type
 from src.cli.commands.sources import cmd_sources
 from src.core.config import AppConfig
+from src.core.session import Session, session_scope
 
 
 # --------------------------------------------------------------------------- #
@@ -45,10 +47,13 @@ def _boom(*_a, **_kw):
 
 
 def _run(config: AppConfig, *, names=(), cmd="info", jobs=None, override=()):
-    args = argparse.Namespace(names=list(names), sources_cmd=cmd,
-                              jobs=jobs, override=list(override),
-                              plugin_registry=None)
-    cmd_sources(args, config)
+    """每次调用一个**新** Session：配置换了就是新环境，不复用上一份 ctx。"""
+    sess = Session(config,
+                   argparse.Namespace(names=list(names), sources_cmd=cmd,
+                                      jobs=jobs, override=list(override)),
+                   load_plugins=False, configure_logging=False)
+    with session_scope(sess, global_fallback=True):
+        cmd_sources(sess)
 
 
 def _code(config: AppConfig, **kw) -> int:
@@ -59,7 +64,7 @@ def _code(config: AppConfig, **kw) -> int:
 
 
 def _patch_update(monkeypatch, calls: dict) -> None:
-    """把更新路径上的重活全部换掉：不触网、不写盘、不建环境。"""
+    """把更新路径上的重活换掉：不触网、不写盘。"""
     import src.cli.commands.sources as mod
 
     def fake_update(src_dicts, vfs, *, jobs, lock_dir, registry):
@@ -69,27 +74,11 @@ def _patch_update(monkeypatch, calls: dict) -> None:
         calls["registry"] = registry
         return {s["id"]: (1, 2, None) for s in src_dicts}
 
-    def fake_env(cfg, lib=None, *, plugin_registry=None):
-        env = SimpleNamespace(
-            vfs=object(), lock_dir=cfg.data_dir / "lock",
-            plugin_registry=plugin_registry)
-        calls["ctx"] = env
-        return env
-
     monkeypatch.setattr(mod, "update_sources", fake_update)
     monkeypatch.setattr(mod, "ensure_root_index",
                         lambda vfs: calls.setdefault("root_index", True))
-    monkeypatch.setattr(mod, "install_app_context",
-                        lambda ctx: calls.setdefault("ctx", ctx))
     monkeypatch.setattr(mod, "write_index_if_missing",
                         lambda s, vfs: calls.setdefault("index", []).append(s["id"]))
-    monkeypatch.setattr(mod, "load_lib",
-                        lambda cfg, reg=None: SimpleNamespace(
-                            collect=lambda sel: [1, 2, 3]))
-    monkeypatch.setattr(mod, "Library", lambda cfg: None)
-    monkeypatch.setattr(mod, "AppContext",
-                        SimpleNamespace(from_config=fake_env,
-                                        current=lambda: calls["ctx"]))
 
 
 # --------------------------------------------------------------------------- #
@@ -174,6 +163,22 @@ class TestList:
         assert "builtin:demo-on" in out and "builtin:demo-off" in out
         assert "默认" in out and "非默认" in out
         assert "path: ." in out and "path: sub" in out
+
+    def test_list_does_not_build_env(self, project, capsys):
+        """只读命令停在配置层：不建 VFS、不取 ROOT。"""
+        from src.core.session import _UNSET
+
+        sess = Session(AppConfig(root=project),
+                       argparse.Namespace(names=[], sources_cmd="list",
+                                          jobs=None, override=[]),
+                       load_plugins=False, configure_logging=False)
+        with session_scope(sess, global_fallback=True):
+            cmd_sources(sess)
+        capsys.readouterr()
+        assert sess._ctx is None
+        assert sess._root_token is _UNSET            # 没取 ROOT
+        assert sess._security is _UNSET              # 连安全管理器都没建
+        assert not (project / "content").exists()
 
 
 # 组合冲突（list 带名字、info 带 -j 等）由 argparse 层拒绝：

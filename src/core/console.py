@@ -270,6 +270,18 @@ def setup_logging(level="INFO",
         logging.getLogger(_PREFIX + name).setLevel(lvl)
 
 
+def shutdown_logging() -> None:
+    """flush 并移除 reader 的 handler（收尾时调用，避免丢尾日志）。"""
+    root = logging.getLogger(_ROOT_NAME)
+    for h in list(root.handlers):
+        try:
+            h.flush()
+            if getattr(h, "_lgqm_file", False):
+                h.close()
+        finally:
+            root.removeHandler(h)
+
+
 def get_logger(name: str) -> logging.Logger:
     return logging.getLogger(_PREFIX + name)
 
@@ -1180,7 +1192,8 @@ __all__ = [
     # console
     "console", "err_console",
     # 日志
-    "setup_logging", "get_logger", "set_output_stream", "get_output_console",
+    "setup_logging", "shutdown_logging", "get_logger",
+    "set_output_stream", "get_output_console",
     "out", "ok", "info", "warn", "error",
     "markup_escape", "tree_marker",
     "ask_code",

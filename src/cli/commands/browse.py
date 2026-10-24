@@ -2,20 +2,19 @@
 """browse / list / read 子命令。"""
 from __future__ import annotations
 
-import argparse
 import sys
 from pathlib import Path
 
-from ...core.app_context import AppContext
-from ...core.config import AppConfig
 from ...core.console import console, err_console, get_logger
-from .._lib import app_runtime_token, load_lib
+from ...core.session import Session
 
 # --------------------------------------------------------------------------- #
 # browse
 # --------------------------------------------------------------------------- #
 
-def cmd_browse(args: argparse.Namespace, config: AppConfig) -> None:
+def cmd_browse(session: Session) -> None:
+    args = session.args
+    config = session.config
     log = get_logger("cli.browse")
     host = args.host or config.snapshot.server.host
     port = (args.port if args.port is not None
@@ -26,13 +25,12 @@ def cmd_browse(args: argparse.Namespace, config: AppConfig) -> None:
     from ...webview.server import serve
     output = (Path(args.output).expanduser().resolve()
               if args.output else None)
-    lib = load_lib(config, args.plugin_registry)
-    env = AppContext.current()
-    if (err := env.sources_error()) is not None:
+    lib = session.ctx.lib
+    if (err := session.sources_error()) is not None:
         err_console.print(f"[yellow]提示：数据源配置存在问题。\n  {err}[/yellow]")
-    if (err := env.formats_error()) is not None:
+    if (err := session.formats_error()) is not None:
         err_console.print(f"[yellow]提示：导出格式配置存在问题。\n  {err}[/yellow]")
-    serve(lib, env.tasks_dir, host=host, port=port,
+    serve(lib, session.tasks_dir, host=host, port=port,
           open_browser=args.open, output_dir=output)
 
 
@@ -52,9 +50,10 @@ def _print_node(n: dict, indent: int) -> None:
         console.print(f"{pad}· {n['name']}  {n['title']}{src}")
 
 
-def cmd_list(args: argparse.Namespace, config: AppConfig) -> None:
+def cmd_list(session: Session) -> None:
+    args = session.args
     get_logger("cli.list").debug("cmd_list path=%r", args.path)
-    lib = load_lib(config, args.plugin_registry)
+    lib = session.ctx.lib
     if args.path is None:
         root = lib.root_node()
         src = f" ［{root['source']}］" if root.get("source") else ""
@@ -73,12 +72,13 @@ def cmd_list(args: argparse.Namespace, config: AppConfig) -> None:
 # read
 # --------------------------------------------------------------------------- #
 
-def cmd_read(args: argparse.Namespace, config: AppConfig) -> None:
+def cmd_read(session: Session) -> None:
+    args = session.args
     get_logger("cli.read").debug("cmd_read path=%r raw=%s",
                                  args.path, args.raw)
-    lib = load_lib(config, args.plugin_registry)
+    lib = session.ctx.lib
     # 身份显式传：渲染正文里的图片 URI 用 CLI 自己的 runtime token 鉴权
-    c = lib.get_md(args.path.strip("/"), token=app_runtime_token())
+    c = lib.get_md(args.path.strip("/"), token=session.app_token)
     if not c:
         err_console.print(f"[red]未找到 {args.path}[/red]")
         sys.exit(1)

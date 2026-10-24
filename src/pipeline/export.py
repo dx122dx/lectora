@@ -13,6 +13,7 @@ bundle.meta 中会携带 ``targets``，供 writer 判断"是否作为 dir 导出
 从而决定是否输出卷标题 / 卷前言。
 """
 from __future__ import annotations
+from ..core.session import Session
 
 import shutil
 from pathlib import Path
@@ -21,7 +22,6 @@ from typing import (TYPE_CHECKING, Any, Callable, NotRequired, Optional,
 
 from ..content.library import Library
 from ..core import types as B
-from ..core.app_context import AppContext
 from ..core.config import ConfigError
 from ..core.console import NullSink, Progress, ProgressSink, stage
 from ..core.identifier import same_identifier
@@ -147,7 +147,7 @@ def export(lib: Library, targets: list[dict], fmt_name: str,
     任务的一方派生/传入），导出线程按它解析资源；``fmt_override``：已应用
     过 ``--override`` 的格式 dict；None 时按 ``fmt_name`` 正常查找。
     """
-    env = AppContext.current()
+    env = Session.current()
     if fmt_override is not None:
         fmt = fmt_override
     else:

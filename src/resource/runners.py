@@ -17,12 +17,12 @@
     Path      → value（delete：删除条目数 + 是否递归）
 """
 from __future__ import annotations
+from ..core.session import Session
 
 import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..core.app_context import AppContext
 from ..core.paths import is_contained
 from ..json_file import JsonFile
 from .types import (ERROR_CODE_INTERNAL, ERROR_CODE_MALFORMED,
@@ -121,10 +121,10 @@ class LibraryRunner:
                 f"library 只接受 Chapter：{type(content).__name__}",
                 origin=ORIGIN_RUNNER)
         try:
-            lib = AppContext.current().lib
+            lib = Session.current().lib
         except Exception as e:  # noqa: BLE001（环境缺失 → internal）
             return Response.fail(ERROR_CODE_INTERNAL,
-                                 f"library 需要 AppContext：{e}",
+                                 f"library 需要 Session：{e}",
                                  origin=ORIGIN_RUNNER)
 
         q = str(params.get("query") or "").strip()
@@ -284,10 +284,10 @@ class DeleteRunner:
             return Response.fail(ERROR_CODE_MALFORMED, "delete 只接受文件",
                                  origin=ORIGIN_RUNNER)
         try:
-            assets = Path(AppContext.current().assets_dir)
+            assets = Path(Session.current().assets_dir)
         except Exception as e:  # noqa: BLE001（环境缺失 → internal）
             return Response.fail(ERROR_CODE_INTERNAL,
-                                 f"delete 需要 AppContext：{e}",
+                                 f"delete 需要 Session：{e}",
                                  origin=ORIGIN_RUNNER)
         if not is_contained(content, assets):
             return Response.fail(

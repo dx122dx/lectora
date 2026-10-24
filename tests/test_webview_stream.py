@@ -24,6 +24,7 @@ import pytest
 from src.content.library import Library
 from src.core.config import AppConfig
 from src.webview.server import ExportServer
+from src.core.session import Session
 
 _STATIC = Path(__file__).resolve().parent.parent / "src" / "static"
 
@@ -71,8 +72,8 @@ def env(tmp_path, app_env, root_token):
     config = AppConfig(root=tmp_path)
     lib = Library(config)
 
-    from src.security import DEFAULT_PERMISSIONS, get_default_security
-    setattr(lib, "_test_token", str(get_default_security().derive(
+    from src.security import DEFAULT_PERMISSIONS
+    setattr(lib, "_test_token", str(Session.current().security.derive(
         root_token, DEFAULT_PERMISSIONS, note="stream-test")))
 
     tasks_dir = tmp_path / "tasks"

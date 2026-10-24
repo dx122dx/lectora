@@ -26,6 +26,7 @@ data URI：
     **不**参与本模块——它是"自包含 payload"，由 render 层内联保留。
 """
 from __future__ import annotations
+from ..core.session import Session
 
 import base64
 import queue
@@ -42,7 +43,7 @@ from ..core.http import default_http
 from ..core.paths import has_dotdot, is_contained
 from ..core.text import short_digest
 from .types import ERROR_CODE_MALFORMED, ORIGIN_ASSET
-from .uri import Parser, Response, UriRegistry, get_default_registry
+from .uri import Parser, Response, UriRegistry
 
 if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
     from ..security import TokenLike
@@ -277,7 +278,7 @@ class AssetStore:
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.local_dir.mkdir(parents=True, exist_ok=True)
         self.http: HttpGetter = http or default_http()
-        self.registry = registry or get_default_registry()
+        self.registry = registry or Session.current().uri_registry
 
         # ---- 常驻下载器（懒启动） ---- #
         self._dl_workers_n = max(1, int(workers))
@@ -467,8 +468,7 @@ class AssetStore:
         if self._sink is not None:
             return self._sink
         try:
-            from ..tasks import get_task_manager
-            task = get_task_manager().get_or_create(
+            task = Session.current().tasks.get_or_create(
                 "image-cache", "image-cache", title="图片预热",
                 persistent=True)
             self._task = task
@@ -505,8 +505,7 @@ class AssetStore:
             self._sink = None
             if task is not None:
                 try:
-                    from ..tasks import get_task_manager
-                    get_task_manager().finish(task)
+                    Session.current().tasks.finish(task)
                 except Exception:
                     pass
             return

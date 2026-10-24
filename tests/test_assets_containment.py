@@ -19,6 +19,7 @@ from src.core.types import Chapter
 from src.resource.origins import AssetRef, _parse_assets_path, is_contained
 from src.resource.runners import register_builtin_runners
 from src.resource.uri import UriRegistry
+from src.core.session import Session
 
 _SECRET_TEXT = "不应该被读到的内容"
 
@@ -26,8 +27,7 @@ _SECRET_TEXT = "不应该被读到的内容"
 @pytest.fixture
 def token(root_token):
     """覆盖读写的宽 token（本文件测越界，不测鉴权；由 ROOT 派生）。"""
-    from src.security import get_default_security
-    return str(get_default_security().derive(root_token, [
+    return str(Session.current().security.derive(root_token, [
         "get://assets/**", "read://assets/**", "open://assets/**",
         "url-bases://assets/**", "get://content/**", "get://config/**",
     ], note="test-containment"))
@@ -263,11 +263,10 @@ class _FakeNoopHttp:
 class TestImageCacheTask:
     def test_sink_is_persistent_task(self, env):
         """图片预热走 persistent 任务：运行期不被容量淘汰。"""
-        from src.tasks import get_task_manager
 
         store = _make_store(env)
         assert store._get_sink() is not None
-        task = get_task_manager().get("image-cache", "image-cache")
+        task = Session.current().tasks.get("image-cache", "image-cache")
         assert task is not None
         assert task.persistent is True
 
@@ -281,8 +280,7 @@ class TestCacheFastpath:
 
     @pytest.fixture
     def tok(self, root_token):
-        from src.security import get_default_security
-        return get_default_security().derive(
+        return Session.current().security.derive(
             root_token, ["get://assets/**"], note="fastpath")
 
     def _put_cache(self, env, name: str = "hit.png") -> None:
@@ -304,8 +302,7 @@ class TestCacheFastpath:
         assert store.local("get://assets/cache/hit.png", None) is None
 
     def test_insufficient_permission(self, env, root_token):
-        from src.security import get_default_security
-        other = get_default_security().derive(
+        other = Session.current().security.derive(
             root_token, ["get://content/**"], note="no-assets")
         store = _make_store(env)
         self._put_cache(env)

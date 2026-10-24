@@ -25,6 +25,7 @@
 error Response。裸 ``ValueError`` 会被归类为 ``not_found``。
 """
 from __future__ import annotations
+from ..core.session import Session
 
 import json
 import threading
@@ -35,8 +36,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import (TYPE_CHECKING, Any, NotRequired, Optional, TypedDict, cast)
 
-from ..core.app_context import AppContext, AppContextError
 from ..core.console import get_logger
+from ..core.session import SessionError
 from ..core.identifier import BUILTIN_NAMESPACE, Identifier
 from ..core.paths import has_dotdot, is_contained
 from ..core.types import ExportTarget
@@ -134,14 +135,14 @@ class AssetRef:
         return target
 
 
-def _env() -> AppContext:
-    """当前进程环境（CLI 启动注入的 AppContext）。
+def _env() -> Session:
+    """当前进程环境（CLI 启动注入的 Session）。
 
     环境缺失 → ``internal``：这是 core 层的装配错误，不是调用方参数错。
     """
     try:
-        return AppContext.current()
-    except AppContextError as e:
+        return Session.current()
+    except SessionError as e:
         raise ResourceError(str(e), code=ERROR_CODE_INTERNAL) from e
 
 
@@ -397,8 +398,7 @@ def _task_file(label: str) -> Path:
 
 def _task_manager() -> Any:
     """任务门面单例（延迟 import，避免 resource → tasks 的模块级依赖）。"""
-    from ..tasks import get_task_manager
-    return get_task_manager()
+    return Session.current().tasks
 
 
 class RenewView(TypedDict, total=False):
@@ -562,8 +562,7 @@ def _resolve_task(path: str, params: dict,
 
 def _security_manager() -> Any:
     """当前 SecurityManager 单例（延迟 import 避免循环）。"""
-    from ..security import get_default_security
-    return get_default_security()
+    return Session.current().security
 
 
 def _sec_derive(rest: list[str], params: dict,
@@ -813,15 +812,15 @@ def _contrib_view(c: Any, **extra: Any) -> dict:
 
 def _contrib_registry() -> Any:
     """插件登记表；没环境 / 插件未启用 → ``None``（静态层退化为「只有内置」）。"""
-    env = AppContext.maybe_current()
+    env = Session.maybe_current()
     return env.plugin_registry if env is not None else None
 
 
 def _contrib_data_dir() -> Path:
     """``data/`` 根（动态层落点）。环境缺失 → internal（不是静默空表）。"""
-    env = AppContext.maybe_current()
+    env = Session.maybe_current()
     if env is None:
-        raise ResourceError("contribution 需要 AppContext（data 目录）",
+        raise ResourceError("contribution 需要 Session（data 目录）",
                             code=ERROR_CODE_INTERNAL)
     return Path(env.data_dir)
 

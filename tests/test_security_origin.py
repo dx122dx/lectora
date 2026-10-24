@@ -14,8 +14,8 @@ from src.resource.types import (ERROR_CODE_MALFORMED,
                                 ERROR_CODE_UNAUTHENTICATED,
                                 ERROR_CODE_UNAUTHORIZED,
                                 ERROR_CODE_UNSUPPORTED)
-from src.security import (DEFAULT_PERMISSIONS, RenewPolicy, TokenKind, TokenStr,
-                          get_default_security)
+from src.security import (DEFAULT_PERMISSIONS, RenewPolicy, TokenKind, TokenStr)
+from src.core.session import Session
 
 
 @pytest.fixture
@@ -30,7 +30,7 @@ def reg():
 @pytest.fixture
 def admin_factory(root_token):
     """ROOT → 管理 token 工厂（所有 token 都从 ROOT 派生）。"""
-    sec = get_default_security()
+    sec = Session.current().security
 
     def make(permissions):
         return sec.derive(root_token, permissions,
@@ -100,10 +100,10 @@ class TestDerive:
         assert parsed is not None
         assert parsed.prefix == "sources/ns:src"
         # 新 token 可访问其申请的权限
-        assert get_default_security().check(
+        assert Session.current().security.check(
             tok_str, "get://assets/cache/x.png") is None
         # kind / ttl 落库
-        info = get_default_security().lookup(tok_str)
+        info = Session.current().security.lookup(tok_str)
         assert info is not None
         assert info.kind is TokenKind.EPHEMERAL
         assert info.expires_at > 0
@@ -180,7 +180,7 @@ class TestDerive:
 
 class TestQueryTestRevoke:
     def _child(self, admin_factory):
-        return get_default_security().derive(
+        return Session.current().security.derive(
             admin_factory(["get://assets/**"]),
             ["get://assets/**"], kind=TokenKind.RUNTIME,
             prefix="sources/ns:src")
@@ -236,7 +236,7 @@ class TestQueryTestRevoke:
         assert r.data["code"] == "malformed"
 
     def test_revoke(self, reg, admin_factory):
-        sec = get_default_security()
+        sec = Session.current().security
         admin = admin_factory(["get://security/tokens/revoke/**",
                                "get://assets/**"])
         child = self._child(admin_factory)
@@ -253,7 +253,7 @@ class TestQueryTestRevoke:
 
     def test_revoke_by_prefix_drops_zone(self, reg, admin_factory):
         """``tokens/revoke/<prefix>``：解析不成 token → 按完整前缀退整区。"""
-        sec = get_default_security()
+        sec = Session.current().security
         admin = admin_factory(["get://security/tokens/revoke/browse",
                                "get://security/tokens/revoke/**"])
         child = sec.derive(admin, ["get://security/tokens/revoke/**"],
@@ -265,7 +265,7 @@ class TestQueryTestRevoke:
 
     def test_revoke_by_prefix_needs_permission(self, reg, admin_factory):
         """退整区也要鉴权：只有 ``@self`` 权限的 token 不能退别人的区。"""
-        sec = get_default_security()
+        sec = Session.current().security
         parent = admin_factory(["get://assets/**"])
         child = sec.derive(parent, ["get://assets/**"],
                            kind=TokenKind.RUNTIME, prefix="browse")
@@ -277,7 +277,7 @@ class TestQueryTestRevoke:
         assert sec.check(child, "get://assets/x") is None   # 区里 token 未被误伤
 
     def test_revoke_zone_scoped(self, reg, admin_factory):
-        sec = get_default_security()
+        sec = Session.current().security
         child = self._child(admin_factory)
         zone_admin = admin_factory(["get://security/tokens/revoke/other/**"])
         r = reg.resolve(
@@ -302,14 +302,14 @@ class TestRenew:
         权限用 ``tokens/*/@self``：与内置 ``manage`` 组同款 —— 一个模式同时
         覆盖 query / renew / revoke 等单段操作。
         """
-        return get_default_security().derive(
+        return Session.current().security.derive(
             root_token, ["get://assets/**", "get://security/tokens/*/@self"],
             kind=TokenKind.RUNTIME, prefix=prefix, ttl=ttl,
             renew=RenewPolicy(allowed=True, max_duration=max_duration,
                               max_expires_at=max_expires_at))
 
     def test_renew_self(self, reg, root_token):
-        sec = get_default_security()
+        sec = Session.current().security
         tok = self._renewable(root_token)
         first = sec.lookup(tok)
         assert first is not None
@@ -323,7 +323,7 @@ class TestRenew:
         assert after is not None and after.expires_at == r.data["expires_at"]
 
     def test_renew_path_form(self, reg, root_token, admin_factory):
-        sec = get_default_security()
+        sec = Session.current().security
         target = self._renewable(root_token, prefix="sources/ns:src")
         caller = admin_factory(["get://security/tokens/renew/**"])
         first = sec.lookup(target)
@@ -382,12 +382,12 @@ class TestSelf:
         r = reg.resolve(
             "get://security/tokens/revoke/@self", token=str(admin))
         assert r.ok and r.data is True
-        d = get_default_security().check(admin, "get://assets/cache/x.png")
+        d = Session.current().security.check(admin, "get://assets/cache/x.png")
         assert d is not None
 
     def test_revoke_self_keeps_siblings(self, reg, admin_factory):
         """``revoke/@self`` **只撤自身**：同 prefix 的其它 token 不受影响。"""
-        sec = get_default_security()
+        sec = Session.current().security
         admin = admin_factory(["get://security/tokens/revoke/@self",
                                "get://assets/**"])
         sibling = sec.derive(admin, ["get://assets/**"],
@@ -444,7 +444,7 @@ class TestSelf:
 
     @staticmethod
     def _child_for_others(admin_factory):
-        return get_default_security().derive(
+        return Session.current().security.derive(
             admin_factory(["get://assets/**"]),
             ["get://assets/**"], kind=TokenKind.RUNTIME,
             prefix="sources/ns:src")

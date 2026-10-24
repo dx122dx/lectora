@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import subprocess
@@ -27,18 +28,18 @@ from src.cli._parser import build_parser
 from src.cli._reserved import extract_reserved
 from src.cli.commands.scripts import _script_argv, cmd_scripts
 from src.core.config import AppConfig, ConfigError
-from src.plugin.loader import load_plugins
-from src.plugin.settings import load_settings, save_settings
-from src.resource.uri import UriFacade, get_default_registry
 from src.core.identifier import Identifier
+from src.core.session import Session, session_scope
 from src.module.module import ModuleManifest
 from src.module.permissions import resolve_placeholders
-from src.plugin.contribution import KIND_SOURCE, KIND_SCRIPT
+from src.plugin.contribution import KIND_SCRIPT, KIND_SOURCE
 from src.plugin.kinds import KIND_SPECS, parse_provides
+from src.plugin.loader import load_plugins
 from src.plugin.script import (PluginScript, ScriptContext, ScriptManifest,
                                derive_script_token)
-from src.security import (TokenKind, get_default_security,
-                          reset_default_security)
+from src.plugin.settings import load_settings, save_settings
+from src.resource.uri import UriFacade
+from src.security import TokenKind
 
 
 def _script(**kw) -> PluginScript:
@@ -61,9 +62,7 @@ class _FakeFacade:
 @pytest.fixture
 def sec():
     """默认 SecurityManager 单例（每个用例重建：ROOT 只能取一次）。"""
-    reset_default_security()
-    yield get_default_security()
-    reset_default_security()
+    yield Session.current().security
 
 
 # --------------------------------------------------------------------------- #
@@ -277,12 +276,12 @@ class TestScriptContextContribute:
 
     @staticmethod
     def _ctx(token) -> ScriptContext:
-        return ScriptContext(uri=UriFacade(get_default_registry(), token),
+        return ScriptContext(uri=UriFacade(Session.current().uri_registry, token),
                              ident=Identifier("plug", "add-book"))
 
     @staticmethod
     def _token(root, *, perms=(WRITE_PERM,), prefix="script/plug"):
-        return get_default_security().derive(
+        return Session.current().security.derive(
             root, list(perms), kind=TokenKind.EPHEMERAL, prefix=prefix,
             ttl=60)
 
@@ -623,19 +622,27 @@ def _project(tmp_path: Path, scripts: dict, *,
     return AppConfig(root=tmp_path, overrides=overrides)
 
 
-def _load(config: AppConfig):
-    """装配插件，返回 ``(config, registry)``（注册表由调用方显式交给命令）。"""
-    return config, load_plugins(config)
+def _load(config: AppConfig) -> AppConfig:
+    """返回配置对象；插件注册表由 Session 按需加载（测试不预先装配）。"""
+    return config
 
 
-def _run_code(env, action: str, **fields) -> int:
+@contextlib.contextmanager
+def _open(config: AppConfig, **fields):
+    """新 Session + 作用域：命令跑在独立环境里，断言可在作用域内继续。"""
+    sess = Session(config, argparse.Namespace(**fields),
+                   configure_logging=False)
+    with session_scope(sess, global_fallback=True):
+        yield sess
+
+
+def _run_code(config: AppConfig, action: str, **fields) -> int:
     """跑一次 scripts 子命令并取退出码（``reserved_tail`` 由 _main.py 注入）。"""
-    config, registry = env
-    args = argparse.Namespace(scripts_cmd=action, plugin_registry=registry,
-                              **fields)
-    with pytest.raises(SystemExit) as e:
-        cmd_scripts(args, config)
-    return int(e.value.code or 0)
+    fields["scripts_cmd"] = action
+    with _open(config, **fields) as sess:
+        with pytest.raises(SystemExit) as e:
+            cmd_scripts(sess)
+        return int(e.value.code or 0)
 
 
 class TestCmdScriptsListInfo:
@@ -663,7 +670,7 @@ class TestCmdScriptsListInfo:
     def test_list_when_plugins_disabled(self, tmp_path, capsys):
         config = AppConfig(root=tmp_path,
                            overrides={"plugin.enabled": "false"})
-        assert _run_code((config, None), "list") == 0
+        assert _run_code(config, "list") == 0
         assert "插件未启用" in capsys.readouterr().err
 
     def test_info_all(self, tmp_path, capsys):
@@ -702,27 +709,28 @@ class TestCmdScriptsRun:
         assert "PLUGIN=plug" in out            # 上下文拿到了插件身份
 
     def test_run_creates_task(self, tmp_path):
-        from src.tasks import get_task_manager
-
-        env = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
-        _run_code(env, "run", name="plug:echo", argv=[],
-                  reserved_tail=None)
-        task = get_task_manager().get("script", "plug:echo")
-        assert task is not None
-        assert task.snapshot.get("state") == "done"
+        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        with _open(config, scripts_cmd="run", name="plug:echo", argv=[],
+                   reserved_tail=None) as sess:
+            with pytest.raises(SystemExit):
+                cmd_scripts(sess)
+            task = sess.tasks.get("script", "plug:echo")
+            assert task is not None
+            assert task.snapshot.get("state") == "done"
 
     def test_reserved_params_pass_through_after_terminator(self, tmp_path,
                                                           capsys):
         """``--`` 之后连 ``-c`` 形态都原样给脚本（不被保留参数解析吃掉）。"""
-        config, registry = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
         reserved = extract_reserved(["run", "plug:echo", "--", "-cx=y"])
-        args = argparse.Namespace(scripts_cmd="run", name="plug:echo",
-                                  plugin_registry=registry)
+        args = argparse.Namespace(scripts_cmd="run", name="plug:echo")
         args.argv = ["--", "-cx=y"]
         args.reserved_tail = reserved.tail
-        with pytest.raises(SystemExit) as e:
-            cmd_scripts(args, config)
-        assert int(e.value.code or 0) == 7
+        sess = Session(config, args, configure_logging=False)
+        with session_scope(sess, global_fallback=True):
+            with pytest.raises(SystemExit) as e:
+                cmd_scripts(sess)
+            assert int(e.value.code or 0) == 7
         assert "ARGV=-cx=y" in capsys.readouterr().out
 
     def test_no_args(self, tmp_path, capsys):
@@ -746,7 +754,7 @@ class TestCmdScriptsRun:
     def test_plugins_disabled_exits_1(self, tmp_path, capsys):
         config = AppConfig(root=tmp_path,
                            overrides={"plugin.enabled": "false"})
-        assert _run_code((config, None), "run", name="plug:echo", argv=[],
+        assert _run_code(config, "run", name="plug:echo", argv=[],
                          reserved_tail=None) == 1
         assert "插件未启用" in capsys.readouterr().err
 
@@ -767,12 +775,14 @@ class TestCmdScriptsRun:
              / "contributions.json").read_text(encoding="utf-8"))
         assert raw["sources"][0]["id"] == "plug:book-1"
 
-        _, reg = _load(AppConfig(root=tmp_path,
-                                 overrides={"plugin.trusted": "true"}))
-        assert reg is not None
-        names = [c.qualified_name for c in reg.sources]
-        assert names == ["plug:book-1"]
-        assert reg.sources[0].description == "脚本加的书"
+        trusted = _load(AppConfig(root=tmp_path,
+                                  overrides={"plugin.trusted": "true"}))
+        with _open(trusted, scripts_cmd="list") as sess:
+            reg = sess.registry
+            assert reg is not None
+            names = [c.qualified_name for c in reg.sources]
+            assert names == ["plug:book-1"]
+            assert reg.sources[0].description == "脚本加的书"
 
     def test_contribute_needs_declared_permission(self, tmp_path, capsys):
         """没声明权限 → 脚本写不进去：CLI 退出码 1，且**不落盘**。"""

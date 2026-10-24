@@ -7,6 +7,7 @@ mtime 缓存、旧布局一次性搬迁、``download_source`` 注入、``PluginC
 （``plugins config`` 子命令的用例在 CLI 子命令化后追加。）
 """
 from __future__ import annotations
+from src.core.session import Session
 
 import json
 from pathlib import Path
@@ -255,8 +256,7 @@ class TestDotHelpers:
 
 def test_download_source_injects_settings(tmp_path: Path, app_env, monkeypatch):
     import src.pipeline.source as mod
-    from src.core.app_context import AppContext
-
+    
     app_env(data=tmp_path / "data", content=tmp_path / "content")
     save_settings(tmp_path / "data", "ns", {"base_url": "https://x/"})
 
@@ -272,7 +272,7 @@ def test_download_source_injects_settings(tmp_path: Path, app_env, monkeypatch):
     src = {"name": "src", "namespace": "ns", "path": "Demo",
            "pipeline": [{"module": "builtin:noop", "params": {}}]}
 
-    n_dir, n_md = download_source(src, AppContext.current().vfs)
+    n_dir, n_md = download_source(src, Session.current().vfs)
     assert (n_dir, n_md) == (0, 0)
     assert seen["settings"] == {"base_url": "https://x/"}
 
@@ -280,8 +280,7 @@ def test_download_source_injects_settings(tmp_path: Path, app_env, monkeypatch):
 def test_download_source_without_settings_file(tmp_path: Path, app_env,
                                               monkeypatch):
     import src.pipeline.source as mod
-    from src.core.app_context import AppContext
-
+    
     app_env(data=tmp_path / "data", content=tmp_path / "content")
     seen: dict = {}
     monkeypatch.setattr(mod, "build_steps",
@@ -292,7 +291,7 @@ def test_download_source_without_settings_file(tmp_path: Path, app_env,
     src = {"name": "src", "namespace": "ns", "path": "Demo",
            "pipeline": [{"module": "builtin:noop", "params": {}}]}
 
-    download_source(src, AppContext.current().vfs)
+    download_source(src, Session.current().vfs)
     assert seen["settings"] == {}
 
 

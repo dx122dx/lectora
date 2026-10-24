@@ -2,6 +2,7 @@
 """pytest 全局 fixtures。
 
 - 把项目根加入 ``sys.path``，使 ``import src.*`` 可用；
+- 每个测试装一个默认 Session（进程级唯一入口），测试结束统一收尾；
 - 提供 ``tmp_content`` / ``vfs`` / ``ctx`` / ``config`` 等常用 fixture。
 """
 from __future__ import annotations
@@ -9,7 +10,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Iterator, cast
 
 # 让 `import src.*` 可用（pytest 不一定自动加 rootdir）
 _ROOT = Path(__file__).resolve().parent.parent
@@ -19,10 +20,13 @@ if str(_ROOT) not in sys.path:
 import pytest  # noqa: E402
 
 from src.content.vfs import VFS  # noqa: E402
+from src.core.app_context import AppContext  # noqa: E402
 from src.core.config import AppConfig  # noqa: E402
 from src.core.console import NullSink  # noqa: E402
 from src.core.http import default_http  # noqa: E402
 from src.core.retry import RetryPolicy  # noqa: E402
+from src.core.session import (Session, install_session,  # noqa: E402
+                              reset_session)
 from src.module.context import ModuleContext  # noqa: E402
 
 if TYPE_CHECKING:  # 仅类型：这些模块在运行期懒 import（避免循环）
@@ -60,39 +64,54 @@ def ctx(vfs: VFS, default_token: "TokenLike") -> ModuleContext:
     )
 
 
+@pytest.fixture(autouse=True)
+def session(tmp_path: Path) -> Iterator[Session]:
+    """每个测试一个默认 Session（不配日志，避免污染捕获）。"""
+    sess = Session(AppConfig(root=tmp_path), configure_logging=False)
+    install_session(sess)
+    try:
+        yield sess
+    finally:
+        sess.close()
+        reset_session()
+
+
 @pytest.fixture
-def patch_env():
-    """修补**已安装**的 AppContext（替换 lib / config / 目录等）。
+def patch_env(session: Session):
+    """修补**当前 Session** 的环境（替换 ctx / config / registry）。
 
     ``patch_env(lib=..., config=...)``；要求之前已装好环境（``app_env``）。
     """
-    from src.core.app_context import AppContext, install_app_context
-
-    def patch(**fields: Any) -> AppContext:
-        new = AppContext.current().replace(**fields)
-        install_app_context(new)
-        return new
+    def patch(**fields: Any) -> Session:
+        if "config" in fields:
+            session.config = fields.pop("config")
+            session._ctx = None
+        if "registry" in fields:
+            session._registry = fields.pop("registry")
+        if fields:
+            if session._ctx is None:
+                session._ctx = session._build_ctx()
+            session._ctx = session._ctx.replace(**fields)
+        return session
 
     return patch
 
 
 @pytest.fixture
-def root_token():
+def root_token(session: Session):
     """取一次 ROOT（``take_root()`` 是一次性入口，测试内只调用一次）。"""
-    from src.security import get_default_security
-    return get_default_security().take_root()
+    return session.security.take_root()
 
 
 @pytest.fixture
-def make_token(root_token):
+def make_token(root_token, session: Session):
     """工厂 fixture：由 ROOT 派生一个 token。
 
     ``make_token(permissions, kind=..., prefix=...)`` → ``Token``。
     """
-    from src.security import get_default_security
 
     def make(permissions, **kw):
-        return get_default_security().derive(root_token, permissions, **kw)
+        return session.security.derive(root_token, permissions, **kw)
 
     return make
 
@@ -109,40 +128,21 @@ def config(tmp_path: Path) -> AppConfig:
     """以 ``tmp_path`` 为根的 AppConfig（sources.json 不存在也不报错）。"""
     return AppConfig(root=tmp_path)
 
-@pytest.fixture(autouse=True)
-def _reset_singletons():
-    """每个测试前后清空 registry / security 单例与 AppContext。"""
-    from src.core.app_context import reset_app_context
-    from src.resource.uri import reset_default_registry
-    from src.security import reset_default_security
-    from src.tasks import reset_task_manager
-    reset_default_registry()
-    reset_default_security()
-    reset_app_context()
-    reset_task_manager()
-    yield
-    reset_default_registry()
-    reset_default_security()
-    reset_app_context()
-    reset_task_manager()
-
 
 @pytest.fixture
-def app_env(tmp_path: Path, root_token):
-    """工厂 fixture：构造**并安装**一个 AppContext（core 层环境）。
+def app_env(tmp_path: Path, root_token, session: Session):
+    """工厂 fixture：给当前 Session 装一份运行环境。
 
-    ``app_env(assets=..., content=...)`` → 返回 ``AppContext``；环境一直
-    有效到测试结束（由 ``_reset_singletons`` 统一清）。不传的目录默认落在
-    ``tmp_path`` 下。用 ``install_app_context``（进程级回退）而不是作用域：
-    被测代码常跑在别的线程（HTTP server），线程不继承 contextvar。
+    ``app_env(assets=..., content=...)`` → 返回 ``Session``；环境一直有效到
+    测试结束（由 autouse 的 ``session`` 夹具统一收尾）。不传的目录默认落在
+    ``tmp_path`` 下。
 
     ``root_token``（本测试唯一一次 ``take_root()``）随环境注入 —— 与生产
     一致：ROOT 在环境里，其余 token 都由它派生。
     """
-    from src.core.app_context import AppContext, install_app_context
-
     def build(*, assets=None, content=None, data=None, tasks=None,
-              lib: Any = None, config=None, plugin_registry=None) -> AppContext:
+              lib: Any = None, config: AppConfig | None = None,
+              plugin_registry=None) -> Session:
         assets_dir = Path(assets or tmp_path / "assets")
         content_dir = Path(content or tmp_path / "content")
         data_dir = Path(data or tmp_path / "data")
@@ -151,15 +151,16 @@ def app_env(tmp_path: Path, root_token):
             d.mkdir(parents=True, exist_ok=True)
         # lib 只是环境容器：默认给空壳（需要时用 patch_env(lib=...) 换）
         stub_lib = cast("Library", SimpleNamespace())
-        ctx = AppContext(
+        cfg = config if config is not None else AppConfig(root=tmp_path)
+        session.config = cfg
+        session._root_token = root_token
+        session._registry = plugin_registry
+        session._ctx = AppContext(
             data_dir=data_dir, assets_dir=assets_dir,
             lock_dir=data_dir / "lock", tasks_dir=tasks_dir,
-            vfs=VFS(content_dir), lib=lib or stub_lib,
-            config=config if config is not None else AppConfig(root=tmp_path),
-            # 启动级 ROOT token（所有 token 的派生源）随环境注入
-            root_token=root_token,
-            plugin_registry=plugin_registry,
+            vfs=VFS(content_dir), lib=lib or stub_lib, config=cfg,
+            root_token=root_token, plugin_registry=plugin_registry,
         )
-        return install_app_context(ctx)
+        return session
 
     return build

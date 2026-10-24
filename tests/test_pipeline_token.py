@@ -23,7 +23,8 @@ from src.module.module import Module, ModuleManifest
 from src.pipeline.steps import (derive_pipeline_token, load_pipeline_def,
                                 load_pipeline_file, required_uri_permissions,
                                 run_subpipeline, write_pipeline_file)
-from src.security import TokenKind, TokenLike, TokenStr, get_default_security
+from src.security import TokenKind, TokenLike, TokenStr
+from src.core.session import Session
 
 _SUB = ["get-web",
         {"module": "process-html", "params": {"split_on": "h2"}},
@@ -35,7 +36,7 @@ def _parent_token(permissions: list[str]) -> TokenLike:
 
     每个测试只调用一次（``take_root()`` 一次性入口）。
     """
-    sec = get_default_security()
+    sec = Session.current().security
     return sec.derive(sec.take_root(), permissions, kind=TokenKind.RUNTIME,
                       prefix="sources/parent")
 
@@ -121,7 +122,7 @@ def test_derive_pipeline_token_is_minimal():
         zone="pipelines/abc", note="placeholder pipeline")
     assert tok
 
-    sec = get_default_security()
+    sec = Session.current().security
     info = sec.lookup(tok)
     assert info is not None
     assert info.kind is TokenKind.PERSISTENT
@@ -237,7 +238,7 @@ def test_create_placeholder_derives_token(tmp_path: Path, monkeypatch):
     pf = load_pipeline_file(chapters[0], data_dir)
     assert pf.steps and pf.token
 
-    sec = get_default_security()
+    sec = Session.current().security
     assert sec.lookup(pf.token) is not None
     assert sec.check(
         pf.token,

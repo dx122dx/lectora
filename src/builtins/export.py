@@ -17,6 +17,7 @@
 缓存；缺图渲染为 ``[图片：alt]`` / ``🖼 图片加载失败``。
 """
 from __future__ import annotations
+from ..core.session import Session
 
 import html
 import os
@@ -118,12 +119,11 @@ def _warm_opts(opts: dict) -> bool:
 # --------------------------------------------------------------------------- #
 
 def _lib():
-    """当前进程环境里的 Library（core 层 AppContext）。
+    """当前进程环境里的 Library（core 层 Session）。
 
-    模块不持有 lib —— 环境由 AppContext 提供（internal 层不碰 ctx）。
+    模块不持有 lib —— 环境由 Session 提供（internal 层不碰 ctx）。
     """
-    from ..core.app_context import AppContext
-    return AppContext.current().lib
+    return Session.current().lib
 
 
 def _tok(ctx) -> Optional["TokenLike"]:

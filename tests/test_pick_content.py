@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from src.core.frontmatter import parse_front_matter
+from src.core.session import Session
 
 # --------------------------------------------------------------------------- #
 # 动态加载插件模块
@@ -154,10 +155,9 @@ def saver(tmp_path, app_env, root_token):
     from src.content.vfs import VFS
     from src.core.http import default_http
     from src.module.context import ModuleContext
-    from src.security import get_default_security
 
     app_env(assets=tmp_path / "assets")
-    tok = get_default_security().derive(
+    tok = Session.current().security.derive(
         root_token, ["get://assets/**", "open://assets/cache/**"],
         note="test-pick")
     return ModuleContext(vfs=VFS(tmp_path / "content"),
@@ -216,10 +216,9 @@ class TestDataUri:
         from src.content.vfs import VFS
         from src.core.http import default_http
         from src.module.context import ModuleContext
-        from src.security import get_default_security
 
         app_env(assets=tmp_path / "assets")
-        tok = get_default_security().derive(
+        tok = Session.current().security.derive(
             root_token, ["get://assets/**"], note="test-pick-ro")
         saver = ModuleContext(vfs=VFS(tmp_path / "content"),
                               http=default_http(),

@@ -13,8 +13,8 @@ import pytest
 from src.content.library import ChildrenStream, SearchStream
 from src.json_file import JsonFile
 from src.resource.runners import register_builtin_runners
-from src.resource.uri import (AssetRef, UriFacade, UriRegistry,
-                              get_default_registry, reset_default_registry)
+from src.resource.uri import AssetRef, UriFacade, UriRegistry
+from src.core.session import Session
 
 
 @pytest.fixture
@@ -38,8 +38,7 @@ _RUNNER_PERMISSIONS = [
 
 @pytest.fixture
 def runner_token(root_token) -> str:
-    from src.security import get_default_security
-    return str(get_default_security().derive(root_token, _RUNNER_PERMISSIONS,
+    return str(Session.current().security.derive(root_token, _RUNNER_PERMISSIONS,
                                              note="test-runners"))
 
 
@@ -294,25 +293,21 @@ class TestDispatch:
 
 class TestDefaultRegistryBuiltins:
     def test_builtins_registered(self):
-        reset_default_registry()
-        try:
-            reg = get_default_registry()
-            for runner, origin in (
-                ("get",       "assets"),
-                ("get",       "content"),
-                ("get",       "external"),
-                ("get",       "config"),
-                ("get",       "task"),
-                ("get",       "security"),
-                ("library",   "content"),
-                ("read",      "assets"),
-                ("open",      "assets"),
-                ("json",      "assets"),
-                ("url-bases", "assets"),
-            ):
-                assert reg.has(runner, origin), f"{runner}://{origin} 未注册"
-        finally:
-            reset_default_registry()
+        reg = Session.current().uri_registry
+        for runner, origin in (
+            ("get",       "assets"),
+            ("get",       "content"),
+            ("get",       "external"),
+            ("get",       "config"),
+            ("get",       "task"),
+            ("get",       "security"),
+            ("library",   "content"),
+            ("read",      "assets"),
+            ("open",      "assets"),
+            ("json",      "assets"),
+            ("url-bases", "assets"),
+        ):
+            assert reg.has(runner, origin), f"{runner}://{origin} 未注册"
 
 
 class TestLibraryRunner:
@@ -522,8 +517,7 @@ class TestTaskOrigin:
 
     @staticmethod
     def _manager():
-        from src.tasks import get_task_manager
-        return get_task_manager()
+        return Session.current().tasks
 
     def test_new_then_item(self, reg, ctx, patch_env, monkeypatch):
         import importlib
@@ -636,9 +630,9 @@ class TestExportTokenTtl:
 
     def test_clamped_to_parent_remaining(self, tmp_path, root_token):
         from src.pipeline.export import EXPORT_PERMISSIONS
-        from src.security import TokenKind, get_default_security
+        from src.security import TokenKind
 
-        sec = get_default_security()
+        sec = Session.current().security
         parent = sec.derive(root_token, EXPORT_PERMISSIONS,
                             kind=TokenKind.PERSISTENT, ttl=60, note="p")
         child = self._task(tmp_path, parent).derive_token(
@@ -653,9 +647,8 @@ class TestExportTokenTtl:
         import time
 
         from src.pipeline.export import EXPORT_PERMISSIONS
-        from src.security import get_default_security
 
-        sec = get_default_security()
+        sec = Session.current().security
         child = self._task(tmp_path, root_token).derive_token(
             list(EXPORT_PERMISSIONS), ttl=30 * 60.0)
         assert child is not None
@@ -668,9 +661,9 @@ class TestExportTokenTtl:
         import time
 
         from src.pipeline.export import EXPORT_PERMISSIONS
-        from src.security import TokenKind, get_default_security
+        from src.security import TokenKind
 
-        sec = get_default_security()
+        sec = Session.current().security
         parent = sec.derive(root_token, EXPORT_PERMISSIONS,
                             kind=TokenKind.PERSISTENT, ttl=0.01)
         time.sleep(0.05)

@@ -6,21 +6,18 @@
 """
 from __future__ import annotations
 
-import argparse
 import sys
 from typing import Optional, TypedDict
 
-from ...content.library import Library
-from ...core.app_context import AppContext, install_app_context
 from ...core.config import (AppConfig, ConfigError, SourceInfo,
                             collect_sources)
 from ...core.console import console, err_console, get_logger
 from ...core.identifier import IdentifierError, resolve
+from ...core.session import Session
 from ...pipeline.overrides import (apply_source_rules, load_rules,
                                    match_names)
 from ...pipeline.source import (ensure_root_index, update_sources,
                                 write_index_if_missing)
-from .._lib import load_lib
 from .._overrides import cli_rules
 
 
@@ -136,17 +133,14 @@ def _overridden_sources(config: AppConfig,
         sources, rules, all_names=[s.qualified_name for s in sources])
 
 
-def _run_update(args: argparse.Namespace, config: AppConfig,
+def _run_update(session: Session,
                 todo: list[SourceInfo], all_sources: list[SourceInfo],
                 jobs: int) -> None:
     """真正更新：override → 根索引 → update_sources → 收尾统计。"""
-    # 环境先行注入：源流水线的模块经 ``ctx.uri`` 访问 assets / content，且
-    # 「每源身份」由 ``AppContext.root_token`` 派生 —— 都要求 update_sources
-    # 之前装好 AppContext。这里刻意不挂 placeholder runner（更新期不触发
-    # 占位符加载）；收尾的 load_lib 会以完整装配（含 runner）再装一次。
-    install_app_context(AppContext.from_config(
-        config, Library(config), plugin_registry=args.plugin_registry))
-    env = AppContext.current()
+    # 环境由 Session 持有：源流水线经 ``ctx.uri`` 访问 assets / content，
+    # 「每源身份」由 ``session.root_token`` 派生 —— 首次取 ctx 时才建 VFS。
+    args = session.args
+    env = session
 
     # 更新会往 content 里写源目录 / 章节：根卷要先存在（只读动作不碰它）。
     ensure_root_index(env.vfs)
@@ -206,14 +200,16 @@ def _run_update(args: argparse.Namespace, config: AppConfig,
             f"  [green]✔ {s['id']}：{n_dir} 目录、{n_md} 篇章节[/green]")
         ok += 1
 
-    lib2 = load_lib(config, args.plugin_registry)
+    lib2 = session.ctx.lib
     total = len(lib2.collect([{"path": "", "kind": "dir"}]))
     console.print(
         f"[bold]更新完成（{ok}/{len(src_dicts)}）："
         f"content/ 共 {total} 篇章节。[/bold]")
 
 
-def cmd_sources(args: argparse.Namespace, config: AppConfig) -> None:
+def cmd_sources(session: Session) -> None:
+    args = session.args
+    config = session.config
     log = get_logger("cli.sources")
     log.debug("cmd_sources cmd=%s names=%s jobs=%s override=%s",
               getattr(args, "sources_cmd", None),
@@ -223,7 +219,7 @@ def cmd_sources(args: argparse.Namespace, config: AppConfig) -> None:
 
     # 覆盖表先于命令行 --override 生效（三条路径都看覆盖后的最终值）
     sources = _overridden_sources(
-        config, _load_sources(config, args.plugin_registry))
+        config, _load_sources(config, session.registry))
     if not sources:
         err_console.print("[red]未配置任何数据源[/red]")
         sys.exit(1)
@@ -269,8 +265,7 @@ def cmd_sources(args: argparse.Namespace, config: AppConfig) -> None:
         sys.exit(1)
 
     jobs = getattr(args, "jobs", None)          # None = 用户没显式传 -j
-    _run_update(args, config, todo, sources,
-                2 if jobs is None else int(jobs))
+    _run_update(session, todo, sources, 2 if jobs is None else int(jobs))
 
 
 __all__ = ["cmd_sources"]

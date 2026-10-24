@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+
 import argparse
 import json
 import logging
@@ -24,6 +25,7 @@ from src.cli.commands.sources import cmd_sources
 from src.core.config import AppConfig
 from src.core.types import Chapter
 from src.pipeline.steps import load_pipeline_file
+from src.core.session import Session, session_scope
 
 
 # --------------------------------------------------------------------------- #
@@ -51,10 +53,13 @@ def project(tmp_path: Path) -> Path:
 
 def _run_sources(config: AppConfig, *, names=(), cmd="info", jobs=None,
                  override=()) -> None:
-    args = argparse.Namespace(names=list(names), sources_cmd=cmd,
-                              jobs=jobs, override=list(override),
-                              plugin_registry=None)
-    cmd_sources(args, config)
+    """每次调用一个**新** Session：配置换了就是新环境。"""
+    sess = Session(config,
+                   argparse.Namespace(names=list(names), sources_cmd=cmd,
+                                      jobs=jobs, override=list(override)),
+                   load_plugins=False, configure_logging=False)
+    with session_scope(sess, global_fallback=True):
+        cmd_sources(sess)
 
 
 def _code_sources(config: AppConfig, **kw) -> int:
@@ -64,30 +69,16 @@ def _code_sources(config: AppConfig, **kw) -> int:
 
 
 def _patch_update(monkeypatch, calls: dict) -> None:
-    """把更新路径上的重活全部换掉：不触网、不写盘、不建环境。"""
+    """把更新路径上的重活换掉：不触网、不写盘。"""
     import src.cli.commands.sources as mod
 
     def fake_update(src_dicts, vfs, *, jobs, lock_dir, registry):
         calls["src_dicts"] = src_dicts
         return {s["id"]: (1, 2, None) for s in src_dicts}
 
-    def fake_env(cfg, lib=None, *, plugin_registry=None):
-        return SimpleNamespace(
-            vfs=object(), lock_dir=cfg.data_dir / "lock",
-            plugin_registry=plugin_registry)
-
     monkeypatch.setattr(mod, "update_sources", fake_update)
     monkeypatch.setattr(mod, "ensure_root_index", lambda vfs: None)
-    monkeypatch.setattr(mod, "install_app_context",
-                        lambda ctx: calls.setdefault("ctx", ctx))
     monkeypatch.setattr(mod, "write_index_if_missing", lambda s, vfs: None)
-    monkeypatch.setattr(mod, "load_lib",
-                        lambda cfg, reg=None: SimpleNamespace(
-                            collect=lambda sel: []))
-    monkeypatch.setattr(mod, "Library", lambda cfg: None)
-    monkeypatch.setattr(mod, "AppContext",
-                        SimpleNamespace(from_config=fake_env,
-                                        current=lambda: calls.get("ctx")))
 
 
 def _pipeline_strategy(config: AppConfig, monkeypatch) -> object:
@@ -169,7 +160,6 @@ def _patch_export(monkeypatch, calls: dict) -> None:
     monkeypatch.setattr(mod, "export_task", fake_export)
     monkeypatch.setattr(mod, "_expand_targets",
                         lambda lib, specs: [{"path": "", "kind": "dir"}])
-    monkeypatch.setattr(mod, "app_runtime_token", lambda: None)
 
 
 def _export_args(**kw) -> argparse.Namespace:
@@ -183,12 +173,19 @@ def _export_args(**kw) -> argparse.Namespace:
     return argparse.Namespace(**base)
 
 
+def _run_export(config: AppConfig, **kw) -> None:
+    sess = Session(config, _export_args(**kw),
+                   load_plugins=False, configure_logging=False)
+    with session_scope(sess, global_fallback=True):
+        cmd_export(sess)
+
+
 def test_export_file_override(project: Path, monkeypatch):
     calls: dict = {}
     _patch_export(monkeypatch, calls)
     _write_json(project / "data" / "overrides" / "e.json", [
         "export/builtin:docx@builtin:docx-render$size_pt=10"])
-    cmd_export(_export_args(), AppConfig(root=project))
+    _run_export(AppConfig(root=project))
     fmt = calls["fmt_override"]
     assert fmt is not None
     assert fmt["pipeline"][0]["params"]["size_pt"] == 10
@@ -199,17 +196,17 @@ def test_export_cli_override_wins(project: Path, monkeypatch):
     _patch_export(monkeypatch, calls)
     _write_json(project / "data" / "overrides" / "e.json", [
         "export/builtin:docx@builtin:docx-render$size_pt=10"])
-    cmd_export(
-        _export_args(override=[_override_type(
-            "builtin:docx@builtin:docx-render$size_pt=8")]),
-        AppConfig(root=project))
+    _run_export(
+        AppConfig(root=project),
+        override=[_override_type(
+            "builtin:docx@builtin:docx-render$size_pt=8")])
     assert calls["fmt_override"]["pipeline"][0]["params"]["size_pt"] == 8
 
 
 def test_export_without_overrides_passes_none(project: Path, monkeypatch):
     calls: dict = {}
     _patch_export(monkeypatch, calls)
-    cmd_export(_export_args(), AppConfig(root=project))
+    _run_export(AppConfig(root=project))
     assert calls["fmt_override"] is None
 
 

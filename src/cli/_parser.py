@@ -231,7 +231,7 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
     r.set_defaults(func=cmd_read)
 
     # ---- export ----
-    # 只读文件里的格式（插件贡献不在帮助文本里；此时 AppContext 尚未装配）
+    # 只读文件里的格式（插件贡献不在帮助文本里；此时 Session 尚未装配）
     fmt_names = "（见 data/exports.json）"
     if config is not None:
         try:

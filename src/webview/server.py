@@ -26,10 +26,10 @@ from ..resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
                               ERROR_CODE_MALFORMED, ERROR_CODE_UNAUTHENTICATED,
                               ERROR_CODE_UNAUTHORIZED, ERROR_CODE_UNSUPPORTED,
                               Chapter, ErrorInfo)
-from ..resource.uri import Parser, get_default_registry
-from ..security import (RenewPolicy, TokenKind, TokenLike, TokenStr,
-                        get_default_security)
+from ..resource.uri import Parser
+from ..security import (RenewPolicy, TokenKind, TokenLike, TokenStr)
 from ..typecheck import check_meta, check_out, typecheck_enabled
+from ..core.session import Session
 
 _log = get_logger("webview")
 
@@ -210,9 +210,7 @@ _AUTH_PROBE = "get://security/tokens/query/@self"
 
 def _auth_settings() -> Any:
     """进程环境里的 ``config.snapshot.server.auth`` 段（环境缺失 → None）。"""
-    from ..core.app_context import AppContext
-
-    env = AppContext.maybe_current()
+    env = Session.maybe_current()
     return env.config.snapshot.server.auth if env is not None else None
 
 
@@ -451,13 +449,12 @@ class _AuthGate:
         每次申请都新建一枚（persistent 落盘，重启后 cookie 仍有效）；
         ``renew`` 是随 token 下发的续期策略（``None`` = 不可续期）。
         """
-        from ..core.app_context import AppContext
-        env = AppContext.maybe_current()
+        env = Session.maybe_current()
         root = env.root_token if env is not None else None
         if root is None:
-            _log.warning("AppContext 未携带 ROOT token，拒绝签发浏览器 token")
+            _log.warning("Session 未携带 ROOT token，拒绝签发浏览器 token")
             return ""
-        sec = get_default_security()
+        sec = Session.current().security
         return str(sec.derive(root, permissions, kind=TokenKind.PERSISTENT,
                               prefix="browse", ttl=ttl, note="browse",
                               renew=renew))
@@ -572,7 +569,7 @@ def _module_view(name: str, tok: Optional[TokenLike]) -> Optional[ModuleView]:
     ns, sep, bare = name.partition(":")
     if not sep:
         ns, bare = "builtin", name
-    resp = get_default_registry().resolve(
+    resp = Session.current().uri_registry.resolve(
         f"get://contribution/all/info/module/{quote(ns, safe='')}"
         f"/{quote(bare, safe='')}", token=tok)
     if not resp.ok:
@@ -590,7 +587,7 @@ def _examples_from(uri: str, tok: Optional[TokenLike]) -> list[str]:
     取不到（无权限 / 未知资源）→ ``[]`` 并记 WARNING：建议值缺失不该让整张
     格式表失败（选项本身仍然可用）。
     """
-    resp = get_default_registry().resolve(uri, token=tok)
+    resp = Session.current().uri_registry.resolve(uri, token=tok)
     if not resp.ok:
         code, msg = _err_info(resp)
         _log.warning("建议值来源不可用 uri=%r code=%s: %s", uri, code, msg)
@@ -971,13 +968,13 @@ class ExportHandler(BaseHTTPRequestHandler):
         if path == "/api/tree":
             offset = _qint(qs, "offset", 0)    # 断线续传兜底
             limit = _qint(qs, "limit", 0)      # 0 = 全量（流式）
-            root_resp = get_default_registry().resolve(
+            root_resp = Session.current().uri_registry.resolve(
                 "get://content/", token=tok)
             if not self._reply(root_resp, not_found="根目录不存在"):
                 return
             c = root_resp.data
             meta = c.get("meta") or {}
-            resp = get_default_registry().resolve(
+            resp = Session.current().uri_registry.resolve(
                 "library://content/?query=children&iter=1"
                 f"&offset={offset}&limit={limit}",
                 token=tok)
@@ -1008,7 +1005,7 @@ class ExportHandler(BaseHTTPRequestHandler):
             limit = _qint(qs, "limit", 0)      # 0 = 全量（流式）
             if p and not self._safe_rel(p):
                 return self._err("路径不合法", 403)
-            resp = get_default_registry().resolve(
+            resp = Session.current().uri_registry.resolve(
                 f"library://content/{p}?query=children&iter=1"
                 f"&offset={offset}&limit={limit}", token=tok)
             if not self._reply(resp):
@@ -1023,7 +1020,7 @@ class ExportHandler(BaseHTTPRequestHandler):
             q = (qs.get("q") or [""])[0]
             offset = _qint(qs, "offset", 0)
             limit = _qint(qs, "limit", 0)      # 0 = 全量（流式）
-            resp = get_default_registry().resolve(
+            resp = Session.current().uri_registry.resolve(
                 "library://content/?query=search&iter=1"
                 f"&q={quote(q, safe='')}&offset={offset}&limit={limit}",
                 token=tok)
@@ -1043,7 +1040,7 @@ class ExportHandler(BaseHTTPRequestHandler):
             for p in paths:
                 if p and not self._safe_rel(p):
                     continue
-                resp = get_default_registry().resolve(
+                resp = Session.current().uri_registry.resolve(
                     f"library://content/{p}?query=count", token=tok)
                 if not resp.ok:
                     code, msg = _err_info(resp)
@@ -1059,7 +1056,7 @@ class ExportHandler(BaseHTTPRequestHandler):
         # 未授权 → resp.data["code"] == "unauthorized" → authed=False；
         # 其余（通过 / 资源不存在）→ authed=True。
         if path == "/api/auth/check":
-            resp = get_default_registry().resolve(_AUTH_PROBE, token=tok)
+            resp = Session.current().uri_registry.resolve(_AUTH_PROBE, token=tok)
             code, _ = _err_info(resp)
             authed = resp.ok or not _is_auth_error(code)
             self._json({"authed": authed})
@@ -1067,7 +1064,7 @@ class ExportHandler(BaseHTTPRequestHandler):
 
         # ---- 当前授权摘要（query @self）：未授权也是 200，供授权面板显示 ----
         if path == "/api/auth/info":
-            resp = get_default_registry().resolve(
+            resp = Session.current().uri_registry.resolve(
                 "get://security/tokens/query/@self", token=tok)
             if not resp.ok:
                 # 无 cookie / 未识别 / 已吊销 / 无 @self 授权 → 未授权（fail-closed）
@@ -1103,7 +1100,7 @@ class ExportHandler(BaseHTTPRequestHandler):
                      if p.strip()]
             if not perms:
                 return self._err("缺少 permissions 参数", 400)
-            resp = get_default_registry().resolve(
+            resp = Session.current().uri_registry.resolve(
                 "get://security/tokens/covers/@self?permissions="
                 + quote(",".join(perms), safe=""), token=tok)
             if not resp.ok:
@@ -1159,13 +1156,13 @@ class ExportHandler(BaseHTTPRequestHandler):
             # 章节定位就是 ``get://content/<rel>``：交给 resolve，
             # 鉴权 + 分派一起走。无 cookie / 无效 cookie → 401。
             # 占位符加载还在跑 → 先返回 loading，让前端轮询，不阻塞首屏
-            st = get_default_registry().resolve(
+            st = Session.current().uri_registry.resolve(
                 f"get://task/item/placeholder/{quote(p, safe='')}", token=tok)
             if st.ok and str(st.data.data.get("state") or "") == "running":
                 self._json({"state": "loading", "path": p})
                 return
             try:
-                resp = get_default_registry().resolve(
+                resp = Session.current().uri_registry.resolve(
                     f"get://content/{p}", token=tok)
             except Exception as e:
                 _log.error("resolve(%s) 失败: %s", p, e, exc_info=True)
@@ -1214,7 +1211,7 @@ class ExportHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/formats":
-            resp = get_default_registry().resolve(
+            resp = Session.current().uri_registry.resolve(
                 "get://config/exports$formats", token=tok)
             if not self._reply(resp, not_found="导出格式不可用"):
                 return
@@ -1225,7 +1222,7 @@ class ExportHandler(BaseHTTPRequestHandler):
             key = (qs.get("key") or [""])[0]
             if not kind or not key:
                 return self._err("缺少 kind / key", 400)
-            resp = get_default_registry().resolve(
+            resp = Session.current().uri_registry.resolve(
                 f"get://task/item/{kind}/{quote(key, safe='')}", token=tok)
             if not self._reply(resp, not_found="任务不存在"):
                 return
@@ -1242,7 +1239,7 @@ class ExportHandler(BaseHTTPRequestHandler):
                 return self._err("任务标识不合法", 403)
             if not fname or not is_valid_filename(fname):
                 return self._err("产物名不合法（只能是单段文件名）", 403)
-            resp = get_default_registry().resolve(
+            resp = Session.current().uri_registry.resolve(
                 f"get://task/item/{kind}/{tid}/{fname}", token=tok)
             if not self._reply(resp, not_found="文件不存在"):
                 return
@@ -1332,7 +1329,7 @@ class ExportHandler(BaseHTTPRequestHandler):
         # 鉴权同样只发生在 resolve 内部（未授权 → 401）。
         # 导出线程更长命：这里传的是**调用者 token**，由 origin 在必要处
         # 派生子 token 给后台任务使用（身份仍是「谁调用就用谁的」的延伸）。
-        resp = get_default_registry().resolve(
+        resp = Session.current().uri_registry.resolve(
             f"get://task/new/export/{fmt}", token=self._token(),
             targets=clean, options=options,
             name=str(payload.get("name") or ""),
@@ -1446,7 +1443,7 @@ class ExportHandler(BaseHTTPRequestHandler):
         → 401/403。前端静默忽略失败：真过期时数据请求会 401，由既有的
         ``ensureAuth()`` 流程接管重新申请。
         """
-        resp = get_default_registry().resolve(
+        resp = Session.current().uri_registry.resolve(
             "get://security/tokens/renew/@self", token=self._token())
         if not resp.ok:
             code, msg = _err_info(resp)
@@ -1469,7 +1466,7 @@ class ExportHandler(BaseHTTPRequestHandler):
         授权（内置 ``manage`` 组，required）。撤销成功即 ``Set-Cookie`` 置空
         （``Max-Age=0``）；前端随后强制刷新界面。
         """
-        resp = get_default_registry().resolve(
+        resp = Session.current().uri_registry.resolve(
             "get://security/tokens/revoke/@self", token=self._token())
         if not resp.ok:
             code, msg = _err_info(resp)
@@ -1504,8 +1501,7 @@ def serve(library: Library, tasks_dir: str | Path, host: str = "127.0.0.1",
     """
     tasks_dir = Path(tasks_dir)
     tasks_dir.mkdir(parents=True, exist_ok=True)
-    from ..tasks import get_task_manager
-    manager = get_task_manager()
+    manager = Session.current().tasks
     manager.cleanup(force_sweep=True)
     manager.start_sweeper()
     server = ExportServer((host, port), library, tasks_dir,

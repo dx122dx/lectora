@@ -14,6 +14,7 @@ import pytest
 from src.core.console import Progress
 from src.tasks import (Task, TaskManager, TaskPolicy, default_task_policy,
                        task_root)
+from src.core.session import Session
 
 
 def _policy(**overrides) -> TaskPolicy:
@@ -375,9 +376,8 @@ class TestProductLifecycle:
 class TestToken:
     def test_derive_and_revoke(self, mgr, app_env, root_token):
         app_env()
-        from src.security import get_default_security
 
-        sec = get_default_security()
+        sec = Session.current().security
         t = mgr.create("demo", "k", token=root_token)
         tok = t.derive_token(["get://assets/**"], ttl=60)
         assert tok is not None

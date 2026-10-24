@@ -17,6 +17,7 @@ from ..core.retry import RetryPolicy
 from ..core.types import Bundle
 from ..module.context import ModuleContext
 from .steps import build_steps, run_steps
+from ..core.session import Session
 
 if TYPE_CHECKING:
     from ..plugin.registry import PluginRegistry
@@ -138,11 +139,10 @@ def download_source(source: dict[str, Any],
         # 每源一个 ephemeral token：能读 assets / content，能写本源三区
         # （sources / plugins / modules，见 source_permissions）与 cache。
         # 有任务 → 由任务派生并统一回收；直调 → 就地派生 / finally 吊销。
-        from ..core.app_context import AppContext
         from ..plugin.settings import load_settings
-        from ..security import TokenKind, get_default_security
-        sec = get_default_security()
-        app_ctx = AppContext.current()
+        from ..security import TokenKind
+        sec = Session.current().security
+        sess = Session.current()
         if task is not None:
             token = task.derive_token(list(source_permissions(ns, name)),
                                       ttl=_SOURCE_TOKEN_TTL)
@@ -150,9 +150,9 @@ def download_source(source: dict[str, Any],
                 raise RuntimeError(
                     f"无法为源 {ns}:{name} 派生 token（调用者未授权）")
         else:
-            root = app_ctx.root_token
+            root = sess.root_token
             if root is None:
-                raise RuntimeError("AppContext 未携带 ROOT token")
+                raise RuntimeError("Session 未携带 ROOT token")
             token = sec.derive(root, list(source_permissions(ns, name)),
                                kind=TokenKind.EPHEMERAL,
                                prefix=f"sources/{ns}:{name}",
@@ -168,7 +168,7 @@ def download_source(source: dict[str, Any],
             source_ns=ns,
             source_name=name,
             access_token=token,
-            settings=load_settings(app_ctx.data_dir, ns),
+            settings=load_settings(sess.data_dir, ns),
         )
         initial = Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST})
         target = str(source.get("path") or "")
@@ -179,7 +179,7 @@ def download_source(source: dict[str, Any],
                       cancel=task.check_cancel if task is not None else None)
         finally:
             if task is None:
-                get_default_security().revoke(token)
+                Session.current().security.revoke(token)
                 sink_out(Progress(phase="done", message=""))
 
         n_dir, n_md = vfs.count(target)
@@ -215,15 +215,12 @@ def update_sources(sources: list[dict[str, Any]],
     任务；``jobs`` 仍限制同时跑多少个（worker 池提交后等待任务）。
     逐源失败不抛异常、不影响其它源；收尾汇总里点名失败源。
     """
-    from ..core.app_context import AppContext
-    from ..tasks import get_task_manager
-
     vfs = (content_dir_or_vfs if isinstance(content_dir_or_vfs, VFS)
            else VFS(content_dir_or_vfs))
-    root = AppContext.current().root_token
+    root = Session.current().root_token
     if root is None:
-        raise RuntimeError("AppContext 未携带 ROOT token")
-    mgr = get_task_manager()
+        raise RuntimeError("Session 未携带 ROOT token")
+    mgr = Session.current().tasks
     tasks: list[Any] = []
     tasks_lock = threading.Lock()
 

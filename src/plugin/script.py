@@ -15,6 +15,7 @@
    套路：防误用，不是安全边界 —— 进程内脚本仍可 ``import src`` 绕过）。
 """
 from __future__ import annotations
+from ..core.session import Session
 
 import json
 import time
@@ -232,9 +233,9 @@ def derive_script_token(root: Optional["TokenLike"], plugin_ns: str,
     if ttl <= 0:
         raise ValueError(f"脚本 token 的 TTL 必须为正数：{ttl!r}")
 
-    from ..security import TokenKind, get_default_security
+    from ..security import TokenKind
 
-    sec = get_default_security()
+    sec = Session.current().security
     info = sec.lookup(root)
     if info is None:
         _log.warning("ROOT token 不可识别 / 已过期，拒绝派生脚本 token")

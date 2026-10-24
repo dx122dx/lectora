@@ -10,16 +10,14 @@ from pathlib import Path
 from typing import TypedDict
 
 from ...content.library import Library
-from ...core.app_context import AppContext
-from ...core.config import AppConfig, ConfigError
+from ...core.config import ConfigError
 from ...core.console import console, err_console, get_logger
 from ...pipeline.export import (EXPORT_PERMISSIONS, EXPORT_TOKEN_TTL,
                                 export_task)
-from ...tasks import get_task_manager
 from ...pipeline.overrides import (apply_format_rules, load_rules,
                                    match_names)
-from .._lib import app_runtime_token, load_lib
 from .._overrides import cli_rules
+from ...core.session import Session
 
 
 class ExportOpts(TypedDict, total=False):
@@ -85,14 +83,16 @@ def _spec_target(lib: Library, spec: str) -> dict:
     return {"path": spec, "kind": "md"}
 
 
-def cmd_export(args: argparse.Namespace, config: AppConfig) -> None:
+def cmd_export(session: Session) -> None:
+    args = session.args
+    config = session.config
     log = get_logger("cli.export")
     log.debug("cmd_export format=%r spec=%s output=%r name=%r override=%s",
               args.format, args.spec, args.output, args.name,
               getattr(args, "override", None))
 
-    lib = load_lib(config, args.plugin_registry)
-    env = AppContext.current()
+    lib = session.ctx.lib
+    env = session
 
     if (err := env.formats_error()) is not None:
         files = ", ".join(str(p) for p in config.snapshot.export_config) \
@@ -159,11 +159,11 @@ def cmd_export(args: argparse.Namespace, config: AppConfig) -> None:
 
     log.debug("cmd_export warm_images=%s", warm_images)
 
-    mgr = get_task_manager()
+    mgr = session.tasks
     mgr.cleanup(force_sweep=True)
     task = mgr.create(
         "export", f"cli-{os.getpid()}-{time.time_ns()}",
-        title=f"导出 {args.format}", token=app_runtime_token(), render=True)
+        title=f"导出 {args.format}", token=session.app_token, render=True)
     child = task.derive_token(list(EXPORT_PERMISSIONS),
                               ttl=EXPORT_TOKEN_TTL)
 

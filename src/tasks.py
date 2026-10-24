@@ -22,6 +22,7 @@
 避免与 ``pipeline`` / ``content`` / ``module`` 形成循环。
 """
 from __future__ import annotations
+from .core.session import Session
 
 import json
 import os
@@ -136,7 +137,7 @@ def default_task_policy() -> TaskPolicy:
     )
 
 
-def _policy_from_config(config: Optional["AppConfig"]) -> Optional[TaskPolicy]:
+def task_policy_from_config(config: Optional["AppConfig"]) -> Optional[TaskPolicy]:
     if config is None:
         return None
     tasks = config.snapshot.tasks
@@ -158,17 +159,17 @@ def _policy_from_config(config: Optional["AppConfig"]) -> Optional[TaskPolicy]:
 # =========================================================================== #
 
 def tasks_root() -> Path:
-    """任务根目录：``AppContext.tasks_dir``（配置 ``tasks.dir``）。
+    """任务根目录：``Session.tasks_dir``（配置 ``tasks.dir``）。
 
-    完全没有 AppContext（单测）时退回系统临时目录。
+    完全没有 Session（单测）时退回系统临时目录。
     """
     try:
-        from .core.app_context import AppContext
-        env = AppContext.current()
+        from .core.session import current
+        sess = current()
     except Exception:
         return Path(tempfile.gettempdir()) / "reader-tasks"
 
-    return Path(env.tasks_dir)
+    return Path(sess.tasks_dir)
 
 
 def task_root(zone: str, kind: str, task_id: str) -> Path:
@@ -357,8 +358,8 @@ class Task:
         """
         if self.owner is None:
             return None
-        from .security import TokenKind, get_default_security
-        sec = get_default_security()
+        from .security import TokenKind
+        sec = Session.current().security
         grants = sec.granted_subset(self.owner, permissions)
         if not grants:
             _log.warning("任务 %s:%s 的创建者不具备所需权限，派生为空",
@@ -413,15 +414,16 @@ class TaskManager:
         self._last_sweep_wall = 0.0
         self._sweeper: Optional[threading.Thread] = None
         self._stop_sweeper = threading.Event()
+        self._closing = False
 
         if policy is None:
-            from .core.app_context import AppContext
-            env = AppContext.maybe_current()
-            config = env.config if env is not None else None
-            policy = _policy_from_config(config) or default_task_policy()
+            from .core.session import maybe_current
+            sess = maybe_current()
+            config = sess.config if sess is not None else None
+            policy = task_policy_from_config(config) or default_task_policy()
         self.policy = policy
 
-        self._persist_enabled = root is not None or self._app_context_present()
+        self._persist_enabled = root is not None or self._session_present()
         if self._persist_enabled:
             self._load_index()
         self.cleanup(force_sweep=True)
@@ -441,12 +443,44 @@ class TaskManager:
         return self._root_path() / _INDEX_FILE
 
     @staticmethod
-    def _app_context_present() -> bool:
+    def _session_present() -> bool:
         try:
-            from .core.app_context import AppContext
-            return AppContext.maybe_current() is not None
+            from .core.session import maybe_current
+            return maybe_current() is not None
         except Exception:
             return False
+
+    def close(self, *, timeout: float = 30.0) -> None:
+        """停机：拒绝新任务 → 等在跑任务 → 超时取消 → 停 sweeper（幂等）。
+
+        顺序刻意是「先拒绝、再等、最后取消」：``browse`` 关停时导出线程还在
+        跑，直接取消会留下半截产物；等待超过 ``timeout`` 才协作式取消。
+        """
+        self._closing = True
+        with self._lock:
+            running = [t for t in self._tasks.values()
+                       if t.state in (TaskState.PENDING, TaskState.RUNNING)]
+        deadline = time.monotonic() + max(0.0, timeout)
+        for task in running:
+            remain = deadline - time.monotonic()
+            if remain <= 0:
+                break
+            task.wait(remain)
+        hard = time.monotonic() + 5.0
+        for task in running:
+            thread = task._thread
+            if thread is not None and thread.is_alive():
+                _log.warning("停机等待超时，取消任务 %s:%s",
+                             task.kind, task.key)
+                task.cancel()
+                remain = hard - time.monotonic()
+                if remain > 0:
+                    task.wait(remain)
+        self._stop_sweeper.set()
+        sweeper = self._sweeper
+        if sweeper is not None and sweeper is not threading.current_thread():
+            sweeper.join(timeout=5.0)
+        self._sweeper = None
 
     def _work_dir(self, task: Task, zone: str, name: str) -> Path:
         base = self._root_path() / zone / task.kind / task.id
@@ -613,7 +647,13 @@ class TaskManager:
                token: Any = None, persistent: bool = False,
                web: bool = False,
                render: Optional[bool] = None) -> Task:
-        """建任务；同 ``(kind, key)`` 正在运行则复用，已结束则覆盖。"""
+        """建任务；同 ``(kind, key)`` 正在运行则复用，已结束则覆盖。
+
+        停机中（``close()`` 之后）拒绝新任务：关停窗口里再起线程会撞上
+        已经清空的环境。
+        """
+        if self._closing:
+            raise RuntimeError("任务管理器已关闭：不再接受新任务")
         kind = str(kind or "").strip()
         key = str(key or "").strip()
         if not kind or not key:
@@ -781,8 +821,7 @@ class TaskManager:
                 pass
         for tok in tokens:
             try:
-                from .security import get_default_security
-                get_default_security().revoke(tok)
+                Session.current().security.revoke(tok)
             except Exception:
                 pass
         _rmtree(temp_dir)
@@ -1042,31 +1081,8 @@ def _rmtree(path: Path) -> None:
         _log.debug("清理任务目录失败 %s: %s", path, e)
 
 
-# =========================================================================== #
-# 单例
-# =========================================================================== #
-
-_manager: Optional[TaskManager] = None
-_manager_lock = threading.Lock()
-
-
-def get_task_manager() -> TaskManager:
-    global _manager
-    with _manager_lock:
-        if _manager is None:
-            _manager = TaskManager()
-        return _manager
-
-
-def reset_task_manager() -> None:
-    """清空单例（仅供测试）。"""
-    global _manager
-    with _manager_lock:
-        _manager = None
-
-
 __all__ = [
     "Task", "TaskManager", "TaskPolicy", "TaskMeta", "TaskSnapshot",
     "TaskState", "TaskCancelled", "default_task_policy",
-    "tasks_root", "task_root", "get_task_manager", "reset_task_manager",
+    "tasks_root", "task_root", "task_policy_from_config",
 ]

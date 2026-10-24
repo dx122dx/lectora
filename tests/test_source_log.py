@@ -11,6 +11,7 @@
 ``build_steps`` / ``run_steps`` 替换为假实现：本文件只关心日志内容。
 """
 from __future__ import annotations
+from src.core.session import Session
 
 import logging
 from types import SimpleNamespace
@@ -127,17 +128,15 @@ def test_update_sources_all_ok_has_no_failed_list(app_env, logs, fake_pipeline):
 
 def test_update_sources_creates_tasks(app_env, fake_pipeline):
     """每源一个 Task（key = 源 id），结束后状态落在门面里。"""
-    from src.tasks import get_task_manager
-
+    
     app_env()
     update_sources([_source("ns", "src", "Demo")], _vfs(), jobs=1)
-    task = get_task_manager().get("source", "src")
+    task = Session.current().tasks.get("source", "src")
     assert task is not None
     assert task.snapshot["state"] == "done"
 
 
 def _vfs():
     """content 目录（app_env 已建）对应的 VFS。"""
-    from src.core.app_context import AppContext
-
-    return AppContext.current().vfs
+    
+    return Session.current().vfs

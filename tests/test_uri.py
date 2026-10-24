@@ -12,10 +12,10 @@ from types import SimpleNamespace
 import pytest
 
 from src.resource.uri import (ORIGIN_RESOLVERS, AssetRef, ParsedURI, Parser,
-                              Response, UriFacade, UriRegistry,
-                              get_default_registry, parse_resource,
-                              register_origin, reset_default_registry)
+                              Response, UriFacade, UriRegistry, parse_resource,
+                              register_origin)
 from src.security import TokenStr
+from src.core.session import Session
 
 # =========================================================================== #
 # Parser（纯语法：不碰资源）
@@ -376,16 +376,11 @@ class TestParseResource:
 
 class TestDefaultRegistry:
 
-    def teardown_method(self):
-        reset_default_registry()
-
     def test_singleton(self):
-        reset_default_registry()
-        assert get_default_registry() is get_default_registry()
+        assert Session.current().uri_registry is Session.current().uri_registry
 
     def test_builtins(self):
-        reset_default_registry()
-        reg = get_default_registry()
+        reg = Session.current().uri_registry
         for key in (
             ("get",       "assets"),
             ("get",       "content"),
@@ -448,8 +443,10 @@ class TestOriginResolvers:
         assert got["is_dir"] is True
 
     def test_content_without_env_raises(self):
-        """没注入 AppContext → internal（fail-fast，不给隐式默认）。"""
+        """没装 Session → internal（fail-fast，不给隐式默认）。"""
+        from src.core.session import reset_session
         from src.resource.types import ERROR_CODE_INTERNAL
+        reset_session()
         try:
             ORIGIN_RESOLVERS["content"]("/Halu/0001", {}, "")
         except Exception as e:          # noqa: BLE001

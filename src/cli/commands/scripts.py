@@ -15,15 +15,13 @@ import argparse
 import sys
 from typing import Optional
 
-from ...core.app_context import AppContext
 from ...core.config import AppConfig
 from ...core.console import console, err_console, get_logger
 from ...core.identifier import IdentifierError
+from ...core.session import Session
 from ...plugin.contribution import KIND_SCRIPT, Contribution
 from ...plugin.script import PluginScript, ScriptContext, derive_script_token
 from ...plugin.settings import load_settings
-from ...tasks import get_task_manager
-from .._lib import load_lib
 
 _log = get_logger("cli.scripts")
 
@@ -165,8 +163,10 @@ def _cmd_info(registry, names: list[str]) -> int:
 # run
 # --------------------------------------------------------------------------- #
 
-def _cmd_run(args: argparse.Namespace, config: AppConfig) -> int:
-    registry = args.plugin_registry
+def _cmd_run(session: Session) -> int:
+    args = session.args
+    config = session.config
+    registry = session.registry
     table = _contributions(registry)
     if table is None:
         _disabled_hint()
@@ -186,10 +186,9 @@ def _cmd_run(args: argparse.Namespace, config: AppConfig) -> int:
     ns = contrib.ident.namespace
     argv = _script_argv(args)
 
-    # 装好运行环境（AppContext / origin / runner 就位）后由 ROOT 派生**最小权限**
+    # 运行环境（origin / runner / registry 就位）后由 ROOT 派生**最小权限**
     # 凭证：脚本能碰到的资源 = 它在 uri_permissions 里声明的那几条。
-    load_lib(config, args.plugin_registry)
-    env = AppContext.current()
+    env = session
     token = derive_script_token(env.root_token, ns, script)
     if token is None:
         err_console.print(
@@ -197,19 +196,19 @@ def _cmd_run(args: argparse.Namespace, config: AppConfig) -> int:
             f"环境缺少可用的 ROOT token[/red]")
         return 1
 
-    mgr = get_task_manager()
+    mgr = session.tasks
     task = mgr.create("script", contrib.qualified_name,
                       title=f"脚本 {contrib.qualified_name}",
                       token=env.root_token, render=True)
     task.adopt_token(token)          # 收尾统一 revoke（保留 script/<ns> 分区）
 
-    from ...resource.uri import UriFacade, get_default_registry
+    from ...resource.uri import UriFacade
 
     box: dict = {}
 
     def _run(t) -> None:
         ctx = ScriptContext(
-            uri=UriFacade(get_default_registry(), token),
+            uri=UriFacade(session.uri_registry, token),
             ident=contrib.ident,
             settings=load_settings(config.data_dir, ns),
             progress=t.sink,
@@ -243,21 +242,22 @@ def _cmd_run(args: argparse.Namespace, config: AppConfig) -> int:
 # 分派
 # --------------------------------------------------------------------------- #
 
-def cmd_scripts(args: argparse.Namespace, config: AppConfig) -> None:
+def cmd_scripts(session: Session) -> None:
     """按子命令分派：``list`` / ``info`` / ``run``。
 
     ``run`` 的退出码 = 脚本返回的退出码（便于串联）；``list`` / ``info`` 的退出
     码只表达"查到了没有 / 参数对不对"。
     """
+    args = session.args
     action = str(getattr(args, "scripts_cmd", "") or "")
     _log.debug("cmd_scripts action=%s", action)
-    registry = args.plugin_registry
+    registry = session.registry
     if action == "list":
         sys.exit(_cmd_list(registry))
     if action == "info":
         sys.exit(_cmd_info(registry, list(getattr(args, "names", None) or [])))
     if action == "run":
-        sys.exit(_cmd_run(args, config))
+        sys.exit(_cmd_run(session))
     err_console.print(f"[red]未知 scripts 动作：{action}[/red]")
     sys.exit(2)
 

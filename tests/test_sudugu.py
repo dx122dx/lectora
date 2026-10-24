@@ -58,6 +58,7 @@ from src.core.types import Bundle                    # noqa: E402
 from src.module.context import ModuleContext         # noqa: E402
 from src.module.module import Module                 # noqa: E402
 from src.pipeline.source import source_permissions   # noqa: E402
+from src.core.session import Session
 
 
 # --------------------------------------------------------------------------- #
@@ -208,10 +209,10 @@ _SOURCE_PERMISSIONS = list(source_permissions("sudugu", "sudugu-51"))
 @pytest.fixture
 def sdg_ctx(tmp_path, app_env, root_token) -> ModuleContext:
     """本源执行上下文：AppContext 环境 + 每源 token（get-txt 的缓存读写靠它）。"""
-    from src.security import TokenKind, get_default_security
+    from src.security import TokenKind
 
     app_env(assets=tmp_path / "assets")
-    tok = get_default_security().derive(
+    tok = Session.current().security.derive(
         root_token, _SOURCE_PERMISSIONS, kind=TokenKind.EPHEMERAL,
         prefix=f"sources/{_QUALIFIED}", note="test:sudugu")
     return ModuleContext(

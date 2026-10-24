@@ -33,7 +33,6 @@ from __future__ import annotations
 import importlib
 import sys
 import zipfile
-import zipimport
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Generator, Iterator, Optional

@@ -957,47 +957,9 @@ class SecurityManager:
         self.purge_expired()
 
 
-# --------------------------------------------------------------------------- #
-# 模块级：单例
-# --------------------------------------------------------------------------- #
-
-_default: Optional[SecurityManager] = None
-_lock = threading.Lock()
-# 默认不落盘（测试友好）；CLI 启动时经 configure_security_store 指定。
-_default_persist_path: Optional[Path] = None
-
-
-def configure_security_store(path: Optional[Path]) -> None:
-    """指定默认单例的 persistent 落盘位置（CLI 启动时调用一次）。
-
-    只影响**之后**创建的默认单例；已存在的实例不受影响。
-    """
-    global _default_persist_path
-    with _lock:
-        _default_persist_path = Path(path) if path is not None else None
-
-
-def get_default_security() -> SecurityManager:
-    global _default
-    if _default is None:
-        with _lock:
-            if _default is None:
-                _default = SecurityManager(persist_path=_default_persist_path)
-    return _default
-
-
-def reset_default_security() -> None:
-    """重建单例（测试用）。已配置的落盘路径保留。"""
-    global _default
-    with _lock:
-        _default = None
-
-
 __all__ = [
     "TokenKind", "Token", "TokenStr", "TokenDigest", "TokenLike",
     "TokenInfo", "RenewPolicy", "Denial",
     "DEFAULT_PERMISSIONS", "DEFAULT_TOKEN_PREFIX", "ROOT_PERMISSIONS",
     "SecurityManager",
-    "get_default_security", "reset_default_security",
-    "configure_security_store",
 ]

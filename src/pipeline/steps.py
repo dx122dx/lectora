@@ -19,6 +19,7 @@ pipeline 概念文件允许两种形态（写者用 ``write_pipeline_file``、
   （占位符 pipeline 是延迟执行的，届时签发者已不在场）。
 """
 from __future__ import annotations
+from ..core.session import Session
 
 import json
 from dataclasses import dataclass, field
@@ -237,8 +238,7 @@ def _load_raw(ph_file: Path) -> Any:
 
 def _overrides_dir(data_dir: Path) -> Path:
     """覆盖目录：``config.snapshot.overrides``；无环境退回默认位置。"""
-    from ..core.app_context import AppContext
-    ctx = AppContext.maybe_current()
+    ctx = Session.maybe_current()
     if ctx is None:
         return Path(data_dir) / DEFAULT_DIRNAME
     return Path(ctx.config.snapshot.overrides)
@@ -350,8 +350,8 @@ def derive_pipeline_token(parent: Optional[TokenLike],
     if parent is None or not wanted:
         return None
 
-    from ..security import TokenKind, get_default_security
-    sec = get_default_security()
+    from ..security import TokenKind
+    sec = Session.current().security
     grants = sec.granted_subset(parent, wanted)
     skipped = [p for p in wanted if p not in grants]
     if skipped:

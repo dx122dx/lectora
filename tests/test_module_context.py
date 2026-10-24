@@ -10,26 +10,26 @@ from src.content.vfs import VFS
 from src.core.http import default_http
 from src.json_file import JsonFile
 from src.module.context import ModuleContext
-from src.resource.uri import UriFacade, get_default_registry
+from src.resource.uri import UriFacade
+from src.core.session import Session
 
 if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
     from src.security import TokenLike
 
 
 @pytest.fixture
-def make_ctx_token(root_token):
+def make_ctx_token(root_token, session):
     """工厂 fixture：本次执行的**身份**（由 ROOT 派生）。
 
     默认只授权本源的 ``constants.json``（json:// 是写路径，须显式授予）。
     """
-    from src.security import get_default_security
+    sec = session.security            # 夹具期取定：用例内可能已 reset_session
 
     def make(ns: str, name: str, *, permissions=None) -> "TokenLike":
         ns = ns or "builtin"
         p = list(permissions if permissions is not None
                  else [f"json://assets/sources/{ns}:{name}/**"])
-        return get_default_security().derive(root_token, p,
-                                             note="test-constants")
+        return sec.derive(root_token, p, note="test-constants")
 
     return make
 
@@ -50,7 +50,7 @@ class TestUri:
         assert u1 is u2
 
     def test_uses_default_registry(self, ctx):
-        assert ctx.uri._registry is get_default_registry()
+        assert ctx.uri._registry is Session.current().uri_registry
 
 
 class TestConstants:
@@ -61,7 +61,9 @@ class TestConstants:
     """
 
     def test_none_without_env(self, tmp_path, make_ctx_token):
-        """AppContext 未注入 → 环境缺失 → None（不是崩溃）。"""
+        """Session 未安装 → 环境缺失 → None（不是崩溃）。"""
+        from src.core.session import reset_session
+        reset_session()
         ctx = ModuleContext(
             vfs=VFS(tmp_path / "content"),
             http=default_http(),

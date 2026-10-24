@@ -12,6 +12,7 @@ import pytest
 from src.content.library import Library, TreeNode
 from src.core.config import AppConfig
 from src.typecheck import is_shape
+from src.core.session import Session
 
 
 @pytest.fixture
@@ -486,8 +487,7 @@ class TestReadonlyToken:
         assert not hasattr(lib, "access_token")
 
     def test_default_token_is_readonly(self, default_token):
-        from src.security import get_default_security
-        info = get_default_security().lookup(default_token)
+        info = Session.current().security.lookup(default_token)
         assert info is not None
         # 只读：不含任何写路径
         assert not any(p.startswith(("open://", "json://", "read://"))
@@ -503,11 +503,10 @@ class TestReadonlyToken:
         patch_env(lib=lib)
         from pathlib import Path
 
-        from src.resource.uri import get_default_registry
         p = lib.assets_dir / "cache" / "x.txt"
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(b"hello")
-        r = get_default_registry().resolve(
+        r = Session.current().uri_registry.resolve(
             "get://assets/cache/x.txt", token=default_token)
         assert r.ok, r.data["message"]
         # 文件类内容统一是 open 的 IO（绝对路径），由调用方负责关闭
@@ -521,34 +520,30 @@ class TestReadonlyToken:
         patch_env(lib=lib)
         import json
 
-        from src.resource.uri import get_default_registry
         p = lib.assets_dir / "raw.json"
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps({"bases": ["http://x"]}),
                      encoding="utf-8")
-        r = get_default_registry().resolve(
+        r = Session.current().uri_registry.resolve(
             "url-bases://assets/raw.json$bases?path=a.png",
             token=default_token)
         assert r.ok, r.data["message"]
         assert r.data == ["http://x/a.png"]
 
     def test_cannot_write_via_json(self, default_token):
-        from src.resource.uri import get_default_registry
-        r = get_default_registry().resolve("json://assets/x.json",
+        r = Session.current().uri_registry.resolve("json://assets/x.json",
                                            token=default_token)
         assert not r.ok
         assert r.data["code"] == "unauthorized"
 
     def test_cannot_write_via_open(self, default_token):
-        from src.resource.uri import get_default_registry
-        r = get_default_registry().resolve(
+        r = Session.current().uri_registry.resolve(
             "open://assets/x.txt?mode=w", token=default_token)
         assert not r.ok
         assert r.data["code"] == "unauthorized"
 
     def test_cannot_reach_external(self, default_token):
-        from src.resource.uri import get_default_registry
-        r = get_default_registry().resolve(
+        r = Session.current().uri_registry.resolve(
             "get://external/http%3A%2F%2Fexample.com%2F",
             token=default_token)
         assert not r.ok

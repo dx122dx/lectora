@@ -15,7 +15,7 @@ from urllib.request import Request, urlopen
 import pytest
 
 from src.content.library import Library
-from src.core.app_context import AppContext
+from src.core.session import Session, _UNSET
 from src.core.config import AppConfig
 from src.webview.server import ExportServer, _collect_internal_uris, _json_safe
 
@@ -205,8 +205,8 @@ def env(tmp_path, app_env, root_token):
     lib = Library(config)
 
     # 供测试使用的浏览器会话 token（模拟 cookie）：由 ROOT 派生
-    from src.security import DEFAULT_PERMISSIONS, get_default_security
-    setattr(lib, "_test_token", str(get_default_security().derive(
+    from src.security import DEFAULT_PERMISSIONS
+    setattr(lib, "_test_token", str(Session.current().security.derive(
         root_token, DEFAULT_PERMISSIONS, note="test",
     )))
     # 真实签发的浏览器 token：默认权限 + required 组（manage）——
@@ -215,13 +215,13 @@ def env(tmp_path, app_env, root_token):
     _required = [p for spec in DEFAULT_AUTH_GROUPS.values()
                  if spec.get("type") == "required"
                  for p in spec.get("permission") or []]
-    setattr(lib, "_browser_token", str(get_default_security().derive(
+    setattr(lib, "_browser_token", str(Session.current().security.derive(
         root_token, tuple(dict.fromkeys(tuple(DEFAULT_PERMISSIONS)
                                        + tuple(_required))),
         note="browser",
     )))
     # 带「授权管理」权限（内置 manage 组）的 token：查看 / 撤销自身
-    setattr(lib, "_manage_token", str(get_default_security().derive(
+    setattr(lib, "_manage_token", str(Session.current().security.derive(
         root_token, ["get://security/tokens/*/@self"],
         prefix="manage", note="manage")))
 
@@ -503,7 +503,7 @@ class TestApiFormats:
             {"id": "epub", "description": "电子书",
              "pipeline": ["epub-render", "export-files"]},
         ])
-        AppContext.current().reload()
+        Session.current().reload()
         code, data = _json_any(srv, "/api/formats", token=lib._test_token)
         assert code == 200
         # 按描述取（格式名与描述都在契约里；名字的归一在 config 层另测）
@@ -546,7 +546,7 @@ class TestApiFormats:
             {"id": "docx", "description": "单栏",
              "pipeline": [{"module": "docx-render", "params": {}},
                           "export-files"]}])
-        AppContext.current().reload()
+        Session.current().reload()
         code, data = _json_any(srv, "/api/formats", token=lib._test_token)
         assert code == 200
         font = next(x for x in data[0]["fields"] if x["key"] == "font")
@@ -555,13 +555,12 @@ class TestApiFormats:
     def test_examples_from_denied_is_empty(self, env, tmp_path, root_token):
         """来源读不到（权限窄）→ examples 为空，格式表仍可用。"""
         srv, lib, _ = env
-        from src.security import get_default_security
         self._write_formats(tmp_path, [
             {"id": "docx", "description": "单栏",
              "pipeline": [{"module": "docx-render", "params": {}},
                           "export-files"]}])
-        AppContext.current().reload()
-        narrow = str(get_default_security().derive(
+        Session.current().reload()
+        narrow = str(Session.current().security.derive(
             root_token, ["get://config/**", "get://contribution/all/**"],
             note="no-fonts"))
         code, data = _json_any(srv, "/api/formats", token=narrow)
@@ -572,11 +571,10 @@ class TestApiFormats:
     def test_fields_survive_module_denied(self, env, tmp_path, root_token):
         """模块能力读不到（权限窄）时降级：格式表仍可用，只是 fields 为空。"""
         srv, lib, _ = env
-        from src.security import get_default_security
         self._write_formats(tmp_path, [
             {"id": "txt", "pipeline": ["txt-render", "export-files"]}])
-        AppContext.current().reload()
-        narrow = str(get_default_security().derive(
+        Session.current().reload()
+        narrow = str(Session.current().security.derive(
             root_token, ["get://config/**"], note="narrow"))
         code, data = _json_any(srv, "/api/formats", token=narrow)
         assert code == 200
@@ -606,10 +604,9 @@ class TestApiTask:
         assert code == 404
 
     def test_placeholder_snapshot(self, env):
-        from src.tasks import get_task_manager
-
+        
         srv, lib, _ = env
-        get_task_manager().create("placeholder", "A/1")
+        Session.current().tasks.create("placeholder", "A/1")
         code, data = _json_dict(
             srv, "/api/task?kind=placeholder&key=A%2F1",
             token=lib._test_token)
@@ -1384,12 +1381,11 @@ class TestExports:
 
     def test_download_ok(self, env):
         """产物下载 200：Content-Length 与实际字节一致（流式分块写出）。"""
-        from src.tasks import get_task_manager
-
+        
         srv, lib, _ = env
         blob = b"PK\x03\x04" + bytes(range(256)) * 400      # ~100KB，跨多块
         tid = "task-dl"
-        mgr = get_task_manager()
+        mgr = Session.current().tasks
         task = mgr.create("export", tid)
         p = task.product_dir() / "out.epub"
         p.write_bytes(blob)
@@ -1407,19 +1403,18 @@ class TestExports:
 
     def test_download_survives_manager_restart(self, env):
         """任务元数据落盘：进程重启后仍能查询并下载已完成产物。"""
-        from src.tasks import get_task_manager, reset_task_manager
-
         srv, lib, _ = env
         tid = "task-restart"
-        mgr = get_task_manager()
+        sess = Session.current()
+        mgr = sess.tasks
         task = mgr.create("export", tid, web=True)
         p = task.product_dir() / "out.txt"
         p.write_bytes(b"hello")
         task.add_file("out.txt", p)
         mgr.finish(task)
 
-        reset_task_manager()
-        restored = get_task_manager().get("export", tid)
+        sess._tasks = _UNSET              # 模拟进程重启：丢掉内存表，从索引重建
+        restored = sess.tasks.get("export", tid)
         assert restored is not None
         assert restored.snapshot["state"] == "done"
 

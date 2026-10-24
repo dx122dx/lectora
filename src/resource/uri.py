@@ -18,6 +18,7 @@
 origin 产出什么**不由 Runner 意志转移**；Runner 不认识 origin-type / path。
 """
 from __future__ import annotations
+from ..core.session import Session
 
 import threading
 import urllib.parse
@@ -221,9 +222,8 @@ class UriRegistry:
                 origin=ORIGIN_PARSER, uri=parsed)
 
         # ---- 鉴权（显式 token）：唯一鉴权点 ----
-        from ..security import get_default_security
         caller = token                    # TokenLike | None（边界已归一，无裸 str）
-        denial = get_default_security().check(caller, uri)
+        denial = Session.current().security.check(caller, uri)
         if denial is not None:
             return Response.fail(
                 denial.code, denial.message,
@@ -312,36 +312,9 @@ class UriFacade:
         return self._registry.resolve(uri, token=self.token, **params)
 
 
-# =========================================================================== #
-# 单例
-# =========================================================================== #
-
-_default_registry: Optional[UriRegistry] = None
-_default_lock = threading.Lock()
-
-
-def get_default_registry() -> UriRegistry:
-    global _default_registry
-    if _default_registry is None:
-        with _default_lock:
-            if _default_registry is None:
-                reg = UriRegistry()
-                from .runners import register_builtin_runners
-                register_builtin_runners(reg)
-                _default_registry = reg
-    return _default_registry
-
-
-def reset_default_registry() -> None:
-    global _default_registry
-    with _default_lock:
-        _default_registry = None
-
-
 __all__ = [
     "AssetRef", "ORIGIN_RESOLVERS", "register_origin", "parse_resource",
     "ParsedURI", "Response", "Parser",
     "UriRegistry", "UriFacade",
-    "get_default_registry", "reset_default_registry",
     "is_anchor", "is_external",
 ]
