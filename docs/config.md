@@ -16,7 +16,6 @@
 
 ```json
 {
-  "root": ".",
   "content": "content",
   "assets": "assets",
   "sources": ["data/sources.json"],
@@ -93,16 +92,17 @@
 
 - **没有 kebab 别名**：`-clog-level=…` 不等于 `log.level`，会报「未知的 -c 键」并给出就近建议；
 - 顶层 key 本身含 `-` 的原样保留（`-cexport-config=…`）；
-- 引导键（**`-D` 专用**，`-c` 不接受）：`-Droot=PATH`（项目根）、`-Ddata=PATH`（data 目录，含 config.json）、`-Dtype.mode=…`、`-Dtype.strict=…`。
+- 引导键（**`-D` 专用**，`-c` 不接受）：`-Droot=PATH`（项目根）、`-Ddata=PATH`（data 目录，含 config.json）、`-Dtype.mode=…`、`-Dtype.strict=…`、`-Dconfig.fail-fast=…`（配置问题汇总后报错退出）。
 - **Windows PowerShell 断词**：`-Dtype.mode=trace` 会被 PowerShell 拆成 `-Dtype` + `.mode=trace` 两个参数，CLI 两种形态都收（`-c` 同理）。
 
 ## 完整字段表
 
-见 `src/core/config/fields.py` 的 `FIELDS`（唯一来源）。
+见 `src/core/config/fields.py` 的 `FIELDS`（唯一来源）。引导键（`root` / `data` /
+`type.mode` / `type.strict` / `config.fail-fast`）不在表里：它们只由 `-D` 传，
+写进 `config.json` 不生效（会被当未知键告警）。
 
 | KEY | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `root` | path | `.` | 项目根目录 |
 | `content` | path | `content` | 章节库根目录 |
 | `assets` | path | `assets` | 资源缓存根目录 |
 | `sources` | path_list | `data/sources.json` | 数据源配置文件 |
@@ -160,11 +160,24 @@
 | `type` | `ConfigType` 适配器实例：负责原始值 → Python 值。`IntType` / `FloatType` 可带 `min` / `max`（闭区间）与 `strict`（`False` 时越界钳到边界，用于「负数没意义、归零即可」的字段） |
 | `default` | 缺省值；配置文件里没写就用它 |
 | `description` | `--help` 键表与本文档字段表里的说明 |
-| `validator` | 特异性处理（权限组归一、`type.mode` 枚举等）；入参是适配后的值，返回替换值，非法抛 `ValueError` |
+| `validator` | 特异性处理（权限组归一、`type.mode` 枚举等）；入参是适配后的值，返回替换值，非法抛 `ConfigAdaptFallback` |
 
 - 字段 id = 它在 `FIELDS` 里的路径（`".".join(path)`），`Field` 上不重复携带名称；
-- 字段错误统一包成 `{id} 无效：…`（值可能来自 `-c`、`--config` 或 `data/config.json`，所以不写 `-c` 前缀）；
-- 已知顶层段（`plugin` / `log` / `server` / `export` / `tasks` / `type` …）**必须是对象**，写成字符串等会直接报错；未知顶层键继续放行（已知键宽容）。
+- **结构与取值都只告警、不中断**：未知键、段写成标量、值形态不对，一律记 WARNING（logger `reader.config`）后回落，并写明「这是回落」；`-Dconfig.fail-fast=true` 时改为汇总后一次报错退出；
+- 键树只有 `FIELDS` 一份：未知键按路径逐层判定（`log.lvl` 也算），并给就近建议。
+
+### 配置诊断（结构与取值）
+
+`config.json` 的键树只有 `FIELDS` 一份真值，诊断分两层，**都只告警不中断**：
+
+| 命中 | 表现 | 后果 |
+|---|---|---|
+| 未知键（任意层级，含 `log.lvl`） | WARNING + 就近建议 | 该键忽略 |
+| 段写成标量（`"log": "x"`） | WARNING | 该段忽略，其下字段回落默认 |
+| 值形态不对（`"content": 123`、`"plugin": {"enabled": "true"}`） | WARNING | 该字段回落（适配器给的替代值优先，否则 `default`） |
+
+- JSON 与命令行两条通道分开：配置文件里布尔就该是布尔、`int` 不收 `true`；`-c` / `-D` 的文本由适配器宽松解析（`"true"` / `"YES"` / `"on"` 都认）。
+- `-Dconfig.fail-fast=true` 时，以上问题**汇总后一次报错退出**。
 
 ### 配置快照 config.snapshot
 
@@ -557,10 +570,12 @@ reader 内置四级类型安全模式，由环境变量或命令行开关选择�
 | `productive` | **默认** | 仅边界 `trycast` | 关闭 |
 | `optimized` | 最高性能 | 关闭（纯透传） | 关闭 |
 
-- **边界校验**：对 `config.json` / `sources.json` / `exports.json` / `plugin.json` /
+- **边界校验**：对 `sources.json` / `exports.json` / `plugin.json` /
   `trusted.json` / token 持久文件 / HTTP 入出口 JSON 等外部边界做「已知键宽容」
   校验——只查声明的已知键类型，**未知键放行、不重建数据**。失败默认只记
   `WARNING`（日志前缀 `[typecheck]`），不改变任何控制流。
+- `config.json` **不走**这套契约校验：它的键树与形态由 `FIELDS` 驱动，诊断见
+  「配置诊断（结构与取值）」一节，同样只告警。
 - **内部运行时检查**：`trace` / `debug` 通过 typeguard import hook 对后续 `import`
   的 `src` 模块做注解检查。`trace` 记录并继续（适合排查噪声），`debug` 失败即抛。
 - **热路径豁免**：逐章节渲染等热路径不逐项校验，仅整包 payload / 整个配置文件
