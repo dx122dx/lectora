@@ -20,7 +20,7 @@ class SourceConfigError(ConfigError):
 
 
 class FormatConfigError(ConfigError):
-    """exportConfig.json 配置错误。"""
+    """exports.json 配置错误。"""
 
 
 __all__ = ["ConfigError", "SourceConfigError", "FormatConfigError"]

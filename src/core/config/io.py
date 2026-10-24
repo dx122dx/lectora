@@ -168,10 +168,6 @@ def parse_json_list(name: str, text: str, *, kind: str,
     return raw
 
 
-def _read_text_smart(p: Path) -> str:
-    return read_text_smart(p.name, p.read_bytes())
-
-
 def _load_json_list(p: Path, *, kind: str,
                     schema: Any = None) -> list[dict]:
     try:
