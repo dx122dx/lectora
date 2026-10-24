@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .fields import split_key
 from .loader import (check_sections, load_config, load_values,
                      resolve_data_dir, resolve_root, validate_overrides)
 from .snapshot import build_snapshot
@@ -52,7 +53,8 @@ class AppConfig:
             )
 
         check_sections(raw)
-        self.snapshot = build_snapshot(load_values(raw, self.project_root))
+        self.snapshot = build_snapshot(load_values(
+            raw, self.project_root, cli_paths={split_key(k) for k in ov}))
 
         # 类型检查模式是全局副作用：装配完成后立即生效
         from ...typecheck import apply_config

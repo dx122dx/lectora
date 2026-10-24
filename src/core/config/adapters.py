@@ -1,5 +1,13 @@
 # -*- coding: utf-8 -*-
-"""配置值适配：原始 JSON / CLI 字符串 → Python 值。
+"""配置值适配：原始 JSON / CLI 文本 → Python 值。
+
+两条输入通道分开：
+
+- ``adapt(raw, *, root)``：**JSON 形态**（配置文件里的值）。严格——类型不对
+  就抛 :class:`~src.core.config.errors.ConfigAdaptFallback`，不静默强转
+  （``"content": 123`` 以前会被 ``str()`` 吞成路径 ``123``）。
+- ``from_cli(text)``：**命令行文本**（``-c`` / ``-D``）。宽容解析只留在这里
+  （``"true"`` / ``"YES"`` / ``"on"``），因为命令行里本来只有字符串。
 
 适配器只负责**类型转换**；取值合法性（非负、上下界、归一）由
 ``Field.validator`` 负责，两者不混。
@@ -13,13 +21,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from .errors import ConfigAdaptFallback
+
 
 class ConfigType(Protocol):
     """字段类型适配器。
 
     ``label`` 是帮助表 / 文档里的类型名（与旧字符串 type 完全一致）；
-    ``py_type`` 是存根里用的 Python 注解文本；``adapt`` 把原始值转成该字段
-    的 Python 值，非法输入抛 ``ValueError``。
+    ``py_type`` 是存根里用的 Python 注解文本；``adapt`` 把 JSON 形态的原始值
+    转成该字段的 Python 值，非法输入抛
+    :class:`~src.core.config.errors.ConfigAdaptFallback`；``from_cli`` 把命令行
+    文本转成 ``adapt`` 能接受的形态。
 
     ``label`` / ``py_type`` 声明为**只读**成员：实现侧两种写法都有 ——
     frozen dataclass 字段（``IntType.label``）与 property（``PathType.label``），
@@ -28,21 +40,23 @@ class ConfigType(Protocol):
 
     @property
     def label(self) -> str: ...
-
     @property
     def py_type(self) -> str: ...
 
     def adapt(self, raw: Any, *, root: Path) -> Any: ...
+    def from_cli(self, text: str) -> Any: ...
 
 
 def _to_path(raw: Any, root: Path, relative: bool) -> Path:
     if isinstance(raw, Path):
         p = raw
-    else:
-        s = str(raw or "").strip()
+    elif isinstance(raw, str):
+        s = raw.strip()
         if not s:
-            raise ValueError("路径不能为空")
+            raise ConfigAdaptFallback("路径不能为空")
         p = Path(s)
+    else:
+        raise ConfigAdaptFallback(f"需要路径字符串，得到 {type(raw).__name__}")
     if not p.is_absolute() and relative:
         p = root / p
     return p.expanduser().resolve()
@@ -56,28 +70,18 @@ def _to_path_list(raw: Any, root: Path, relative: bool) -> list[Path]:
     elif isinstance(raw, (list, tuple)):
         items = list(raw)
     else:
-        raise ValueError(
-            f"path_list 需要字符串或列表，得到 {type(raw).__name__}")
+        raise ConfigAdaptFallback(
+            f"需要路径列表或字符串，得到 {type(raw).__name__}")
 
     out: list[Path] = []
     for item in items:
-        s = str(item or "").strip()
+        if not isinstance(item, str):
+            raise ConfigAdaptFallback(
+                f"需要路径字符串，得到 {type(item).__name__}")
+        s = item.strip()
         if s:
             out.append(_to_path(s, root, relative))
     return out
-
-
-def _to_json(raw: Any) -> Any:
-    """json 类型字段：dict / list 深拷贝；字符串按 JSON 解析（兼容 -c 覆盖）。"""
-    if isinstance(raw, (dict, list)):
-        return copy.deepcopy(raw)
-    s = str(raw or "").strip()
-    if not s:
-        return {}
-    try:
-        return json.loads(s)
-    except json.JSONDecodeError as e:
-        raise ValueError(f"需要 JSON 文本：{e.msg}") from e
 
 
 class StrType:
@@ -85,21 +89,12 @@ class StrType:
     py_type = "str"
 
     def adapt(self, raw: Any, *, root: Path) -> str:
-        return str(raw) if raw is not None else ""
+        if not isinstance(raw, str):
+            raise ConfigAdaptFallback(f"需要字符串，得到 {type(raw).__name__}")
+        return raw
 
-
-def _check_bounds(value: Any, lo: Any, hi: Any,
-                  strict: bool) -> Any:
-    """闭区间检查；``strict=False`` 时越界钳到边界而不是报错。"""
-    if lo is not None and value < lo:
-        if strict:
-            raise ValueError(f"不能小于 {lo}")
-        return lo
-    if hi is not None and value > hi:
-        if strict:
-            raise ValueError(f"不能大于 {hi}")
-        return hi
-    return value
+    def from_cli(self, text: str) -> str:
+        return text
 
 
 @dataclass(frozen=True)
@@ -117,11 +112,16 @@ class IntType:
     py_type = "int"
 
     def adapt(self, raw: Any, *, root: Path) -> int:
+        # bool 是 int 的子类，单独挡掉
+        if isinstance(raw, bool) or not isinstance(raw, int):
+            raise ConfigAdaptFallback(f"需要整数，得到 {type(raw).__name__}")
+        return _check_bounds(raw, self.min, self.max, self.strict)
+
+    def from_cli(self, text: str) -> int:
         try:
-            value = int(raw)
-        except (TypeError, ValueError) as e:
-            raise ValueError(f"需要整数，得到 {raw!r}") from e
-        return _check_bounds(value, self.min, self.max, self.strict)
+            return int(text)
+        except (TypeError, ValueError):
+            raise ConfigAdaptFallback(f"需要整数，得到 {text!r}") from None
 
 
 @dataclass(frozen=True)
@@ -135,18 +135,35 @@ class FloatType:
     py_type = "float"
 
     def adapt(self, raw: Any, *, root: Path) -> float:
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            raise ConfigAdaptFallback(f"需要数字，得到 {type(raw).__name__}")
+        return _check_bounds(float(raw), self.min, self.max, self.strict)
+
+    def from_cli(self, text: str) -> float:
         try:
-            value = float(raw)
-        except (TypeError, ValueError) as e:
-            raise ValueError(f"需要数字，得到 {raw!r}") from e
-        return _check_bounds(value, self.min, self.max, self.strict)
+            return float(text)
+        except (TypeError, ValueError):
+            raise ConfigAdaptFallback(f"需要数字，得到 {text!r}") from None
+
+
+def _check_bounds(value: Any, lo: Any, hi: Any, strict: bool) -> Any:
+    """闭区间检查；``strict=False`` 时越界钳到边界而不是报错。"""
+    if lo is not None and value < lo:
+        if strict:
+            raise ConfigAdaptFallback(f"不能小于 {lo}", value=lo)
+        return lo
+    if hi is not None and value > hi:
+        if strict:
+            raise ConfigAdaptFallback(f"不能大于 {hi}", value=hi)
+        return hi
+    return value
 
 
 _TRUE_WORDS = ("1", "true", "yes", "on")
 
 
 def to_bool(raw: Any) -> bool:
-    """宽松布尔解析的唯一实现（``BoolType`` 与 sources.json 共用）。"""
+    """宽松布尔解析的唯一实现（``BoolType.from_cli`` 与 sources.json 共用）。"""
     if isinstance(raw, bool):
         return raw
     return str(raw).strip().lower() in _TRUE_WORDS
@@ -157,7 +174,12 @@ class BoolType:
     py_type = "bool"
 
     def adapt(self, raw: Any, *, root: Path) -> bool:
-        return to_bool(raw)
+        if not isinstance(raw, bool):
+            raise ConfigAdaptFallback(f"需要布尔值，得到 {type(raw).__name__}")
+        return raw
+
+    def from_cli(self, text: str) -> bool:
+        return to_bool(text)
 
 
 class JsonType:
@@ -165,7 +187,19 @@ class JsonType:
     py_type = "dict[str, Any]"
 
     def adapt(self, raw: Any, *, root: Path) -> Any:
-        return _to_json(raw)
+        if not isinstance(raw, (dict, list)):
+            raise ConfigAdaptFallback(
+                f"需要 JSON 对象或数组，得到 {type(raw).__name__}")
+        return copy.deepcopy(raw)
+
+    def from_cli(self, text: str) -> Any:
+        s = str(text or "").strip()
+        if not s:
+            return {}
+        try:
+            return json.loads(s)
+        except json.JSONDecodeError as e:
+            raise ConfigAdaptFallback(f"需要 JSON 文本：{e.msg}") from None
 
 
 @dataclass(frozen=True)
@@ -184,11 +218,13 @@ class PathType:
         return "Optional[Path]" if self.optional else "Path"
 
     def adapt(self, raw: Any, *, root: Path) -> Path | None:
-        if self.optional:
-            s = str(raw or "").strip()
-            if not s:
-                return None
+        if self.optional and (raw is None
+                              or (isinstance(raw, str) and not raw.strip())):
+            return None
         return _to_path(raw, root, self.relative)
+
+    def from_cli(self, text: str) -> str:
+        return text
 
 
 @dataclass(frozen=True)
@@ -201,6 +237,9 @@ class PathListType:
 
     def adapt(self, raw: Any, *, root: Path) -> list[Path]:
         return _to_path_list(raw, root, self.relative)
+
+    def from_cli(self, text: str) -> str:
+        return text
 
 
 STR = StrType()
@@ -219,5 +258,5 @@ __all__ = [
     "PathType", "PathListType",
     "STR", "INT", "FLOAT", "BOOL", "JSON", "PATH", "PATH_OPT", "PATH_LIST",
     "to_bool",
-    "_to_json", "_to_path", "_to_path_list",
+    "_to_path", "_to_path_list",
 ]

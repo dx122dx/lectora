@@ -25,7 +25,7 @@ optimized    关闭（纯透传）         关闭
   数据原样返回。用来收集噪音、逐步清理。
 - 噪音清零后（``True``）：改用 ``trycast.checkcast``，直接抛
   ``trycast.ValidationError``（``ValueError`` 子类），由各边界就地翻译成既有
-  错误类型（``ConfigError`` / HTTP 4xx / ``ResourceError(malformed)``）。
+  错误类型（HTTP 4xx / ``ResourceError(malformed)``）。
 
 豁免清单：真正「自由形态」的 dict 才允许 ``dict[str, Any]``，且必须用本模块
 的 :data:`FreeDict` 别名并在此登记理由：
@@ -709,7 +709,7 @@ def check_meta(value: Any, schema: Any, *, where: str = "") -> Any:
     """**开放文档**边界校验：已知键宽容，未知键放行，不重建、不改数据。
 
     与 :func:`check_in`（trycast，拒绝未知键，适合封闭 payload）互补——本函数
-    用于 config.json / sources.json / exports.json / plugin.json 这类可能携带
+    用于 sources.json / exports.json / plugin.json 这类可能携带
     未知键的外部文档：只校验已知键类型，问题记入 :func:`records` 并原样返回。
 
     ``optimized`` 模式（``_mode.boundary`` 为 ``False``）下直接透传。

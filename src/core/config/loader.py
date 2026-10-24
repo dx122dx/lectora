@@ -8,16 +8,19 @@ from __future__ import annotations
 
 import difflib
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Collection, Optional
 
 from dotty_dict import dotty
 
-from ...sentinels import MISSING
+from ...sentinels import MISSING, UNSET
+from ..console import get_logger
 from .adapters import _to_path
-from .contracts import ConfigRaw
-from .fields import (ALL_FIELDS, FIELD_BY_PATH, FIELDS,
+from .errors import ConfigAdaptFallback, ConfigError
+from .fields import (ALL_FIELDS, FIELD_BY_PATH, FIELDS, Field,
                      _lookup_nested, split_key)
 from .io import deep_merge, read_json
+
+_log = get_logger("config")
 
 
 # =========================================================================== #
@@ -66,10 +69,6 @@ def load_config(
             d[k] = v
         merged = d.to_dict()
 
-    # 外部文档边界校验（已知键宽容，未知键放行；失败只记录、不改数据）
-    from ...typecheck import check_meta
-    check_meta(merged, ConfigRaw, where="config.json")
-
     return merged
 
 
@@ -102,12 +101,20 @@ def validate_overrides(overrides: dict[str, str]) -> None:
                 f"    可用：{', '.join(hint_keys)}")
 
 
+def _boot_path(key: str, raw: Any, root: Path) -> Path:
+    """引导路径：没有回落语义，失败即抛 :class:`ConfigError`（干净报错）。"""
+    try:
+        return _to_path(raw, root, False)
+    except ConfigAdaptFallback as e:
+        raise ConfigError(f"{key} 无效：{e.message}") from e
+
+
 def resolve_root(overrides: dict, root: str | Path | None) -> Path:
     """项目根目录：``-Droot`` > 显式 ``root`` > 当前工作目录。"""
     if _ROOT_KEY in overrides:
-        return _to_path(overrides[_ROOT_KEY], Path.cwd(), False)
+        return _boot_path(_ROOT_KEY, overrides[_ROOT_KEY], Path.cwd())
     if root is not None:
-        return _to_path(root, Path.cwd(), False)
+        return _boot_path("root", root, Path.cwd())
     return Path.cwd().expanduser().resolve()
 
 
@@ -119,7 +126,10 @@ def resolve_data_dir(overrides: dict, project_root: Path) -> Path:
     """
     raw = overrides.get(_DATA_KEY)
     if raw is not None:
-        return _to_path(raw, project_root, True)
+        try:
+            return _to_path(raw, project_root, True)
+        except ConfigAdaptFallback as e:
+            raise ConfigError(f"data 无效：{e.message}") from e
     return (project_root / "data").resolve()
 
 
@@ -141,26 +151,50 @@ def check_sections(raw: dict) -> None:
             raise ValueError(f"{section} 必须是对象")
 
 
-def load_values(raw: dict, root: Path) -> dict[tuple[str, ...], Any]:
+def load_values(raw: dict, root: Path, *,
+                cli_paths: Collection[tuple[str, ...]] = ()) \
+        -> dict[tuple[str, ...], Any]:
     """逐字段 adapt + validate，返回 ``{path: value}``。
 
-    字段错误统一包成 ``{id} 无效：…``（值可能来自 ``-c`` / ``--config`` /
-    ``data/config.json``，所以不写 ``-c`` 前缀）。
+    值不合形态时（适配器 / validator 抛 ``ConfigAdaptFallback``）**告警 + 回落**：
+    回落值取信号里的替代值，没有就用 ``Field.default``，再走一遍 adapt +
+    validator（与「字段缺失」同一条路径）。配置写错不该让程序起不来。
+
+    ``cli_paths`` 是命令行覆盖的字段路径：它们的值是**文本**，先经
+    ``from_cli`` 解码再 adapt。
     """
     values: dict[tuple[str, ...], Any] = {}
+    problems: list[str] = []
     for path, f in ALL_FIELDS:
         value = _lookup_nested(raw, path)
         if value is MISSING:
             value = f.default
         try:
+            if path in cli_paths and isinstance(value, str):
+                value = f.type.from_cli(value)
             value = f.type.adapt(value, root=root)
             if f.validator is not None:
                 value = f.validator(value)
-        except ValueError as e:
+        except ConfigAdaptFallback as e:
             dotted = ".".join(path)
-            raise ValueError(f"{dotted} 无效：{e}") from e
+            fallback = f.default if e.value is UNSET else e.value
+            problems.append(f"{dotted} 无效：{e.message}（回落为 {fallback!r}）")
+            value = _reflow(f, fallback, dotted, root)
         values[path] = value
+    for problem in problems:
+        _log.warning("%s", problem)
     return values
+
+
+def _reflow(f: Field, fallback: Any, dotted: str, root: Path) -> Any:
+    """回落值再走一遍 adapt + validator；回落值本身也不可用 = 程序错误。"""
+    try:
+        value = f.type.adapt(fallback, root=root)
+        if f.validator is not None:
+            value = f.validator(value)
+        return value
+    except ConfigAdaptFallback as e:
+        raise ConfigError(f"{dotted} 的默认值无法使用：{e.message}") from e
 
 
 __all__ = [

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 import pytest
@@ -277,28 +278,27 @@ class TestAskingCode:
             "server.auth.asking-code.length": "0"})
         assert cfg.snapshot.server.auth.asking_code.length == 0
 
-    def test_negative_length_rejected(self, project: Path):
-        with pytest.raises(ValueError) as ei:
-            AppConfig(root=project, overrides={
+    def test_negative_length_falls_back(self, project: Path, caplog):
+        """越界值不再让程序起不来：告警 + 回落（钳制值 0）。"""
+        with caplog.at_level(logging.WARNING, logger="reader.config"):
+            cfg = AppConfig(root=project, overrides={
                 "server.auth.asking-code.length": "-1"})
-        assert "server.auth.asking-code.length" in str(ei.value)
-        assert "不能小于 0" in str(ei.value)
+        assert cfg.snapshot.server.auth.asking_code.length == 0
+        assert "server.auth.asking-code.length" in caplog.text
+        assert "不能小于 0" in caplog.text
 
     def test_max_length_ok(self, project: Path):
         cfg = AppConfig(root=project, overrides={
             "server.auth.asking-code.length": str(ASKING_CODE_MAX_LEN)})
         assert cfg.snapshot.server.auth.asking_code.length == ASKING_CODE_MAX_LEN
 
-    def test_too_large_length_rejected(self, project: Path):
-        """离谱位数（如 1145141919810）直接拒：前端会按位数分配内存。"""
-        with pytest.raises(ValueError) as ei:
-            AppConfig(root=project, overrides={
+    def test_too_large_length_falls_back(self, project: Path, caplog):
+        """离谱位数（如 1145141919810）不致崩：告警 + 回落（上限 64）。"""
+        with caplog.at_level(logging.WARNING, logger="reader.config"):
+            cfg = AppConfig(root=project, overrides={
                 "server.auth.asking-code.length": "1145141919810"})
-        assert "server.auth.asking-code.length" in str(ei.value)
-        assert "不能大于 64" in str(ei.value)
-        with pytest.raises(ValueError):
-            AppConfig(root=project, overrides={
-                "server.auth.asking-code.length": str(ASKING_CODE_MAX_LEN + 1)})
+        assert cfg.snapshot.server.auth.asking_code.length == ASKING_CODE_MAX_LEN
+        assert "不能大于 64" in caplog.text
 
     def test_shown_in_console(self, project: Path):
         cfg = AppConfig(root=project, overrides={
@@ -342,24 +342,28 @@ class TestTokenTtl:
         assert cfg.snapshot.server.auth.token_ttl == 0
         assert cfg.snapshot.server.auth.token_max_ttl == 0
 
-    def test_negative_ttl_rejected(self, project: Path):
-        with pytest.raises(ValueError) as ei:
-            AppConfig(root=project,
-                      overrides={"server.auth.token-ttl": "-1"})
-        assert "server.auth.token-ttl" in str(ei.value)
-        assert "不能小于 0" in str(ei.value)
+    def test_negative_ttl_falls_back(self, project: Path, caplog):
+        with caplog.at_level(logging.WARNING, logger="reader.config"):
+            cfg = AppConfig(root=project,
+                            overrides={"server.auth.token-ttl": "-1"})
+        assert cfg.snapshot.server.auth.token_ttl == 0
+        assert "server.auth.token-ttl" in caplog.text
+        assert "不能小于 0" in caplog.text
 
-    def test_negative_max_ttl_rejected(self, project: Path):
-        with pytest.raises(ValueError) as ei:
-            AppConfig(root=project,
-                      overrides={"server.auth.token-max-ttl": "-1"})
-        assert "server.auth.token-max-ttl" in str(ei.value)
-        assert "不能小于 0" in str(ei.value)
+    def test_negative_max_ttl_falls_back(self, project: Path, caplog):
+        with caplog.at_level(logging.WARNING, logger="reader.config"):
+            cfg = AppConfig(root=project,
+                            overrides={"server.auth.token-max-ttl": "-1"})
+        assert cfg.snapshot.server.auth.token_max_ttl == 0
+        assert "server.auth.token-max-ttl" in caplog.text
 
-    def test_non_integer_rejected(self, project: Path):
-        with pytest.raises(ValueError):
-            AppConfig(root=project,
-                      overrides={"server.auth.token-ttl": "soon"})
+    def test_non_integer_falls_back_to_default(self, project: Path, caplog):
+        """文本解不出整数 → 没有替代值 → 回落字段默认值。"""
+        with caplog.at_level(logging.WARNING, logger="reader.config"):
+            cfg = AppConfig(root=project,
+                            overrides={"server.auth.token-ttl": "soon"})
+        assert cfg.snapshot.server.auth.token_ttl == 86400
+        assert "server.auth.token-ttl" in caplog.text
 
     def test_from_config_file(self, project: Path):
         (project / "data" / "config.json").write_text(
@@ -577,10 +581,12 @@ class TestTasksConfig:
         with pytest.raises(ValueError, match="未知的 -c 键"):
             AppConfig(root=project, overrides={"tasks": "x"})
 
-    def test_negative_rejected(self, project: Path):
-        with pytest.raises(ValueError, match="不能小于 0"):
-            AppConfig(root=project,
-                      overrides={"tasks.product-ttl": "-1"})
+    def test_negative_falls_back(self, project: Path, caplog):
+        with caplog.at_level(logging.WARNING, logger="reader.config"):
+            cfg = AppConfig(root=project,
+                            overrides={"tasks.product-ttl": "-1"})
+        assert cfg.snapshot.tasks.product_ttl == 0
+        assert "不能小于 0" in caplog.text
 
     def test_zero_means_disabled_or_unlimited(self, project: Path):
         cfg = AppConfig(root=project, overrides={
@@ -612,6 +618,44 @@ class TestSectionShape:
         (project / "data" / "config.json").write_text(
             json.dumps({"unknown-section": "x"}), encoding="utf-8")
         AppConfig(root=project)
+
+
+class TestValueFallback:
+    """值形态不对：告警 + 回落，不抛错 —— 配置写错不该让程序起不来。"""
+
+    def test_content_number_falls_back(self, project: Path, caplog):
+        (project / "data" / "config.json").write_text(
+            json.dumps({"content": 123}), encoding="utf-8")
+        with caplog.at_level(logging.WARNING, logger="reader.config"):
+            cfg = AppConfig(root=project)
+        assert cfg.snapshot.content == (project / "content").resolve()
+        assert "需要路径字符串" in caplog.text
+
+    def test_bool_text_falls_back(self, project: Path, caplog):
+        """JSON 里布尔就该是布尔（"true" 是字符串）：告警 + 回落默认。"""
+        (project / "data" / "config.json").write_text(
+            json.dumps({"plugin": {"enabled": "true"}}), encoding="utf-8")
+        with caplog.at_level(logging.WARNING, logger="reader.config"):
+            cfg = AppConfig(root=project)
+        assert cfg.snapshot.plugin.enabled is True
+        assert "需要布尔值" in caplog.text
+
+    def test_bad_auth_groups_fall_back(self, project: Path, caplog):
+        (project / "data" / "config.json").write_text(
+            json.dumps({"server": {"auth": {"groups": {"x": {}}}}}),
+            encoding="utf-8")
+        with caplog.at_level(logging.WARNING, logger="reader.config"):
+            cfg = AppConfig(root=project)
+        assert "x" not in cfg.snapshot.server.auth.groups
+        assert "server.auth.groups" in caplog.text
+
+    def test_bad_type_mode_falls_back(self, project: Path, caplog):
+        (project / "data" / "config.json").write_text(
+            json.dumps({"type": {"mode": "nope"}}), encoding="utf-8")
+        with caplog.at_level(logging.WARNING, logger="reader.config"):
+            cfg = AppConfig(root=project)
+        assert cfg.snapshot.type.mode == "productive"
+        assert "type.mode" in caplog.text
 
 
 class TestBootKeys:

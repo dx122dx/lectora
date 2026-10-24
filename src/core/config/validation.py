@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from .contracts import AuthGroupSpec
+from .errors import ConfigAdaptFallback
 
 AUTH_GROUP_TYPES = ("required", "default", "optional")
 """权限组的勾选语义：required 必选 / default 默认勾选 / optional 默认不勾。"""
@@ -58,14 +59,14 @@ DEFAULT_AUTH_GROUPS: dict[str, AuthGroupSpec] = {
 
 
 def normalize_auth_groups(raw: Any) -> dict[str, AuthGroupSpec]:
-    """校验并归一 ``server.auth.groups``；非法即 ``ValueError``（早失败）。
+    """校验并归一 ``server.auth.groups``；非法即 ``ConfigAdaptFallback``。
 
     - 组名（键）即 id，保持配置顺序（dict 有序），前端按此顺序渲染；
     - ``label`` 非空；``permission`` 是非空字符串数组（通配符原文保留）；
     - ``type`` 必须是 required / default / optional 之一。
     """
     if not isinstance(raw, dict) or not raw:
-        raise ValueError(
+        raise ConfigAdaptFallback(
             "必须是非空对象："
             '{"<组名>": {"label": "...", "permission": ["..."], '
             '"type": "required|default|optional"}}')
@@ -75,18 +76,18 @@ def normalize_auth_groups(raw: Any) -> dict[str, AuthGroupSpec]:
     for gid, spec in raw.items():
         where = str(gid)
         if not isinstance(spec, dict):
-            raise ValueError(f"{where} 必须是对象")
+            raise ConfigAdaptFallback(f"{where} 必须是对象")
         check_meta(spec, AuthGroupSpec, where=where)
         label = str(spec.get("label") or "").strip()
         if not label:
-            raise ValueError(f"{where}.label 不能为空")
+            raise ConfigAdaptFallback(f"{where}.label 不能为空")
         perms = spec.get("permission")
         if (not isinstance(perms, list) or not perms
                 or not all(isinstance(p, str) and p.strip() for p in perms)):
-            raise ValueError(f"{where}.permission 必须是非空字符串数组")
+            raise ConfigAdaptFallback(f"{where}.permission 必须是非空字符串数组")
         gtype = str(spec.get("type") or "").strip()
         if gtype not in AUTH_GROUP_TYPES:
-            raise ValueError(
+            raise ConfigAdaptFallback(
                 f"{where}.type 必须是 {'/'.join(AUTH_GROUP_TYPES)} 之一")
         out[str(gid)] = {
             "label": label,
@@ -100,14 +101,18 @@ def normalize_auth_groups(raw: Any) -> dict[str, AuthGroupSpec]:
 # 字段级 validator（Field.validator）
 # =========================================================================== #
 #
-# 契约：入参是适配后的值；返回替换值（可做归一），非法抛 ValueError。
-# 理由文本**不含键名**——键名由装配循环统一加前缀（"{id} 无效：…"）。
+# 契约：入参是适配后的值；返回替换值（可做归一），非法抛 ConfigAdaptFallback
+# （装配层据此告警 + 回落）。理由文本**不含键名**——键名由装配循环统一加前缀
+# （"{id} 无效：…"）。
 
 def type_mode_value(value: Any) -> Any:
     """校验类型检查模式；合法即原样返回（值仍以字符串保存）。"""
     from ...typecheck import Mode
 
-    Mode.parse(value)
+    try:
+        Mode.parse(value)
+    except ValueError as e:
+        raise ConfigAdaptFallback(str(e)) from e
     return value
 
 
