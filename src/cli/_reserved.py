@@ -15,7 +15,7 @@ token 流里，让 argparse 自己的 ``--`` 语义（其后按位置参数处�
 行为细节：
 
 - ``-D`` 只收 :data:`BOOT_KEYS`，其它键 → 打印错误并 ``sys.exit(2)``；
-- ``-c`` **不**剥离引导键（留给 argparse 报未知选项，提示用户改用 ``-D``）；
+- ``-c`` **不**接受引导键：给了就打印错误并 ``sys.exit(2)``（提示改用 ``-D``）；
 - ``-D`` / ``-c`` 同一份取值口径，两种形态：``-XKEY=VALUE``（连写）与
   ``-XKEY`` + 下一 token ``.SUB=VALUE``（Windows PowerShell 在点号处断词，
   ``-Dtype.mode=trace`` 到达进程时就是 ``-Dtype`` ``.mode=trace``）；
@@ -197,10 +197,14 @@ def extract_reserved(argv: Sequence[str]) -> ReservedArgs:
                 i += step
                 continue
             key = key.strip()
-            if key not in BOOT_KEYS:
-                overrides[key] = value
-                i += step
-                continue
+            if key in BOOT_KEYS:
+                err_console.print(
+                    f"[red]-c 不接受引导键：{key}[/red]\n"
+                    f"（引导键只能用 -D，如 -D{key}=…）")
+                sys.exit(2)
+            overrides[key] = value
+            i += step
+            continue
 
         rest.append(a)
         i += 1

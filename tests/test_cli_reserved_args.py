@@ -102,11 +102,11 @@ class TestExtractHead:
         assert r.defines == {"type.mode": "debug"}
         assert r.argv == ["list"]
 
-    def test_c_boot_key_left_for_argparse(self):
-        """``-c`` 不剥离引导键：留给 argparse 报未知选项（提示改用 -D）。"""
-        r = extract_reserved(["list", "-croot=."])
-        assert r.overrides == {}
-        assert r.argv == ["list", "-croot=."]
+    def test_c_boot_key_rejected(self):
+        """``-c`` 不接受引导键：直接报错并提示改用 ``-D``。"""
+        with pytest.raises(SystemExit) as ei:
+            extract_reserved(["list", "-croot=."])
+        assert ei.value.code == 2
 
     def test_d_boot_key(self):
         r = extract_reserved(["-Dtype.mode=debug", "list"])
