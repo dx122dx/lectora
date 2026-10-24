@@ -152,6 +152,26 @@ class TestHelpRenderer:
         assert "config" in buf.getvalue()            # 子命令出现在帮助里
         assert capsys.readouterr().out == ""
 
+    def test_export_help_falls_back_to_id(self, tmp_path):
+        """``exports.json`` 省略 ``name`` 时用 ``id`` 兜底，不得退回占位文本。"""
+        import argparse
+        import io
+
+        from src.cli._parser import build_parser
+        from src.core.config import AppConfig
+
+        (tmp_path / "data").mkdir()
+        (tmp_path / "data" / "exports.json").write_text(
+            '[{"id": "builtin:txt"}]', encoding="utf-8")
+
+        subs = [a for a in build_parser(AppConfig(root=tmp_path))._actions
+                if isinstance(a, argparse._SubParsersAction)]
+        buf = io.StringIO()
+        subs[0].choices["export"].print_help(file=buf)
+        out = buf.getvalue()
+        assert "builtin:txt" in out
+        assert "见 data/exports.json" not in out
+
 
 # --------------------------------------------------------------------------- #
 # list

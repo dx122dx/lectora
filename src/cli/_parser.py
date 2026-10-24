@@ -235,7 +235,7 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
     fmt_names = "（见 data/exports.json）"
     if config is not None:
         try:
-            names = [f["name"] for f in
+            names = [str(f.get("name") or f.get("id") or "") for f in
                      load_formats(config.snapshot.export_config)]
             if names:
                 fmt_names = ", ".join(names)
