@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import difflib
 from pathlib import Path
-from typing import Any, Collection, Optional
+from typing import Any, Collection, Iterable, Optional
 
 from dotty_dict import dotty
 
@@ -137,18 +137,48 @@ def resolve_data_dir(overrides: dict, project_root: Path) -> Path:
 # 原始 dict → 字段值
 # =========================================================================== #
 
-def check_sections(raw: dict) -> None:
-    """已知顶层段必须是对象。
+def check_structure(raw: dict, *, injected: Iterable[str] = ()) -> None:
+    """按 ``FIELDS`` 键树走一遍：未知键 / 段形态异常 → WARNING + 忽略该键。
 
-    非对象时 ``_lookup_nested`` 会静默取不到值、整段回落默认，
-    问题只会表现为「我配的没生效」。
+    只告警、不抛错、不改 raw：被忽略的段在下游 ``_lookup_nested`` 里自然取不
+    到值，从而回落该字段的默认值。
+
+    ``injected`` 是命令行注入的键（``-c`` / ``-D``）：``root`` / ``data`` 这类
+    引导键不属于配置键树，不算未知键。
     """
-    for section, table in FIELDS.items():
-        if not isinstance(table, dict):
+    _walk(raw, FIELDS, (), _injected_top(injected))
+
+
+def _injected_top(keys: Iterable[str]) -> set[str]:
+    """命令行注入、且不属于 FIELDS 的顶层键（root / data）。"""
+    out: set[str] = set()
+    for k in keys:
+        path = split_key(k)
+        if path and path not in FIELD_BY_PATH:
+            out.add(path[0])
+    return out
+
+
+def _walk(raw: dict, table: dict, prefix: tuple[str, ...],
+          allow: Collection[str]) -> None:
+    for key, value in raw.items():
+        if not prefix and key in allow:
             continue
-        value = raw.get(section, MISSING)
-        if value is not MISSING and not isinstance(value, dict):
-            raise ValueError(f"{section} 必须是对象")
+        child = table.get(key)
+        path = ".".join(prefix + (key,))
+        if child is None:
+            sugg = difflib.get_close_matches(
+                key, list(table), n=1, cutoff=0.6)
+            _log.warning("未知配置键 %s%s", path,
+                         f"（是否想输入：{'.'.join(prefix + (sugg[0],))}）"
+                         if sugg else "")
+            continue
+        if isinstance(child, dict):
+            if not isinstance(value, dict):
+                _log.warning("配置段 %s 必须是对象，实际是 %s；已忽略该段，"
+                             "其下字段回落默认值", path, type(value).__name__)
+                continue
+            _walk(value, child, prefix + (key,), ())
 
 
 def load_values(raw: dict, root: Path, *,
@@ -201,5 +231,5 @@ __all__ = [
     "_ROOT_KEY", "_DATA_KEY", "_BOOT_KEYS",
     "load_config", "validate_overrides",
     "resolve_root", "resolve_data_dir",
-    "check_sections", "load_values",
+    "check_structure", "load_values",
 ]

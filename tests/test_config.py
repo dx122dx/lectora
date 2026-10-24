@@ -571,11 +571,14 @@ class TestTasksConfig:
         assert cfg.snapshot.tasks.product_max_size == 1024
         assert cfg.snapshot.tasks.sweep_interval == 5
 
-    def test_tasks_must_be_object(self, project: Path):
+    def test_tasks_section_not_object_falls_back(self, project: Path, caplog):
+        """段写成标量：告警 + 忽略该段（tasks 回落默认），不再报错。"""
         (project / "data" / "config.json").write_text(
             '{"tasks": "tasks"}', encoding="utf-8")
-        with pytest.raises(ValueError, match="tasks 必须是对象"):
-            AppConfig(root=project)
+        with caplog.at_level(logging.WARNING, logger="reader.config"):
+            cfg = AppConfig(root=project)
+        assert cfg.snapshot.tasks.dir == (project / "tasks").resolve()
+        assert "tasks 必须是对象" in caplog.text
 
     def test_bare_tasks_key_rejected(self, project: Path):
         with pytest.raises(ValueError, match="未知的 -c 键"):
@@ -607,17 +610,55 @@ class TestSectionShape:
     """已知顶层段必须是对象；未知段继续放行（已知键宽容）。"""
 
     @pytest.mark.parametrize("section", ["plugin", "log", "server",
-                                         "export", "tasks", "type"])
-    def test_section_must_be_object(self, project: Path, section: str):
+                                        "export", "tasks", "type"])
+    def test_section_not_object_falls_back(self, project: Path, caplog,
+                                           section: str):
         (project / "data" / "config.json").write_text(
             json.dumps({section: "x"}), encoding="utf-8")
-        with pytest.raises(ValueError, match=f"{section} 必须是对象"):
+        with caplog.at_level(logging.WARNING, logger="reader.config"):
             AppConfig(root=project)
+        assert f"{section} 必须是对象" in caplog.text
 
-    def test_unknown_section_tolerated(self, project: Path):
+    def test_unknown_section_warns(self, project: Path, caplog):
         (project / "data" / "config.json").write_text(
             json.dumps({"unknown-section": "x"}), encoding="utf-8")
-        AppConfig(root=project)
+        with caplog.at_level(logging.WARNING, logger="reader.config"):
+            AppConfig(root=project)
+        assert "未知配置键 unknown-section" in caplog.text
+
+
+class TestUnknownKeys:
+    """未知键：告警 + 忽略（键树来自 FIELDS）。"""
+
+    def test_unknown_top_level_key_warns(self, project: Path, caplog):
+        (project / "data" / "config.json").write_text(
+            json.dumps({"contnet": "x"}), encoding="utf-8")
+        with caplog.at_level(logging.WARNING, logger="reader.config"):
+            AppConfig(root=project)
+        assert "未知配置键 contnet" in caplog.text
+        assert "是否想输入：content" in caplog.text
+
+    def test_unknown_nested_key_warns(self, project: Path, caplog):
+        (project / "data" / "config.json").write_text(
+            json.dumps({"log": {"lvl": "DEBUG"}}), encoding="utf-8")
+        with caplog.at_level(logging.WARNING, logger="reader.config"):
+            cfg = AppConfig(root=project)
+        assert "未知配置键 log.lvl" in caplog.text
+        assert cfg.snapshot.log.level == "INFO"
+
+    def test_injected_root_not_reported(self, project: Path, caplog):
+        """-Droot 不是配置键，不算未知键。"""
+        with caplog.at_level(logging.WARNING, logger="reader.config"):
+            AppConfig(root=project, overrides={"root": str(project)})
+        assert "未知配置键" not in caplog.text
+
+    def test_injected_path_does_not_silence_section(self, project: Path, caplog):
+        """排除的是「注入的那个键」，不是整个段：type 段里的错字照样报。"""
+        (project / "data" / "config.json").write_text(
+            json.dumps({"type": {"modee": "productive"}}), encoding="utf-8")
+        with caplog.at_level(logging.WARNING, logger="reader.config"):
+            AppConfig(root=project, overrides={"type.mode": "productive"})
+        assert "未知配置键 type.modee" in caplog.text
 
 
 class TestValueFallback:

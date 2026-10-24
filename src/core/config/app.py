@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .fields import split_key
-from .loader import (check_sections, load_config, load_values,
+from .loader import (check_structure, load_config, load_values,
                      resolve_data_dir, resolve_root, validate_overrides)
 from .snapshot import build_snapshot
 
@@ -52,7 +52,7 @@ class AppConfig:
                 data_dir=self.data_dir,
             )
 
-        check_sections(raw)
+        check_structure(raw, injected=ov)
         self.snapshot = build_snapshot(load_values(
             raw, self.project_root, cli_paths={split_key(k) for k in ov}))
 
