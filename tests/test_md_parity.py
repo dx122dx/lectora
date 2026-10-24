@@ -6,8 +6,8 @@
 1. **HTML**：与 Python-Markdown（``extra`` + ``sane_lists``）比「可见文字」——
    标签剥掉后必须一致，确保换解析器没丢内容 / 没串行。唯一有意为之的差异是
    图题（``figcaption``），比较前先摘掉；
-2. **纯文本**：TXT 渲染器与 ``md_to_text`` 剥壳比「词条没丢」，差异只允许出现
-   在结构标记（列表标记 / 制表符 / 图片占位）；
+2. **纯文本**：语料里的词条一个都不能少，且不允许漏出结构标记（字面表格 /
+   裸链接 / 列表标记）；
 3. **DOCX**：导出物里必须**没有**字面 markdown 标记（``&gt;`` 引用、``| --- |``
    表格），且表格 / 超链接是真实 Word 结构。
 
@@ -22,7 +22,6 @@ import zipfile
 
 import markdown as py_markdown
 
-from src.content.frontmatter import md_to_text
 from src.markdown import (collect_images, offline_image, parse, parse_safe,
                           render_html, render_text)
 
@@ -134,21 +133,19 @@ def test_html_no_literal_markup_leftovers():
 
 
 # --------------------------------------------------------------------------- #
-# 2. 纯文本：新渲染 vs 旧剥壳（词条不丢）
+# 2. 纯文本：词条一个都不能少，结构标记不许漏出
 # --------------------------------------------------------------------------- #
 
-def test_text_covers_same_words_as_legacy():
+def test_text_keeps_all_words():
     new = render_text(parse(SAMPLE))
-    old = md_to_text(SAMPLE)
     for probe in ("卷首", "搬运者注", "整理版", "第一行引用", "第二行引用",
                   "作者", "真红骑士", "状态", "已转载", "要点一", "要点二",
                   "print", "外链", "插图"):
         assert probe in new, probe
-        assert probe in old, probe
 
 
-def test_text_differences_are_structural_only():
-    """差异只应是结构标记：旧版字面表格 / 裸链接，新版制表符 / 仅文字。"""
+def test_text_has_no_structural_markup():
+    """表格 → 制表符、链接 → 只留文字、图片 → 占位符。"""
     new = render_text(parse(SAMPLE))
     assert "| --- |" not in new                 # 表格 → 制表符
     assert "https://example.com/a" not in new   # 链接 → 只留文字

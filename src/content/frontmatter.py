@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Front Matter 解析与 Markdown 纯文本化。
+"""Front Matter 解析与目录排序工具。
 
 ``parse_front_matter`` / ``strip_front_matter`` 的实现留在 ``core.frontmatter``
 （core 层自足，供 ``Chapter`` 使用）；本模块 re-export 它们，并加 data 层
-专有的文本工具。
+专有的排序 / 标签工具。
 """
 from __future__ import annotations
 
@@ -11,16 +11,6 @@ import re
 
 from ..core.frontmatter import (parse_front_matter,  # noqa: F401
                                 strip_front_matter)
-
-_INLINE_RE: list[tuple] = [
-    (re.compile(r"!\[([^\]]*)\]\([^)]*\)?"), r"[图片: \1]"),
-    (re.compile(r"\[([^\]]*)\]\([^)]*\)"), r"\1"),
-    (re.compile(r"\*\*([^*]+)\*\*"), r"\1"),
-    (re.compile(r"__([^_]+)__"), r"\1"),
-    (re.compile(r"\*([^*]+)\*"), r"\1"),
-    (re.compile(r"_([^_]+)_"), r"\1"),
-    (re.compile(r"`([^`]+)`"), r"\1"),
-]
 
 
 def natural_key(s: str) -> list:
@@ -40,43 +30,7 @@ def norm_tags(raw: object) -> list[str]:
     return [x.strip() for x in re.split(r"[,，;；、]+", s) if x.strip()]
 
 
-def md_to_text(md: str) -> str:
-    body = strip_front_matter(md)
-    out: list[str] = []
-    in_code = False
-    for line in body.splitlines():
-        s = line.rstrip()
-        if s.strip().startswith("```"):
-            in_code = not in_code
-            continue
-        if in_code:
-            out.append(s)
-            continue
-        t = s.strip()
-        if not t:
-            out.append("")
-            continue
-        if t.startswith("#"):
-            t = re.sub(r"^#{1,6}\s*", "", t)
-        elif t.startswith(">"):
-            t = re.sub(r"^>\s?", "", t)
-        elif re.match(r"^[-*+]\s+", t):
-            t = re.sub(r"^[-*+]\s+", "", t)
-        elif re.match(r"^\d+[.、)]\s*", t):
-            t = re.sub(r"^\d+[.、)]\s*", "", t)
-        elif re.match(r"^(-{3,}|\*{3,}|_{3,})\s*$", t):
-            out.append("")
-            continue
-        for pat, rep in _INLINE_RE:
-            t = pat.sub(rep, t)
-        t = re.sub(r"<[^>]+>", "", t)
-        out.append(t)
-    text = "\n".join(out)
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    return text.strip() + ("\n" if text.strip() else "")
-
-
 __all__ = [
     "parse_front_matter", "strip_front_matter",
-    "natural_key", "norm_tags", "md_to_text",
+    "natural_key", "norm_tags",
 ]
