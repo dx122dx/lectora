@@ -53,6 +53,7 @@ def load_config(
     cli_overrides: Optional[dict[str, str]] = None,
     config_file: Optional[str | Path] = None,
     data_dir: Optional[str | Path] = None,
+    problems: Optional[list[ConfigProblem]] = None,
 ) -> dict:
     """按优先级加载配置，返回合并后的普通 dict。
 
@@ -60,6 +61,9 @@ def load_config(
         1. ``data_dir/config.json``（仅当 ``config_file`` 未指定时）
         2. ``config_file``（指定时完全替代上一个来源）
         3. ``cli_overrides``（``-cKEY=VALUE`` 形式，字典键支持 ``.`` 嵌套）
+
+    ``problems``：合并期发现的问题往里追加（如文件里某段不是对象，命令行覆盖
+    把它替换了）——诊断要留痕，不能被覆盖悄悄抹掉。
     """
     merged: dict = {}
 
@@ -78,8 +82,14 @@ def load_config(
                 d[k] = v
             except TypeError:
                 # 文件里该路径上不是对象（如 ``"plugin": "sb"``）：命令行覆盖
-                # 优先，把这一层换掉（不崩；该段本身随后会被结构诊断点名）。
+                # 优先，把这一层换掉；换掉前的形态问题要留痕。
                 parent, _, leaf = k.rpartition(".")
+                if problems is not None and parent:
+                    problems.append(ConfigProblem(
+                        path=parent,
+                        reason=f"不是对象（实际是 "
+                               f"{_dig(merged, parent).__class__.__name__}）",
+                        note="已被命令行覆盖替换，原值失效"))
                 if parent:
                     d[parent] = {leaf: v}
                 else:
@@ -87,6 +97,16 @@ def load_config(
         merged = d.to_dict()
 
     return merged
+
+
+def _dig(data: dict, path: str) -> Any:
+    """按点分路径取值（取不到返回 ``None``）。"""
+    cur: Any = data
+    for seg in path.split("."):
+        if not isinstance(cur, dict):
+            return None
+        cur = cur.get(seg)
+    return cur
 
 
 # =========================================================================== #

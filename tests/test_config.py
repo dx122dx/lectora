@@ -647,11 +647,12 @@ class TestValueFallback:
     """值形态不对：告警 + 回落，不抛错 —— 配置写错不该让程序起不来。"""
 
     def test_override_replaces_broken_section(self, project: Path):
-        """文件里该段不是对象：命令行覆盖优先，不崩。"""
+        """文件里该段不是对象：命令行覆盖优先，不崩；形态问题要留痕。"""
         (project / "data" / "config.json").write_text(
             json.dumps({"plugin": "sb"}), encoding="utf-8")
         cfg = AppConfig(root=project, overrides={"plugin.enabled": "false"})
         assert cfg.snapshot.plugin.enabled is False
+        assert "plugin 不是对象" in _problems(cfg)
 
     def test_content_number_falls_back(self, project: Path):
         (project / "data" / "config.json").write_text(

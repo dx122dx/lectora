@@ -50,15 +50,17 @@ class AppConfig:
 
         config_path = (Path(config_file).expanduser().resolve()
                        if config_file is not None else None)
+        problems: list[ConfigProblem] = []
         if raw is None:
             raw = load_config(
                 cli_overrides=ov,
                 config_file=config_path,
                 data_dir=self.data_dir,
+                problems=problems,
             )
 
         strict = to_bool(ov.get(_FAIL_FAST_KEY, ""))
-        problems = check_structure(raw, injected=ov)
+        problems += check_structure(raw, injected=ov)
         values, value_problems = load_values(
             raw, self.project_root, cli_paths={split_key(k) for k in ov})
         problems += value_problems
