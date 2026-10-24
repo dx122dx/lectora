@@ -199,14 +199,11 @@ config.snapshot.export.warm_images         # export.warm-images
   `get://contribution/all/info/module/<ns>/<id>` 给出 `user_params` /
   `params_schema`（`enum` = 闭合取值，`examples` = 建议值），导出面板按它显示选项。
 
-内置 TXT 渲染有两个模块，选项相同、输出观感不同：
+内置 TXT 渲染只有一个模块：
 
 | 模块 | 输出 |
 |---|---|
 | `builtin:txt-render` | 结构化纯文本：列表保留标记、表格转单元格制表符、脚注在文末成「注：」区 |
-| `builtin:txt-render-legacy` | 旧版剥壳渲染：Markdown 标记被剥掉，表格 / 链接保持原文观感 |
-
-想要旧观感的格式条目，把 pipeline 的 `module` 指向后者即可（两者参数一致）。
 
 ## 覆盖表（高级用户）
 
@@ -243,7 +240,7 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
    "replace": {"name": "builtin:process-html", "params": {"split_on": "h3"}}},
   {"selector": {"category": "export", "identifier": "builtin:txt",
                 "module": "builtin:txt-render"},
-   "replace": {"name": "builtin:txt-render-legacy", "params": {"encoding": "gb18030"}}}
+   "replace": {"name": "builtin:txt-render", "params": {"encoding": "gb18030"}}}
 ]
 ```
 

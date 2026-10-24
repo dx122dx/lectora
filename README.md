@@ -38,7 +38,7 @@ python3 main.py plugins trust sudugu     # 信任插件（写入 data/lock/plugi
 - 导出目标可为目录（整卷）、单章或范围（`Halu/0004/0001-0010`），逗号分隔多个；省略 = 全部。
 - `export` 常用选项：`--font` / `--size` / `--line-height` / `--page-size`（A4、A5、B5、16K）/ `--margin-top|bottom|left|right` / `--no-header` / `--no-page-numbers` / `--encoding`（TXT）/ `--warm-images` / `--no-warm-images`。
 - 正文按 Markdown 结构渲染：标题 / 列表 / 引用 / 代码块 / 表格 / 脚注（文末注区）/ 任务列表；原始 HTML 只放行基本行内标签，其余按字面文本显示。网页与导出（docx / pdf / epub / txt）读同一套解析结果。
-- TXT 有两套渲染：`builtin:txt-render`（结构化：列表标记、表格转制表符、脚注注区）与 `builtin:txt-render-legacy`（旧剥壳观感：表格与链接保持 Markdown 原文）；用哪个由 `data/exports.json` 的格式条目决定（示例见下）。
+- TXT 渲染：`builtin:txt-render`（结构化：列表标记、表格转制表符、脚注注区），由 `data/exports.json` 的格式条目决定是否启用（示例见下）。
 - 数据源 / 格式 / 模块名统一 `命名空间:名字`；本地配置默认 `builtin:`，裸名等价（内置优先 + 插件唯一匹配）。
 - 全局选项（子命令前后均可）：`-cKEY=VALUE` 配置覆盖、`-DKEY=VALUE` 引导键、`--config FILE`、`--no-plugins`。
 - 引导键（`-D` 专用，须早于任何 src 子模块加载）：`-Droot=PATH`、`-Ddata=PATH`、`-Dtype.mode=trace`、`-Dtype.strict=true`；`-c` 不接受引导键（会报未知选项）。类型检查模式也可用环境变量 `READER_TYPE_MODE`、`READER_TYPE_STRICT`。
@@ -92,18 +92,11 @@ python3 main.py -cserver.host=0.0.0.0 -cserver.port=9000 browse   # 局域网访
 ```json
 [
   {
-    "name": "builtin:txt",
+    "id": "builtin:txt",
+    "name": "纯文本",
     "description": "导出为 .txt 纯文本",
     "pipeline": [
       {"module": "builtin:txt-render", "params": {"encoding": "utf-8"}},
-      "builtin:export-files"
-    ]
-  },
-  {
-    "name": "builtin:txt-legacy",
-    "description": "纯文本（旧版剥壳渲染）：表格与链接保持 Markdown 原文观感",
-    "pipeline": [
-      {"module": "builtin:txt-render-legacy", "params": {"encoding": "utf-8"}},
       "builtin:export-files"
     ]
   }

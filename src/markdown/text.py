@@ -13,9 +13,6 @@
 - 图片 → ``[图片：alt]``（无 alt 时 ``[图片]``）
 - 链接 → 只保留文字
 - 脚注 → 正文 ``[n]``，文末「注」列表
-
-需要「剥壳」观感（表格保持字面 ``| a | b |``、列表标记去掉）时用
-``TXT (Legacy)``，那条路走 ``frontmatter.md_to_text``。
 """
 from __future__ import annotations
 

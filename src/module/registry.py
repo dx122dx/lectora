@@ -31,7 +31,6 @@ _BUILTIN: dict[str, str] = {
     "pdf-render":         "src.builtins.export:PDF_RENDER",
     "epub-render":        "src.builtins.export:EPUB_RENDER",
     "txt-render":         "src.builtins.export:TXT_RENDER",
-    "txt-render-legacy":  "src.builtins.export:TXT_RENDER_LEGACY",
 }
 
 _CACHE: dict[str, Module] = {}

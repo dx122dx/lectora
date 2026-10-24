@@ -226,37 +226,8 @@ def _txt_body(lib, groups: list[dict], opts: dict, st=None) -> str:
     return "\n".join(parts).strip("\n") + "\n"
 
 
-def _txt_body_legacy(lib, groups: list[dict], opts: dict, st=None) -> str:
-    """TXT (Legacy)：``md_to_text`` 正则剥壳。
-
-    新 TXT 有意保留列表标记 / 表格制表符 / 脚注编号；需要「标记被剥掉、表格
-    仍是字面 ``| a | b |``」这种观感时走这条。
-    """
-    from ..content.frontmatter import md_to_text
-
-    parts: list[str] = []
-    done = 0
-    for g in groups:
-        if g.get("emit_volume"):
-            vol_node = g.get("volume_node") or {}
-            title = vol_node.get("title") or ""
-            if title:
-                parts.extend(["", title, "=" * 30])
-            if g.get("volume_body"):
-                parts.append(md_to_text(g["volume_body"]))
-                parts.append("")
-        for ch in g["chapters"]:
-            parts.append(f"[{ch.rel.rsplit('/', 1)[-1]}] {ch.display_title}")
-            parts.append("-" * 24)
-            parts.append(md_to_text(ch.raw))
-            parts.append("")
-            done += 1
-            _emit(st, done, ch.rel)
-    return "\n".join(parts).strip("\n") + "\n"
-
-
-def _run_txt_render_impl(bundle, ctx, *, body_builder) -> Bundle:
-    """两条 TXT 路共用的壳：编码校验 / 分卷分组 / 延迟写盘。"""
+def _run_txt_render(bundle, ctx):
+    """TXT 渲染：编码校验 / 分卷分组 / 延迟写盘。"""
     if bundle is None or not isinstance(bundle.data, list):
         raise RuntimeError("txt-render 需要 chapters bundle")
     chapters: list[Chapter] = bundle.data
@@ -269,7 +240,7 @@ def _run_txt_render_impl(bundle, ctx, *, body_builder) -> Bundle:
     # body 在 with 块内赋值，静态检查器不算「必赋值」→ 先给初值。
     body = ""
     with stage(ctx.progress, "渲染 TXT", total=total) as st:
-        body = body_builder(_lib(), groups, ctx.params, st)
+        body = _txt_body(_lib(), groups, ctx.params, st)
     fname = f"{ctx.out_name}.txt"
 
     def write(target: Path) -> None:
@@ -277,14 +248,6 @@ def _run_txt_render_impl(bundle, ctx, *, body_builder) -> Bundle:
 
     return Bundle(data=[ExportItem(filename=fname, write=write)],
                   meta={"kind": B.BUILTIN_EXPORTABLE})
-
-
-def _run_txt_render(bundle, ctx):
-    return _run_txt_render_impl(bundle, ctx, body_builder=_txt_body)
-
-
-def _run_txt_render_legacy(bundle, ctx):
-    return _run_txt_render_impl(bundle, ctx, body_builder=_txt_body_legacy)
 
 
 _TXT_SCHEMA = {"properties": {
@@ -306,19 +269,6 @@ TXT_RENDER = Module(
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),
     run=_run_txt_render,
-)
-
-TXT_RENDER_LEGACY = Module(
-    manifest=ModuleManifest(
-        id="txt-render-legacy",
-        name="纯文本渲染（旧版）",
-        io={B.BUILTIN_CHAPTERS: B.BUILTIN_EXPORTABLE},
-        description="渲染为 .txt 内容（旧版剥壳：表格与链接保持 Markdown 原文观感）",
-        user_params=["encoding"],
-        params_schema=_TXT_SCHEMA,
-        retry=RetryPolicy(max_times=1, delay=0.0),
-    ),
-    run=_run_txt_render_legacy,
 )
 
 

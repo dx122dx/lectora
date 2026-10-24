@@ -73,49 +73,20 @@ def test_render_text_ends_with_single_newline():
     assert _text("") == ""
 
 
-def test_txt_legacy_keeps_literal_markdown():
-    """旧剥壳渲染是「TXT (Legacy)」的基准：表格仍是字面 ``| a | b |``。"""
-    from src.content.frontmatter import md_to_text
-    out = md_to_text("| A | B |\n| --- | --- |\n| a1 | b1 |\n")
-    assert "| A | B |" in out
-
-
 # --------------------------------------------------------------------------- #
-# TXT 双路：新渲染器与 Legacy 都在模块表里，产出各自可辨识
+# TXT 渲染器注册
 # --------------------------------------------------------------------------- #
-
-_TXT_SAMPLE = ("---\ntitle: 章\n---\n"
-               "# 小标题\n\n"
-               "| A | B |\n| --- | --- |\n| a1 | b1 |\n\n"
-               "[外链](https://example.com/a) 正文[^1]\n\n"
-               "[^1]: 注文\n")
-
-
-def _txt_groups() -> list[dict]:
-    from src.core.types import Chapter
-    ch = Chapter.from_raw("0001/0001", _TXT_SAMPLE)
-    return [{"key": "", "chain": [], "chapters": [ch],
-             "emit_volume": False, "volume_body": ""}]
-
 
 def test_txt_modules_registered():
     from src.module.registry import get_module
-    new = get_module("txt-render")
-    old = get_module("txt-render-legacy")
-    assert new.manifest.id == "txt-render"
-    assert old.manifest.id == "txt-render-legacy"
-    assert new is not old
+    mod = get_module("txt-render")
+    assert mod.manifest.id == "txt-render"
 
 
-def test_txt_two_paths_differ():
-    """新路结构化输出，legacy 保持 Markdown 原文观感。"""
-    from src.builtins.export import _txt_body, _txt_body_legacy
+def test_txt_legacy_renderer_removed():
+    """旧剥壳渲染不再注册：模块表 / registry 都取不到。"""
+    import pytest
 
-    new = _txt_body(None, _txt_groups(), {"encoding": "utf-8"})
-    old = _txt_body_legacy(None, _txt_groups(), {"encoding": "utf-8"})
-
-    assert "A\tB" in new and "a1\tb1" in new        # 表格 → 制表符
-    assert "| A | B |" in old and "| --- |" in old  # legacy 保留字面管道行
-    assert "https://example.com/a" not in new       # 链接只留文字
-    assert "[1] 注文" in new                        # 脚注在文末成注区
-    assert "小标题" in new and "小标题" in old
+    from src.module.registry import get_module
+    with pytest.raises(KeyError):
+        get_module("txt-render-legacy")
