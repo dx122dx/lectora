@@ -6,9 +6,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .adapters import to_bool
+from .errors import ConfigError, ConfigProblem
 from .fields import split_key
 from .loader import (_FAIL_FAST_KEY, check_structure, load_config, load_values,
-                     resolve_data_dir, resolve_root, validate_overrides)
+                     render_problems, resolve_data_dir, resolve_root,
+                     validate_overrides)
 from .snapshot import build_snapshot
 
 if TYPE_CHECKING:
@@ -18,10 +20,11 @@ if TYPE_CHECKING:
 class AppConfig:
     """全应用配置。
 
-    只有三样东西：
+    有四样东西：
 
         ``project_root`` / ``data_dir``  引导字段（必须先于配置确定）
         ``snapshot``                     33 个配置项的唯一存储
+        ``problems``                    配置诊断（宽松模式由 Session 告警）
 
     配置值统一以 ``config.snapshot.<路径段>`` 访问（``-`` → ``_``）。
     """
@@ -29,6 +32,7 @@ class AppConfig:
     project_root: Path
     data_dir: Path
     snapshot: "ConfigSnapshot"
+    problems: tuple[ConfigProblem, ...]
 
     def __init__(
         self,
@@ -54,10 +58,15 @@ class AppConfig:
             )
 
         strict = to_bool(ov.get(_FAIL_FAST_KEY, ""))
-        check_structure(raw, injected=ov, strict=strict)
-        self.snapshot = build_snapshot(load_values(
-            raw, self.project_root, cli_paths={split_key(k) for k in ov},
-            strict=strict))
+        problems = check_structure(raw, injected=ov)
+        values, value_problems = load_values(
+            raw, self.project_root, cli_paths={split_key(k) for k in ov})
+        problems += value_problems
+        self.problems = tuple(problems)
+        if strict and problems:
+            # 严格模式只说问题本身（不回落、不忽略），一次看全
+            raise ConfigError(render_problems(problems, strict=True))
+        self.snapshot = build_snapshot(values)
 
         # 类型检查模式是全局副作用：装配完成后立即生效
         from ...typecheck import apply_config

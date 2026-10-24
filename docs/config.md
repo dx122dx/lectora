@@ -181,8 +181,8 @@
 
 ### 配置快照 config.snapshot
 
-`AppConfig` 只有三样东西：引导字段 `project_root` / `data_dir`，以及
-**配置快照** `snapshot`。快照按 id 层级访问，段名里的 `-` 换成 `_`：
+`AppConfig` 有四样东西：引导字段 `project_root` / `data_dir`，**配置快照**
+`snapshot`，以及配置诊断 `problems`。快照按 id 层级访问，段名里的 `-` 换成 `_`：
 
 ```python
 config.snapshot.server.auth.token_ttl      # server.auth.token-ttl

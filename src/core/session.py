@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Generator, Optional
 
 from ..sentinels import UNSET
-from .config import AppConfig
+from .config import AppConfig, report_problems
 from .console import get_logger, setup_logging, shutdown_logging
 
 if TYPE_CHECKING:  # 仅类型：避免 core ↔ content / resource 的循环导入
@@ -88,6 +88,9 @@ class Session:
             setup_logging(config.snapshot.log.level, config.snapshot.log.file,
                           config.snapshot.log.stream)
             self.register("logging", shutdown_logging)
+
+        # 配置诊断在日志就绪后才报：否则只会走 lastResort（裸文本、无格式）
+        report_problems(config.problems)
 
     # ------------------------------------------------------------------ #
     # 读取

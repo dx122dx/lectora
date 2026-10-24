@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
-"""配置错误类型。"""
+"""配置错误类型与诊断条目。"""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
@@ -34,6 +35,32 @@ class ConfigAdaptFallback(Exception):
         self.value = value
 
 
+@dataclass(frozen=True)
+class ConfigProblem:
+    """一条配置诊断：字段路径 + 原因（+ 替代值 / 补充说明 / 就近建议）。
+
+    诊断先存成实例、最后才渲染成文本：宽松模式带「回落为 X」等说明，严格
+    模式只说问题本身（那时不回落，是直接退出）。
+    """
+
+    path: str
+    reason: str
+    fallback: Any = UNSET
+    note: str = ""
+    hint: str = ""
+
+    def text(self, *, strict: bool = False) -> str:
+        head = f"{self.path} {self.reason}"
+        if self.hint:
+            head += self.hint
+        if not strict:
+            if self.fallback is not UNSET:
+                head += f"（回落为 {self.fallback!r}）"
+            if self.note:
+                head += "；" + self.note
+        return head + "。"
+
+
 class SourceConfigError(ConfigError):
     """sources.json 配置错误。"""
 
@@ -42,5 +69,5 @@ class FormatConfigError(ConfigError):
     """exports.json 配置错误。"""
 
 
-__all__ = ["ConfigError", "ConfigAdaptFallback",
+__all__ = ["ConfigError", "ConfigAdaptFallback", "ConfigProblem",
            "SourceConfigError", "FormatConfigError"]

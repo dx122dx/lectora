@@ -8,16 +8,16 @@ from __future__ import annotations
 
 import difflib
 from pathlib import Path
-from typing import Any, Collection, Iterable, Optional
+from typing import Any, Collection, Iterable, Optional, Sequence
 
 from dotty_dict import dotty
 
 from ...sentinels import MISSING, UNSET
 from ..console import get_logger
 from .adapters import _to_path
-from .errors import ConfigAdaptFallback, ConfigError
-from .fields import (ALL_FIELDS, FIELD_BY_PATH, FIELDS, Field,
-                     _lookup_nested, split_key)
+from .errors import ConfigAdaptFallback, ConfigError, ConfigProblem
+from .fields import (ALL_FIELDS, FIELD_BY_PATH, FIELDS, Field, _lookup_nested,
+                     split_key)
 from .io import deep_merge, read_json
 
 _log = get_logger("config")
@@ -145,27 +145,31 @@ def resolve_data_dir(overrides: dict, project_root: Path) -> Path:
 # 原始 dict → 字段值
 # =========================================================================== #
 
-def _report(problems: list[str], *, strict: bool) -> None:
-    """逐条告警；``strict`` 时汇总抛一次错（一次看全，而不是首条即停）。"""
+def render_problems(problems: Sequence[ConfigProblem], *,
+                    strict: bool = False) -> str:
+    """诊断列表 → 文本（严格模式只说问题本身，不提回落）。"""
+    return "配置文件校验失败。\n  " + "\n  ".join(p.text(strict=strict) for p in problems)
+
+
+def report_problems(problems: Sequence[ConfigProblem]) -> None:
+    """逐条告警：走正常 logger，由 Session 在日志就绪后调用。"""
     for problem in problems:
-        _log.warning("%s", problem)
-    if strict and problems:
-        raise ConfigError("配置有误：\n  " + "\n  ".join(problems))
+        _log.warning("%s", problem.text())
 
 
-def check_structure(raw: dict, *, injected: Iterable[str] = (),
-                    strict: bool = False) -> None:
-    """按 ``FIELDS`` 键树走一遍：未知键 / 段形态异常 → WARNING + 忽略该键。
+def check_structure(raw: dict, *,
+                    injected: Iterable[str] = ()) -> list[ConfigProblem]:
+    """按 ``FIELDS`` 键树走一遍：未知键 / 段形态异常 → 诊断条目。
 
-    只告警、不改 raw：被忽略的段在下游 ``_lookup_nested`` 里自然取不到值，
-    从而回落该字段的默认值。``strict`` 时改为汇总后报错退出。
+    不抛错、不改 raw：被忽略的段在下游 ``_lookup_nested`` 里自然取不到值，
+    从而回落该字段的默认值。
 
     ``injected`` 是命令行注入的键（``-c`` / ``-D``）：``root`` / ``data`` 这类
     引导键不属于配置键树，不算未知键。
     """
-    problems: list[str] = []
+    problems: list[ConfigProblem] = []
     _walk(raw, FIELDS, (), _injected_top(injected), problems)
-    _report(problems, strict=strict)
+    return problems
 
 
 def _injected_top(keys: Iterable[str]) -> set[str]:
@@ -179,7 +183,7 @@ def _injected_top(keys: Iterable[str]) -> set[str]:
 
 
 def _walk(raw: dict, table: dict, prefix: tuple[str, ...],
-          allow: Collection[str], problems: list[str]) -> None:
+          allow: Collection[str], problems: list[ConfigProblem]) -> None:
     for key, value in raw.items():
         if not prefix and key in allow:
             continue
@@ -188,35 +192,35 @@ def _walk(raw: dict, table: dict, prefix: tuple[str, ...],
         if child is None:
             sugg = difflib.get_close_matches(
                 key, list(table), n=1, cutoff=0.6)
-            problems.append(
-                f"未知配置键 {path}"
-                + (f"（是否想输入：{'.'.join(prefix + (sugg[0],))}）"
-                   if sugg else ""))
+            problems.append(ConfigProblem(
+                path=path, reason="是未知配置键",
+                hint=(f"（是否想输入：{'.'.join(prefix + (sugg[0],))}）"
+                      if sugg else "")))
             continue
         if isinstance(child, dict):
             if not isinstance(value, dict):
-                problems.append(
-                    f"配置段 {path} 必须是对象，实际是 {type(value).__name__}；"
-                    "已忽略该段，其下字段回落默认值")
+                problems.append(ConfigProblem(
+                    path=path,
+                    reason=f"必须是对象，实际是 {type(value).__name__}",
+                    note="已忽略该段，其下字段回落默认值"))
                 continue
             _walk(value, child, prefix + (key,), (), problems)
 
 
 def load_values(raw: dict, root: Path, *,
-                cli_paths: Collection[tuple[str, ...]] = (),
-                strict: bool = False) -> dict[tuple[str, ...], Any]:
-    """逐字段 adapt + validate，返回 ``{path: value}``。
+                cli_paths: Collection[tuple[str, ...]] = ()) \
+        -> tuple[dict[tuple[str, ...], Any], list[ConfigProblem]]:
+    """逐字段 adapt + validate，返回 ``({path: value}, 诊断列表)``。
 
-    值不合形态时（适配器 / validator 抛 ``ConfigAdaptFallback``）**告警 + 回落**：
-    回落值取信号里的替代值，没有就用 ``Field.default``，再走一遍 adapt +
-    validator（与「字段缺失」同一条路径）。配置写错不该让程序起不来；
-    ``strict`` 时改为汇总后报错退出。
+    值不合形态时（适配器 / validator 抛 ``ConfigAdaptFallback``）**回落**：回落值
+    取信号里的替代值，没有就用 ``Field.default``，再走一遍 adapt + validator
+    （与「字段缺失」同一条路径）。配置写错不该让程序起不来。
 
     ``cli_paths`` 是命令行覆盖的字段路径：它们的值是**文本**，先经
     ``from_cli`` 解码再 adapt。
     """
     values: dict[tuple[str, ...], Any] = {}
-    problems: list[str] = []
+    problems: list[ConfigProblem] = []
     for path, f in ALL_FIELDS:
         value = _lookup_nested(raw, path)
         if value is MISSING:
@@ -230,11 +234,11 @@ def load_values(raw: dict, root: Path, *,
         except ConfigAdaptFallback as e:
             dotted = ".".join(path)
             fallback = f.default if e.value is UNSET else e.value
-            problems.append(f"{dotted} 无效：{e.message}（回落为 {fallback!r}）")
+            problems.append(ConfigProblem(
+                path=dotted, reason=f"无效：{e.message}", fallback=fallback))
             value = _reflow(f, fallback, dotted, root)
         values[path] = value
-    _report(problems, strict=strict)
-    return values
+    return values, problems
 
 
 def _reflow(f: Field, fallback: Any, dotted: str, root: Path) -> Any:
@@ -253,4 +257,5 @@ __all__ = [
     "load_config", "validate_overrides",
     "resolve_root", "resolve_data_dir",
     "check_structure", "load_values",
+    "render_problems", "report_problems",
 ]

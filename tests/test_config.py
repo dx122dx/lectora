@@ -29,6 +29,25 @@ def project(tmp_path: Path) -> Path:
     return tmp_path
 
 
+def _problems(cfg) -> str:
+    """配置诊断的文本（宽松模式渲染）。"""
+    return "\n".join(p.text() for p in cfg.problems)
+
+
+def _collect(records: list[logging.LogRecord]) -> logging.Handler:
+    """收集 logger 记录。
+
+    不靠 caplog：``setup_logging`` 会关掉 reader logger 的 propagate，caplog
+    （挂在 root 上）就看不见了——断言会随测试顺序时灵时不灵。
+    """
+
+    class _Handler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    return _Handler()
+
+
 # --------------------------------------------------------------------------- #
 # split_key
 # --------------------------------------------------------------------------- #
@@ -256,27 +275,25 @@ class TestAskingCode:
             "server.auth.asking-code.length": "0"})
         assert cfg.snapshot.server.auth.asking_code.length == 0
 
-    def test_negative_length_falls_back(self, project: Path, caplog):
+    def test_negative_length_falls_back(self, project: Path):
         """越界值不再让程序起不来：告警 + 回落（钳制值 0）。"""
-        with caplog.at_level(logging.WARNING, logger="reader.config"):
-            cfg = AppConfig(root=project, overrides={
-                "server.auth.asking-code.length": "-1"})
+        cfg = AppConfig(root=project, overrides={
+            "server.auth.asking-code.length": "-1"})
         assert cfg.snapshot.server.auth.asking_code.length == 0
-        assert "server.auth.asking-code.length" in caplog.text
-        assert "不能小于 0" in caplog.text
+        assert "server.auth.asking-code.length" in _problems(cfg)
+        assert "不能小于 0" in _problems(cfg)
 
     def test_max_length_ok(self, project: Path):
         cfg = AppConfig(root=project, overrides={
             "server.auth.asking-code.length": str(ASKING_CODE_MAX_LEN)})
         assert cfg.snapshot.server.auth.asking_code.length == ASKING_CODE_MAX_LEN
 
-    def test_too_large_length_falls_back(self, project: Path, caplog):
+    def test_too_large_length_falls_back(self, project: Path):
         """离谱位数（如 1145141919810）不致崩：告警 + 回落（上限 64）。"""
-        with caplog.at_level(logging.WARNING, logger="reader.config"):
-            cfg = AppConfig(root=project, overrides={
-                "server.auth.asking-code.length": "1145141919810"})
+        cfg = AppConfig(root=project, overrides={
+            "server.auth.asking-code.length": "1145141919810"})
         assert cfg.snapshot.server.auth.asking_code.length == ASKING_CODE_MAX_LEN
-        assert "不能大于 64" in caplog.text
+        assert "不能大于 64" in _problems(cfg)
 
     def test_shown_in_console(self, project: Path):
         cfg = AppConfig(root=project, overrides={
@@ -320,28 +337,25 @@ class TestTokenTtl:
         assert cfg.snapshot.server.auth.token_ttl == 0
         assert cfg.snapshot.server.auth.token_max_ttl == 0
 
-    def test_negative_ttl_falls_back(self, project: Path, caplog):
-        with caplog.at_level(logging.WARNING, logger="reader.config"):
-            cfg = AppConfig(root=project,
-                            overrides={"server.auth.token-ttl": "-1"})
+    def test_negative_ttl_falls_back(self, project: Path):
+        cfg = AppConfig(root=project,
+                        overrides={"server.auth.token-ttl": "-1"})
         assert cfg.snapshot.server.auth.token_ttl == 0
-        assert "server.auth.token-ttl" in caplog.text
-        assert "不能小于 0" in caplog.text
+        assert "server.auth.token-ttl" in _problems(cfg)
+        assert "不能小于 0" in _problems(cfg)
 
-    def test_negative_max_ttl_falls_back(self, project: Path, caplog):
-        with caplog.at_level(logging.WARNING, logger="reader.config"):
-            cfg = AppConfig(root=project,
-                            overrides={"server.auth.token-max-ttl": "-1"})
+    def test_negative_max_ttl_falls_back(self, project: Path):
+        cfg = AppConfig(root=project,
+                        overrides={"server.auth.token-max-ttl": "-1"})
         assert cfg.snapshot.server.auth.token_max_ttl == 0
-        assert "server.auth.token-max-ttl" in caplog.text
+        assert "server.auth.token-max-ttl" in _problems(cfg)
 
-    def test_non_integer_falls_back_to_default(self, project: Path, caplog):
+    def test_non_integer_falls_back_to_default(self, project: Path):
         """文本解不出整数 → 没有替代值 → 回落字段默认值。"""
-        with caplog.at_level(logging.WARNING, logger="reader.config"):
-            cfg = AppConfig(root=project,
-                            overrides={"server.auth.token-ttl": "soon"})
+        cfg = AppConfig(root=project,
+                        overrides={"server.auth.token-ttl": "soon"})
         assert cfg.snapshot.server.auth.token_ttl == 86400
-        assert "server.auth.token-ttl" in caplog.text
+        assert "server.auth.token-ttl" in _problems(cfg)
 
     def test_from_config_file(self, project: Path):
         (project / "data" / "config.json").write_text(
@@ -549,25 +563,22 @@ class TestTasksConfig:
         assert cfg.snapshot.tasks.product_max_size == 1024
         assert cfg.snapshot.tasks.sweep_interval == 5
 
-    def test_tasks_section_not_object_falls_back(self, project: Path, caplog):
+    def test_tasks_section_not_object_falls_back(self, project: Path):
         """段写成标量：告警 + 忽略该段（tasks 回落默认），不再报错。"""
         (project / "data" / "config.json").write_text(
             '{"tasks": "tasks"}', encoding="utf-8")
-        with caplog.at_level(logging.WARNING, logger="reader.config"):
-            cfg = AppConfig(root=project)
+        cfg = AppConfig(root=project)
         assert cfg.snapshot.tasks.dir == (project / "tasks").resolve()
-        assert "tasks 必须是对象" in caplog.text
+        assert "tasks 必须是对象" in _problems(cfg)
 
     def test_bare_tasks_key_rejected(self, project: Path):
         with pytest.raises(ValueError, match="未知的 -c 键"):
             AppConfig(root=project, overrides={"tasks": "x"})
 
-    def test_negative_falls_back(self, project: Path, caplog):
-        with caplog.at_level(logging.WARNING, logger="reader.config"):
-            cfg = AppConfig(root=project,
-                            overrides={"tasks.product-ttl": "-1"})
+    def test_negative_falls_back(self, project: Path):
+        cfg = AppConfig(root=project, overrides={"tasks.product-ttl": "-1"})
         assert cfg.snapshot.tasks.product_ttl == 0
-        assert "不能小于 0" in caplog.text
+        assert "不能小于 0" in _problems(cfg)
 
     def test_zero_means_disabled_or_unlimited(self, project: Path):
         cfg = AppConfig(root=project, overrides={
@@ -589,92 +600,81 @@ class TestSectionShape:
 
     @pytest.mark.parametrize("section", ["plugin", "log", "server",
                                         "export", "tasks", "type"])
-    def test_section_not_object_falls_back(self, project: Path, caplog,
-                                           section: str):
+    def test_section_not_object_falls_back(self, project: Path, section: str):
         (project / "data" / "config.json").write_text(
             json.dumps({section: "x"}), encoding="utf-8")
-        with caplog.at_level(logging.WARNING, logger="reader.config"):
-            AppConfig(root=project)
-        assert f"{section} 必须是对象" in caplog.text
+        cfg = AppConfig(root=project)
+        assert f"{section} 必须是对象" in _problems(cfg)
 
-    def test_unknown_section_warns(self, project: Path, caplog):
+    def test_unknown_section_warns(self, project: Path):
         (project / "data" / "config.json").write_text(
             json.dumps({"unknown-section": "x"}), encoding="utf-8")
-        with caplog.at_level(logging.WARNING, logger="reader.config"):
-            AppConfig(root=project)
-        assert "未知配置键 unknown-section" in caplog.text
+        cfg = AppConfig(root=project)
+        assert "unknown-section 是未知配置键" in _problems(cfg)
 
 
 class TestUnknownKeys:
     """未知键：告警 + 忽略（键树来自 FIELDS）。"""
 
-    def test_unknown_top_level_key_warns(self, project: Path, caplog):
+    def test_unknown_top_level_key_warns(self, project: Path):
         (project / "data" / "config.json").write_text(
             json.dumps({"contnet": "x"}), encoding="utf-8")
-        with caplog.at_level(logging.WARNING, logger="reader.config"):
-            AppConfig(root=project)
-        assert "未知配置键 contnet" in caplog.text
-        assert "是否想输入：content" in caplog.text
+        cfg = AppConfig(root=project)
+        assert "contnet 是未知配置键" in _problems(cfg)
+        assert "是否想输入：content" in _problems(cfg)
 
-    def test_unknown_nested_key_warns(self, project: Path, caplog):
+    def test_unknown_nested_key_warns(self, project: Path):
         (project / "data" / "config.json").write_text(
             json.dumps({"log": {"lvl": "DEBUG"}}), encoding="utf-8")
-        with caplog.at_level(logging.WARNING, logger="reader.config"):
-            cfg = AppConfig(root=project)
-        assert "未知配置键 log.lvl" in caplog.text
+        cfg = AppConfig(root=project)
+        assert "log.lvl 是未知配置键" in _problems(cfg)
         assert cfg.snapshot.log.level == "INFO"
 
-    def test_injected_root_not_reported(self, project: Path, caplog):
+    def test_injected_root_not_reported(self, project: Path):
         """-Droot 不是配置键，不算未知键。"""
-        with caplog.at_level(logging.WARNING, logger="reader.config"):
-            AppConfig(root=project, overrides={"root": str(project)})
-        assert "未知配置键" not in caplog.text
+        cfg = AppConfig(root=project, overrides={"root": str(project)})
+        assert "未知配置键" not in _problems(cfg)
 
-    def test_injected_path_does_not_silence_section(self, project: Path, caplog):
+    def test_injected_path_does_not_silence_section(self, project: Path):
         """排除的是「注入的那个键」，不是整个段：type 段里的错字照样报。"""
         (project / "data" / "config.json").write_text(
             json.dumps({"type": {"modee": "productive"}}), encoding="utf-8")
-        with caplog.at_level(logging.WARNING, logger="reader.config"):
-            AppConfig(root=project, overrides={"type.mode": "productive"})
-        assert "未知配置键 type.modee" in caplog.text
+        cfg = AppConfig(root=project, overrides={"type.mode": "productive"})
+        assert "type.modee 是未知配置键" in _problems(cfg)
 
 
 class TestValueFallback:
     """值形态不对：告警 + 回落，不抛错 —— 配置写错不该让程序起不来。"""
 
-    def test_content_number_falls_back(self, project: Path, caplog):
+    def test_content_number_falls_back(self, project: Path):
         (project / "data" / "config.json").write_text(
             json.dumps({"content": 123}), encoding="utf-8")
-        with caplog.at_level(logging.WARNING, logger="reader.config"):
-            cfg = AppConfig(root=project)
+        cfg = AppConfig(root=project)
         assert cfg.snapshot.content == (project / "content").resolve()
-        assert "需要路径字符串" in caplog.text
+        assert "需要路径字符串" in _problems(cfg)
 
-    def test_bool_text_falls_back(self, project: Path, caplog):
+    def test_bool_text_falls_back(self, project: Path):
         """JSON 里布尔就该是布尔（"true" 是字符串）：告警 + 回落默认。"""
         (project / "data" / "config.json").write_text(
             json.dumps({"plugin": {"enabled": "true"}}), encoding="utf-8")
-        with caplog.at_level(logging.WARNING, logger="reader.config"):
-            cfg = AppConfig(root=project)
+        cfg = AppConfig(root=project)
         assert cfg.snapshot.plugin.enabled is True
-        assert "需要布尔值" in caplog.text
+        assert "需要布尔值" in _problems(cfg)
 
-    def test_bad_auth_groups_fall_back(self, project: Path, caplog):
+    def test_bad_auth_groups_fall_back(self, project: Path):
         (project / "data" / "config.json").write_text(
             json.dumps({"server": {"auth": {"groups": {"x": {}}}}}),
             encoding="utf-8")
-        with caplog.at_level(logging.WARNING, logger="reader.config"):
-            cfg = AppConfig(root=project)
+        cfg = AppConfig(root=project)
         assert "x" not in cfg.snapshot.server.auth.groups
-        assert "server.auth.groups" in caplog.text
+        assert "server.auth.groups" in _problems(cfg)
 
-    def test_bad_type_mode_falls_back(self, project: Path, caplog):
+    def test_bad_type_mode_falls_back(self, project: Path):
         (project / "data" / "config.json").write_text(
             json.dumps({"type": {"mode": "nope"}}), encoding="utf-8")
-        with caplog.at_level(logging.WARNING, logger="reader.config"):
-            cfg = AppConfig(root=project)
+        cfg = AppConfig(root=project)
         assert cfg.snapshot.type.mode == "productive"
-        assert "type.mode" in caplog.text
+        assert "type.mode" in _problems(cfg)
 
 
 class TestBootKeys:
@@ -705,7 +705,6 @@ class TestFailFast:
             json.dumps({"contnet": "x"}), encoding="utf-8")
         with pytest.raises(ValueError) as ei:
             AppConfig(root=project, overrides={"config.fail-fast": "true"})
-        assert "配置有误" in str(ei.value)
         assert "contnet" in str(ei.value)
 
     def test_value_error_raises(self, project: Path):
@@ -714,6 +713,29 @@ class TestFailFast:
         with pytest.raises(ValueError) as ei:
             AppConfig(root=project, overrides={"config.fail-fast": "true"})
         assert "需要路径字符串" in str(ei.value)
+
+    def test_strict_text_has_no_fallback_wording(self, project: Path):
+        """严格模式不回落：文案里不该出现「回落为」。"""
+        (project / "data" / "config.json").write_text(
+            json.dumps({"content": 123}), encoding="utf-8")
+        with pytest.raises(ValueError) as ei:
+            AppConfig(root=project, overrides={"config.fail-fast": "true"})
+        assert "回落为" not in str(ei.value)
+
+    def test_strict_emits_no_warning(self, project: Path):
+        """严格模式只报一次（异常里），不再逐条告警。"""
+        (project / "data" / "config.json").write_text(
+            json.dumps({"contnet": "x"}), encoding="utf-8")
+        records: list[logging.LogRecord] = []
+        handler = _collect(records)
+        logger = logging.getLogger("reader.config")
+        logger.addHandler(handler)
+        try:
+            with pytest.raises(ValueError):
+                AppConfig(root=project, overrides={"config.fail-fast": "true"})
+        finally:
+            logger.removeHandler(handler)
+        assert not records
 
     def test_problems_are_aggregated(self, project: Path):
         """一次看全：多个问题都列出来，不是首条即停。"""
@@ -727,3 +749,35 @@ class TestFailFast:
 
     def test_clean_config_passes(self, project: Path):
         AppConfig(root=project, overrides={"config.fail-fast": "true"})
+
+
+class TestProblemReporting:
+    """诊断的输出：AppConfig 只收集，Session 在日志就绪后逐条告警。"""
+
+    def test_session_reports_problems(self, project: Path):
+        from src.core.session import Session
+        (project / "data" / "config.json").write_text(
+            json.dumps({"contnet": "x"}), encoding="utf-8")
+        cfg = AppConfig(root=project)
+        records: list[logging.LogRecord] = []
+        handler = _collect(records)
+        logger = logging.getLogger("reader.config")
+        logger.addHandler(handler)
+        try:
+            Session(cfg, configure_logging=False)
+        finally:
+            logger.removeHandler(handler)
+        assert any("contnet" in r.getMessage() for r in records)
+
+    def test_clean_config_reports_nothing(self, project: Path):
+        from src.core.session import Session
+        cfg = AppConfig(root=project)
+        records: list[logging.LogRecord] = []
+        handler = _collect(records)
+        logger = logging.getLogger("reader.config")
+        logger.addHandler(handler)
+        try:
+            Session(cfg, configure_logging=False)
+        finally:
+            logger.removeHandler(handler)
+        assert not records

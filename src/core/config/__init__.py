@@ -53,11 +53,13 @@ from __future__ import annotations
 from .app import AppConfig
 from .contracts import (AuthGroupSpec, FormatItem, MethodSpec,
                         PipelineStepDef, SourceItem)
-from .errors import ConfigError, FormatConfigError, SourceConfigError
+from .errors import (ConfigAdaptFallback, ConfigError, ConfigProblem,
+                     FormatConfigError, SourceConfigError)
 from .fields import (ALL_FIELDS, FIELD_BY_PATH, FIELDS, Field, split_key)
 from .io import (deep_merge, parse_json_list, read_json, read_text_smart,
                  write_json_atomic)
-from .loader import _BOOT_KEYS, load_config
+from .loader import (_BOOT_KEYS, load_config, render_problems,
+                     report_problems)
 from .sources import (SourceInfo, collect_formats, collect_sources,
                       find_format, format_identifier, load_formats,
                       load_sources, normalize_formats, source_from_item)
@@ -67,6 +69,7 @@ from .validation import (ASKING_CODE_MAX_LEN, AUTH_GROUP_TYPES,
 __all__ = [
     # 错误
     "ConfigError", "SourceConfigError", "FormatConfigError",
+    "ConfigAdaptFallback", "ConfigProblem",
     # 字段
     "Field", "FIELDS", "ALL_FIELDS", "FIELD_BY_PATH",
     "split_key",
@@ -85,6 +88,8 @@ __all__ = [
     "read_json", "write_json_atomic", "deep_merge", "load_config",
     # 通用解码
     "read_text_smart", "parse_json_list",
+    # 配置诊断
+    "render_problems", "report_problems",
     # 装配
     "AppConfig",
 ]
