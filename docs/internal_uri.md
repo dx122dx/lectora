@@ -167,7 +167,7 @@ value，都由 origin 决定；Runner 不认识 origin-type 与 path。文件类
 
 **ROOT** 由 `SecurityManager.take_root()` **一次性取走**（第二次调用抛错；
 manager 手里只剩 digest+元数据，**无法重建**该 token），随
-`AppContext.root_token` 注入 —— 它是启动级凭证，只存在于环境里。
+`Session.root_token` 注入 —— 它是启动级凭证，只存在于环境里。
 它只是持有通配符授权的**普通 token**（没有 kind 特判，可直接使用）；
 **其余所有 token 都由它派生**：`kind=root` 不可派生（没有"再造一枚 root"的
 途径），也不存在"无父签发"的入口。
@@ -203,9 +203,9 @@ manager 手里只剩 digest+元数据，**无法重建**该 token），随
 token → 文本只在出界时 `str(token)`；digest 一律 `TokenDigest`
 （`TokenDigest.of` / `.digest()`，`blake2b(完整 token 原始字节)`）。
 
-### CLI 应用身份（app_runtime_token）
+### CLI 应用身份（Session.app_token）
 
-`src/cli/_lib.py::app_runtime_token()` 由 `AppContext.root_token` 派生一次
+`Session.app_token` 由 `Session.root_token` 派生一次
 runtime token（prefix=`app`），沿调用链显式传给 `Library.get_md` / `export`：
 
     get://assets/
@@ -267,7 +267,7 @@ handler **不做任何授权判定**：只构造 `uri + token` → `resolve` →
 `_is_authed` / token 比较之类的分支。
 
 浏览器 cookie 里的 token 由 `POST /api/auth/request` 在控制台确认（人工核对
-码，见下）后**从 `AppContext.root_token` 派生**（persistent，prefix=`browse`）
+码，见下）后**从 `Session.root_token` 派生**（persistent，prefix=`browse`）
 并 `Set-Cookie` 下发；非 TTY 场景 fail-closed，前端提示"授权失败"。
 persistent token 落盘在 `data/lock/tokens.json`（只存 digest + 元数据），
 cookie 带 `Max-Age`（`server.auth.cookie-days`，0 = 会话级）—— 服务端 /
@@ -331,7 +331,7 @@ cookie 带 `Max-Age`（`server.auth.cookie-days`，0 = 会话级）—— 服务
 
 ### source token
 
-每个 source 一份（`pipeline/source.py::download_source`），**由 `AppContext.root_token`
+每个 source 一份（`pipeline/source.py::download_source`），**由 `Session.root_token`
 派生**（ephemeral + TTL，执行结束即吊销）：
 
     get://assets/
@@ -468,4 +468,4 @@ builtin`）执行时经 `run_steps` 收到 **`PluginContext` 收窄门面**，�
 | SecurityManager / TokenInfo | `src/security.py` |
 | 归一化策略 | `plugins/lgqm.halu.lu/modules/pick_content.py` |
 | Web 代理端点 | `src/webview/server.py::/api/internal` |
-| CLI 应用身份（app_runtime_token） | `src/cli/_lib.py::app_runtime_token` |
+| CLI 应用身份（app_token） | `Session.app_token` |

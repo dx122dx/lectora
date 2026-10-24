@@ -594,7 +594,11 @@ python main.py -Dtype.mode=debug -Dtype.strict=true browse
 | `float` | `float(raw)` |
 | `str` | `str(raw)` |
 
-## 加载流程
+## 加载流程与进程入口
+
+`Session` 是**进程唯一入口**：配置之外的一切（插件注册表、Library/VFS、
+任务、安全存储、URI 注册表、日志）都在**首次访问**时创建，创建即登记进
+收尾栈，`Session.close()` 逆序执行。
 
 ```
 main(argv)
@@ -602,12 +606,30 @@ main(argv)
   ├── AppConfig(root, overrides, config_file=…)
   │     ├── loader.load_config(cli_overrides, config_file, data_dir)
   │     └── loader.load_values(...) → snapshot.build_snapshot(...)
-  └── setup_logging(config.snapshot.log.level,
-                    config.snapshot.log.file, config.snapshot.log.stream)
+  ├── build_parser(config) / parse_args(argv)      # 只读文件，无需环境
+  └── Session(config, args)
+        ├── 日志（立即配置）                       # 收尾：flush + 移除 handler
+        ├── registry / ctx / tasks / security / uri_registry   # 惰性
+        └── session.close()                        # LIFO 逆序
 ```
+
+**停机顺序**（`Session.close()`，逆序执行）：
+
+1. 任务管理器：拒绝新任务 → 等在跑任务（默认 30s）→ 超时协作式取消 → 停清理线程；
+2. 环境：丢弃 VFS / Library / 注册表引用，清 sources / formats 缓存；
+3. 日志：flush 并摘掉 handler。
+
+收尾**期间**资源仍可读（任务取消要用 security / tasks），全部跑完才置
+「已收尾」；此后任何惰性属性都直接抛错，不会再悄悄重建资源（包括 ROOT 凭证）。
 
 `load_config` 按「`data/config.json` → `--config` → `-c`」的顺序合并，再把合并
 结果交给 `ALL_FIELDS` 逐项取值与校验，最后组装成 `config.snapshot`。
+
+**分级由调用栈决定**：命令不声明"要哪一级环境"——`sources list` 只碰
+`session.config` 与 `session.registry`，不会建 VFS、不会取 ROOT token；
+`export` / `list` / `read` 走到 `session.ctx` 的那一刻才构建 Library 与 VFS。
+`AppContext` 只是环境值对象（字段 + `sources()` / `formats()` 访问器），
+不再有自己的 `current` / `install` / `reset`。
 
 ## 使用示例
 

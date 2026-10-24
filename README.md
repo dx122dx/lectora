@@ -112,7 +112,7 @@ python3 main.py -cserver.host=0.0.0.0 -cserver.port=9000 browse   # 局域网访
 main.py             入口
 src/
   cli/              命令行与参数
-  core/             配置 / 日志 / 路径 / HTTP / 文本等基础设施
+  core/             进程入口 Session / 配置 / 日志 / 路径 / HTTP / 文本等基础设施
   content/          章节库（VFS / Library）
   resource/         内部 URI（origins / uri / runners）与资源缓存
   security.py       权限与 token
@@ -137,8 +137,8 @@ data/ assets/ content/ tasks/     运行期数据（不入 git）
 
 ```bash
 uv sync --group dev                     # 先装测试依赖
-pytest -q -n auto                       # 跑测试（快，xdist 并行）
-pytest -q                               # 串行跑测试
+pytest -q                               # 全量并行（pyproject 已默认 -n auto）
+pytest -q -n 0                          # 串行跑测试（单文件调试用）
 ```
 
 覆盖率必须用**串行**测量，否则数字偏低：
