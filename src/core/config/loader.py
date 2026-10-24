@@ -74,7 +74,16 @@ def load_config(
     if cli_overrides:
         d = dotty(merged)
         for k, v in cli_overrides.items():
-            d[k] = v
+            try:
+                d[k] = v
+            except TypeError:
+                # 文件里该路径上不是对象（如 ``"plugin": "sb"``）：命令行覆盖
+                # 优先，把这一层换掉（不崩；该段本身随后会被结构诊断点名）。
+                parent, _, leaf = k.rpartition(".")
+                if parent:
+                    d[parent] = {leaf: v}
+                else:
+                    d[k] = v
         merged = d.to_dict()
 
     return merged
