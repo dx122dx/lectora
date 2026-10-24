@@ -51,7 +51,7 @@ FIELDS 用**嵌套字典**表达层级（结构即层级）：::
 from __future__ import annotations
 
 from .app import AppConfig
-from .contracts import (AuthGroupSpec, ConfigRaw, FormatItem, MethodSpec,
+from .contracts import (AuthGroupSpec, FormatItem, MethodSpec,
                         PipelineStepDef, SourceItem)
 from .errors import ConfigError, FormatConfigError, SourceConfigError
 from .fields import (ALL_FIELDS, FIELD_BY_PATH, FIELDS, Field, split_key)
@@ -79,7 +79,7 @@ __all__ = [
     "AuthGroupSpec", "AUTH_GROUP_TYPES", "DEFAULT_AUTH_GROUPS",
     "normalize_auth_groups", "ASKING_CODE_MAX_LEN",
     # 外部 JSON 文档契约
-    "ConfigRaw", "SourceItem", "MethodSpec",
+    "SourceItem", "MethodSpec",
     "FormatItem", "PipelineStepDef",
     # JSON 读写
     "read_json", "write_json_atomic", "deep_merge", "load_config",

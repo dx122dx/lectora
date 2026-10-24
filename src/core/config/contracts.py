@@ -76,25 +76,7 @@ class FormatItem(TypedDict):
     pipeline: NotRequired[list[PipelineStepRaw]]
 
 
-# data/config.json 顶层结构的已知键（其余键放行）。
-# 函数式写法：``export-config`` 含连字符，类语法无法表达该键。
-ConfigRaw = TypedDict("ConfigRaw", {
-    "content": str,               # 章节库根目录（VFS 根）
-    "assets": str,                # 资源缓存根目录
-    "sources": list[str] | str,   # 数组或 os.pathsep 分隔字符串
-    "export-config": list[str] | str,
-    "plugins": str,               # plugins_dir：路径字符串（见 docs/config.md）
-    "overrides": str,             # overrides_dir：覆盖表目录（默认 data/overrides）
-    "plugin": dict[str, Any],
-    "log": dict[str, Any],
-    "server": dict[str, Any],
-    "export": dict[str, Any],
-    "tasks": dict[str, Any],      # tasks.dir + 生命周期策略
-    "type": dict[str, Any],
-}, total=False)
-
-
 __all__ = [
     "AuthGroupSpec", "MethodSpec", "PipelineStepDef", "PipelineStepRaw",
-    "SourceItem", "FormatItem", "ConfigRaw",
+    "SourceItem", "FormatItem",
 ]
