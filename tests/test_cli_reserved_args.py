@@ -317,9 +317,18 @@ class TestTerminatorEndToEnd:
     def test_d_non_boot_key_rejected(self):
         assert _run("-Dlog.level=DEBUG", "list").returncode == 2
 
-    def test_d_two_token_form_accepted(self):
-        """断词形态（``-Dtype`` ``.mode=…``）不得漏成位置参数。"""
-        assert _run("-Dtype", ".mode=productive", "sources", "list").returncode == 0
+    def test_d_two_token_form_accepted(self, tmp_path):
+        """断词形态（``-Dtype`` ``.mode=…``）不得漏成位置参数。
+
+        ``sources list`` 需要一个配好的源；用 ``-Droot`` 指向临时项目，
+        不依赖工作区 ``data/`` 里有没有 ``sources.json``。
+        """
+        (tmp_path / "data").mkdir()
+        (tmp_path / "data" / "sources.json").write_text(
+            '[{"id": "demo"}]', encoding="utf-8")
+        r = _run(f"-Droot={tmp_path}", "-Dtype", ".mode=productive",
+                 "sources", "list")
+        assert r.returncode == 0, r.stderr
 
     def test_d_two_token_non_boot_key_rejected(self):
         assert _run("-Dlog", ".level=DEBUG", "list").returncode == 2
