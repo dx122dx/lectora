@@ -111,19 +111,23 @@ def deep_merge(base: dict, patch: dict) -> dict:
 # 通用解码 / 解析
 # =========================================================================== #
 
+_UTF16_BOMS = (b"\xff\xfe", b"\xfe\xff")
+
+
 def read_text_smart(name: str, data: bytes) -> str:
-    """把字节流解码为文本（utf-8-sig / utf-16 / gb18030 依次尝试）。"""
+    """把字节流解码为文本。"""
     if not data:
         return ""
+    order = ("utf-16",) if data[:2] in _UTF16_BOMS else (
+        "utf-8-sig", "gb18030", "utf-16")
     last_err: Optional[Exception] = None
-    for enc in ("utf-8-sig", "utf-16", "gb18030"):
+    for enc in order:
         try:
             return data.decode(enc)
         except (UnicodeDecodeError, LookupError) as e:
             last_err = e
     raise ValueError(
-        f"{name} 无法解码为文本（尝试过 utf-8-sig / utf-16 / gb18030）："
-        f"{last_err}"
+        f"{name} 无法解码为文本（尝试过 {' / '.join(order)}）：{last_err}"
     )
 
 

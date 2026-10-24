@@ -142,14 +142,22 @@ class FloatType:
         return _check_bounds(value, self.min, self.max, self.strict)
 
 
+_TRUE_WORDS = ("1", "true", "yes", "on")
+
+
+def to_bool(raw: Any) -> bool:
+    """宽松布尔解析的唯一实现（``BoolType`` 与 sources.json 共用）。"""
+    if isinstance(raw, bool):
+        return raw
+    return str(raw).strip().lower() in _TRUE_WORDS
+
+
 class BoolType:
     label = "bool"
     py_type = "bool"
 
     def adapt(self, raw: Any, *, root: Path) -> bool:
-        if isinstance(raw, bool):
-            return raw
-        return str(raw).strip().lower() in ("1", "true", "yes", "on")
+        return to_bool(raw)
 
 
 class JsonType:
@@ -210,5 +218,6 @@ __all__ = [
     "StrType", "IntType", "FloatType", "BoolType", "JsonType",
     "PathType", "PathListType",
     "STR", "INT", "FLOAT", "BOOL", "JSON", "PATH", "PATH_OPT", "PATH_LIST",
+    "to_bool",
     "_to_json", "_to_path", "_to_path_list",
 ]

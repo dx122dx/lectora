@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Optional
 
 
-class ConfigError(Exception):
+class ConfigError(ValueError):
     """配置文件存在但无法解析。"""
 
     def __init__(self, message: str, *,

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Optional
 
 from ..identifier import BUILTIN_NAMESPACE, Identifier
+from .adapters import to_bool
 from .contracts import FormatItem, SourceItem
 from .errors import ConfigError, FormatConfigError, SourceConfigError
 from .io import _as_path_list, _load_json_list
@@ -90,24 +91,20 @@ def source_from_item(item: dict, *,
     if isinstance(pipeline_raw, list):
         pipeline = normalize_pipeline(pipeline_raw)
 
-    # 布尔解析与 _coerce 同口径：裸 bool("false") == True 会把开关反着开
-    def _as_bool(v: Any) -> bool:
-        return (v if isinstance(v, bool)
-                else str(v).strip().lower() in ("1", "true", "yes", "on"))
-
     parallel: Optional[bool] = None
     if "parallel" in item:
-        parallel = _as_bool(item.get("parallel"))
+        parallel = to_bool(item.get("parallel"))
 
     return SourceInfo(
         id=ident.name,
         name=str(item.get("name") or "").strip(),
-        description=str(item.get("description", "")),
-        path=str(item.get("path", ".")),
+        # null / 空串一律按"缺省"处理：str(None) 会得到字面量 "None"
+        description=str(item.get("description") or ""),
+        path=str(item.get("path") or "."),
         method=method,
         pipeline=pipeline,
         parallel=parallel,
-        default=_as_bool(item.get("default", True)),
+        default=to_bool(item.get("default", True)),
         namespace=ident.namespace,
     )
 

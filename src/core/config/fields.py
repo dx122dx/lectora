@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
-from .adapters import (BOOL, INT, JSON, PATH, PATH_LIST, PATH_OPT, STR,
+from .adapters import (BOOL, JSON, PATH, PATH_LIST, PATH_OPT, STR,
                        ConfigType, FloatType, IntType)
 from .validation import (ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS,
                          normalize_auth_groups, type_mode_value)
@@ -88,8 +88,8 @@ FIELDS: dict[str, Any] = {
     "server": {
         "host": Field(STR, "127.0.0.1",
                       description="browse 服务默认监听地址"),
-        "port": Field(INT, 8000,
-                      description="browse 服务默认监听端口"),
+        "port": Field(IntType(min=1, max=65535), 8000,
+                      description="browse 服务默认监听端口（1-65535）"),
         # 网页授权（权限组 / cookie 有效期）
         "auth": {
             "cookie-days": Field(
