@@ -6,13 +6,12 @@ VFS 实现在 ``src.content.vfs``，URI 相关在 ``src.resource.uri``。
 from . import types as bundle_registry
 from .app_context import (AppContext, AppContextError, app_context,
                           install_app_context, reset_app_context)
-from .config import (ALL_FIELDS, FIELD_BY_NAME, FIELD_BY_PATH, FIELDS,
-                     AppConfig, ConfigError, Field, FormatConfigError,
-                     SourceConfigError, SourceInfo, find_format,
-                     format_identifier, load_config, load_formats,
-                     load_sources, normalize_formats, parse_json_list,
-                     read_json, read_text_smart, source_from_item, split_key,
-                     write_json_atomic)
+from .config import (ALL_FIELDS, FIELD_BY_PATH, FIELDS, AppConfig,
+                     ConfigError, Field, FormatConfigError, SourceConfigError,
+                     SourceInfo, find_format, format_identifier, load_config,
+                     load_formats, load_sources, normalize_formats,
+                     parse_json_list, read_json, read_text_smart,
+                     source_from_item, split_key, write_json_atomic)
 from .console import (NullSink, Progress, ProgressSink, RichHub, RichSink,
                       ScopedSink, Stage, as_sink, default_sink, get_rich_hub,
                       require_rich_hub, rich_available, stage)
@@ -42,7 +41,7 @@ __all__ = [
     # config
     "ConfigError", "SourceConfigError", "FormatConfigError",
     "AppConfig", "Field", "FIELDS", "ALL_FIELDS",
-    "FIELD_BY_PATH", "FIELD_BY_NAME", "split_key",
+    "FIELD_BY_PATH", "split_key",
     "SourceInfo", "source_from_item",
     "load_sources", "normalize_formats", "load_formats",
     "format_identifier", "find_format",

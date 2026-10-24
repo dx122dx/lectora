@@ -208,18 +208,18 @@ _AUTH_PROBE = "get://security/tokens/query/@self"
 # —— 本模块不做任何"是否已授权"的判定。
 
 
-def _auth_config() -> Any:
-    """当前进程环境里的 AppConfig（环境缺失 → None）。"""
+def _auth_settings() -> Any:
+    """进程环境里的 ``config.snapshot.server.auth`` 段（环境缺失 → None）。"""
     from ..core.app_context import AppContext
 
     env = AppContext.maybe_current()
-    return env.config if env is not None else None
+    return env.config.snapshot.server.auth if env is not None else None
 
 
 def _auth_groups() -> dict:
     """当前权限组表：``server.auth.groups``（环境缺失 → 内置默认）。"""
-    cfg = _auth_config()
-    groups = getattr(cfg, "server_auth_groups", None)
+    auth = _auth_settings()
+    groups = auth.groups if auth is not None else None
     if isinstance(groups, dict) and groups:
         return groups
     return DEFAULT_AUTH_GROUPS
@@ -227,31 +227,20 @@ def _auth_groups() -> dict:
 
 def _auth_cookie_days() -> int:
     """授权 cookie 的兜底有效天数（0 = 会话级）。"""
-    cfg = _auth_config()
-    try:
-        return max(0, int(getattr(cfg, "server_auth_cookie_days", 30)))
-    except (TypeError, ValueError):
-        return 30
+    auth = _auth_settings()
+    return auth.cookie_days if auth is not None else 30
 
 
 def _auth_token_ttl() -> int:
     """browse token 单次有效期（秒；0 = 不过期）。"""
-    cfg = _auth_config()
-    try:
-        return max(0, int(getattr(cfg, "server_auth_token_ttl",
-                                  _AUTH_TTL_DEFAULT)))
-    except (TypeError, ValueError):
-        return _AUTH_TTL_DEFAULT
+    auth = _auth_settings()
+    return auth.token_ttl if auth is not None else _AUTH_TTL_DEFAULT
 
 
 def _auth_token_max_ttl() -> int:
     """token 续期的绝对上限（秒；0 = 不限制）。"""
-    cfg = _auth_config()
-    try:
-        return max(0, int(getattr(cfg, "server_auth_token_max_ttl",
-                                  _AUTH_MAX_TTL_DEFAULT)))
-    except (TypeError, ValueError):
-        return _AUTH_MAX_TTL_DEFAULT
+    auth = _auth_settings()
+    return auth.token_max_ttl if auth is not None else _AUTH_MAX_TTL_DEFAULT
 
 
 def _auth_cookie_max_age() -> Optional[float]:
@@ -279,14 +268,11 @@ def _fmt_ttl(seconds: float) -> str:
 def _auth_code_len() -> int:
     """人工核对码位数（``server.auth.asking-code.length``；0 = 不使用）。
 
-    环境缺失 / 未配置 → 默认 6；AppConfig 已保证非负（负数在构造期报错）。
+    环境缺失 → 默认 6；AppConfig 已保证非负（负数在构造期报错）。
     """
-    cfg = _auth_config()
-    try:
-        n = max(0, int(getattr(cfg, "server_auth_asking_code_length",
-                               _AUTH_CODE_DEFAULT_LEN)))
-    except (TypeError, ValueError):
-        return _AUTH_CODE_DEFAULT_LEN
+    auth = _auth_settings()
+    n = (auth.asking_code.length if auth is not None
+         else _AUTH_CODE_DEFAULT_LEN)
     if n > ASKING_CODE_MAX_LEN:
         # 配置层已 fail-fast；这里兜住任何绕过配置校验的路径 —— 位数会被
         # 前端拿去分配内存（离谱值会让页面直接崩），对外只报上限值。
@@ -298,8 +284,8 @@ def _auth_code_len() -> int:
 
 def _auth_code_shown() -> bool:
     """核对码是否打印到服务端控制台（浏览器窗口**始终**显示核对码）。"""
-    cfg = _auth_config()
-    return bool(getattr(cfg, "server_auth_asking_code_shown_in_console", True))
+    auth = _auth_settings()
+    return auth.asking_code.shown_in_console if auth is not None else True
 
 
 def _auth_menu() -> list[dict]:

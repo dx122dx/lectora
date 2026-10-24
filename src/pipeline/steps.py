@@ -236,12 +236,12 @@ def _load_raw(ph_file: Path) -> Any:
 
 
 def _overrides_dir(data_dir: Path) -> Path:
-    """覆盖目录：优先 ``AppContext.config.overrides_dir``，无环境退回默认位置。"""
+    """覆盖目录：``config.snapshot.overrides``；无环境退回默认位置。"""
     from ..core.app_context import AppContext
     ctx = AppContext.maybe_current()
-    cfg = getattr(ctx, "config", None) if ctx is not None else None
-    configured = getattr(cfg, "overrides_dir", None)
-    return Path(configured) if configured else Path(data_dir) / DEFAULT_DIRNAME
+    if ctx is None:
+        return Path(data_dir) / DEFAULT_DIRNAME
+    return Path(ctx.config.snapshot.overrides)
 
 
 def _pipeline_name(rel: str) -> str:

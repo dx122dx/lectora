@@ -206,7 +206,7 @@ def _cmd_config(config: AppConfig, infos: list[PluginInfo],
 
     if action == "list":
         if not infos:
-            console.print(f"[dim]插件目录：{config.plugins_dir}（无插件）[/dim]")
+            console.print(f"[dim]插件目录：{config.snapshot.plugins}（无插件）[/dim]")
             return 0
         console.print(f"[bold]插件配置（{config.data_dir / 'plugins'}）[/bold]")
         for info in infos:
@@ -318,11 +318,11 @@ def cmd_plugins(args: argparse.Namespace, config: AppConfig) -> None:
         sys.exit(_cmd_untrust(config, names, targets))
 
     if not targets:
-        console.print(f"[dim]插件目录：{config.plugins_dir}（空）[/dim]")
+        console.print(f"[dim]插件目录：{config.snapshot.plugins}（空）[/dim]")
         return
 
     if action == "list":
-        console.print(f"[bold]插件目录：{config.plugins_dir}"
+        console.print(f"[bold]插件目录：{config.snapshot.plugins}"
                       f"（{len(targets)} 个）[/bold]")
     for info in targets:
         _display(info)

@@ -6,8 +6,8 @@
 - 登记与解析（显式 ``ns:bare``、裸名「内置优先 + 插件唯一匹配」、同名歧义报错）；
 - 写覆盖语义与读**快照**语义（读侧容器改了不影响登记表）；
 - ``PluginRegistry`` 的只读投影与登记表**等价** —— 这是
-  ``module.registry.get_module`` / ``AppConfig.sources`` /
-  ``AppConfig.formats`` 三处既有消费点零改动的前提。
+  ``module.registry.get_module`` / ``AppContext.sources`` /
+  ``AppContext.formats`` 三处既有消费点零改动的前提。
 """
 from __future__ import annotations
 

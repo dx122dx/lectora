@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""覆盖表端到端：``config.overrides_dir``（默认 ``data/overrides/``）→ 命令。
+"""覆盖表端到端：``config.snapshot.overrides``（默认 ``data/overrides/``）→ 命令。
 
 - **source**：``--info`` 可见覆盖后的最终值；``--update`` 把覆盖带进 src_dicts；
   命令行 ``--override`` 后于文件覆盖（同 path 命令行胜）；覆盖表语法错 → 退出 1。
 - **export**：文件覆盖 → 命令行覆盖；``fmt_override`` 只在有覆盖时传给
   ``export()``（无覆盖传 None）。
 - **pipeline**：``load_pipeline_file`` 叠加 pipeline 覆盖（hash 精确 / 通配 /
-  其它目标 skip）；覆盖目录优先取 ``AppContext.config.overrides_dir``。
+  其它目标 skip）；覆盖目录优先取 ``config.snapshot.overrides``。
 """
 from __future__ import annotations
 
@@ -52,7 +52,8 @@ def project(tmp_path: Path) -> Path:
 def _run_sources(config: AppConfig, *, names=(), cmd="info", jobs=None,
                  override=()) -> None:
     args = argparse.Namespace(names=list(names), sources_cmd=cmd,
-                              jobs=jobs, override=list(override))
+                              jobs=jobs, override=list(override),
+                              plugin_registry=None)
     cmd_sources(args, config)
 
 
@@ -70,15 +71,23 @@ def _patch_update(monkeypatch, calls: dict) -> None:
         calls["src_dicts"] = src_dicts
         return {s["id"]: (1, 2, None) for s in src_dicts}
 
+    def fake_env(cfg, lib=None, *, plugin_registry=None):
+        return SimpleNamespace(
+            vfs=object(), lock_dir=cfg.data_dir / "lock",
+            plugin_registry=plugin_registry)
+
     monkeypatch.setattr(mod, "update_sources", fake_update)
     monkeypatch.setattr(mod, "ensure_root_index", lambda vfs: None)
-    monkeypatch.setattr(mod, "install_app_context", lambda ctx: None)
+    monkeypatch.setattr(mod, "install_app_context",
+                        lambda ctx: calls.setdefault("ctx", ctx))
     monkeypatch.setattr(mod, "write_index_if_missing", lambda s, vfs: None)
     monkeypatch.setattr(mod, "load_lib",
-                        lambda cfg: SimpleNamespace(collect=lambda sel: []))
+                        lambda cfg, reg=None: SimpleNamespace(
+                            collect=lambda sel: []))
     monkeypatch.setattr(mod, "Library", lambda cfg: None)
     monkeypatch.setattr(mod, "AppContext",
-                        SimpleNamespace(from_config=lambda cfg, lib: "CTX"))
+                        SimpleNamespace(from_config=fake_env,
+                                        current=lambda: calls.get("ctx")))
 
 
 def _pipeline_strategy(config: AppConfig, monkeypatch) -> object:
@@ -158,7 +167,6 @@ def _patch_export(monkeypatch, calls: dict) -> None:
         return []
 
     monkeypatch.setattr(mod, "export_task", fake_export)
-    monkeypatch.setattr(mod, "load_lib", lambda cfg: object())
     monkeypatch.setattr(mod, "_expand_targets",
                         lambda lib, specs: [{"path": "", "kind": "dir"}])
     monkeypatch.setattr(mod, "app_runtime_token", lambda: None)
@@ -169,7 +177,8 @@ def _export_args(**kw) -> argparse.Namespace:
                 override=[], font=None, size=None, line_height=None,
                 page_size=None, margin_top=None, margin_bottom=None,
                 margin_left=None, margin_right=None, encoding=None,
-                no_header=False, no_page_numbers=False, warm_images=None)
+                no_header=False, no_page_numbers=False, warm_images=None,
+                plugin_registry=None)
     base.update(kw)
     return argparse.Namespace(**base)
 
@@ -251,7 +260,7 @@ def test_pipeline_override_other_target_skipped(tmp_path: Path):
 
 
 def test_pipeline_override_uses_appctx_dir(tmp_path: Path, app_env):
-    """覆盖目录优先取 ``AppContext.config.overrides_dir``。"""
+    """覆盖目录优先取 ``config.snapshot.overrides``。"""
     data_dir = tmp_path / "data"
     _write_pipeline(data_dir, "pipeline-abc.json",
                     [{"module": "builtin:get-repo", "params": {}}])
@@ -260,7 +269,7 @@ def test_pipeline_override_uses_appctx_dir(tmp_path: Path, app_env):
     _write_json(alt / "p.json", ["pipeline/abc$force=true"])
 
     config = AppConfig(root=tmp_path)
-    config.overrides_dir = alt
+    config.snapshot.overrides = alt
     app_env(config=config, content=tmp_path / "content",
             data=data_dir, assets=tmp_path / "assets")
 

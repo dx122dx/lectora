@@ -142,7 +142,7 @@ def app_env(tmp_path: Path, root_token):
     from src.core.app_context import AppContext, install_app_context
 
     def build(*, assets=None, content=None, data=None, tasks=None,
-              lib: Any = None, config=None) -> AppContext:
+              lib: Any = None, config=None, plugin_registry=None) -> AppContext:
         assets_dir = Path(assets or tmp_path / "assets")
         content_dir = Path(content or tmp_path / "content")
         data_dir = Path(data or tmp_path / "data")
@@ -155,9 +155,10 @@ def app_env(tmp_path: Path, root_token):
             data_dir=data_dir, assets_dir=assets_dir,
             lock_dir=data_dir / "lock", tasks_dir=tasks_dir,
             vfs=VFS(content_dir), lib=lib or stub_lib,
-            config=config,
+            config=config if config is not None else AppConfig(root=tmp_path),
             # 启动级 ROOT token（所有 token 的派生源）随环境注入
             root_token=root_token,
+            plugin_registry=plugin_registry,
         )
         return install_app_context(ctx)
 

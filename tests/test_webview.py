@@ -15,6 +15,7 @@ from urllib.request import Request, urlopen
 import pytest
 
 from src.content.library import Library
+from src.core.app_context import AppContext
 from src.core.config import AppConfig
 from src.webview.server import ExportServer, _collect_internal_uris, _json_safe
 
@@ -502,7 +503,7 @@ class TestApiFormats:
             {"id": "epub", "description": "电子书",
              "pipeline": ["epub-render", "export-files"]},
         ])
-        lib.config.reload()
+        AppContext.current().reload()
         code, data = _json_any(srv, "/api/formats", token=lib._test_token)
         assert code == 200
         # 按描述取（格式名与描述都在契约里；名字的归一在 config 层另测）
@@ -545,7 +546,7 @@ class TestApiFormats:
             {"id": "docx", "description": "单栏",
              "pipeline": [{"module": "docx-render", "params": {}},
                           "export-files"]}])
-        lib.config.reload()
+        AppContext.current().reload()
         code, data = _json_any(srv, "/api/formats", token=lib._test_token)
         assert code == 200
         font = next(x for x in data[0]["fields"] if x["key"] == "font")
@@ -559,7 +560,7 @@ class TestApiFormats:
             {"id": "docx", "description": "单栏",
              "pipeline": [{"module": "docx-render", "params": {}},
                           "export-files"]}])
-        lib.config.reload()
+        AppContext.current().reload()
         narrow = str(get_default_security().derive(
             root_token, ["get://config/**", "get://contribution/all/**"],
             note="no-fonts"))
@@ -574,7 +575,7 @@ class TestApiFormats:
         from src.security import get_default_security
         self._write_formats(tmp_path, [
             {"id": "txt", "pipeline": ["txt-render", "export-files"]}])
-        lib.config.reload()
+        AppContext.current().reload()
         narrow = str(get_default_security().derive(
             root_token, ["get://config/**"], note="narrow"))
         code, data = _json_any(srv, "/api/formats", token=narrow)
@@ -786,7 +787,7 @@ class TestPermissionLines:
         import src.webview.server as _srv
         from src.core.config import ASKING_CODE_MAX_LEN
         cfg = AppConfig(root=tmp_path)
-        cfg.server_auth_asking_code_length = 1145141919810
+        cfg.snapshot.server.auth.asking_code.length = 1145141919810
         patch_env(config=cfg)
         assert _srv._auth_code_len() == ASKING_CODE_MAX_LEN
 

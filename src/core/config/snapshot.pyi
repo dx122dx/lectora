@@ -1,13 +1,11 @@
-# 由 tools/gen_config_stub.py 生成，勿手改。
+# 由 tools/gen_snapshot_stub.py 生成，勿手改。
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Callable, Optional
-
-from .fields import Field
+from typing import Any, Optional
 
 
-class ConfigTree:
+class ConfigSnapshot:
     content: Path
     assets: Path
     sources: list[Path]
@@ -75,4 +73,4 @@ class TypeNode:
     strict: bool
 
 
-def build_tree(reader: Callable[[Field], Any]) -> ConfigTree: ...
+def build_snapshot(values: dict[tuple[str, ...], Any]) -> ConfigSnapshot: ...

@@ -5,9 +5,10 @@ FIELDS 用**嵌套字典**表达层级（结构即层级，键即 JSON 原始名
 
     FIELDS = {"plugin": {"trusted": Field(...)}}
 
-每个叶子是一个 ``Field``，只描述该配置项的元数据（属性名 / 类型 / 默认值…）。
-``ALL_FIELDS`` 是预计算的 ``((key_path, Field), ...)`` 扁平视图；配置项的
-id 由它在 FIELDS 里的路径派生（``".".join(path)``），不在 Field 上重复。
+每个叶子是一个 ``Field``，只描述该配置项的元数据（类型 / 默认值 / 说明…）。
+字段的**唯一标识**是它在 FIELDS 里的路径：``ALL_FIELDS`` 是预计算的
+``((key_path, Field), ...)`` 扁平视图，id 为 ``".".join(path)``，快照的
+属性路径为各段 ``-`` → ``_``。Field 上不重复携带任何名称。
 """
 from __future__ import annotations
 
@@ -27,10 +28,9 @@ from .validation import (ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS,
 class Field:
     """单个配置项的元数据。
 
-    不含 key 字段——key 由它在 FIELDS 里的位置（路径）决定。
+    不含 key / name——两者都由它在 FIELDS 里的位置（路径）决定。
     """
 
-    name: str                      # Python 属性名，如 "plugin_trusted"
     type: ConfigType               # 类型适配器（负责类型转换）
     default: Any = None
     description: str = ""
@@ -44,42 +44,41 @@ class Field:
 
 FIELDS: dict[str, Any] = {
     # -------- 路径 -------- #
-    "content": Field("content_dir", PATH, "content",
+    "content": Field(PATH, "content",
                      description="章节库根目录（VFS 根）"),
-    "assets": Field("assets_dir", PATH, "assets",
+    "assets": Field(PATH, "assets",
                     description="资源缓存根目录"),
-    "sources": Field("sources_files", PATH_LIST, ["data/sources.json"],
+    "sources": Field(PATH_LIST, ["data/sources.json"],
                      description="数据源配置文件（os.pathsep 分隔）"),
-    "export-config": Field("export_config_files", PATH_LIST,
-                           ["data/exports.json"],
+    "export-config": Field(PATH_LIST, ["data/exports.json"],
                            description="导出格式配置文件（os.pathsep 分隔）"),
-    "overrides": Field("overrides_dir", PATH, "data/overrides",
+    "overrides": Field(PATH, "data/overrides",
                        description="覆盖表目录（*.json 合并；"
                                    "source / export / pipeline）"),
 
     # -------- 插件 -------- #
-    "plugins": Field("plugins_dir", PATH, "plugins",
+    "plugins": Field(PATH, "plugins",
                      description="插件目录"),
     "plugin": {
-        "enabled": Field("plugin_enabled", BOOL, True,
+        "enabled": Field(BOOL, True,
                          description="是否加载插件"),
-        "trusted": Field("plugin_trusted", BOOL, False,
+        "trusted": Field(BOOL, False,
                          description="跳过插件首次信任询问"
                                      "（用于 CI / 可信环境）"),
-        "strict": Field("plugin_strict", BOOL, False,
+        "strict": Field(BOOL, False,
                         description="插件加载失败是否终止"),
     },
 
     # -------- 日志 -------- #
     "log": {
-        "level": Field("log_level", STR, "INFO",
+        "level": Field(STR, "INFO",
                        description="日志级别：DEBUG / INFO / WARNING / "
                                    "ERROR / CRITICAL；"
                                    "支持分模块 a=LVL,b=LVL"),
-        "file": Field("log_file", PATH_OPT, None,
+        "file": Field(PATH_OPT, None,
                       description="额外写入的日志文件"
                                   "（DEBUG 全量、含日期）；留空 = 不写"),
-        "stream": Field("log_stream", STR, "stdout",
+        "stream": Field(STR, "stdout",
                         description="日志与进度条的输出流："
                                     "stdout（默认，2> 重定向后仍可见）"
                                     " / stderr"),
@@ -87,41 +86,40 @@ FIELDS: dict[str, Any] = {
 
     # -------- 网络 / 服务 -------- #
     "server": {
-        "host": Field("server_host", STR, "127.0.0.1",
+        "host": Field(STR, "127.0.0.1",
                       description="browse 服务默认监听地址"),
-        "port": Field("server_port", INT, 8000,
+        "port": Field(INT, 8000,
                       description="browse 服务默认监听端口"),
         # 网页授权（权限组 / cookie 有效期）
         "auth": {
             "cookie-days": Field(
-                "server_auth_cookie_days", IntType(min=0, strict=False), 30,
+                IntType(min=0, strict=False), 30,
                 description="浏览器授权 cookie 的有效天数；"
                             "0 = 会话级（关浏览器即失效）；"
                             "token-max-ttl 生效时改由它决定 cookie 存活"),
             "token-ttl": Field(
-                "server_auth_token_ttl", IntType(min=0), 86400,
+                IntType(min=0), 86400,
                 description="browse token 单次有效期（秒）：页面会自动续期，"
                             "默认 86400 = 24 小时；"
                             "0 = 不过期"),
             "token-max-ttl": Field(
-                "server_auth_token_max_ttl", IntType(min=0), 2592000,
+                IntType(min=0), 2592000,
                 description="token 续期的绝对上限（自签发起算的秒数）："
                             "默认 2592000 = 30 天；0 = 不限制"),
             "groups": Field(
-                "server_auth_groups", JSON, DEFAULT_AUTH_GROUPS,
+                JSON, DEFAULT_AUTH_GROUPS,
                 description="网页可申请的权限组：组名 → {label, permission[]"
                             "（通配符）, type: required|default|optional}；"
                             "配置后整体覆盖内置默认",
                 validator=normalize_auth_groups),
             "asking-code": {
                 "length": Field(
-                    "server_auth_asking_code_length",
                     IntType(min=0, max=ASKING_CODE_MAX_LEN), 6,
                     description="网页授权的人工核对码位数：0 = 不使用核对码"
                                 "（退回 y/N 确认），正数 = N 位数字；"
                                 f"上限 {ASKING_CODE_MAX_LEN}"),
                 "shown-in-console": Field(
-                    "server_auth_asking_code_shown_in_console", BOOL, True,
+                    BOOL, True,
                     description="是否把核对码打印到服务端控制台"
                                 "（浏览器窗口始终显示核对码）"),
             },
@@ -130,47 +128,47 @@ FIELDS: dict[str, Any] = {
 
     # -------- 导出 -------- #
     "export": {
-        "warm-images": Field("export_warm_images", BOOL, True,
+        "warm-images": Field(BOOL, True,
                              description="导出时预热图片"
                                          "（下载到本地缓存）"),
     },
 
     # -------- 任务 -------- #
     "tasks": {
-        "dir": Field("tasks_dir", PATH, "tasks",
+        "dir": Field(PATH, "tasks",
                      description="任务工作/产物根目录（temp 与 product 两区）"),
         "task-ttl": Field(
-            "tasks_task_ttl", FloatType(min=0), 1800.0,
+            FloatType(min=0), 1800.0,
             description="无产物结束态任务在内存表保留的秒数；0 = 不自动回收"),
         "max-tasks": Field(
-            "tasks_max_tasks", IntType(min=0), 200,
+            IntType(min=0), 200,
             description="无产物结束态任务的表容量；0 = 不限"),
         "stale-after": Field(
-            "tasks_stale_after", FloatType(min=0), 3600.0,
+            FloatType(min=0), 3600.0,
             description="运行中任务无心跳多久判僵尸（秒）；0 = 不判"),
         "log-limit": Field(
-            "tasks_log_limit", IntType(min=0), 200,
+            IntType(min=0), 200,
             description="每个任务保留的日志条数；0 = 不保留"),
         "product-ttl": Field(
-            "tasks_product_ttl", FloatType(min=0), 86400.0,
+            FloatType(min=0), 86400.0,
             description="普通任务产物的保留秒数；0 = 不自动过期"),
         "web-product-ttl": Field(
-            "tasks_web_product_ttl", FloatType(min=0), 7200.0,
+            FloatType(min=0), 7200.0,
             description="网页导出产物的保留秒数；0 = 不自动过期"),
         "product-max-size": Field(
-            "tasks_product_max_size", IntType(min=0), 2147483648,
+            IntType(min=0), 2147483648,
             description="产物总量上限（字节）；0 = 不限"),
         "orphan-grace": Field(
-            "tasks_orphan_grace", FloatType(min=0), 3600.0,
+            FloatType(min=0), 3600.0,
             description="无索引归属的产物目录宽限秒数"),
         "sweep-interval": Field(
-            "tasks_sweep_interval", FloatType(min=0), 600.0,
+            FloatType(min=0), 600.0,
             description="后台清理周期（秒）；0 = 不启动后台清理"),
     },
 
     # -------- 类型检查 -------- #
     "type": {
-        "mode": Field("type_mode", STR, "productive",
+        "mode": Field(STR, "productive",
                       description="类型检查模式：trace（全量运行时检查 +"
                                   " 记录并继续）/ debug（关键模块 + 即抛）"
                                   " / productive（默认，仅外部边界校验）"
@@ -178,7 +176,7 @@ FIELDS: dict[str, Any] = {
                                   "hook 安装早于配置装配，改模式请用"
                                   " -Dtype.mode= 或环境变量 READER_TYPE_MODE",
                       validator=type_mode_value),
-        "strict": Field("type_strict", BOOL, False,
+        "strict": Field(BOOL, False,
                         description="外部边界校验失败是否抛错"
                                     "（默认只告警记录，不中断）"),
     },
@@ -202,7 +200,6 @@ ALL_FIELDS: tuple[tuple[tuple[str, ...], Field], ...] = tuple(
 )
 
 FIELD_BY_PATH: dict[tuple[str, ...], Field] = dict(ALL_FIELDS)
-FIELD_BY_NAME: dict[str, Field] = {f.name: f for _, f in ALL_FIELDS}
 
 
 _MISSING = object()
@@ -232,6 +229,5 @@ def split_key(s: str) -> tuple[str, ...]:
 
 
 __all__ = [
-    "Field", "FIELDS", "ALL_FIELDS", "FIELD_BY_PATH", "FIELD_BY_NAME",
-    "split_key",
+    "Field", "FIELDS", "ALL_FIELDS", "FIELD_BY_PATH", "split_key",
 ]

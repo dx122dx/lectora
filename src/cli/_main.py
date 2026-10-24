@@ -56,6 +56,8 @@ def main(argv: Optional[list[str]] = None) -> None:
     args = parser.parse_args(argv)
     args.config_overrides = overrides
     args.config_file = config_file
+    # 插件注册表是运行期对象，由本函数加载后随 args 交给命令侧
+    args.plugin_registry = None
     # 首个裸 -- 之后的逐字尾段（None = 没写分隔符）：只有 scripts run 消费，
     # 其余命令由 argparse 按既有 -- 语义处理（尾段已在 argv 里）。
     args.reserved_tail = reserved.tail
@@ -65,7 +67,8 @@ def main(argv: Optional[list[str]] = None) -> None:
         err_console.print(f"[red]配置错误：{config_error}[/red]")
         sys.exit(2)
 
-    setup_logging(config.log_level, config.log_file, config.log_stream)
+    setup_logging(config.snapshot.log.level, config.snapshot.log.file,
+                  config.snapshot.log.stream)
 
     # -cplugin:<ns>:<key>=<v>：本次运行的插件配置覆盖（不落盘），
     # 只影响插件侧读到的 ctx.settings；plugins config 读写的是文件本身。
@@ -73,19 +76,21 @@ def main(argv: Optional[list[str]] = None) -> None:
         set_cli_overrides(reserved.plugin_settings)
         _log.debug("插件配置覆盖（本次运行）：%s", reserved.plugin_settings)
     _log.debug("config: root=%s data=%s content=%s log_level=%r log_file=%r",
-               config.project_root, config.data_dir, config.content_dir,
-               config.log_level, config.log_file)
+               config.project_root, config.data_dir,
+               config.snapshot.content, config.snapshot.log.level,
+               config.snapshot.log.file)
 
     # persistent token 落盘位置（data/lock/tokens.json）：只有 persistent 类会
     # 写入，runtime / ephemeral / ROOT 不落盘。
-    configure_security_store(config.lock_dir / "tokens.json")
-    _log.debug("security store: %s", config.lock_dir / "tokens.json")
+    lock_file = config.data_dir / "lock" / "tokens.json"
+    configure_security_store(lock_file)
+    _log.debug("security store: %s", lock_file)
 
     # 加载插件（可禁用；plugins 子命令只读诊断，不加载）
-    if config.plugin_enabled and args.cmd != "plugins":
+    if config.snapshot.plugin.enabled and args.cmd != "plugins":
         try:
             from ..plugin import load_plugins
-            config.plugin_registry = load_plugins(config)
+            args.plugin_registry = load_plugins(config)
         except Exception as e:
             err_console.print(
                 f"[red]插件加载失败：{type(e).__name__}: {e}[/red]")

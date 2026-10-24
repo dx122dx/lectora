@@ -177,10 +177,9 @@ class Library:
     def __init__(self, config: AppConfig, *,
                  plugin_resolver: Optional[PluginResolver] = None,
                  placeholder_runner=None) -> None:
-        self.config = config
-        self.vfs: VFS = config.vfs
+        self.vfs: VFS = VFS(config.snapshot.content)
         self.content_dir: Path = self.vfs.root
-        self.assets_dir: Path = config.paths.assets_dir
+        self.assets_dir: Path = config.snapshot.assets
         self.asset_store = AssetStore(self.assets_dir)
         self._plugin_resolver = plugin_resolver
         if placeholder_runner is not None:

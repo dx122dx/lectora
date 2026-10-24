@@ -73,7 +73,7 @@ python3 main.py -cserver.host=0.0.0.0 -cserver.port=9000 browse   # 局域网访
 | `sudugu` | 速读谷单本小说（一条源 = 一本书） | 空数组，加书见 `plugins/sudugu/README.md` |
 
 - `python3 main.py sources list` / `sources info [源名]` 只读查看；`sources update [源名]` 更新（省略源名 = 全部默认源）；插件自带的 `sources.json` 无需配置。旧名 `update` 已改名：跑它会给出提示并以退出码 2 结束，不再执行更新。
-- 本地新增源写 `data/sources.json`（`config.sources` 支持多文件）。
+- 本地新增源写 `data/sources.json`（`config.snapshot.sources` 支持多文件）。
 - 插件首次加载需确认信任（记入 `data/lock/plugin-lock.json`）；无人值守可用 `-cplugin.trusted=true` 跳过询问，也可先用 `python3 main.py plugins trust <插件>` 提前信任（显式命令即确认，不再询问）。
 
 ## 配置与数据目录

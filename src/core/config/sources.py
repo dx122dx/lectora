@@ -176,6 +176,22 @@ def load_formats(config_files, *,
     return out
 
 
+def collect_sources(files, registry=None) -> list[SourceInfo]:
+    """文件里的数据源 + 插件贡献（本地在前、插件在后）。"""
+    base = load_sources(files)
+    if registry is not None:
+        base = base + list(registry.sources)
+    return base
+
+
+def collect_formats(files, registry=None) -> list[dict]:
+    """文件里的导出格式 + 插件贡献（本地在前、插件在后）。"""
+    base = load_formats(files)
+    if registry is not None:
+        base = base + list(registry.formats)
+    return base
+
+
 def format_identifier(fmt: dict) -> Identifier:
     """格式的命名标识（``id`` 的 ``ns:bare``；裸名按 ``builtin``）。"""
     return Identifier.parse(str(fmt.get("id") or ""),
@@ -200,5 +216,6 @@ def find_format(formats: list[dict], fmt_name: str) -> Optional[dict]:
 
 __all__ = [
     "SourceInfo", "source_from_item", "load_sources", "normalize_formats",
-    "load_formats", "format_identifier", "find_format",
+    "load_formats", "collect_sources", "collect_formats",
+    "format_identifier", "find_format",
 ]

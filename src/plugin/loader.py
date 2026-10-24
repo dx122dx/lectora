@@ -32,7 +32,7 @@ class _Skip(Exception):
 # --------------------------------------------------------------------------- #
 
 def _trusted_path(config: "AppConfig") -> Path:
-    return config.lock_dir / "plugin-lock.json"
+    return config.data_dir / "lock" / "plugin-lock.json"
 
 
 # --------------------------------------------------------------------------- #
@@ -40,12 +40,13 @@ def _trusted_path(config: "AppConfig") -> Path:
 # --------------------------------------------------------------------------- #
 
 def load_plugins(config: "AppConfig") -> PluginRegistry:
-    """发现并加载 ``config.plugins_dir`` 下的所有插件。
+    """发现并加载 ``config.snapshot.plugins`` 下的所有插件。
 
-    单插件失败不影响其他插件；``config.plugin_strict=True`` 时立即抛出。
+    单插件失败不影响其他插件；``config.snapshot.plugin.strict=True`` 时
+    立即抛出。
     """
     registry = PluginRegistry()
-    plugins_dir: Path = config.plugins_dir
+    plugins_dir: Path = config.snapshot.plugins
     if not plugins_dir.is_dir():
         _log.debug("plugin dir 不存在: %s", plugins_dir)
         return registry
@@ -68,7 +69,7 @@ def load_plugins(config: "AppConfig") -> PluginRegistry:
         except Exception as e:
             _warn(f"插件 {entry.name} 解析失败：{_fmt(e)}")
             _log.debug("插件 %s manifest 异常", entry.name, exc_info=True)
-            if config.plugin_strict:
+            if config.snapshot.plugin.strict:
                 raise
 
     # -------- 阶段 2：按 priority 升序、同优先级按 **id**（后者覆盖前者） -------- #
@@ -80,11 +81,11 @@ def load_plugins(config: "AppConfig") -> PluginRegistry:
     for _priority, _name, entry, root, manifest in found:
         try:
             deps_missing = check_requirements(root)
-            if deps_missing and config.plugin_strict:
+            if deps_missing and config.snapshot.plugin.strict:
                 raise _Skip("依赖缺失：" + "; ".join(deps_missing))
 
             hash_ = compute_hash(root)
-            if not config.plugin_trusted \
+            if not config.snapshot.plugin.trusted \
                     and not is_trusted(manifest.id, hash_, trusted):
                 if not ask_user(manifest.id, manifest, root,
                                 not deps_missing, hash_=hash_):
@@ -117,7 +118,7 @@ def load_plugins(config: "AppConfig") -> PluginRegistry:
             _warn(f"插件 {entry.name} 加载失败：{_fmt(e)}")
             _log.debug("插件 %s 加载异常", entry.name, exc_info=True)
             registry.status[manifest.id] = f"error: {e}"
-            if config.plugin_strict:
+            if config.snapshot.plugin.strict:
                 raise
 
     if trust_dirty:
@@ -286,7 +287,7 @@ def discover_plugins(config) -> list[PluginInfo]:
 
     不 import 插件模块、不询问信任、不写 trusted.json。
     """
-    plugins_dir: Path = config.plugins_dir
+    plugins_dir: Path = config.snapshot.plugins
     if not plugins_dir.is_dir():
         return []
     trusted_path = _trusted_path(config)

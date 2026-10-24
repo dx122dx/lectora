@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""生成配置类型存根：src/core/config/config_tree.pyi。
+"""生成配置快照的类型存根：src/core/config/snapshot.pyi。
 
-运行时树是 ``types.SimpleNamespace``（不需要生成 .py）；存根只提供静态类型，
-让 ``cfg.tree.server.auth.token_ttl`` 在编辑器里可补全、可检查。
+运行时快照是 ``types.SimpleNamespace``（不需要生成 .py）；存根只提供静态
+类型，让 ``config.snapshot.server.auth.token_ttl`` 在编辑器里可补全、可检查。
 
 唯一来源是 ``src/core/config/fields.py`` 的 ``FIELDS``：字段名、层级、
 适配器类型都从那里派生。生成物入库；``--check`` 只比较不写入。
 
 用法：
-    python tools/gen_config_stub.py           # 写入
-    python tools/gen_config_stub.py --check   # 只校验
+    python tools/gen_snapshot_stub.py           # 写入
+    python tools/gen_snapshot_stub.py --check   # 只校验
 """
 from __future__ import annotations
 
@@ -22,9 +22,11 @@ sys.path.insert(0, str(ROOT))
 
 from src.core.config.fields import FIELDS, Field  # noqa: E402
 
-TARGET = ROOT / "src" / "core" / "config" / "config_tree.pyi"
+TARGET = ROOT / "src" / "core" / "config" / "snapshot.pyi"
 
-HEADER = "# 由 tools/gen_config_stub.py 生成，勿手改。\n"
+HEADER = "# 由 tools/gen_snapshot_stub.py 生成，勿手改。\n"
+
+ROOT_CLASS = "ConfigSnapshot"
 
 
 # --------------------------------------------------------------------------- #
@@ -41,7 +43,7 @@ def _nodes(table: dict, prefix: tuple[str, ...] = ()):
 
 def _class_name(prefix: tuple[str, ...]) -> str:
     if not prefix:
-        return "ConfigTree"
+        return ROOT_CLASS
     parts = "".join(
         seg.replace("-", "_").title().replace("_", "") for seg in prefix)
     return f"{parts}Node"
@@ -65,8 +67,7 @@ def _render_pyi() -> str:
         HEADER,
         "from __future__ import annotations\n\n",
         "from pathlib import Path\n",
-        "from typing import Any, Callable, Optional\n\n",
-        "from .fields import Field\n",
+        "from typing import Any, Optional\n",
     ]
     for prefix, table in _nodes(FIELDS):
         cls = _class_name(prefix)
@@ -76,7 +77,9 @@ def _render_pyi() -> str:
                 out.append(f"    {_attr(key)}: {_class_name(prefix + (key,))}\n")
             else:
                 out.append(f"    {_attr(key)}: {_py_type(value)}\n")
-    out.append("\n\ndef build_tree(reader: Callable[[Field], Any]) -> ConfigTree: ...\n")
+    out.append(
+        "\n\ndef build_snapshot("
+        "values: dict[tuple[str, ...], Any]) -> ConfigSnapshot: ...\n")
     return "".join(out)
 
 

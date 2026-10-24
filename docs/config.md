@@ -3,7 +3,7 @@
 ## 优先级
 
 ```
--cKEY=VALUE  >  --config FILE  >  data/config.json  >  AppConfig 默认
+-cKEY=VALUE  >  --config FILE  >  data/config.json  >  内置默认
                 ↑ 存在时忽略 data/config.json
 ```
 
@@ -157,30 +157,32 @@
 
 | 属性 | 作用 |
 |---|---|
-| `name` | `AppConfig` 上的 Python 属性名（如 `server_auth_token_ttl`） |
 | `type` | `ConfigType` 适配器实例：负责原始值 → Python 值。`IntType` / `FloatType` 可带 `min` / `max`（闭区间）与 `strict`（`False` 时越界钳到边界，用于「负数没意义、归零即可」的字段） |
 | `default` | 缺省值；配置文件里没写就用它 |
 | `description` | `--help` 键表与本文档字段表里的说明 |
 | `validator` | 特异性处理（权限组归一、`type.mode` 枚举等）；入参是适配后的值，返回替换值，非法抛 `ValueError` |
 
-- 字段 id = 它在 `FIELDS` 里的路径（`".".join(path)`），不在 `Field` 上重复；
+- 字段 id = 它在 `FIELDS` 里的路径（`".".join(path)`），`Field` 上不重复携带名称；
 - 字段错误统一包成 `{id} 无效：…`（值可能来自 `-c`、`--config` 或 `data/config.json`，所以不写 `-c` 前缀）；
 - 已知顶层段（`plugin` / `log` / `server` / `export` / `tasks` / `type` …）**必须是对象**，写成字符串等会直接报错；未知顶层键继续放行（已知键宽容）。
 
-### 嵌套快照 cfg.tree
+### 配置快照 config.snapshot
 
-装配完成后 `AppConfig.tree` 提供一份只读快照，按 id 层级访问，段名里的 `-` 换成 `_`：
+`AppConfig` 只有三样东西：引导字段 `project_root` / `data_dir`，以及
+**配置快照** `snapshot`。快照按 id 层级访问，段名里的 `-` 换成 `_`：
 
 ```python
-cfg.tree.server.auth.token_ttl     # == cfg.server_auth_token_ttl
-cfg.tree.tasks.product_ttl         # == cfg.tasks_product_ttl
-cfg.tree.export_config             # == cfg.export_config_files
+config.snapshot.server.auth.token_ttl      # server.auth.token-ttl
+config.snapshot.tasks.product_ttl          # tasks.product-ttl
+config.snapshot.export_config              # export-config
+config.snapshot.export.warm_images         # export.warm-images
 ```
 
-- 运行时是 `types.SimpleNamespace`；静态类型在 `src/core/config/config_tree.pyi`，
-  由 `tools/gen_config_stub.py` 从 `FIELDS` 生成（生成物入库，勿手改）；
-- 快照在装配完成后一次性生成：修改它**不会**回写 `AppConfig`（list / dict 为深拷贝）；
-- 现有代码继续用扁平属性，迁移到 `tree` 不是必需的。
+- 快照是配置值的**唯一存储**；
+- 运行时是 `types.SimpleNamespace`；静态类型在 `src/core/config/snapshot.pyi`，
+  由 `tools/gen_snapshot_stub.py` 从 `FIELDS` 生成（生成物入库，勿手改）；
+- 数据源 / 导出格式的加载与缓存属于运行期环境（`AppContext.sources()` /
+  `formats()` / `find_format()`），不在 `AppConfig` 上。
 
 ## 数据源 / 导出格式的命名（ns:bare）
 
@@ -601,12 +603,14 @@ python main.py -Dtype.mode=debug -Dtype.strict=true browse
 main(argv)
   ├── extract_reserved(argv)  → overrides / config_file / tail
   ├── AppConfig(root, overrides, config_file=…)
-  │     └── load_config(cli_overrides, config_file, data_dir) → 逐字段 _coerce
-  └── setup_logging(config.log_level, config.log_file, config.log_stream)
+  │     ├── loader.load_config(cli_overrides, config_file, data_dir)
+  │     └── loader.load_values(...) → snapshot.build_snapshot(...)
+  └── setup_logging(config.snapshot.log.level,
+                    config.snapshot.log.file, config.snapshot.log.stream)
 ```
 
 `load_config` 按「`data/config.json` → `--config` → `-c`」的顺序合并，再把合并
-结果交给 `ALL_FIELDS` 逐项取值与校验。
+结果交给 `ALL_FIELDS` 逐项取值与校验，最后组装成 `config.snapshot`。
 
 ## 使用示例
 

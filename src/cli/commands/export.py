@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from ...content.library import Library
+from ...core.app_context import AppContext
 from ...core.config import AppConfig, ConfigError
 from ...core.console import console, err_console, get_logger
 from ...pipeline.export import (EXPORT_PERMISSIONS, EXPORT_TOKEN_TTL,
@@ -90,28 +91,31 @@ def cmd_export(args: argparse.Namespace, config: AppConfig) -> None:
               args.format, args.spec, args.output, args.name,
               getattr(args, "override", None))
 
-    if (err := config.formats_error()) is not None:
-        files = ", ".join(str(p) for p in config.export_config_files) \
+    lib = load_lib(config, args.plugin_registry)
+    env = AppContext.current()
+
+    if (err := env.formats_error()) is not None:
+        files = ", ".join(str(p) for p in config.snapshot.export_config) \
             or "(未配置)"
         err_console.print(f"[red]导出格式配置错误：{err}[/red]")
         err_console.print(f"[dim]请检查配置文件：{files}[/dim]")
         sys.exit(1)
 
-    lib = load_lib(config)
-    fmt = config.find_format(args.format)
+    fmt = env.find_format(args.format)
     if fmt is None:
-        names = ", ".join(f["id"] for f in config.formats())
+        names = ", ".join(f["id"] for f in env.formats())
         err_console.print(
             f"[red]未知格式: {args.format}[/red]（可用: {names}）")
         sys.exit(1)
 
     # 覆盖链：文件覆盖表 → 命令行 --override（后者为准）；都只作用于 -f 格式
-    fmt_names = [str(f.get("id") or "") for f in config.formats()]
+    fmt_names = [str(f.get("id") or "") for f in env.formats()]
     try:
-        file_rules = load_rules(config.overrides_dir)
+        file_rules = load_rules(config.snapshot.overrides)
     except ConfigError as e:
         err_console.print(f"[red]覆盖表错误：{e}[/red]")
-        err_console.print(f"[dim]请检查覆盖目录：{config.overrides_dir}[/dim]")
+        err_console.print(
+            f"[dim]请检查覆盖目录：{config.snapshot.overrides}[/dim]")
         sys.exit(1)
     if file_rules:
         fmt = apply_format_rules(fmt, file_rules, all_names=fmt_names)
@@ -132,7 +136,7 @@ def cmd_export(args: argparse.Namespace, config: AppConfig) -> None:
         err_console.print(f"[red]未找到目标 {args.spec}[/red]")
         sys.exit(1)
 
-    warm_images = (config.export_warm_images
+    warm_images = (config.snapshot.export.warm_images
                    if args.warm_images is None
                    else bool(args.warm_images))
 

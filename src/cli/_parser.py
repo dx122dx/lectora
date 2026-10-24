@@ -11,7 +11,7 @@ from rich import box
 from rich.table import Table
 from rich.text import Text
 
-from ..core.config import ALL_FIELDS, AppConfig
+from ..core.config import ALL_FIELDS, AppConfig, load_formats
 from ..core.text import validate_encoding
 from ._help import RichArgumentParser
 from ._overrides import _override_type
@@ -231,10 +231,12 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
     r.set_defaults(func=cmd_read)
 
     # ---- export ----
+    # 只读文件里的格式（插件贡献不在帮助文本里；此时 AppContext 尚未装配）
     fmt_names = "（见 data/exports.json）"
     if config is not None:
         try:
-            names = [f["name"] for f in config.formats()]
+            names = [f["name"] for f in
+                     load_formats(config.snapshot.export_config)]
             if names:
                 fmt_names = ", ".join(names)
         except Exception:

@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from ..content.library import Library
 from ..core.app_context import AppContext, install_app_context
@@ -38,8 +38,8 @@ _app_token: Optional[TokenLike] = None
 def app_runtime_token() -> TokenLike:
     """CLI 进程的**应用身份**：由 ``AppContext.root_token`` 派生一次 runtime token。
 
-    身份沿调用链显式传递（``Library.get_md`` / ``export`` —— 谁调用就用谁
-    的）。同一个 SecurityManager 下只派生一次，之后复用；SecurityManager
+    身份沿调用链显式传递（``Library.get_md`` / ``export`` —— 谁调用就用谁的）。
+    同一个 SecurityManager 下只派生一次，之后复用；SecurityManager
     被重置（测试）后缓存随之失效，重新派生。
     """
     global _app_token
@@ -57,9 +57,8 @@ def app_runtime_token() -> TokenLike:
 _legacy_warned = False
 
 
-def load_lib(config: AppConfig) -> Library:
-    """装配 Library：注入 placeholder 执行器（携带插件 registry）。"""
-    registry = config.plugin_registry
+def load_lib(config: AppConfig, plugin_registry: Any = None) -> Library:
+    """装配 Library 与 AppContext；``plugin_registry`` 由 CLI 层显式传入。"""
 
     global _legacy_warned
     if not _legacy_warned:
@@ -68,24 +67,24 @@ def load_lib(config: AppConfig) -> Library:
         if legacy.is_dir():
             get_logger("cli").info(
                 "检测到旧导出目录 %s；已改用 %s，可手动删除旧目录",
-                legacy, Path(config.tasks_dir) / "product")
+                legacy, Path(config.snapshot.tasks.dir) / "product")
 
     def _placeholder_runner(chapter, work_dir: str) -> None:
         log = get_logger("placeholder")
-        root = AppContext.current().root_token
+        env = AppContext.current()
         task = get_task_manager().create(
             "placeholder", work_dir, title=f"加载 {work_dir}",
-            token=root, render=True)
+            token=env.root_token, render=True)
 
         def _run(t) -> None:
-            pf = load_pipeline_file(chapter, config.data_dir)
+            pf = load_pipeline_file(chapter, env.data_dir)
             log.debug("占位符加载 rel=%s pipeline=%s token=%s",
                       work_dir, pf.steps, bool(pf.token))
             run_subpipeline(
-                pf.steps, work_dir, config.vfs,
+                pf.steps, work_dir, env.vfs,
                 sink=t.sink,
-                lock_dir=config.lock_dir,
-                registry=registry,
+                lock_dir=env.lock_dir,
+                registry=env.plugin_registry,
                 token=pf.token,
                 cancel=t.check_cancel,
             )
@@ -103,7 +102,8 @@ def load_lib(config: AppConfig) -> Library:
     lib = Library(config,
                   plugin_resolver=get_module,
                   placeholder_runner=_placeholder_runner)
-    install_app_context(AppContext.from_config(config, lib))
+    install_app_context(AppContext.from_config(
+        config, lib, plugin_registry=plugin_registry))
     return lib
 
 

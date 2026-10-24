@@ -499,12 +499,12 @@ class TestReadonlyToken:
     def test_can_read_assets(self, lib, app_env, patch_env, default_token):
         """复现 userdata 日志里 export 失败的路径：环境由 AppContext 提供，
         身份由调用方传入，必须放行。"""
-        app_env(assets=lib.config.assets_dir)
+        app_env(assets=lib.assets_dir)
         patch_env(lib=lib)
         from pathlib import Path
 
         from src.resource.uri import get_default_registry
-        p = lib.config.assets_dir / "cache" / "x.txt"
+        p = lib.assets_dir / "cache" / "x.txt"
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(b"hello")
         r = get_default_registry().resolve(
@@ -517,12 +517,12 @@ class TestReadonlyToken:
             assert f.read() == b"hello"
 
     def test_can_url_bases(self, lib, app_env, patch_env, default_token):
-        app_env(assets=lib.config.assets_dir)
+        app_env(assets=lib.assets_dir)
         patch_env(lib=lib)
         import json
 
         from src.resource.uri import get_default_registry
-        p = lib.config.assets_dir / "raw.json"
+        p = lib.assets_dir / "raw.json"
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps({"bases": ["http://x"]}),
                      encoding="utf-8")

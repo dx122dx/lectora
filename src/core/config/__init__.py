@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""全应用配置：字段元数据 + 装配 + 读写 + 数据源/导出格式模型。
+"""全应用配置：字段元数据 + 装载 + 快照 + 数据源/导出格式模型。
 
 子模块分工：
     fields.py       Field 元数据、FIELDS 嵌套表、扁平索引
@@ -8,15 +8,17 @@
     io.py           JSON 读写与通用解码
     contracts.py    外部 JSON 文档契约（TypedDict）
     sources.py      数据源与导出格式模型
-    app.py          AppConfig 装配
+    loader.py       来源合并、引导键、``-c`` 键校验、原始值 → 字段值
+    snapshot.py     配置快照构建（路径 → 嵌套命名空间）
+    app.py          AppConfig：引导字段 + snapshot
 
 FIELDS 用**嵌套字典**表达层级（结构即层级）：::
 
     FIELDS = {"plugin": {"trusted": Field(...)}}
 
-每个叶子是一个 ``Field``，只描述该配置项的元数据（属性名 / 类型 /
-默认值…）。``ALL_FIELDS`` 是预计算的 ``((key_path, Field), ...)`` 扁平
-视图；id 由路径派生（``".".join(path)``）。
+每个叶子是一个 ``Field``，只描述该配置项的元数据（类型 / 默认值…）。
+``ALL_FIELDS`` 是预计算的 ``((key_path, Field), ...)`` 扁平视图；字段 id
+由路径派生（``".".join(path)``），快照里的属性名由路径段 ``-`` → ``_`` 派生。
 
 引导键（不在 FIELDS 里，只能经 ``-D`` 传入；见 docs/config.md）：
     - ``root``：项目根目录
@@ -48,15 +50,16 @@ FIELDS 用**嵌套字典**表达层级（结构即层级）：::
 """
 from __future__ import annotations
 
-from .app import _BOOT_KEYS, AppConfig, load_config
+from .app import AppConfig
 from .contracts import (AuthGroupSpec, ConfigRaw, FormatItem, MethodSpec,
                         PipelineStepDef, SourceItem)
 from .errors import ConfigError, FormatConfigError, SourceConfigError
-from .fields import (ALL_FIELDS, FIELD_BY_NAME, FIELD_BY_PATH, FIELDS, Field,
-                     split_key)
+from .fields import (ALL_FIELDS, FIELD_BY_PATH, FIELDS, Field, split_key)
 from .io import (deep_merge, parse_json_list, read_json, read_text_smart,
                  write_json_atomic)
-from .sources import (SourceInfo, find_format, format_identifier, load_formats,
+from .loader import _BOOT_KEYS, load_config
+from .sources import (SourceInfo, collect_formats, collect_sources,
+                      find_format, format_identifier, load_formats,
                       load_sources, normalize_formats, source_from_item)
 from .validation import (ASKING_CODE_MAX_LEN, AUTH_GROUP_TYPES,
                          DEFAULT_AUTH_GROUPS, normalize_auth_groups)
@@ -65,11 +68,12 @@ __all__ = [
     # 错误
     "ConfigError", "SourceConfigError", "FormatConfigError",
     # 字段
-    "Field", "FIELDS", "ALL_FIELDS", "FIELD_BY_PATH", "FIELD_BY_NAME",
+    "Field", "FIELDS", "ALL_FIELDS", "FIELD_BY_PATH",
     "split_key",
     # 数据源 / 格式
     "SourceInfo", "source_from_item",
     "load_sources", "normalize_formats", "load_formats",
+    "collect_sources", "collect_formats",
     "format_identifier", "find_format",
     # Web 权限组
     "AuthGroupSpec", "AUTH_GROUP_TYPES", "DEFAULT_AUTH_GROUPS",

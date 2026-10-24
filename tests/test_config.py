@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 
 from src.cli._overrides import _override_type, cli_rules
-from src.core.config import (ALL_FIELDS, ASKING_CODE_MAX_LEN, FIELD_BY_NAME,
-                             FIELD_BY_PATH, AppConfig, FormatConfigError,
-                             SourceConfigError, find_format, load_formats,
-                             normalize_formats, source_from_item, split_key)
+from src.core.config import (ALL_FIELDS, ASKING_CODE_MAX_LEN, FIELD_BY_PATH,
+                             AppConfig, FormatConfigError, SourceConfigError,
+                             find_format, load_formats, normalize_formats,
+                             source_from_item, split_key)
 from src.pipeline.overrides import apply_format_rules
 
 # --------------------------------------------------------------------------- #
@@ -59,22 +59,17 @@ class TestFieldIndex:
     def test_field_by_path(self):
         f = FIELD_BY_PATH.get(("plugin", "trusted"))
         assert f is not None
-        assert f.name == "plugin_trusted"
-
-    def test_field_by_name(self):
-        f = FIELD_BY_NAME.get("plugin_trusted")
-        assert f is not None
         assert f.type.label == "bool"
 
     def test_kebab_top_level(self):
         f = FIELD_BY_PATH.get(("export-config",))
         assert f is not None
-        assert f.name == "export_config_files"
+        assert f.type.label == "path_list"
 
     def test_nested_kebab(self):
         f = FIELD_BY_PATH.get(("export", "warm-images"))
         assert f is not None
-        assert f.name == "export_warm_images"
+        assert f.type.label == "bool"
 
     def test_all_paths_unique(self):
         paths = [p for p, _ in ALL_FIELDS]
@@ -128,10 +123,6 @@ class TestBootstrap:
         cfg = AppConfig(root=project, overrides={"data": "x"})
         assert cfg.data_dir == (project / "x").resolve()
 
-    def test_lock_dir(self, project: Path):
-        cfg = AppConfig(root=project)
-        assert cfg.lock_dir == (project / "data" / "lock").resolve()
-
 
 # --------------------------------------------------------------------------- #
 # 优先级
@@ -143,7 +134,7 @@ class TestPriority:
         (project / "data" / "config.json").write_text(
             '{"log": {"level": "DEBUG"}}', encoding="utf-8")
         cfg = AppConfig(root=project)
-        assert cfg.log_level == "DEBUG"
+        assert cfg.snapshot.log.level == "DEBUG"
 
     def test_config_file_replaces_data_config(self, project: Path):
         (project / "data" / "config.json").write_text(
@@ -153,7 +144,7 @@ class TestPriority:
             '{"log": {"level": "WARNING"}}', encoding="utf-8")
 
         cfg = AppConfig(root=project, config_file=cfg_file)
-        assert cfg.log_level == "WARNING"
+        assert cfg.snapshot.log.level == "WARNING"
 
     def test_config_file_ignores_data_config_extra_keys(
             self, project: Path):
@@ -166,7 +157,7 @@ class TestPriority:
             '{"log": {"level": "WARNING"}}', encoding="utf-8")
 
         cfg = AppConfig(root=project, config_file=cfg_file)
-        assert cfg.log_level == "WARNING"
+        assert cfg.snapshot.log.level == "WARNING"
 
     def test_cli_overrides_data_config(self, project: Path):
         (project / "data" / "config.json").write_text(
@@ -175,7 +166,7 @@ class TestPriority:
             root=project,
             overrides={"log.level": "WARNING"},
         )
-        assert cfg.log_level == "WARNING"
+        assert cfg.snapshot.log.level == "WARNING"
 
     def test_cli_overrides_config_file(self, project: Path):
         cfg_file = project / "custom.json"
@@ -186,14 +177,14 @@ class TestPriority:
             config_file=cfg_file,
             overrides={"log.level": "ERROR"},
         )
-        assert cfg.log_level == "ERROR"
+        assert cfg.snapshot.log.level == "ERROR"
 
     def test_cli_overrides_default(self, project: Path):
         cfg = AppConfig(
             root=project,
             overrides={"plugin.trusted": "true"},
         )
-        assert cfg.plugin_trusted is True
+        assert cfg.snapshot.plugin.trusted is True
 
 
 # --------------------------------------------------------------------------- #
@@ -204,65 +195,65 @@ class TestFields:
 
     def test_bool_plugin_enabled(self, project: Path):
         cfg = AppConfig(root=project)
-        assert cfg.plugin_enabled is True
-        assert cfg.plugin_trusted is False
+        assert cfg.snapshot.plugin.enabled is True
+        assert cfg.snapshot.plugin.trusted is False
 
     def test_bool_via_c(self, project: Path):
         cfg = AppConfig(root=project,
                         overrides={"plugin.enabled": "false"})
-        assert cfg.plugin_enabled is False
+        assert cfg.snapshot.plugin.enabled is False
 
     def test_bool_forms(self, project: Path):
         for v in ("1", "true", "yes", "on", "TRUE", "Yes"):
             cfg = AppConfig(root=project,
                             overrides={"plugin.trusted": v})
-            assert cfg.plugin_trusted is True, v
+            assert cfg.snapshot.plugin.trusted is True, v
         for v in ("0", "false", "no", "off", "FALSE", "No"):
             cfg = AppConfig(root=project,
                             overrides={"plugin.trusted": v})
-            assert cfg.plugin_trusted is False, v
+            assert cfg.snapshot.plugin.trusted is False, v
 
     def test_int_server_port(self, project: Path):
         cfg = AppConfig(root=project,
                         overrides={"server.port": "9000"})
-        assert cfg.server_port == 9000
+        assert cfg.snapshot.server.port == 9000
 
     def test_path_content(self, project: Path):
         cfg = AppConfig(root=project)
-        assert cfg.content_dir == (project / "content").resolve()
+        assert cfg.snapshot.content == (project / "content").resolve()
 
     def test_path_override_absolute(self, project: Path, tmp_path: Path):
         other = tmp_path / "other_content"
         cfg = AppConfig(root=project,
                         overrides={"content": str(other)})
-        assert cfg.content_dir == other.resolve()
+        assert cfg.snapshot.content == other.resolve()
 
     def test_path_list_default(self, project: Path):
         cfg = AppConfig(root=project)
-        assert cfg.sources_files == [(project / "data" / "sources.json").resolve()]
+        assert cfg.snapshot.sources == [(project / "data" / "sources.json").resolve()]
 
     def test_path_list_override(self, project: Path):
         cfg = AppConfig(root=project,
                         overrides={"sources": "a.json"})
-        assert cfg.export_config_files is not None
-        assert cfg.sources_files == [(project / "a.json").resolve()]
+        assert cfg.snapshot.export_config is not None
+        assert cfg.snapshot.sources == [(project / "a.json").resolve()]
 
     def test_kebab_export_config(self, project: Path):
         cfg = AppConfig(root=project,
                         overrides={"export-config": "a.json"})
-        assert cfg.export_config_files == [(project / "a.json").resolve()]
+        assert cfg.snapshot.export_config == [(project / "a.json").resolve()]
 
     def test_nested_kebab_export_warm(self, project: Path):
         cfg = AppConfig(root=project,
                         overrides={"export.warm-images": "false"})
-        assert cfg.export_warm_images is False
+        assert cfg.snapshot.export.warm_images is False
 
     def test_path_optional_log_file(self, project: Path):
         cfg = AppConfig(root=project)
-        assert cfg.log_file is None
+        assert cfg.snapshot.log.file is None
         cfg = AppConfig(root=project,
                         overrides={"log.file": "x.log"})
-        assert cfg.log_file == (project / "x.log").resolve()
+        assert cfg.snapshot.log.file == (project / "x.log").resolve()
 
 
 # --------------------------------------------------------------------------- #
@@ -273,18 +264,18 @@ class TestAskingCode:
 
     def test_defaults(self, project: Path):
         cfg = AppConfig(root=project)
-        assert cfg.server_auth_asking_code_length == 6
-        assert cfg.server_auth_asking_code_shown_in_console is True
+        assert cfg.snapshot.server.auth.asking_code.length == 6
+        assert cfg.snapshot.server.auth.asking_code.shown_in_console is True
 
     def test_length_override(self, project: Path):
         cfg = AppConfig(root=project, overrides={
             "server.auth.asking-code.length": "8"})
-        assert cfg.server_auth_asking_code_length == 8
+        assert cfg.snapshot.server.auth.asking_code.length == 8
 
     def test_length_zero_disables(self, project: Path):
         cfg = AppConfig(root=project, overrides={
             "server.auth.asking-code.length": "0"})
-        assert cfg.server_auth_asking_code_length == 0
+        assert cfg.snapshot.server.auth.asking_code.length == 0
 
     def test_negative_length_rejected(self, project: Path):
         with pytest.raises(ValueError) as ei:
@@ -296,7 +287,7 @@ class TestAskingCode:
     def test_max_length_ok(self, project: Path):
         cfg = AppConfig(root=project, overrides={
             "server.auth.asking-code.length": str(ASKING_CODE_MAX_LEN)})
-        assert cfg.server_auth_asking_code_length == ASKING_CODE_MAX_LEN
+        assert cfg.snapshot.server.auth.asking_code.length == ASKING_CODE_MAX_LEN
 
     def test_too_large_length_rejected(self, project: Path):
         """离谱位数（如 1145141919810）直接拒：前端会按位数分配内存。"""
@@ -312,7 +303,7 @@ class TestAskingCode:
     def test_shown_in_console(self, project: Path):
         cfg = AppConfig(root=project, overrides={
             "server.auth.asking-code.shown-in-console": "false"})
-        assert cfg.server_auth_asking_code_shown_in_console is False
+        assert cfg.snapshot.server.auth.asking_code.shown_in_console is False
 
     def test_from_config_file(self, project: Path):
         (project / "data" / "config.json").write_text(
@@ -320,8 +311,8 @@ class TestAskingCode:
                 "length": 4, "shown-in-console": False}}}}),
             encoding="utf-8")
         cfg = AppConfig(root=project)
-        assert cfg.server_auth_asking_code_length == 4
-        assert cfg.server_auth_asking_code_shown_in_console is False
+        assert cfg.snapshot.server.auth.asking_code.length == 4
+        assert cfg.snapshot.server.auth.asking_code.shown_in_console is False
 
 
 # --------------------------------------------------------------------------- #
@@ -332,24 +323,24 @@ class TestTokenTtl:
 
     def test_defaults(self, project: Path):
         cfg = AppConfig(root=project)
-        assert cfg.server_auth_token_ttl == 86400      # 24 小时
-        assert cfg.server_auth_token_max_ttl == 2592000
+        assert cfg.snapshot.server.auth.token_ttl == 86400      # 24 小时
+        assert cfg.snapshot.server.auth.token_max_ttl == 2592000
 
     def test_overrides(self, project: Path):
         cfg = AppConfig(root=project, overrides={
             "server.auth.token-ttl": "60",
             "server.auth.token-max-ttl": "600",
         })
-        assert cfg.server_auth_token_ttl == 60
-        assert cfg.server_auth_token_max_ttl == 600
+        assert cfg.snapshot.server.auth.token_ttl == 60
+        assert cfg.snapshot.server.auth.token_max_ttl == 600
 
     def test_zero_means_no_expiry_and_no_cap(self, project: Path):
         cfg = AppConfig(root=project, overrides={
             "server.auth.token-ttl": "0",
             "server.auth.token-max-ttl": "0",
         })
-        assert cfg.server_auth_token_ttl == 0
-        assert cfg.server_auth_token_max_ttl == 0
+        assert cfg.snapshot.server.auth.token_ttl == 0
+        assert cfg.snapshot.server.auth.token_max_ttl == 0
 
     def test_negative_ttl_rejected(self, project: Path):
         with pytest.raises(ValueError) as ei:
@@ -376,16 +367,16 @@ class TestTokenTtl:
                 "token-ttl": 120, "token-max-ttl": 3600}}}),
             encoding="utf-8")
         cfg = AppConfig(root=project)
-        assert cfg.server_auth_token_ttl == 120
-        assert cfg.server_auth_token_max_ttl == 3600
+        assert cfg.snapshot.server.auth.token_ttl == 120
+        assert cfg.snapshot.server.auth.token_max_ttl == 3600
 
     def test_cookie_days_still_independent(self, project: Path):
         cfg = AppConfig(root=project, overrides={
             "server.auth.cookie-days": "7",
             "server.auth.token-ttl": "60",
         })
-        assert cfg.server_auth_cookie_days == 7
-        assert cfg.server_auth_token_ttl == 60
+        assert cfg.snapshot.server.auth.cookie_days == 7
+        assert cfg.snapshot.server.auth.token_ttl == 60
 
 
 # --------------------------------------------------------------------------- #
@@ -407,69 +398,6 @@ class TestUnknownKey:
     def test_empty_key(self, project: Path):
         with pytest.raises(ValueError):
             AppConfig(root=project, overrides={"": "x"})
-
-
-# --------------------------------------------------------------------------- #
-# from_args
-# --------------------------------------------------------------------------- #
-
-class TestFromArgs:
-
-    def test_basic(self, project: Path):
-        class Args:
-            config_overrides = {"plugin.trusted": "true"}
-            config_file = None
-
-        cfg = AppConfig.from_args(Args(), project)
-        assert cfg.plugin_trusted is True
-        assert cfg.project_root == project.resolve()
-
-    def test_with_config_file(self, project: Path):
-        cfg_file = project / "custom.json"
-        cfg_file.write_text('{"log": {"level": "ERROR"}}',
-                            encoding="utf-8")
-
-        class Args:
-            config_overrides = {}
-            config_file = cfg_file
-
-        cfg = AppConfig.from_args(Args(), project)
-        assert cfg.log_level == "ERROR"
-
-    def test_getattr_fallback(self, project: Path):
-        # args 无 config_file 属性时不能崩
-        class Args:
-            config_overrides = {}
-
-        cfg = AppConfig.from_args(Args(), project)
-        assert cfg.log_level == "INFO"
-
-
-# --------------------------------------------------------------------------- #
-# lock_dir / data 目录
-# --------------------------------------------------------------------------- #
-
-class TestAuxiliary:
-
-    def test_lock_dir_is_under_data(self, project: Path):
-        cfg = AppConfig(root=project)
-        assert cfg.lock_dir.parent == cfg.data_dir
-
-    def test_lock_dir_respects_data_override(self, project: Path):
-        other = project / "elsewhere"
-        other.mkdir()
-        cfg = AppConfig(root=project,
-                        overrides={"data": str(other)})
-        assert cfg.lock_dir == other.resolve() / "lock"
-
-    def test_config_file_attr(self, project: Path):
-        cfg = AppConfig(root=project)
-        assert cfg.config_file is None
-
-        f = project / "x.json"
-        f.write_text("{}", encoding="utf-8")
-        cfg = AppConfig(root=project, config_file=f)
-        assert cfg.config_file == f.resolve()
 
 
 class TestSourceBoolParsing:
@@ -614,16 +542,16 @@ class TestOverrideNaming:
 class TestTasksConfig:
     def test_defaults(self, project: Path):
         cfg = AppConfig(root=project)
-        assert cfg.tasks_dir == (project / "tasks").resolve()
-        assert cfg.tasks_task_ttl == 1800
-        assert cfg.tasks_max_tasks == 200
-        assert cfg.tasks_stale_after == 3600
-        assert cfg.tasks_log_limit == 200
-        assert cfg.tasks_product_ttl == 86400
-        assert cfg.tasks_web_product_ttl == 7200
-        assert cfg.tasks_product_max_size == 2147483648
-        assert cfg.tasks_orphan_grace == 3600
-        assert cfg.tasks_sweep_interval == 600
+        assert cfg.snapshot.tasks.dir == (project / "tasks").resolve()
+        assert cfg.snapshot.tasks.task_ttl == 1800
+        assert cfg.snapshot.tasks.max_tasks == 200
+        assert cfg.snapshot.tasks.stale_after == 3600
+        assert cfg.snapshot.tasks.log_limit == 200
+        assert cfg.snapshot.tasks.product_ttl == 86400
+        assert cfg.snapshot.tasks.web_product_ttl == 7200
+        assert cfg.snapshot.tasks.product_max_size == 2147483648
+        assert cfg.snapshot.tasks.orphan_grace == 3600
+        assert cfg.snapshot.tasks.sweep_interval == 600
 
     def test_nested_keys(self, project: Path):
         cfg = AppConfig(root=project, overrides={
@@ -633,11 +561,11 @@ class TestTasksConfig:
             "tasks.product-max-size": "1024",
             "tasks.sweep-interval": "5",
         })
-        assert cfg.tasks_dir == (project / "var" / "tasks").resolve()
-        assert cfg.tasks_product_ttl == 60
-        assert cfg.tasks_web_product_ttl == 30
-        assert cfg.tasks_product_max_size == 1024
-        assert cfg.tasks_sweep_interval == 5
+        assert cfg.snapshot.tasks.dir == (project / "var" / "tasks").resolve()
+        assert cfg.snapshot.tasks.product_ttl == 60
+        assert cfg.snapshot.tasks.web_product_ttl == 30
+        assert cfg.snapshot.tasks.product_max_size == 1024
+        assert cfg.snapshot.tasks.sweep_interval == 5
 
     def test_tasks_must_be_object(self, project: Path):
         (project / "data" / "config.json").write_text(
@@ -662,11 +590,11 @@ class TestTasksConfig:
             "tasks.product-max-size": "0",
             "tasks.sweep-interval": "0",
         })
-        assert cfg.tasks_task_ttl == 0
-        assert cfg.tasks_max_tasks == 0
-        assert cfg.tasks_product_ttl == 0
-        assert cfg.tasks_product_max_size == 0
-        assert cfg.tasks_sweep_interval == 0
+        assert cfg.snapshot.tasks.task_ttl == 0
+        assert cfg.snapshot.tasks.max_tasks == 0
+        assert cfg.snapshot.tasks.product_ttl == 0
+        assert cfg.snapshot.tasks.product_max_size == 0
+        assert cfg.snapshot.tasks.sweep_interval == 0
 
 
 class TestSectionShape:

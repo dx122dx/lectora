@@ -330,13 +330,10 @@ def _resolve_external(path: str, params: dict,
 # =========================================================================== #
 
 def _config_data(name: str) -> tuple[dict, Path]:
-    cfg = _env().config
-    if cfg is None:
-        raise ResourceError("config 需要环境里的 config",
-                            code=ERROR_CODE_INTERNAL)
+    env = _env()
     if name in ("exports", "export", "formats"):
-        files = list(getattr(cfg, "export_config_files", None) or [])
-        return ({"formats": cfg.require_formats()},
+        files = list(env.config.snapshot.export_config)
+        return ({"formats": env.require_formats()},
                 Path(files[0]) if files else Path("config/exports.json"))
     raise ResourceError(f"未知 config：{name}", code=ERROR_CODE_NOT_FOUND)
 
@@ -817,8 +814,7 @@ def _contrib_view(c: Any, **extra: Any) -> dict:
 def _contrib_registry() -> Any:
     """插件登记表；没环境 / 插件未启用 → ``None``（静态层退化为「只有内置」）。"""
     env = AppContext.maybe_current()
-    cfg = getattr(env, "config", None) if env is not None else None
-    return getattr(cfg, "plugin_registry", None)
+    return env.plugin_registry if env is not None else None
 
 
 def _contrib_data_dir() -> Path:

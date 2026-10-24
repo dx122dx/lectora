@@ -623,14 +623,16 @@ def _project(tmp_path: Path, scripts: dict, *,
     return AppConfig(root=tmp_path, overrides=overrides)
 
 
-def _load(config: AppConfig) -> AppConfig:
-    config.plugin_registry = load_plugins(config)
-    return config
+def _load(config: AppConfig):
+    """装配插件，返回 ``(config, registry)``（注册表由调用方显式交给命令）。"""
+    return config, load_plugins(config)
 
 
-def _run_code(config: AppConfig, action: str, **fields) -> int:
+def _run_code(env, action: str, **fields) -> int:
     """跑一次 scripts 子命令并取退出码（``reserved_tail`` 由 _main.py 注入）。"""
-    args = argparse.Namespace(scripts_cmd=action, **fields)
+    config, registry = env
+    args = argparse.Namespace(scripts_cmd=action, plugin_registry=registry,
+                              **fields)
     with pytest.raises(SystemExit) as e:
         cmd_scripts(args, config)
     return int(e.value.code or 0)
@@ -638,22 +640,22 @@ def _run_code(config: AppConfig, action: str, **fields) -> int:
 
 class TestCmdScriptsListInfo:
     def test_list(self, tmp_path, capsys):
-        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
-        assert _run_code(config, "list") == 0
+        env = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        assert _run_code(env, "list") == 0
         out = capsys.readouterr().out
         assert "plug:echo" in out
         assert "回显参数" in out
 
     def test_list_without_scripts(self, tmp_path, capsys):
-        config = _load(_project(tmp_path, {}))
-        assert _run_code(config, "list") == 0
+        env = _load(_project(tmp_path, {}))
+        assert _run_code(env, "list") == 0
         assert "没有插件提供脚本" in capsys.readouterr().out
 
     def test_list_shows_untrusted_reason(self, tmp_path, capsys):
         """未信任 → 列不出脚本，但要说明原因与下一步。"""
-        config = _load(_project(tmp_path, {"echo": _ECHO_CODE},
+        env = _load(_project(tmp_path, {"echo": _ECHO_CODE},
                                 trusted=False))
-        assert _run_code(config, "list") == 0
+        assert _run_code(env, "list") == 0
         captured = capsys.readouterr()
         assert "untrusted" in captured.err
         assert "plugins trust plug" in captured.err
@@ -661,39 +663,38 @@ class TestCmdScriptsListInfo:
     def test_list_when_plugins_disabled(self, tmp_path, capsys):
         config = AppConfig(root=tmp_path,
                            overrides={"plugin.enabled": "false"})
-        config.plugin_registry = None
-        assert _run_code(config, "list") == 0
+        assert _run_code((config, None), "list") == 0
         assert "插件未启用" in capsys.readouterr().err
 
     def test_info_all(self, tmp_path, capsys):
-        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
-        assert _run_code(config, "info", names=[]) == 0
+        env = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        assert _run_code(env, "info", names=[]) == 0
         out = capsys.readouterr().out
         assert "plug:echo" in out
         assert "get://assets/**" in out       # 所需权限
         assert "plugin:plug" in out           # 来源
 
     def test_info_by_name(self, tmp_path, capsys):
-        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
-        assert _run_code(config, "info", names=["plug:echo"]) == 0
+        env = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        assert _run_code(env, "info", names=["plug:echo"]) == 0
         assert "plug:echo" in capsys.readouterr().out
 
     def test_info_bare_name(self, tmp_path, capsys):
         """裸名走「内置优先 + 插件唯一匹配」。"""
-        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
-        assert _run_code(config, "info", names=["echo"]) == 0
+        env = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        assert _run_code(env, "info", names=["echo"]) == 0
         assert "plug:echo" in capsys.readouterr().out
 
     def test_info_missing_exits_1(self, tmp_path, capsys):
-        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
-        assert _run_code(config, "info", names=["nosuch"]) == 1
+        env = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        assert _run_code(env, "info", names=["nosuch"]) == 1
         assert "未找到脚本" in capsys.readouterr().err
 
 
 class TestCmdScriptsRun:
     def test_passthrough_and_exit_code(self, tmp_path, capsys):
-        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
-        code = _run_code(config, "run", name="plug:echo",
+        env = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        code = _run_code(env, "run", name="plug:echo",
                          argv=["--force", "--url", "X"], reserved_tail=None)
         assert code == 7                       # 退出码 = 脚本返回值
         out = capsys.readouterr().out
@@ -703,8 +704,8 @@ class TestCmdScriptsRun:
     def test_run_creates_task(self, tmp_path):
         from src.tasks import get_task_manager
 
-        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
-        _run_code(config, "run", name="plug:echo", argv=[],
+        env = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        _run_code(env, "run", name="plug:echo", argv=[],
                   reserved_tail=None)
         task = get_task_manager().get("script", "plug:echo")
         assert task is not None
@@ -713,9 +714,10 @@ class TestCmdScriptsRun:
     def test_reserved_params_pass_through_after_terminator(self, tmp_path,
                                                           capsys):
         """``--`` 之后连 ``-c`` 形态都原样给脚本（不被保留参数解析吃掉）。"""
-        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        config, registry = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
         reserved = extract_reserved(["run", "plug:echo", "--", "-cx=y"])
-        args = argparse.Namespace(scripts_cmd="run", name="plug:echo")
+        args = argparse.Namespace(scripts_cmd="run", name="plug:echo",
+                                  plugin_registry=registry)
         args.argv = ["--", "-cx=y"]
         args.reserved_tail = reserved.tail
         with pytest.raises(SystemExit) as e:
@@ -724,28 +726,27 @@ class TestCmdScriptsRun:
         assert "ARGV=-cx=y" in capsys.readouterr().out
 
     def test_no_args(self, tmp_path, capsys):
-        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
-        assert _run_code(config, "run", name="plug:echo", argv=[],
+        env = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        assert _run_code(env, "run", name="plug:echo", argv=[],
                          reserved_tail=None) == 7
         assert "ARGV=" in capsys.readouterr().out
 
     def test_missing_script_exits_1(self, tmp_path, capsys):
-        config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
-        assert _run_code(config, "run", name="nosuch", argv=[],
+        env = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
+        assert _run_code(env, "run", name="nosuch", argv=[],
                          reserved_tail=None) == 1
         assert "未找到脚本" in capsys.readouterr().err
 
     def test_script_crash_is_reported(self, tmp_path, capsys):
-        config = _load(_project(tmp_path, {"boom": _BOOM_CODE}))
-        assert _run_code(config, "run", name="plug:boom", argv=[],
+        env = _load(_project(tmp_path, {"boom": _BOOM_CODE}))
+        assert _run_code(env, "run", name="plug:boom", argv=[],
                          reserved_tail=None) == 1
         assert "脚本执行失败" in capsys.readouterr().err
 
     def test_plugins_disabled_exits_1(self, tmp_path, capsys):
         config = AppConfig(root=tmp_path,
                            overrides={"plugin.enabled": "false"})
-        config.plugin_registry = None
-        assert _run_code(config, "run", name="plug:echo", argv=[],
+        assert _run_code((config, None), "run", name="plug:echo", argv=[],
                          reserved_tail=None) == 1
         assert "插件未启用" in capsys.readouterr().err
 
@@ -754,11 +755,11 @@ class TestCmdScriptsRun:
 
         前提是**声明了权限**（没声明就写不进去，见下一个用例）。
         """
-        config = _load(_project(
+        env = _load(_project(
             tmp_path, {"add-book": _CONTRIB_CODE},
             perms={"add-book": [
                 "get://contribution/dynamic/new/source/plug/*"]}))
-        assert _run_code(config, "run", name="plug:add-book", argv=[],
+        assert _run_code(env, "run", name="plug:add-book", argv=[],
                          reserved_tail=None) == 0
 
         raw = json.loads(
@@ -766,9 +767,8 @@ class TestCmdScriptsRun:
              / "contributions.json").read_text(encoding="utf-8"))
         assert raw["sources"][0]["id"] == "plug:book-1"
 
-        again = _load(AppConfig(root=tmp_path,
-                                overrides={"plugin.trusted": "true"}))
-        reg = again.plugin_registry
+        _, reg = _load(AppConfig(root=tmp_path,
+                                 overrides={"plugin.trusted": "true"}))
         assert reg is not None
         names = [c.qualified_name for c in reg.sources]
         assert names == ["plug:book-1"]
@@ -776,8 +776,8 @@ class TestCmdScriptsRun:
 
     def test_contribute_needs_declared_permission(self, tmp_path, capsys):
         """没声明权限 → 脚本写不进去：CLI 退出码 1，且**不落盘**。"""
-        config = _load(_project(tmp_path, {"add-book": _CONTRIB_CODE}))
-        assert _run_code(config, "run", name="plug:add-book", argv=[],
+        env = _load(_project(tmp_path, {"add-book": _CONTRIB_CODE}))
+        assert _run_code(env, "run", name="plug:add-book", argv=[],
                          reserved_tail=None) == 1
         assert not (tmp_path / "data" / "plugins" / "plug"
                     / "contributions.json").exists()

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import urllib.parse
-from types import SimpleNamespace
+
 
 import pytest
 
@@ -41,8 +41,8 @@ def _reg() -> PluginRegistry:
 
 @pytest.fixture
 def env(app_env):
-    """装好的环境；``config.plugin_registry`` 里放一份静态贡献。"""
-    return app_env(config=SimpleNamespace(plugin_registry=_reg()))
+    """装好的环境；``AppContext.plugin_registry`` 里放一份静态贡献。"""
+    return app_env(plugin_registry=_reg())
 
 
 def _resolve(uri: str, token=None, **params):

@@ -32,10 +32,9 @@ _log = get_logger("cli.scripts")
 # 取表 / 提示
 # --------------------------------------------------------------------------- #
 
-def _contributions(config: AppConfig):
+def _contributions(registry):
     """当前贡献登记表；插件被禁用 → ``None``。"""
-    reg = config.plugin_registry
-    return reg.contributions if reg is not None else None
+    return registry.contributions if registry is not None else None
 
 
 def _disabled_hint() -> None:
@@ -44,9 +43,9 @@ def _disabled_hint() -> None:
         "脚本都由插件提供，没有可用的脚本。[/yellow]")
 
 
-def _show_unloaded(config: AppConfig) -> None:
+def _show_unloaded(registry) -> None:
     """列出**没加载成功**的插件及原因 —— 脚本"找不到"时最该看的就是这几行。"""
-    reg = config.plugin_registry
+    reg = registry
     if reg is None:
         return
     for ns in sorted(reg.status):
@@ -99,15 +98,15 @@ def _script_argv(args: argparse.Namespace) -> list[str]:
 # list / info
 # --------------------------------------------------------------------------- #
 
-def _cmd_list(config: AppConfig) -> int:
-    table = _contributions(config)
+def _cmd_list(registry) -> int:
+    table = _contributions(registry)
     if table is None:
         _disabled_hint()
         return 0
     items = table.list(KIND_SCRIPT)
     if not items:
         console.print("[dim]没有插件提供脚本。[/dim]")
-        _show_unloaded(config)
+        _show_unloaded(registry)
         return 0
     console.print(f"[bold]插件脚本（{len(items)} 个）：[/bold]")
     for c in items:
@@ -117,7 +116,7 @@ def _cmd_list(config: AppConfig) -> int:
                       f"[dim]{c.ident.qualified}[/dim]  {c.description}")
         if usage:
             console.print(f"    [dim]用法: {usage}[/dim]")
-    _show_unloaded(config)
+    _show_unloaded(registry)
     return 0
 
 
@@ -133,8 +132,8 @@ def _print_info(c: Contribution) -> None:
     console.print(f"  来源    : {c.source}")
 
 
-def _cmd_info(config: AppConfig, names: list[str]) -> int:
-    table = _contributions(config)
+def _cmd_info(registry, names: list[str]) -> int:
+    table = _contributions(registry)
     if table is None:
         _disabled_hint()
         return 1
@@ -155,7 +154,7 @@ def _cmd_info(config: AppConfig, names: list[str]) -> int:
 
     if not picked:
         console.print("[dim]没有插件提供脚本。[/dim]")
-        _show_unloaded(config)
+        _show_unloaded(registry)
         return 0
     for c in picked:
         _print_info(c)
@@ -167,7 +166,8 @@ def _cmd_info(config: AppConfig, names: list[str]) -> int:
 # --------------------------------------------------------------------------- #
 
 def _cmd_run(args: argparse.Namespace, config: AppConfig) -> int:
-    table = _contributions(config)
+    registry = args.plugin_registry
+    table = _contributions(registry)
     if table is None:
         _disabled_hint()
         return 1
@@ -175,7 +175,7 @@ def _cmd_run(args: argparse.Namespace, config: AppConfig) -> int:
     target = str(getattr(args, "name", "") or "")
     contrib = _resolve_script(table, target)
     if contrib is None:
-        _show_unloaded(config)
+        _show_unloaded(registry)
         return 1
     script = contrib.data
     if not isinstance(script, PluginScript):
@@ -188,7 +188,7 @@ def _cmd_run(args: argparse.Namespace, config: AppConfig) -> int:
 
     # 装好运行环境（AppContext / origin / runner 就位）后由 ROOT 派生**最小权限**
     # 凭证：脚本能碰到的资源 = 它在 uri_permissions 里声明的那几条。
-    load_lib(config)
+    load_lib(config, args.plugin_registry)
     env = AppContext.current()
     token = derive_script_token(env.root_token, ns, script)
     if token is None:
@@ -251,10 +251,11 @@ def cmd_scripts(args: argparse.Namespace, config: AppConfig) -> None:
     """
     action = str(getattr(args, "scripts_cmd", "") or "")
     _log.debug("cmd_scripts action=%s", action)
+    registry = args.plugin_registry
     if action == "list":
-        sys.exit(_cmd_list(config))
+        sys.exit(_cmd_list(registry))
     if action == "info":
-        sys.exit(_cmd_info(config, list(getattr(args, "names", None) or [])))
+        sys.exit(_cmd_info(registry, list(getattr(args, "names", None) or [])))
     if action == "run":
         sys.exit(_cmd_run(args, config))
     err_console.print(f"[red]未知 scripts 动作：{action}[/red]")

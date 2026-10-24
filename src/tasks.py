@@ -33,10 +33,13 @@ import uuid
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Callable, Optional, TypedDict
+from typing import TYPE_CHECKING, Any, Callable, Optional, TypedDict
 
 from .core.console import (Progress, ProgressSink, Stage, get_logger,
                            get_rich_hub)
+
+if TYPE_CHECKING:
+    from .core.config import AppConfig
 
 _log = get_logger("tasks")
 
@@ -133,23 +136,21 @@ def default_task_policy() -> TaskPolicy:
     )
 
 
-def _policy_from_config(config: Any) -> Optional[TaskPolicy]:
+def _policy_from_config(config: Optional["AppConfig"]) -> Optional[TaskPolicy]:
     if config is None:
         return None
-    try:
-        return TaskPolicy(
-            task_ttl=float(config.tasks_task_ttl),
-            max_tasks=int(config.tasks_max_tasks),
-            stale_after=float(config.tasks_stale_after),
-            log_limit=int(config.tasks_log_limit),
-            product_ttl=float(config.tasks_product_ttl),
-            web_product_ttl=float(config.tasks_web_product_ttl),
-            product_max_size=int(config.tasks_product_max_size),
-            orphan_grace=float(config.tasks_orphan_grace),
-            sweep_interval=float(config.tasks_sweep_interval),
-        )
-    except (AttributeError, TypeError, ValueError):
-        return None
+    tasks = config.snapshot.tasks
+    return TaskPolicy(
+        task_ttl=float(tasks.task_ttl),
+        max_tasks=int(tasks.max_tasks),
+        stale_after=float(tasks.stale_after),
+        log_limit=int(tasks.log_limit),
+        product_ttl=float(tasks.product_ttl),
+        web_product_ttl=float(tasks.web_product_ttl),
+        product_max_size=int(tasks.product_max_size),
+        orphan_grace=float(tasks.orphan_grace),
+        sweep_interval=float(tasks.sweep_interval),
+    )
 
 
 # =========================================================================== #
@@ -157,10 +158,9 @@ def _policy_from_config(config: Any) -> Optional[TaskPolicy]:
 # =========================================================================== #
 
 def tasks_root() -> Path:
-    """任务根目录。
+    """任务根目录：``AppContext.tasks_dir``（配置 ``tasks.dir``）。
 
-    优先用 ``AppContext.tasks_dir``（配置 ``tasks.dir``）；老环境没有该字段时
-    退回项目根下的 ``tasks/``；完全没有 AppContext（单测）退回系统临时目录。
+    完全没有 AppContext（单测）时退回系统临时目录。
     """
     try:
         from .core.app_context import AppContext
@@ -168,10 +168,7 @@ def tasks_root() -> Path:
     except Exception:
         return Path(tempfile.gettempdir()) / "reader-tasks"
 
-    root = getattr(env, "tasks_dir", None)
-    if root is None:
-        root = Path(env.data_dir).parent / "tasks"
-    return Path(root)
+    return Path(env.tasks_dir)
 
 
 def task_root(zone: str, kind: str, task_id: str) -> Path:
@@ -418,13 +415,9 @@ class TaskManager:
         self._stop_sweeper = threading.Event()
 
         if policy is None:
-            config = None
-            try:
-                from .core.app_context import AppContext
-                env = AppContext.maybe_current()
-                config = getattr(env, "config", None) if env else None
-            except Exception:
-                config = None
+            from .core.app_context import AppContext
+            env = AppContext.maybe_current()
+            config = env.config if env is not None else None
             policy = _policy_from_config(config) or default_task_policy()
         self.policy = policy
 

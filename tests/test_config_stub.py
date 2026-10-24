@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""config_tree.pyi 守护：树存根必须与 FIELDS 同步。
+"""snapshot.pyi 守护：快照存根必须与 FIELDS 同步。
 
 测试不调用生成器（tools/ 是开发期脚本），只按结构比对生成物。
 """
@@ -11,7 +11,7 @@ from pathlib import Path
 from src.core.config import FIELDS
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "src" / "core" / "config"
-TREE_PYI = CONFIG_DIR / "config_tree.pyi"
+SNAPSHOT_PYI = CONFIG_DIR / "snapshot.pyi"
 
 
 def _module(path: Path) -> ast.Module:
@@ -26,9 +26,9 @@ def _ann_attrs(cls: ast.ClassDef) -> dict[str, str]:
     return out
 
 
-class TestTreeStub:
-    def test_tree_matches_fields(self):
-        module = _module(TREE_PYI)
+class TestSnapshotStub:
+    def test_snapshot_matches_fields(self):
+        module = _module(SNAPSHOT_PYI)
         classes = {node.name: node for node in module.body
                    if isinstance(node, ast.ClassDef)}
 
@@ -44,9 +44,9 @@ class TestTreeStub:
                 else:
                     assert attrs[attr] == value.type.py_type, f"{cls_name}.{attr}"
 
-        check(FIELDS, "ConfigTree")
+        check(FIELDS, "ConfigSnapshot")
 
-    def test_build_tree_declared(self):
-        names = {node.name for node in _module(TREE_PYI).body
+    def test_build_snapshot_declared(self):
+        names = {node.name for node in _module(SNAPSHOT_PYI).body
                  if isinstance(node, ast.FunctionDef)}
-        assert "build_tree" in names
+        assert "build_snapshot" in names

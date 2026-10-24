@@ -13,6 +13,7 @@ import pytest
 
 from src.core.app_context import (AppContext, AppContextError, app_context,
                                   install_app_context, reset_app_context)
+from src.core.config import AppConfig
 from src.content.library import Library
 from src.content.vfs import VFS
 
@@ -34,7 +35,7 @@ def _make(tmp_path, name: str = "c1") -> AppContext:
         assets_dir=tmp_path / name / "assets",
         lock_dir=tmp_path / name / "data" / "lock",
         tasks_dir=tmp_path / name / "tasks",
-        vfs=vfs, lib=lib, config=None,
+        vfs=vfs, lib=lib, config=AppConfig(root=tmp_path / name),
     )
 
 
@@ -95,3 +96,39 @@ def test_replace_lib(tmp_path):
     assert new.lib is other
     assert new.vfs is ctx.vfs
     assert ctx.lib is not other
+
+
+def test_sources_cached_until_reload(tmp_path, _clean):
+    """sources 惰性加载并缓存；reload() 后重新读文件。"""
+    ctx = _make(tmp_path)
+    data = ctx.config.data_dir
+    data.mkdir(parents=True, exist_ok=True)
+    src = data / "sources.json"
+    src.write_text('[{"id": "s1", "path": "A/"}]', encoding="utf-8")
+
+    assert [s.id for s in ctx.sources()] == ["s1"]
+
+    src.write_text('[{"id": "s1", "path": "A/"}, '
+                   '{"id": "s2", "path": "B/"}]', encoding="utf-8")
+    assert [s.id for s in ctx.sources()] == ["s1"]       # 命中缓存
+
+    ctx.reload()
+    assert [s.id for s in ctx.sources()] == ["s1", "s2"]
+
+
+def test_formats_error_then_reload(tmp_path, _clean):
+    """配置坏掉时 error 被缓存下来，reload() 后恢复。"""
+    ctx = _make(tmp_path)
+    data = ctx.config.data_dir
+    data.mkdir(parents=True, exist_ok=True)
+    target = data / "exports.json"
+    target.write_text("{", encoding="utf-8")
+
+    assert ctx.formats_error() is not None
+    assert ctx.formats() == []
+
+    target.write_text('[{"id": "txt"}]', encoding="utf-8")
+    ctx.reload()
+    assert ctx.formats_error() is None
+    fmt = ctx.find_format("txt")
+    assert fmt is not None and fmt["id"] == "builtin:txt"

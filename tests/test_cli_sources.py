@@ -46,7 +46,8 @@ def _boom(*_a, **_kw):
 
 def _run(config: AppConfig, *, names=(), cmd="info", jobs=None, override=()):
     args = argparse.Namespace(names=list(names), sources_cmd=cmd,
-                              jobs=jobs, override=list(override))
+                              jobs=jobs, override=list(override),
+                              plugin_registry=None)
     cmd_sources(args, config)
 
 
@@ -68,6 +69,13 @@ def _patch_update(monkeypatch, calls: dict) -> None:
         calls["registry"] = registry
         return {s["id"]: (1, 2, None) for s in src_dicts}
 
+    def fake_env(cfg, lib=None, *, plugin_registry=None):
+        env = SimpleNamespace(
+            vfs=object(), lock_dir=cfg.data_dir / "lock",
+            plugin_registry=plugin_registry)
+        calls["ctx"] = env
+        return env
+
     monkeypatch.setattr(mod, "update_sources", fake_update)
     monkeypatch.setattr(mod, "ensure_root_index",
                         lambda vfs: calls.setdefault("root_index", True))
@@ -76,10 +84,12 @@ def _patch_update(monkeypatch, calls: dict) -> None:
     monkeypatch.setattr(mod, "write_index_if_missing",
                         lambda s, vfs: calls.setdefault("index", []).append(s["id"]))
     monkeypatch.setattr(mod, "load_lib",
-                        lambda cfg: SimpleNamespace(collect=lambda sel: [1, 2, 3]))
+                        lambda cfg, reg=None: SimpleNamespace(
+                            collect=lambda sel: [1, 2, 3]))
     monkeypatch.setattr(mod, "Library", lambda cfg: None)
     monkeypatch.setattr(mod, "AppContext",
-                        SimpleNamespace(from_config=lambda cfg, lib: "CTX"))
+                        SimpleNamespace(from_config=fake_env,
+                                        current=lambda: calls["ctx"]))
 
 
 # --------------------------------------------------------------------------- #
@@ -184,7 +194,7 @@ class TestUpdate:
         assert calls["root_index"] is True
         assert [s["id"] for s in calls["src_dicts"]] == ["builtin:demo-on"]
         assert calls["jobs"] == 2                      # 未显式传 → 回落默认
-        assert calls["lock_dir"] == config.lock_dir
+        assert calls["lock_dir"] == config.data_dir / "lock"
         assert calls["registry"] is None
 
     def test_src_dict_keys_and_values(self, project, monkeypatch):

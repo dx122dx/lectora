@@ -12,7 +12,8 @@ from typing import Optional, TypedDict
 
 from ...content.library import Library
 from ...core.app_context import AppContext, install_app_context
-from ...core.config import AppConfig, ConfigError, SourceInfo
+from ...core.config import (AppConfig, ConfigError, SourceInfo,
+                            collect_sources)
 from ...core.console import console, err_console, get_logger
 from ...core.identifier import IdentifierError, resolve
 from ...pipeline.overrides import (apply_source_rules, load_rules,
@@ -104,17 +105,30 @@ def _show_info(sources: list[SourceInfo]) -> None:
             console.print(f"  pipeline: [dim]{s.pipeline}[/dim]")
 
 
-def _overridden_sources(config: AppConfig) -> list[SourceInfo]:
+def _load_sources(config: AppConfig, registry=None) -> list[SourceInfo]:
+    """读数据源：本地配置 + 插件贡献（只读文件，不建环境、不写盘）。"""
+    try:
+        return collect_sources(config.snapshot.sources, registry)
+    except ConfigError as e:
+        files = ", ".join(str(p) for p in config.snapshot.sources) \
+            or "(未配置)"
+        err_console.print(f"[red]数据源配置错误：{e}[/red]")
+        err_console.print(f"[dim]请检查配置文件：{files}[/dim]")
+        sys.exit(1)
+
+
+def _overridden_sources(config: AppConfig,
+                        sources: list[SourceInfo]) -> list[SourceInfo]:
     """源的最终列表：本地 / 插件配置 ← 覆盖表（命令行 ``--override`` 更晚应用）。
 
     覆盖表语法错 = 配置错误（退出 1）；写错目标名由引擎记 WARNING，不中断。
     """
-    sources = config.sources()
+    overrides_dir = config.snapshot.overrides
     try:
-        rules = load_rules(config.overrides_dir)
+        rules = load_rules(overrides_dir)
     except ConfigError as e:
         err_console.print(f"[red]覆盖表错误：{e}[/red]")
-        err_console.print(f"[dim]请检查覆盖目录：{config.overrides_dir}[/dim]")
+        err_console.print(f"[dim]请检查覆盖目录：{overrides_dir}[/dim]")
         sys.exit(1)
     if not rules:
         return sources
@@ -123,10 +137,19 @@ def _overridden_sources(config: AppConfig) -> list[SourceInfo]:
 
 
 def _run_update(args: argparse.Namespace, config: AppConfig,
-                todo: list[SourceInfo], jobs: int) -> None:
-    """真正更新：override → 根索引与环境注入 → update_sources → 收尾统计。"""
+                todo: list[SourceInfo], all_sources: list[SourceInfo],
+                jobs: int) -> None:
+    """真正更新：override → 根索引 → update_sources → 收尾统计。"""
+    # 环境先行注入：源流水线的模块经 ``ctx.uri`` 访问 assets / content，且
+    # 「每源身份」由 ``AppContext.root_token`` 派生 —— 都要求 update_sources
+    # 之前装好 AppContext。这里刻意不挂 placeholder runner（更新期不触发
+    # 占位符加载）；收尾的 load_lib 会以完整装配（含 runner）再装一次。
+    install_app_context(AppContext.from_config(
+        config, Library(config), plugin_registry=args.plugin_registry))
+    env = AppContext.current()
+
     # 更新会往 content 里写源目录 / 章节：根卷要先存在（只读动作不碰它）。
-    ensure_root_index(config.vfs)
+    ensure_root_index(env.vfs)
 
     # --override：命令行层（类别由命令上下文补；只作用于本次更新的源）
     rules = cli_rules(list(getattr(args, "override", None) or []), "source")
@@ -141,7 +164,7 @@ def _run_update(args: argparse.Namespace, config: AppConfig,
                     f"{rule.text}[/yellow]")
         todo = apply_source_rules(
             todo, rules,
-            all_names=[s.qualified_name for s in config.sources()])
+            all_names=[s.qualified_name for s in all_sources])
 
     src_dicts = [
         {
@@ -159,18 +182,12 @@ def _run_update(args: argparse.Namespace, config: AppConfig,
         f"[cyan]正在更新 {len(src_dicts)} 个源"
         f"（并行度 {jobs}）…[/cyan]")
 
-    # 环境先行注入：源流水线的模块经 ``ctx.uri`` 访问 assets / content，且
-    # 「每源身份」由 ``AppContext.root_token`` 派生 —— 都要求 update_sources
-    # 之前装好 AppContext。这里刻意不挂 placeholder runner（更新期不触发
-    # 占位符加载）；收尾的 load_lib 会以完整装配（含 runner）再装一次。
-    install_app_context(AppContext.from_config(config, Library(config)))
-
     try:
         results = update_sources(
-            src_dicts, config.vfs,
+            src_dicts, env.vfs,
             jobs=jobs,
-            lock_dir=config.lock_dir,
-            registry=config.plugin_registry,
+            lock_dir=env.lock_dir,
+            registry=env.plugin_registry,
         )
     except KeyboardInterrupt:
         err_console.print("\n[yellow]  ⊘ 已中断[/yellow]")
@@ -184,12 +201,12 @@ def _run_update(args: argparse.Namespace, config: AppConfig,
             err_console.print(
                 f"  [red]✘ {s['id']} 更新失败: {err}[/red]")
             continue
-        write_index_if_missing(s, config.vfs)
+        write_index_if_missing(s, env.vfs)
         console.print(
             f"  [green]✔ {s['id']}：{n_dir} 目录、{n_md} 篇章节[/green]")
         ok += 1
 
-    lib2 = load_lib(config)
+    lib2 = load_lib(config, args.plugin_registry)
     total = len(lib2.collect([{"path": "", "kind": "dir"}]))
     console.print(
         f"[bold]更新完成（{ok}/{len(src_dicts)}）："
@@ -204,15 +221,9 @@ def cmd_sources(args: argparse.Namespace, config: AppConfig) -> None:
               getattr(args, "jobs", None),
               getattr(args, "override", None))
 
-    if (err := config.sources_error()) is not None:
-        files = ", ".join(str(p) for p in config.sources_files) \
-            or "(未配置)"
-        err_console.print(f"[red]数据源配置错误：{err}[/red]")
-        err_console.print(f"[dim]请检查配置文件：{files}[/dim]")
-        sys.exit(1)
-
     # 覆盖表先于命令行 --override 生效（三条路径都看覆盖后的最终值）
-    sources = _overridden_sources(config)
+    sources = _overridden_sources(
+        config, _load_sources(config, args.plugin_registry))
     if not sources:
         err_console.print("[red]未配置任何数据源[/red]")
         sys.exit(1)
@@ -258,7 +269,8 @@ def cmd_sources(args: argparse.Namespace, config: AppConfig) -> None:
         sys.exit(1)
 
     jobs = getattr(args, "jobs", None)          # None = 用户没显式传 -j
-    _run_update(args, config, todo, 2 if jobs is None else int(jobs))
+    _run_update(args, config, todo, sources,
+                2 if jobs is None else int(jobs))
 
 
 __all__ = ["cmd_sources"]

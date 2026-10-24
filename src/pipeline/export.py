@@ -21,6 +21,7 @@ from typing import (TYPE_CHECKING, Any, Callable, NotRequired, Optional,
 
 from ..content.library import Library
 from ..core import types as B
+from ..core.app_context import AppContext
 from ..core.config import ConfigError
 from ..core.console import NullSink, Progress, ProgressSink, stage
 from ..core.identifier import same_identifier
@@ -146,10 +147,11 @@ def export(lib: Library, targets: list[dict], fmt_name: str,
     任务的一方派生/传入），导出线程按它解析资源；``fmt_override``：已应用
     过 ``--override`` 的格式 dict；None 时按 ``fmt_name`` 正常查找。
     """
+    env = AppContext.current()
     if fmt_override is not None:
         fmt = fmt_override
     else:
-        fmt = lib.config.find_format(fmt_name)
+        fmt = env.find_format(fmt_name)
         if fmt is None:
             raise ConfigError(
                 f"未知导出格式: {fmt_name}（请检查 data/exports.json）")
@@ -158,7 +160,7 @@ def export(lib: Library, targets: list[dict], fmt_name: str,
     if not pipeline_def:
         raise ConfigError(f"格式 {fmt_name} 未定义 pipeline")
 
-    registry = getattr(lib.config, "plugin_registry", None)
+    registry = env.plugin_registry
     pipeline_def = ensure_export_files(pipeline_def)
 
     # 装配只做一次并复用同一份结果：每次 build_steps 都会 get_module（可能
@@ -186,7 +188,7 @@ def export(lib: Library, targets: list[dict], fmt_name: str,
         progress=sink, retry=RetryPolicy(),
         log=lambda m: sink(Progress(phase="info", message=m)),
         spec={}, params={}, work_dir="",
-        lock_dir=lib.config.lock_dir,
+        lock_dir=env.lock_dir,
         out_dir=out_dir, out_name=fname,
         source_ns="builtin",
         source_name="export",
