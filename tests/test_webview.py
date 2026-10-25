@@ -18,7 +18,8 @@ from src.content.library import Library
 from src.core.session import Session
 from src.core.config import AppConfig
 from src.sentinels import UNSET
-from src.webview.server import ExportServer, _collect_internal_uris, _json_safe
+from src.webview.http_util import _json_safe
+from src.webview.server import ExportServer, _collect_internal_uris
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 

@@ -12,11 +12,13 @@ from pathlib import Path
 
 import pytest
 
+from src.core.paths import is_valid_rel_path
 from src.resource.types import (ERROR_CODE_INTERNAL,
                                 ERROR_CODE_MALFORMED,
                                 ERROR_CODE_UNAUTHENTICATED,
                                 ERROR_CODE_UNAUTHORIZED,
                                 ERROR_CODE_UNSUPPORTED)
+from src.webview import http_util as HU
 from src.webview import server as S
 
 
@@ -34,27 +36,27 @@ class TestHttpStatusMapping:
         ("", 404),
     ])
     def test_mapping(self, code, status):
-        assert S._http_status(code) == status
+        assert HU._http_status(code) == status
 
     def test_default_overridable(self):
-        assert S._http_status("not_found", default=400) == 400
+        assert HU._http_status("not_found", default=400) == 400
 
     def test_err_info_of_none_dict(self):
         class _R:
             data = "非 dict 兜底"
 
-        assert S._err_info(_R()) == ("", "")
+        assert HU._err_info(_R()) == ("", "")
 
 
 class TestSvgHardening:
     """SVG 不得内联回显（nosniff + sandbox + 附件下载）。"""
 
     def test_is_svg_detects_name_and_ctype(self):
-        assert S._is_svg("a.svg", "image/svg+xml")
-        assert S._is_svg("a.SVG", "image/svg+xml")
-        assert S._is_svg("no-name", "image/svg+xml")
-        assert not S._is_svg("a.png", "image/png")
-        assert not S._is_svg("", "application/octet-stream")
+        assert HU._is_svg("a.svg", "image/svg+xml")
+        assert HU._is_svg("a.SVG", "image/svg+xml")
+        assert HU._is_svg("no-name", "image/svg+xml")
+        assert not HU._is_svg("a.png", "image/png")
+        assert not HU._is_svg("", "application/octet-stream")
 
     def test_put_body_emits_security_headers(self):
         sent: list[tuple[str, str]] = []
@@ -189,13 +191,13 @@ class TestSafePathCharset:
         "a b", "【外传】",
     ])
     def test_punctuation_accepted(self, rel):
-        assert S.is_valid_rel_path(rel) is True
+        assert is_valid_rel_path(rel) is True
 
     @pytest.mark.parametrize("rel", [
         "a\\b", "a:b", 'a"b', "a<b", "a>b", "a|b", "a\x00b", "a\tb",
     ])
     def test_dangerous_rejected(self, rel):
-        assert S.is_valid_rel_path(rel) is False
+        assert is_valid_rel_path(rel) is False
 
 
 class TestQueryInt:
@@ -211,13 +213,13 @@ class TestQueryInt:
     ])
     def test_qint(self, raw, expect):
         qs = {"n": raw} if raw is not None else {}
-        assert S._qint(qs, "n", 7, hi=250) == expect
+        assert HU._qint(qs, "n", 7, hi=250) == expect
 
     def test_qint_clamps_high(self):
-        assert S._qint({"n": ["99999"]}, "n", 10, hi=100) == 100
+        assert HU._qint({"n": ["99999"]}, "n", 10, hi=100) == 100
 
     def test_qint_missing_key(self):
-        assert S._qint({}, "n", 5) == 5
+        assert HU._qint({}, "n", 5) == 5
 
 
 class TestIndexPageFallback:
