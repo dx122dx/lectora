@@ -135,8 +135,8 @@ def _ndjson(srv, path: str, *, token: str = "") -> tuple[int, list]:
 
 
 def _patch_ask(monkeypatch, *, answer: bool, delay: float = 0.0) -> dict:
-    """把 server 里的 ``ask_code`` 换成计数器版（可加延迟，便于并发压测）。"""
-    import src.webview.server as _srv
+    """把授权模块里的 ``ask_code`` 换成计数器版（可加延迟，便于并发压测）。"""
+    import src.webview.auth as _auth
 
     calls: dict = {"n": 0, "codes": [], "shown": []}
 
@@ -148,13 +148,13 @@ def _patch_ask(monkeypatch, *, answer: bool, delay: float = 0.0) -> dict:
             time.sleep(delay)
         return answer
 
-    monkeypatch.setattr(_srv, "ask_code", fake)
+    monkeypatch.setattr(_auth, "ask_code", fake)
     return calls
 
 
 def _patch_confirm(monkeypatch, *, answer: bool) -> dict:
-    """把 server 里的 ``ask_confirm`` 换成计数器版（核对码位数 = 0 的 y/N 路径）。"""
-    import src.webview.server as _srv
+    """把授权模块里的 ``ask_confirm`` 换成计数器版（核对码位数 = 0 的 y/N 路径）。"""
+    import src.webview.auth as _auth
 
     calls = {"n": 0}
 
@@ -162,7 +162,7 @@ def _patch_confirm(monkeypatch, *, answer: bool) -> dict:
         calls["n"] += 1
         return answer
 
-    monkeypatch.setattr(_srv, "ask_confirm", fake)
+    monkeypatch.setattr(_auth, "ask_confirm", fake)
     return calls
 
 
@@ -737,10 +737,10 @@ class TestPermissionLines:
 
     def test_tree_shape(self, env):
         """一行组名 + 每行一个授权模式（子项缩进 4 空格）。"""
-        import src.webview.server as _srv
+        import src.webview.auth as _auth
         from src.core.console import tree_marker
         m = tree_marker()
-        lines = _srv._permission_lines(("content",))
+        lines = _auth._permission_lines(("content",))
         assert lines == [
             "[bold]申请的权限组：[/bold]",
             f"[cyan]{m}[/cyan] [bold]阅读正文与目录[/bold]",
@@ -750,50 +750,50 @@ class TestPermissionLines:
         ]
 
     def test_multiple_groups(self, env):
-        import src.webview.server as _srv
+        import src.webview.auth as _auth
         from src.core.console import tree_marker
         m = tree_marker()
-        lines = _srv._permission_lines(("content", "config"))
+        lines = _auth._permission_lines(("content", "config"))
         assert lines.count("[bold]申请的权限组：[/bold]") == 1
         assert f"[cyan]{m}[/cyan] [bold]阅读正文与目录[/bold]" in lines
         assert f"[cyan]{m}[/cyan] [bold]读取运行配置（导出格式等）[/bold]" in lines
 
     def test_empty_picks(self, env):
-        import src.webview.server as _srv
-        lines = _srv._permission_lines(())
+        import src.webview.auth as _auth
+        lines = _auth._permission_lines(())
         assert len(lines) == 1
         assert "未指定权限组" in lines[0]
 
     def test_validity_line_mentions_renewal(self, env):
         """询问里要说清能活多久、会自动续期、最长到哪。"""
-        import src.webview.server as _srv
-        tail = _srv._permission_lines(("content",), 3600, 2592000)[-1]
+        import src.webview.auth as _auth
+        tail = _auth._permission_lines(("content",), 3600, 2592000)[-1]
         assert "有效期 1 小时" in tail
         assert "自动续期" in tail
         assert "30 天" in tail
 
     def test_validity_line_without_cap(self, env):
-        import src.webview.server as _srv
-        tail = _srv._permission_lines(("content",), 600, 0)[-1]
+        import src.webview.auth as _auth
+        tail = _auth._permission_lines(("content",), 600, 0)[-1]
         assert "10 分钟" in tail and "无绝对上限" in tail
 
     def test_no_expiry_line(self, env):
-        import src.webview.server as _srv
-        tail = _srv._permission_lines(("content",), 0, 0)[-1]
+        import src.webview.auth as _auth
+        tail = _auth._permission_lines(("content",), 0, 0)[-1]
         assert "未设置过期时间" in tail
 
     def test_asking_code_length_clamped(self, env, patch_env, tmp_path):
         """绕过配置校验的离谱位数 → 端点只报上限值（前端按位数分配内存）。"""
-        import src.webview.server as _srv
+        import src.webview.auth as _auth
         from src.core.config import ASKING_CODE_MAX_LEN
         cfg = AppConfig(root=tmp_path)
         cfg.snapshot.server.auth.asking_code.length = 1145141919810
         patch_env(config=cfg)
-        assert _srv._auth_code_len() == ASKING_CODE_MAX_LEN
+        assert _auth._auth_code_len() == ASKING_CODE_MAX_LEN
 
     def test_label_markup_escaped(self, env, patch_env, tmp_path):
         """组名里的方括号必须转义（否则会破坏标记、打断询问）。"""
-        import src.webview.server as _srv
+        import src.webview.auth as _auth
         from src.core.console import tree_marker
         m = tree_marker()
         patch_env(config=_cfg_with_groups(tmp_path, {
@@ -801,7 +801,7 @@ class TestPermissionLines:
                        "permission": ["get://content/**"],
                        "type": "optional"},
         }))
-        lines = _srv._permission_lines(("reader",))
+        lines = _auth._permission_lines(("reader",))
         assert f"[cyan]{m}[/cyan] [bold]阅读\\[bold][/bold]" == lines[1]
 
 

@@ -18,6 +18,7 @@ from src.resource.types import (ERROR_CODE_INTERNAL,
                                 ERROR_CODE_UNAUTHENTICATED,
                                 ERROR_CODE_UNAUTHORIZED,
                                 ERROR_CODE_UNSUPPORTED)
+from src.webview import auth
 from src.webview import http_util as HU
 from src.webview import server as S
 
@@ -159,7 +160,7 @@ class TestAuthProbe:
     def test_probe_is_real_resource(self):
         from src.resource.origins import ORIGIN_RESOLVERS
         from src.resource.uri import Parser
-        parsed = Parser.parse(S._AUTH_PROBE)
+        parsed = Parser.parse(auth._AUTH_PROBE)
         assert parsed.runner == "get"
         assert parsed.origin_type == "security"
         assert parsed.origin_type in ORIGIN_RESOLVERS
@@ -174,7 +175,7 @@ class TestAuthProbe:
         """
         from src.core.config import DEFAULT_AUTH_GROUPS
         from src.security import SecurityManager
-        req = SecurityManager._norm_request(S._AUTH_PROBE)
+        req = SecurityManager._norm_request(auth._AUTH_PROBE)
         required = [p for spec in DEFAULT_AUTH_GROUPS.values()
                     if spec.get("type") == "required"
                     for p in spec.get("permission") or []]
