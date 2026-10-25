@@ -20,8 +20,14 @@ def _read(name: str) -> str:
     return (_STATIC / name).read_text(encoding="utf-8")
 
 
+def _js_all() -> str:
+    """static/ 下全部前端脚本的文本（已拆成多个按序加载的 script）。"""
+    return "\n".join(p.read_text(encoding="utf-8")
+                     for p in sorted(_STATIC.glob("*.js")))
+
+
 def test_auth_element_ids_exist():
-    js, html = _read("app.js"), _read("index.html")
+    js, html = _js_all(), _read("index.html")
     ids = set(re.findall(r"\$\('(auth-[a-z0-9-]+|btn-auth)'\)", js))
     assert ids, "app.js 里找不到授权面板的元素引用"
     for el in sorted(ids):
@@ -29,7 +35,7 @@ def test_auth_element_ids_exist():
 
 
 def test_api_endpoints_have_routes():
-    js = _read("app.js")
+    js = _js_all()
     server = _server_src()
     endpoints = sorted({m.strip("'") for m in re.findall(r"'/api/[a-z/]+'", js)})
     assert endpoints, "app.js 里找不到 /api 端点"
@@ -39,7 +45,7 @@ def test_api_endpoints_have_routes():
 
 def test_renew_wiring():
     """续期链路的四处接线：按钮元素 / 事件绑定 / 端点 / 两个定时器。"""
-    js, html = _read("app.js"), _read("index.html")
+    js, html = _js_all(), _read("index.html")
     assert 'id="auth-renew"' in html
     assert "$('auth-renew').addEventListener" in js
     assert "'/api/auth/renew'" in js
@@ -86,7 +92,7 @@ def test_markdown_structure_classes_have_styles():
 
 def test_legacy_markdown_contract_kept():
     """旧协议只加不删：缺图占位类名与站内跳转协议仍留在前端。"""
-    css, js = _read("style.css"), _read("app.js")
+    css, js = _read("style.css"), _js_all()
     assert ".img-missing" in css
     assert "img-missing" in js                 # onerror 兜底仍在
     assert "a[data-vfs-path]" in js            # 站内跳转委托仍在
@@ -123,14 +129,14 @@ _STREAM_SYMBOLS = (
 
 
 def test_stream_pipeline_symbols_exist():
-    js = _read("app.js")
+    js = _js_all()
     missing = [name for name in _STREAM_SYMBOLS if name not in js]
     assert not missing, f"app.js 缺少流式链路符号：{missing}"
 
 
 def test_stream_row_protocol_matches_server():
     """逐行解析的判定键必须与 server.py 写出的行一致（head / 条目 / done / error）。"""
-    js, server = _read("app.js"), _server_src()
+    js, server = _js_all(), _server_src()
 
     # 服务端：ndjson 内容类型 + 末行 done + 出错行（固定文案）
     assert "application/x-ndjson" in server
@@ -147,7 +153,7 @@ def test_stream_row_protocol_matches_server():
 
 def test_stream_resume_dedupe_and_count_wiring():
     """续拉偏移 / 在途去重 / 视口续载 / 计数懒求值这四处的关键条件。"""
-    js, server = _read("app.js"), _server_src()
+    js, server = _js_all(), _server_src()
 
     # 续传按「已收条数」当 offset；同一 key 在途时不并发第二条流
     assert "st.build(st.items.length)" in js
@@ -174,7 +180,7 @@ def test_tree_reveal_renders_rows_before_target():
     只从 ``shown`` 往后追加 → 目标之前的条目永远不会被渲染出来。现象：树
     还没展开就打开 1001/0005，左侧只剩 1001/0006 之后的章节。
     """
-    js = _read("app.js")
+    js = _js_all()
     assert "function renderUpTo(" in js          # 补渲染的公共入口
     assert "renderUpTo(feed,st," in js           # 定位走它，而不是跳 shown
     assert "feed.shown=idx+1" not in js
@@ -187,7 +193,7 @@ def test_export_status_label_follows_state():
     旧行为：``正在创建导出任务…`` 一直挂到任务结束（进度条在动、文案却停在
     「创建」），看起来像卡在创建阶段。
     """
-    js = _read("app.js")
+    js = _js_all()
     start = js.index("function pollExport(taskId)")
     body = js[start:js.index("\n}\n", start)]
     assert "正在创建导出任务…" not in body      # 创建文案只出现在发起处
@@ -197,7 +203,7 @@ def test_export_status_label_follows_state():
 
 def test_expiry_chip_follows_max_ttl():
     """过期徽标按**最大期限**显示（单次有效期会随自动续期不断前移）。"""
-    js = _read("app.js")
+    js = _js_all()
     assert "function expChip(ts,cap)" in js
     assert "renew.max_expires_at" in js          # 上限取自服务端续期策略
     assert "最长 ${days} 日后" in js              # 可续期时的文案口径

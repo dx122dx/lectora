@@ -21,6 +21,7 @@ from src.sentinels import UNSET
 from src.webview.assets import _collect_internal_uris
 from src.webview.http_util import _json_safe
 from src.webview.server import ExportServer
+from src.webview.static_assets import _STATIC_DIR
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
@@ -289,20 +290,23 @@ class TestIndex:
         assert len(body) > 0
 
     def test_static_refs_are_versioned(self, env):
-        """app.js / style.css 引用带 ?v=<mtime>：改文件即换 URL，
-        避免「旧 app.js 配新 index.html」这类错配（面板空白的老坑）。"""
+        """静态引用带 ?v=<mtime>：改文件即换 URL，
+        避免「旧脚本配新 index.html」这类错配（面板空白的老坑）。"""
         import re as _re
         srv, _, _ = env
         code, body = _get(srv, "/")
         assert code == 200
         html = body.decode("utf-8")
-        refs = _re.findall(r"/static/(app\.js|style\.css)\?v=\d+", html)
-        assert sorted(refs) == ["app.js", "style.css"]
+        refs = _re.findall(r"/static/([\w.\-]+)\?v=\d+", html)
+        expected = sorted(p.name for p in _STATIC_DIR.iterdir()
+                          if p.suffix in (".js", ".css"))
+        assert expected, "static 目录里没有 js/css"
+        assert sorted(refs) == expected
 
     def test_versioned_static_serves(self, env):
         """带 ?v= 的静态资源照常可取（query 不进路径解析）。"""
         srv, _, _ = env
-        code, body = _get(srv, "/static/app.js?v=123")
+        code, body = _get(srv, "/static/00-core.js?v=123")
         assert code == 200
         assert b"function" in body
 
@@ -1445,7 +1449,7 @@ class TestNotFound:
 class TestHead:
     def test_static_head_headers_without_body(self, env):
         srv, _, _ = env
-        code, headers, body = _head(srv, "/static/app.js")
+        code, headers, body = _head(srv, "/static/00-core.js")
         assert code == 200
         assert int(headers["Content-Length"]) > 0
         assert headers["Content-Type"].startswith("application/javascript")
