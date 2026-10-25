@@ -148,7 +148,7 @@ function fmtTs(ts){
 }
 
 /* 授权摘要（徽标行）：token 身份（悬停看 kind / 签发 / 过期时刻）+ 权限数
-   + 有效期 —— 信息与原来那一行文字相同，只是排版成三枚 chip，好扫读。 */
+   + 有效期，排版成三枚 chip，好扫读。 */
 function authInfoHtml(){
   const perms=AUTH_INFO.permissions||[];
   const kind=AUTH_INFO.kind||'token', prefix=AUTH_INFO.prefix||'';

@@ -287,7 +287,7 @@ class ExportHandler(BaseHTTPRequestHandler):
         """HEAD：**静态资源 / 首页**只回头部；其余路径 405（Allow: GET）。
 
         浏览器不发 HEAD（SPA 走 GET + ``?v=``），受益方是探测型客户端
-        （``curl -I`` / 链接检查器 / 部分代理）—— 之前未实现，标准库默认 501。
+        （``curl -I`` / 链接检查器 / 部分代理）—— 标准库默认只回 501。
         """
         path = unquote(urlparse(self.path).path)
         if not (path in ("/", "/index.html") or path.startswith("/static/")):

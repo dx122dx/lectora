@@ -36,8 +36,8 @@ def _static_stamp() -> int:
 def _versioned_index(text: str) -> str:
     """给 ``/static/xxx`` 引用加 ``?v=<mtime>``：文件一改 URL 就变。
 
-    否则长期开着的标签页 / 浏览器缓存会「旧 app.js 配新 index.html」（或
-    反之），表现为面板打开了却内容空白这类极难查的错配。带上版本号后，
+    否则长期开着的标签页 / 浏览器缓存会「旧脚本配新首页」（或反之），
+    表现为面板打开了却内容空白这类极难查的错配。带上版本号后，
     每次刷新都按当前文件取用，天然不会错配。
     """
     def repl(m: "re.Match[str]") -> str:

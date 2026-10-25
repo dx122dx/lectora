@@ -193,13 +193,11 @@ def _permission_lines(picked: tuple[str, ...], ttl: float = 0,
 class _AuthGate:
     """授权询问：同 client 只问一次（token 各自签发），异 client 排队各自问。
 
-    修两个问题：
-
     - 浏览器并发发多个 ``/api/auth/request``（首屏 tree / formats /
       chapter 各一次）会叠出多个询问，控制台排版错乱 —— 同一
       ``client_id`` 的并发申请共享同一次询问；
     - 用户只答了一次，先答中的那个拿到 token，其余请求各自再问一次、
-      拿到 n → 全部 403（客户端看到"其余均会报错"）—— 现在等待者复用
+      拿到 n → 全部 403（客户端看到"其余均会报错"）—— 等待者复用
       同一次**决定**，**共享的是「用户决定」而不是 token**：每个调用者按
       自己的权限组各自派生 token，不同权限集绝不混发同一枚。
 
