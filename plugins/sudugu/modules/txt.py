@@ -34,7 +34,8 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
+from urllib.parse import urlsplit
 
 from src.core import types as B
 from src.core.console import stage
@@ -321,6 +322,79 @@ def build_chapter(rel: str, title: str, author: str, body: str) -> Chapter:
     return Chapter.from_raw(rel, raw)
 
 
+# 速读谷可用根址维护在 assets/local/plugins/sudugu/urls.json 的 "urls" 键；
+# 封面等站内资源统一走该 url-bases，阅读时才会经 stream_image 改写进图片缓存。
+# 注意用 $ 语法（urls.json$urls）而非 @：@ 默认只读 constants.json，
+# 会把 urls.json 当目录去读 urls.json/constants.json。
+_SUDUGU_NS = "sudugu"
+_URL_BASES_TMPL = (
+    "url-bases://assets/local/plugins/{ns}/urls.json$urls?path={rel}")
+
+
+def _cover_to_asset_uri(cover: str) -> str:
+    """把封面地址改写成 ``url-bases://.../urls.json/@urls?path=<相对路径>``。
+
+    站内资源靠 urls.json 维护可用根址；只取 path 部分（绝对地址则去掉 host），
+    由 url-bases 拼出实际 http(s) URL，从而能进图片缓存。
+    """
+    cover = (cover or "").strip()
+    if not cover:
+        return ""
+    if cover.startswith("http://") or cover.startswith("https://"):
+        cover = urlsplit(cover).path
+    cover = cover.lstrip("/")
+    if not cover:
+        return ""
+    return _URL_BASES_TMPL.format(ns=_SUDUGU_NS, rel=cover)
+
+
+def build_index(book: dict) -> Chapter:
+    """书目根目录（``_index.md``）的卷节点。
+
+    front matter 只保留结构化的 ``type: volume`` 与卷名 ``title``（供目录树显示）；
+    作者 / 最后更新 / 封面 / 描述等展示内容写在 ``---`` 下方的 body 里，
+    由 ``update-library`` 渲染成书籍落地页。封面走 ``url-bases`` 引用（见
+    ``_cover_to_asset_uri``），这样阅读时才会进图片缓存。
+    """
+    title = str(book.get("title") or "").strip()
+    fm: dict[str, Any] = {"type": "volume"}
+    if title:
+        fm["title"] = title
+
+    meta_lines: list[str] = []
+    author = str(book.get("author") or "").strip()
+    if author:
+        meta_lines.append(f"**作者**：{author}")
+    updated = str(book.get("updated") or "").strip()
+    if updated:
+        meta_lines.append(f"**最后更新**：{updated}")
+    status = str(book.get("status") or "").strip()
+    if status:
+        meta_lines.append(f"**状态**：{status}")
+    category = str(book.get("category") or "").strip()
+    if category:
+        meta_lines.append(f"**分类**：{category}")
+    words = str(book.get("words") or "").strip()
+    if words:
+        meta_lines.append(f"**字数**：{words}")
+
+    body_parts: list[str] = []
+    cover = str(book.get("cover") or "").strip()
+    if cover:
+        cover = _cover_to_asset_uri(cover)
+    if cover:
+        body_parts.append(f"![封面]({cover})")
+    if meta_lines:
+        body_parts.append("\n".join(meta_lines))
+    intro = str(book.get("intro") or "").strip()
+    if intro:
+        body_parts.append("## 简介\n\n" + intro)
+    body = "\n\n".join(body_parts).rstrip("\n") + "\n" if body_parts else ""
+
+    return Chapter(rel="", meta=fm, body=body, is_volume=True,
+                   title=title, author=author)
+
+
 # --------------------------------------------------------------------------- #
 # get-txt
 # --------------------------------------------------------------------------- #
@@ -538,6 +612,8 @@ def _run_split_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
             body = ""
             missing.append(i)
         chapters.append(build_chapter(rel, titles[i], author, body))
+    # 书目根目录卷：作者 / 最后更新 / 封面 / 描述等写进 _index.md
+    chapters.append(build_index(book))
 
     if missing:
         ctx.log(f"⚠ {len(missing)} 章缺正文，稍后用单页回退补齐")
@@ -545,7 +621,7 @@ def _run_split_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
 
     return Bundle(data=chapters,
                   meta={"kind": B.BUILTIN_CHAPTERS,
-                        "n_md": len(chapters),
+                        "n_md": len(toc),
                         "toc": [{"title": t, "url": x.get("url") or ""}
                                 for t, x in zip(titles, toc)],
                         "missing": missing,

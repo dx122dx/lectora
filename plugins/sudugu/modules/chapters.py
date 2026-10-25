@@ -141,7 +141,8 @@ def _run_fill_chapters(bundle: Optional[Bundle],
     author = str(bundle.meta.get("author") or "")
 
     missing: list[int] = [
-        i for i, ch in enumerate(chapters) if not (ch.body or "").strip()]
+        i for i, ch in enumerate(chapters)
+        if not ch.is_volume and not (ch.body or "").strip()]
     if not missing:
         return bundle
 

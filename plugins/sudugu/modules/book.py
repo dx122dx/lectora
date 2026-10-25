@@ -42,6 +42,13 @@ _SPAN_RE = re.compile(r"<span[^>]*>(.*?)</span>", re.DOTALL | re.IGNORECASE)
 _P_RE = re.compile(r"<p\b[^>]*>(.*?)</p>", re.DOTALL | re.IGNORECASE)
 _CHAPTER_URL_RE = re.compile(r"^/(\d+)/(\d+)\.html$")
 _ID_IN_URL_RE = re.compile(r"/(\d+)/?$")
+# 封面图：书籍信息区块（class="item"）里的 <img src>
+_IMG_SRC_RE = re.compile(r'<img\b[^>]*\bsrc\s*=\s*(["\'])(.*?)\1',
+                         re.IGNORECASE)
+# 最后更新：目录标题栏 <h2 id="dir"><span>更新时间：...</span>
+_DIR_H2_RE = re.compile(r'<h2\b[^>]*\bid\s*=\s*(["\'])dir\1[^>]*>(.*?)</h2>',
+                        re.DOTALL | re.IGNORECASE)
+_UPDATED_RE = re.compile(r"更新时间\s*[:：]\s*([0-9\-: ]+)")
 
 
 # --------------------------------------------------------------------------- #
@@ -91,6 +98,22 @@ def parse_book_page(html: str) -> dict[str, Any]:
         div_by_class(html, "des"))]
     intro = "\n\n".join(x for x in intro_lines if x)
 
+    # 封面图：书籍信息区块（class="item"）里的 <img src>
+    cover = ""
+    item_div = div_by_class(html, "item")
+    if item_div:
+        m = _IMG_SRC_RE.search(item_div)
+        if m:
+            cover = m.group(2).strip()
+
+    # 最后更新：目录标题栏 <h2 id="dir"><span>更新时间：...</span>
+    updated = ""
+    h2 = _DIR_H2_RE.search(html)
+    if h2:
+        m = _UPDATED_RE.search(h2.group(2))
+        if m:
+            updated = m.group(1).strip()
+
     return {
         "title": title,
         "author": author,
@@ -98,6 +121,8 @@ def parse_book_page(html: str) -> dict[str, Any]:
         "status": spans[0] if len(spans) > 0 else "",
         "category": spans[1] if len(spans) > 1 else "",
         "intro": intro,
+        "updated": updated,
+        "cover": cover,
     }
 
 

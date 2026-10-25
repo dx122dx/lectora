@@ -67,7 +67,7 @@ from src.core.session import Session
 
 BOOK_PAGE = """
 <html><body>
-<div class="item"><a href="/51/#dir"><img alt="测试书"/></a><div class="itemtxt">
+<div class="item"><a href="/51/#dir"><img alt="测试书" src="/cover/51.jpg"/></a><div class="itemtxt">
 <h1><i>12.3万字</i><a href="/51/#dir">测试书</a></h1>
 <p><span>已完结</span><span>都市小说</span></p>
 <p><a href="/zuozhe/?tag=某某">作者：某某</a></p>
@@ -289,6 +289,10 @@ class TestParseBookPage:
         assert got["status"] == "已完结"
         assert got["category"] == "都市小说"
         assert got["intro"] == "简介第一段。\n\n简介第二段。"
+        # 封面图（相对地址，原样保留；绝对化在 split-txt 的 build_index 做）
+        assert got["cover"] == "/cover/51.jpg"
+        # 最后更新：目录标题栏 <h2 id="dir"><span>更新时间：...</span>
+        assert got["updated"] == "2026-09-03 06:31:42"
 
     def test_no_itemtxt(self):
         with pytest.raises(ValueError):
@@ -616,7 +620,10 @@ def _make_tmp(tmp_path, *, toc, parts, downloaded, missing, all_known=True,
     meta = {
         "book": {"base_url": "https://www.sudugu",
                  "book_url": "https://www.sudugu/51/",
-                 "title": "测试书", "author": "某某", "toc": toc},
+                 "title": "测试书", "author": "某某", "toc": toc,
+                 "intro": "测试简介", "updated": "2026-09-03 06:31:42",
+                 "cover": "/cover/51.jpg", "status": "已完结",
+                 "category": "都市小说", "words": "12.3万字"},
         "parts": parts,
         "downloaded": downloaded,
         "missing": missing,
@@ -640,11 +647,33 @@ class TestSplitTxt:
                          missing=[], chapters_text={1: text})
         bundle = _txt.SPLIT_TXT.run(Bundle(data=root), _ctx(tmp_path))
         chapters = bundle.data
-        assert [c.rel for c in chapters] == ["0001", "0002", "0003"]
-        assert [c.title for c in chapters] == ["第一章", "第二章", "第三章"]
+        assert [c.rel for c in chapters] == ["0001", "0002", "0003", ""]
+        assert [c.title for c in chapters] == [
+            "第一章", "第二章", "第三章", "测试书"]
         assert "甲一" in chapters[0].body and "甲二" in chapters[0].body
         assert bundle.meta["missing"] == []
         assert chapters[0].author == "某某"
+        # 末尾是书目根卷：front matter 只留 type/title，展示内容写在 --- 下方 body
+        idx = chapters[-1]
+        assert idx.is_volume is True
+        assert idx.meta["type"] == "volume"
+        assert idx.rel == ""
+        assert idx.meta.get("title") == "测试书"
+        assert idx.author == "某某"
+        # 展示内容在 body（--- 下方），而非 front matter
+        body = idx.body
+        assert ("![封面](url-bases://assets/local/plugins/sudugu/"
+                "urls.json$urls?path=cover/51.jpg)") in body
+        assert "**作者**：某某" in body
+        assert "**最后更新**：2026-09-03 06:31:42" in body
+        assert "**状态**：已完结" in body
+        assert "**分类**：都市小说" in body
+        assert "**字数**：12.3万字" in body
+        assert "## 简介" in body and "测试简介" in body
+        assert "**来源**" not in body
+        # front matter 不含这些展示字段
+        assert "author" not in idx.meta
+        assert "description" not in idx.meta
 
     def test_misaligned_aborts(self, tmp_path):
         """目录里有第三章，但第二个分包缺了它 → 必须报错，不能产出错版。"""
@@ -677,6 +706,35 @@ class TestFillChapters:
         bundle = Bundle(data=[ch], meta={"kind": "builtin:chapters"})
         got = _chapters.FILL_CHAPTERS.run(bundle, _ctx(tmp_path))
         assert got.data is bundle.data
+
+    def test_keeps_volume_index(self, tmp_path, monkeypatch):
+        """书目根卷（空 rel 的 volume）不是缺正文章节，应原样保留。"""
+        pages = {"https://www.sudugu/51/90.html": CHAP_PAGE_1.encode("utf-8")}
+
+        def _fake(url, *, policy, referer=None, **_kw):
+            return pages[url], url
+
+        monkeypatch.setattr(_common, "fetch_page", _fake)
+        monkeypatch.setattr(_chapters, "decode_bytes", lambda b: b.decode(
+            "utf-8"))
+
+        vol = _txt.build_index({"base_url": "https://www.sudugu",
+                                "book_url": "https://www.sudugu/51/",
+                                "title": "测试书", "author": "某某",
+                                "intro": "简介"})
+        ch = _txt.build_chapter("0001", "第一章", "某某", "")
+        bundle = Bundle(data=[ch, vol],
+                        meta={"kind": "builtin:chapters", "toc": _toc(1),
+                              "missing": [0], "base_url": "https://www.sudugu",
+                              "book_url": "https://www.sudugu/51/",
+                              "author": "某某"})
+        got = _chapters.FILL_CHAPTERS.run(bundle, _ctx(tmp_path))
+        assert [c.rel for c in got.data] == ["0001", ""]
+        assert got.data[-1].is_volume is True
+        assert got.data[-1].author == "某某"
+        assert "## 简介" in got.data[-1].body
+        assert "简介" in got.data[-1].body
+        assert "网页第一页第一段。" in got.data[0].body
 
     def test_missing_and_html_fallback_off_raises(self, tmp_path):
         ch = _txt.build_chapter("0001", "第一章", "某某", "")
