@@ -526,18 +526,6 @@ function findTreeNode(path){
   return null;
 }
 
-/* 内容变化后重建某节点的子层（打开章节时刷新其父层） */
-function refreshTreeNode(path){
-  const parent=path.includes('/')?path.slice(0,path.lastIndexOf('/')):'';
-  NODE_CACHE.delete(nodeFeedKey(parent));
-  const f=TREE_FEEDS.get(parent);
-  if(f){ dropFeed(f); TREE_FEEDS.delete(parent); }
-  const node=findTreeNode(parent);
-  if(!node) return;
-  node.classList.add('open');
-  ensureChildren(node);
-}
-
 $('tree').addEventListener('click', e=>{
   if(e.target.closest('.selbox')) return;
   const twist=e.target.closest('.twist');

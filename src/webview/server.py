@@ -1032,8 +1032,6 @@ class ExportHandler(BaseHTTPRequestHandler):
             self._stream_items(stream, head={"total": stream.total},
                                item_type=SearchHit)
             return
-            self._json(resp.data.data)
-            return
         if path == "/api/count":
             paths = qs.get("paths") or []
             counts: dict[str, int] = {}
