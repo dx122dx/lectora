@@ -30,8 +30,7 @@ def test_auth_element_ids_exist():
 
 def test_api_endpoints_have_routes():
     js = _read("app.js")
-    server = (_STATIC.parent / "webview" / "server.py").read_text(
-        encoding="utf-8")
+    server = _server_src()
     endpoints = sorted({m.strip("'") for m in re.findall(r"'/api/[a-z/]+'", js)})
     assert endpoints, "app.js 里找不到 /api 端点"
     for ep in endpoints:
@@ -103,8 +102,13 @@ def test_legacy_markdown_contract_kept():
 # --------------------------------------------------------------------------- #
 
 def _server_src() -> str:
-    return (_STATIC.parent / "webview" / "server.py").read_text(
-        encoding="utf-8")
+    """webview 包的全部源码文本。
+
+    路由与工具已按领域分模块，扫单个文件会漏掉搬到别处的端点与协议标记。
+    """
+    pkg = _STATIC.parent / "webview"
+    return "\n".join(p.read_text(encoding="utf-8")
+                     for p in sorted(pkg.glob("*.py")))
 
 
 #: 流式链路的骨架符号：少一个就是整块功能失效（缓存 / 续拉 / 视口 / 定位 / 计数）。

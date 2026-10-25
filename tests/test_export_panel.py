@@ -16,6 +16,13 @@ def _read(name: str) -> str:
     return (_STATIC_DIR / name).read_text(encoding="utf-8")
 
 
+def _server_src() -> str:
+    """webview 包的全部源码文本（路由已分模块，扫整包才准）。"""
+    pkg = _STATIC_DIR.parent / "webview"
+    return "\n".join(p.read_text(encoding="utf-8")
+                     for p in sorted(pkg.glob("*.py")))
+
+
 def test_row_keys_have_rows():
     js = _read("app.js")
     html = _read("index.html")
@@ -29,8 +36,7 @@ def test_row_keys_have_rows():
 
 def test_payload_keys_are_read_by_server():
     js = _read("app.js")
-    server = (_STATIC_DIR.parent / "webview" / "server.py").read_text(
-        encoding="utf-8")
+    server = _server_src()
     block = re.search(r"const OPT=\{(.*?)\n  \};", js, re.S)
     assert block, "app.js 里找不到 OPT 表"
     keys = re.findall(r"^\s+(\w+):\(\)=>", block.group(1), re.M)
