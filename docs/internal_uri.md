@@ -258,12 +258,12 @@ runtime token（prefix=`app`），沿调用链显式传给 `Library.get_md` / `e
   写自己命名空间）；
 - `ScriptContext.contribute()` 就是 `dynamic/new` 的薄包装 —— 写路径只有这一条。
 
-### web 端点（server.py）
+### web 端点（routes.py / server.py）
 
 handler **不做任何授权判定**：只构造 `uri + token` → `resolve` → 按
 `resp.data["code"]`（`ErrorInfo`）翻译状态码（`unauthorized` /
 `unauthenticated` → 401，`malformed` / `unsupported` → 400，`internal` →
-500，其余 → 404）。鉴权只发生在 `resolve` 内部，`server.py` 里没有
+500，其余 → 404）。鉴权只发生在 `resolve` 内部，webview 层里没有
 `_is_authed` / token 比较之类的分支。
 
 浏览器 cookie 里的 token 由 `POST /api/auth/request` 在控制台确认（人工核对
@@ -396,7 +396,7 @@ cookie 带 `Max-Age`（`server.auth.cookie-days`，0 = 会话级）—— 服务
 **唯一后端代理入口**：`/api/internal?uri=...`。
 
 - 参数只接受 `origin_type ∈ {assets, content}` **且 `runner ∉ {http, https}`**
-  （`server.py` 白名单过滤）。只查 origin_type 不够：`http://assets/...` 的
+  （`routes.py` 白名单过滤）。只查 origin_type 不够：`http://assets/...` 的
   origin_type 恰好是 `assets`，而 `AssetStore.resolve_as_asset` 对 `http(s)`
   会短路到下载队列、绕过 registry/SecurityManager —— 未鉴权也能让后端发
   外部请求并回读结果
@@ -467,5 +467,5 @@ builtin`）执行时经 `run_steps` 收到 **`PluginContext` 收窄门面**，�
 | JsonFile | `src/json_file.py` |
 | SecurityManager / TokenInfo | `src/security.py` |
 | 归一化策略 | `plugins/lgqm.halu.lu/modules/pick_content.py` |
-| Web 代理端点 | `src/webview/server.py::/api/internal` |
+| Web 代理端点 | `src/webview/routes.py::/api/internal` |
 | CLI 应用身份（app_token） | `Session.app_token` |
