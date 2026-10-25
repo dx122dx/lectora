@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from ..content.library import (ChildrenStream, SearchHit, SearchStream,
@@ -36,316 +36,337 @@ from .static_assets import _index_page
 _log = get_logger("webview")
 
 
-def dispatch_get(h) -> None:
-    parsed = urlparse(h.path)
-    path = unquote(parsed.path)
-    # keep_blank_values：``?paths=`` 表示「根目录」这类显式空值
-    # （各端点仍按 ``qs.get(k) or [""]`` 取值，行为与缺省一致）
-    qs = parse_qs(parsed.query, keep_blank_values=True)
-    lib = h.server.library
-    tok = h._token()          # 调用者身份（cookie）；表里没有 → ""
+_GetHandler = Callable[[Any, dict[str, list[str]]], None]
+_PostHandler = Callable[[Any], None]
 
-    if path in ("/", "/index.html"):
-        h._send(200, _index_page().encode("utf-8"),
-                "text/html; charset=utf-8")
-        return
-    if path.startswith("/static/"):
-        h._send_static(path[len("/static/"):])
-        return
-    if path == "/api/tree":
-        offset = _qint(qs, "offset", 0)    # 断线续传兜底
-        limit = _qint(qs, "limit", 0)      # 0 = 全量（流式）
-        root_resp = Session.current().uri_registry.resolve(
-            "get://content/", token=tok)
-        if not h._reply(root_resp, not_found="根目录不存在"):
-            return
-        c = root_resp.data
-        meta = c.get("meta") or {}
-        resp = Session.current().uri_registry.resolve(
-            "library://content/?query=children&iter=1"
-            f"&offset={offset}&limit={limit}",
-            token=tok)
-        if not h._reply(resp):
-            return
-        stream = resp.data
-        if not isinstance(stream, ChildrenStream):
-            return h._err("目录流不可用", 500)
-        # 流式：首行 root + 全量条目数，随后逐条 TreeNode，末行 done
-        h._stream_items(stream, head={
-            "root": {
-                "kind": "dir",
-                "name": c.get("name", ""),
-                "path": c.get("path", ""),
-                "title": str(meta.get("title") or c.get("title")
-                             or "根目录"),
-                "description": str(meta.get("description") or ""),
-                "source": str(meta.get("source") or ""),
-            },
-            "total": stream.total,
-        }, item_type=TreeNode)
-        return
-    if path == "/api/node":
-        if "path" not in qs:               # 空值 = 根目录；缺参数 = 请求错误
-            return h._err("缺少 path", 400)
-        p = (qs.get("path") or [""])[0]
-        offset = _qint(qs, "offset", 0)
-        limit = _qint(qs, "limit", 0)      # 0 = 全量（流式）
-        if p and not h._safe_rel(p):
-            return h._err("路径不合法", 403)
-        resp = Session.current().uri_registry.resolve(
-            f"library://content/{p}?query=children&iter=1"
-            f"&offset={offset}&limit={limit}", token=tok)
-        if not h._reply(resp):
-            return
-        stream = resp.data
-        if not isinstance(stream, ChildrenStream):
-            return h._err("目录流不可用", 500)
-        h._stream_items(stream, head={"total": stream.total},
-                        item_type=TreeNode)
-        return
-    if path == "/api/search":
-        q = (qs.get("q") or [""])[0]
-        offset = _qint(qs, "offset", 0)
-        limit = _qint(qs, "limit", 0)      # 0 = 全量（流式）
-        resp = Session.current().uri_registry.resolve(
-            "library://content/?query=search&iter=1"
-            f"&q={quote(q, safe='')}&offset={offset}&limit={limit}",
-            token=tok)
-        if not h._reply(resp):
-            return
-        stream = resp.data
-        if not isinstance(stream, SearchStream):
-            return h._err("搜索流不可用", 500)
-        h._stream_items(stream, head={"total": stream.total},
-                        item_type=SearchHit)
-        return
-    if path == "/api/count":
-        paths = qs.get("paths") or []
-        counts: dict[str, int] = {}
-        for p in paths:
-            if p and not h._safe_rel(p):
-                continue
-            resp = Session.current().uri_registry.resolve(
-                f"library://content/{p}?query=count", token=tok)
-            if not resp.ok:
-                code, msg = _err_info(resp)
-                if _is_auth_error(code):
-                    return h._err(msg, 401)
-                continue
-            counts.update((resp.data or {}).get("counts") or {})
-        h._json({"counts": counts})
-        return
 
-    # ---- 授权探测：前端 ensureAuth() 用它决定是否弹窗 ----
-    # 判定交给 resolve（SecurityManager.check 是唯一鉴权点）。
-    # 未授权 → resp.data["code"] == "unauthorized" → authed=False；
-    # 其余（通过 / 资源不存在）→ authed=True。
-    if path == "/api/auth/check":
-        resp = Session.current().uri_registry.resolve(_AUTH_PROBE, token=tok)
-        code, _ = _err_info(resp)
-        authed = resp.ok or not _is_auth_error(code)
-        h._json({"authed": authed})
+def _get_index(h, qs) -> None:
+    h._send(200, _index_page().encode("utf-8"),
+            "text/html; charset=utf-8")
+    return
+
+
+
+def _get_static(h, qs) -> None:
+    path = unquote(urlparse(h.path).path)
+    h._send_static(path[len("/static/"):])
+    return
+
+
+
+def _get_tree(h, qs) -> None:
+    tok = h._token()
+    offset = _qint(qs, "offset", 0)    # 断线续传兜底
+    limit = _qint(qs, "limit", 0)      # 0 = 全量（流式）
+    root_resp = Session.current().uri_registry.resolve(
+        "get://content/", token=tok)
+    if not h._reply(root_resp, not_found="根目录不存在"):
         return
-
-    # ---- 当前授权摘要（query @self）：未授权也是 200，供授权面板显示 ----
-    if path == "/api/auth/info":
-        resp = Session.current().uri_registry.resolve(
-            "get://security/tokens/query/@self", token=tok)
-        if not resp.ok:
-            # 无 cookie / 未识别 / 已吊销 / 无 @self 授权 → 未授权（fail-closed）
-            h._json({"authorized": False})
-            return
-        info = resp.data if isinstance(resp.data, dict) else {}
-        renew = info.get("renew")
-        if not isinstance(renew, dict):
-            renew = {}
-        h._json({
-            "authorized": True,
-            "kind": str(info.get("kind") or ""),
-            "prefix": str(info.get("prefix") or ""),
-            "permissions": [str(p)
-                            for p in (info.get("permissions") or ())],
-            "issued_at": info.get("issued_at"),
-            "expires_at": info.get("expires_at"),
-            # 续期状态（前端面板据此显示"可续期 / 单次最多 / 最长至"）
-            "renew": {
-                "allowed": bool(renew.get("allowed")),
-                "max_duration": float(renew.get("max_duration") or 0.0),
-                "max_expires_at": float(renew.get("max_expires_at") or 0.0),
-            },
-        })
+    c = root_resp.data
+    meta = c.get("meta") or {}
+    resp = Session.current().uri_registry.resolve(
+        "library://content/?query=children&iter=1"
+        f"&offset={offset}&limit={limit}",
+        token=tok)
+    if not h._reply(resp):
         return
-
-    # ---- 权限覆盖判定（@self）：某组权限是否被当前 token 完整覆盖 ----
-    # 前端用它给每个权限组打「✓ / ✗ / —」：鉴权仍全在 resolve 内
-    # （``covers/@self`` 只判调用者自身）；未携带 token → covered=false。
-    if path == "/api/auth/covers":
-        perms = [p.strip()
-                 for p in (qs.get("permissions") or [""])[0].split(",")
-                 if p.strip()]
-        if not perms:
-            return h._err("缺少 permissions 参数", 400)
-        resp = Session.current().uri_registry.resolve(
-            "get://security/tokens/covers/@self?permissions="
-            + quote(",".join(perms), safe=""), token=tok)
-        if not resp.ok:
-            code, msg = _err_info(resp)
-            if code == ERROR_CODE_UNAUTHENTICATED:
-                return h._json({"covered": False})
-            return h._err(msg or "覆盖判定不可用", _http_status(code))
-        h._json({"covered": bool(resp.data)})
-        return
-
-    # ---- 可申请权限组（来自 config，纯元数据，不涉及资源） ----
-    # 前端据此渲染勾选框（type: required / default / optional）；
-    # 实际签发只认组名，通配符映射留在服务端。
-    if path == "/api/auth/permissions":
-        h._json({"groups": _auth_menu(),
-                 "asking_code": {"length": _auth_code_len()}})
-        return
-
-    # ---- 内部资源：<img src> 走这里 ----
-    if path == "/api/internal":
-        uri = (qs.get("uri") or [""])[0]
-        if not uri:
-            return h._err("缺少 uri", 400)
-        # origin 白名单（防 SSRF）：external 永不可从 HTTP 进来
-        parsed = Parser.parse(uri)
-        if parsed.origin_type not in ("assets", "content"):
-            return h._err("不支持的 origin_type", 403)
-        # runner 也要卡：`http(s)://assets/...` 的 origin_type 恰好是
-        # assets，但 resolve_as_asset 对 http(s) 会短路到下载队列
-        #（asset.py），完全绕过 registry / SecurityManager —— 未鉴权
-        # 也能让后端发外部请求并回读结果。http(s) 一律拒。
-        if parsed.runner in ("http", "https"):
-            return h._err("不支持的 runner", 403)
-        # 鉴权 + 分派全在 resolve 里（SecurityManager.check）。
-        # 无 cookie / 无效 cookie → data["code"] == unauthorized → 401。
-        resp, asset = lib.asset_store.resolve_as_asset(
-            uri, tok, allow_download=True)
-        if not resp.ok:
-            code, msg = _err_info(resp)
-            return h._err(msg or "资源不可用",
-                              _http_status(code))
-        if asset is None or not asset.exists():
-            return h._err("资源不可用", 404)
-        return h._serve_asset(asset)
-
-    if path == "/api/chapter":
-        if "path" not in qs:               # 空值 = 根目录；缺参数 = 请求错误
-            return h._err("缺少 path", 400)
-        p = (qs.get("path") or [""])[0]
-        # 空 path = 根目录（目录页需要），只拦「有内容但不合法」的路径
-        if p and not h._safe_rel(p):
-            return h._err("路径不合法", 403)
-        # 章节定位就是 ``get://content/<rel>``：交给 resolve，
-        # 鉴权 + 分派一起走。无 cookie / 无效 cookie → 401。
-        # 占位符加载还在跑 → 先返回 loading，让前端轮询，不阻塞首屏
-        st = Session.current().uri_registry.resolve(
-            f"get://task/item/placeholder/{quote(p, safe='')}", token=tok)
-        if st.ok and str(st.data.data.get("state") or "") == "running":
-            h._json({"state": "loading", "path": p})
-            return
-        try:
-            resp = Session.current().uri_registry.resolve(
-                f"get://content/{p}", token=tok)
-        except Exception as e:
-            _log.error("resolve(%s) 失败: %s", p, e, exc_info=True)
-            return h._err(
-                f"章节加载失败: {type(e).__name__}: {e}", 500)
-        if not resp.ok:
-            code, msg = _err_info(resp)
-            return h._err(msg or "章节不存在", _http_status(code))
-        c = resp.data
-
-        # 出参内容契约校验：章节响应为热路径，仅在 typecheck 模式
-        # （trace / debug）开启，避免拖慢首屏。
-        if typecheck_enabled() and isinstance(c, dict):
-            check_out(c, Chapter, where="reply/chapter")
-
-        # 整批预热：把本章节 HTML 里所有内部 URI 展开成 http URL 后入队。
-        # expand / submit 幂等：已缓存 / 已入队 / 已完成自动跳过。
-        uris = _collect_internal_uris(c.get("html", ""))
-        if uris:
-            try:
-                _warm_internal_uris(lib, tok, uris)
-            except Exception as e:
-                _log.debug("chapter submit 失败: %s", e)
-
-        nav = lib.nav(p)
-        # Chapter 是 TypedDict（运行时无保证）：键可能缺失 / 形态不符，
-        # 直接下标会把「缺字段」变成 500，一律按缺省值降级。
-        meta = c.get("meta")
-        meta = meta if isinstance(meta, dict) else {}
-        chain = c.get("chain")
-        chain = chain if isinstance(chain, list) else []
-        h._json({
-            "path": p,
-            "title": str(c.get("title", "")),
-            "name": str(c.get("name", "")),
-            "author": str(meta.get("author", "")),
+    stream = resp.data
+    if not isinstance(stream, ChildrenStream):
+        return h._err("目录流不可用", 500)
+    # 流式：首行 root + 全量条目数，随后逐条 TreeNode，末行 done
+    h._stream_items(stream, head={
+        "root": {
+            "kind": "dir",
+            "name": c.get("name", ""),
+            "path": c.get("path", ""),
+            "title": str(meta.get("title") or c.get("title")
+                         or "根目录"),
             "description": str(meta.get("description") or ""),
-            "chain": [{"name": x.get("name", ""),
-                       "title": x.get("title", "")}
-                      for x in chain if isinstance(x, dict)],
-            "html": c.get("html", ""),
-            "index": nav["index"], "total": nav["total"],
-            "prev": nav["prev"], "next": nav["next"],
-            "is_dir": bool(c.get("is_dir")),
-        })
-        return
+            "source": str(meta.get("source") or ""),
+        },
+        "total": stream.total,
+    }, item_type=TreeNode)
+    return
 
-    if path == "/api/formats":
+
+
+def _get_node(h, qs) -> None:
+    tok = h._token()
+    if "path" not in qs:               # 空值 = 根目录；缺参数 = 请求错误
+        return h._err("缺少 path", 400)
+    p = (qs.get("path") or [""])[0]
+    offset = _qint(qs, "offset", 0)
+    limit = _qint(qs, "limit", 0)      # 0 = 全量（流式）
+    if p and not h._safe_rel(p):
+        return h._err("路径不合法", 403)
+    resp = Session.current().uri_registry.resolve(
+        f"library://content/{p}?query=children&iter=1"
+        f"&offset={offset}&limit={limit}", token=tok)
+    if not h._reply(resp):
+        return
+    stream = resp.data
+    if not isinstance(stream, ChildrenStream):
+        return h._err("目录流不可用", 500)
+    h._stream_items(stream, head={"total": stream.total},
+                    item_type=TreeNode)
+    return
+
+
+
+def _get_search(h, qs) -> None:
+    tok = h._token()
+    q = (qs.get("q") or [""])[0]
+    offset = _qint(qs, "offset", 0)
+    limit = _qint(qs, "limit", 0)      # 0 = 全量（流式）
+    resp = Session.current().uri_registry.resolve(
+        "library://content/?query=search&iter=1"
+        f"&q={quote(q, safe='')}&offset={offset}&limit={limit}",
+        token=tok)
+    if not h._reply(resp):
+        return
+    stream = resp.data
+    if not isinstance(stream, SearchStream):
+        return h._err("搜索流不可用", 500)
+    h._stream_items(stream, head={"total": stream.total},
+                    item_type=SearchHit)
+    return
+
+
+
+def _get_count(h, qs) -> None:
+    tok = h._token()
+    paths = qs.get("paths") or []
+    counts: dict[str, int] = {}
+    for p in paths:
+        if p and not h._safe_rel(p):
+            continue
         resp = Session.current().uri_registry.resolve(
-            "get://config/exports$formats", token=tok)
-        if not h._reply(resp, not_found="导出格式不可用"):
-            return
-        h._json(_formats_view(resp.data, tok))
+            f"library://content/{p}?query=count", token=tok)
+        if not resp.ok:
+            code, msg = _err_info(resp)
+            if _is_auth_error(code):
+                return h._err(msg, 401)
+            continue
+        counts.update((resp.data or {}).get("counts") or {})
+    h._json({"counts": counts})
+    return
+
+
+
+def _get_auth_check(h, qs) -> None:
+    tok = h._token()
+    resp = Session.current().uri_registry.resolve(_AUTH_PROBE, token=tok)
+    code, _ = _err_info(resp)
+    authed = resp.ok or not _is_auth_error(code)
+    h._json({"authed": authed})
+    return
+
+
+
+def _get_auth_info(h, qs) -> None:
+    tok = h._token()
+    resp = Session.current().uri_registry.resolve(
+        "get://security/tokens/query/@self", token=tok)
+    if not resp.ok:
+        # 无 cookie / 未识别 / 已吊销 / 无 @self 授权 → 未授权（fail-closed）
+        h._json({"authorized": False})
         return
-    if path == "/api/task":
-        kind = (qs.get("kind") or [""])[0]
-        key = (qs.get("key") or [""])[0]
-        if not kind or not key:
-            return h._err("缺少 kind / key", 400)
+    info = resp.data if isinstance(resp.data, dict) else {}
+    renew = info.get("renew")
+    if not isinstance(renew, dict):
+        renew = {}
+    h._json({
+        "authorized": True,
+        "kind": str(info.get("kind") or ""),
+        "prefix": str(info.get("prefix") or ""),
+        "permissions": [str(p)
+                        for p in (info.get("permissions") or ())],
+        "issued_at": info.get("issued_at"),
+        "expires_at": info.get("expires_at"),
+        # 续期状态（前端面板据此显示"可续期 / 单次最多 / 最长至"）
+        "renew": {
+            "allowed": bool(renew.get("allowed")),
+            "max_duration": float(renew.get("max_duration") or 0.0),
+            "max_expires_at": float(renew.get("max_expires_at") or 0.0),
+        },
+    })
+    return
+
+
+
+def _get_auth_covers(h, qs) -> None:
+    tok = h._token()
+    perms = [p.strip()
+             for p in (qs.get("permissions") or [""])[0].split(",")
+             if p.strip()]
+    if not perms:
+        return h._err("缺少 permissions 参数", 400)
+    resp = Session.current().uri_registry.resolve(
+        "get://security/tokens/covers/@self?permissions="
+        + quote(",".join(perms), safe=""), token=tok)
+    if not resp.ok:
+        code, msg = _err_info(resp)
+        if code == ERROR_CODE_UNAUTHENTICATED:
+            return h._json({"covered": False})
+        return h._err(msg or "覆盖判定不可用", _http_status(code))
+    h._json({"covered": bool(resp.data)})
+    return
+
+
+
+def _get_auth_permissions(h, qs) -> None:
+    h._json({"groups": _auth_menu(),
+             "asking_code": {"length": _auth_code_len()}})
+    return
+
+
+
+def _get_internal(h, qs) -> None:
+    lib = h.server.library
+    tok = h._token()
+    uri = (qs.get("uri") or [""])[0]
+    if not uri:
+        return h._err("缺少 uri", 400)
+    # origin 白名单（防 SSRF）：external 永不可从 HTTP 进来
+    parsed = Parser.parse(uri)
+    if parsed.origin_type not in ("assets", "content"):
+        return h._err("不支持的 origin_type", 403)
+    # runner 也要卡：`http(s)://assets/...` 的 origin_type 恰好是
+    # assets，但 resolve_as_asset 对 http(s) 会短路到下载队列
+    #（asset.py），完全绕过 registry / SecurityManager —— 未鉴权
+    # 也能让后端发外部请求并回读结果。http(s) 一律拒。
+    if parsed.runner in ("http", "https"):
+        return h._err("不支持的 runner", 403)
+    # 鉴权 + 分派全在 resolve 里（SecurityManager.check）。
+    # 无 cookie / 无效 cookie → data["code"] == unauthorized → 401。
+    resp, asset = lib.asset_store.resolve_as_asset(
+        uri, tok, allow_download=True)
+    if not resp.ok:
+        code, msg = _err_info(resp)
+        return h._err(msg or "资源不可用",
+                          _http_status(code))
+    if asset is None or not asset.exists():
+        return h._err("资源不可用", 404)
+    return h._serve_asset(asset)
+
+
+
+def _get_chapter(h, qs) -> None:
+    lib = h.server.library
+    tok = h._token()
+    if "path" not in qs:               # 空值 = 根目录；缺参数 = 请求错误
+        return h._err("缺少 path", 400)
+    p = (qs.get("path") or [""])[0]
+    # 空 path = 根目录（目录页需要），只拦「有内容但不合法」的路径
+    if p and not h._safe_rel(p):
+        return h._err("路径不合法", 403)
+    # 章节定位就是 ``get://content/<rel>``：交给 resolve，
+    # 鉴权 + 分派一起走。无 cookie / 无效 cookie → 401。
+    # 占位符加载还在跑 → 先返回 loading，让前端轮询，不阻塞首屏
+    st = Session.current().uri_registry.resolve(
+        f"get://task/item/placeholder/{quote(p, safe='')}", token=tok)
+    if st.ok and str(st.data.data.get("state") or "") == "running":
+        h._json({"state": "loading", "path": p})
+        return
+    try:
         resp = Session.current().uri_registry.resolve(
-            f"get://task/item/{kind}/{quote(key, safe='')}", token=tok)
-        if not h._reply(resp, not_found="任务不存在"):
-            return
-        h._json(resp.data.data)
+            f"get://content/{p}", token=tok)
+    except Exception as e:
+        _log.error("resolve(%s) 失败: %s", p, e, exc_info=True)
+        return h._err(
+            f"章节加载失败: {type(e).__name__}: {e}", 500)
+    if not resp.ok:
+        code, msg = _err_info(resp)
+        return h._err(msg or "章节不存在", _http_status(code))
+    c = resp.data
+
+    # 出参内容契约校验：章节响应为热路径，仅在 typecheck 模式
+    # （trace / debug）开启，避免拖慢首屏。
+    if typecheck_enabled() and isinstance(c, dict):
+        check_out(c, Chapter, where="reply/chapter")
+
+    # 整批预热：把本章节 HTML 里所有内部 URI 展开成 http URL 后入队。
+    # expand / submit 幂等：已缓存 / 已入队 / 已完成自动跳过。
+    uris = _collect_internal_uris(c.get("html", ""))
+    if uris:
+        try:
+            _warm_internal_uris(lib, tok, uris)
+        except Exception as e:
+            _log.debug("chapter submit 失败: %s", e)
+
+    nav = lib.nav(p)
+    # Chapter 是 TypedDict（运行时无保证）：键可能缺失 / 形态不符，
+    # 直接下标会把「缺字段」变成 500，一律按缺省值降级。
+    meta = c.get("meta")
+    meta = meta if isinstance(meta, dict) else {}
+    chain = c.get("chain")
+    chain = chain if isinstance(chain, list) else []
+    h._json({
+        "path": p,
+        "title": str(c.get("title", "")),
+        "name": str(c.get("name", "")),
+        "author": str(meta.get("author", "")),
+        "description": str(meta.get("description") or ""),
+        "chain": [{"name": x.get("name", ""),
+                   "title": x.get("title", "")}
+                  for x in chain if isinstance(x, dict)],
+        "html": c.get("html", ""),
+        "index": nav["index"], "total": nav["total"],
+        "prev": nav["prev"], "next": nav["next"],
+        "is_dir": bool(c.get("is_dir")),
+    })
+    return
+
+
+
+def _get_formats(h, qs) -> None:
+    tok = h._token()
+    resp = Session.current().uri_registry.resolve(
+        "get://config/exports$formats", token=tok)
+    if not h._reply(resp, not_found="导出格式不可用"):
         return
+    h._json(_formats_view(resp.data, tok))
+    return
 
-    if path.startswith("/tasks/"):
-        tail = path[len("/tasks/"):]
-        kind, _, rest = tail.partition("/")
-        tid, _, fname = rest.partition("/")
-        # 产物名只允许**单段**：task/files 的键是 basename（safe_name 已把
-        # 分隔符换成 `_`），多段路径不可能命中，明确拒绝并区分两类原因。
-        if not is_valid_filename(kind) or not is_valid_filename(tid):
-            return h._err("任务标识不合法", 403)
-        if not fname or not is_valid_filename(fname):
-            return h._err("产物名不合法（只能是单段文件名）", 403)
-        resp = Session.current().uri_registry.resolve(
-            f"get://task/item/{kind}/{tid}/{fname}", token=tok)
-        if not h._reply(resp, not_found="文件不存在"):
-            return
-        with resp.data as f:
-            h._serve_io(f, download_name=fname)
+
+
+def _get_task(h, qs) -> None:
+    tok = h._token()
+    kind = (qs.get("kind") or [""])[0]
+    key = (qs.get("key") or [""])[0]
+    if not kind or not key:
+        return h._err("缺少 kind / key", 400)
+    resp = Session.current().uri_registry.resolve(
+        f"get://task/item/{kind}/{quote(key, safe='')}", token=tok)
+    if not h._reply(resp, not_found="任务不存在"):
         return
+    h._json(resp.data.data)
+    return
 
-    h._err("Not Found", 404)
 
 
-def dispatch_post(h) -> None:
-    parsed = urlparse(h.path)
-    if parsed.path == "/api/auth/request":
-        return _auth_request(h)
-    if parsed.path == "/api/auth/renew":
-        return _auth_renew(h)
-    if parsed.path == "/api/auth/revoke":
-        return _auth_revoke(h)
-    if parsed.path != "/api/export":
-        return h._err("Not Found", 404)
+def _get_tasks(h, qs) -> None:
+    path = unquote(urlparse(h.path).path)
+    tok = h._token()
+    tail = path[len("/tasks/"):]
+    kind, _, rest = tail.partition("/")
+    tid, _, fname = rest.partition("/")
+    # 产物名只允许**单段**：task/files 的键是 basename（safe_name 已把
+    # 分隔符换成 `_`），多段路径不可能命中，明确拒绝并区分两类原因。
+    if not is_valid_filename(kind) or not is_valid_filename(tid):
+        return h._err("任务标识不合法", 403)
+    if not fname or not is_valid_filename(fname):
+        return h._err("产物名不合法（只能是单段文件名）", 403)
+    resp = Session.current().uri_registry.resolve(
+        f"get://task/item/{kind}/{tid}/{fname}", token=tok)
+    if not h._reply(resp, not_found="文件不存在"):
+        return
+    with resp.data as f:
+        h._serve_io(f, download_name=fname)
+    return
 
+
+def _post_export(h) -> None:
     try:
         length = int(h.headers.get("Content-Length") or 0)
         if length > 4 * 1024 * 1024:
@@ -545,3 +566,57 @@ def _auth_revoke(h) -> None:
     h.send_header("Cache-Control", "no-store")
     h.end_headers()
     h.wfile.write(body)
+
+
+_GET_ROUTES: dict[str, _GetHandler] = {
+    "/": _get_index,
+    "/index.html": _get_index,
+    "/api/tree": _get_tree,
+    "/api/node": _get_node,
+    "/api/search": _get_search,
+    "/api/count": _get_count,
+    "/api/auth/check": _get_auth_check,
+    "/api/auth/info": _get_auth_info,
+    "/api/auth/covers": _get_auth_covers,
+    "/api/auth/permissions": _get_auth_permissions,
+    "/api/internal": _get_internal,
+    "/api/chapter": _get_chapter,
+    "/api/formats": _get_formats,
+    "/api/task": _get_task,
+}
+
+_GET_PREFIX_ROUTES: tuple[tuple[str, _GetHandler], ...] = (
+    ("/static/", _get_static),
+    ("/tasks/", _get_tasks),
+)
+
+_POST_ROUTES: dict[str, _PostHandler] = {
+    "/api/auth/request": _auth_request,
+    "/api/auth/renew": _auth_renew,
+    "/api/auth/revoke": _auth_revoke,
+    "/api/export": _post_export,
+}
+
+
+def dispatch_get(h) -> None:
+    parsed = urlparse(h.path)
+    path = unquote(parsed.path)
+    qs = parse_qs(parsed.query, keep_blank_values=True)
+    fn = _GET_ROUTES.get(path)
+    if fn is not None:
+        fn(h, qs)
+        return
+    for prefix, fn in _GET_PREFIX_ROUTES:
+        if path.startswith(prefix):
+            fn(h, qs)
+            return
+    h._err("Not Found", 404)
+
+
+def dispatch_post(h) -> None:
+    parsed = urlparse(h.path)
+    fn = _POST_ROUTES.get(parsed.path)
+    if fn is not None:
+        fn(h)
+        return
+    h._err("Not Found", 404)
