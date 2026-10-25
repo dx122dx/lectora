@@ -2,7 +2,6 @@
 """Web 浏览与导出服务器（标准库实现，零第三方依赖）。"""
 from __future__ import annotations
 
-import html as html_lib
 import json
 import mimetypes
 import re
@@ -32,67 +31,9 @@ from .formats import _formats_view
 from .http_util import (_CLIENT_GONE, _COOKIE_NAME, _err_info, _http_status,
                         _is_auth_error, _is_svg, _json_safe, _qint,
                         _read_cookie, _set_cookie_header)
+from .static_assets import _STATIC_DIR, _index_page
 
 _log = get_logger("webview")
-
-
-_STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
-_INDEX_CACHE: dict = {"mtime": None, "stamp": None, "text": ""}
-
-
-_STATIC_REF_RE = re.compile(r"/static/([A-Za-z0-9_.\-]+)")
-
-
-def _static_stamp() -> int:
-    """static/ 三件套的最新 mtime（首页缓存指纹：任一文件变都要重新生成）。"""
-    stamp = 0
-    for name in ("index.html", "app.js", "style.css"):
-        try:
-            stamp = max(stamp, (_STATIC_DIR / name).stat().st_mtime_ns)
-        except OSError:
-            continue
-    return stamp
-
-
-def _versioned_index(text: str) -> str:
-    """给 ``/static/xxx`` 引用加 ``?v=<mtime>``：文件一改 URL 就变。
-
-    否则长期开着的标签页 / 浏览器缓存会「旧 app.js 配新 index.html」（或
-    反之），表现为面板打开了却内容空白这类极难查的错配。带上版本号后，
-    每次刷新都按当前文件取用，天然不会错配。
-    """
-    def repl(m: "re.Match[str]") -> str:
-        rel = m.group(1)
-        try:
-            v = int((_STATIC_DIR / rel).stat().st_mtime_ns)
-        except OSError:
-            return m.group(0)
-        return f"/static/{rel}?v={v}"
-
-    return _STATIC_REF_RE.sub(repl, text)
-
-
-def _index_page() -> str:
-    """读取静态首页；读不到时返回可读的错误页，不裸抛。"""
-    p = _STATIC_DIR / "index.html"
-    try:
-        mt = p.stat().st_mtime_ns
-    except OSError:
-        _log.error("静态首页不可读：%s", p)
-        return "<!DOCTYPE html><meta charset=utf-8><title>reader</title>" \
-               "<p>静态资源缺失：static/index.html 不可读"
-    stamp = _static_stamp()
-    try:
-        if _INDEX_CACHE["mtime"] != mt or _INDEX_CACHE.get("stamp") != stamp:
-            _INDEX_CACHE["text"] = _versioned_index(
-                p.read_text(encoding="utf-8"))
-            _INDEX_CACHE["mtime"] = mt
-            _INDEX_CACHE["stamp"] = stamp
-    except (OSError, UnicodeDecodeError) as e:
-        _log.error("静态首页读取失败：%s", e)
-        return "<!DOCTYPE html><meta charset=utf-8><title>reader</title>" \
-               f"<p>静态资源读取失败：{html_lib.escape(str(e))}"
-    return _INDEX_CACHE["text"]
 
 
 class ExportServer(ThreadingHTTPServer):

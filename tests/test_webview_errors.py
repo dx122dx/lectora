@@ -21,6 +21,7 @@ from src.resource.types import (ERROR_CODE_INTERNAL,
 from src.webview import auth
 from src.webview import http_util as HU
 from src.webview import server as S
+from src.webview import static_assets as SA
 
 
 class TestHttpStatusMapping:
@@ -226,17 +227,17 @@ class TestQueryInt:
 class TestIndexPageFallback:
     def test_missing_index_returns_html_message(self, monkeypatch,
                                                 tmp_path):
-        monkeypatch.setattr(S, "_STATIC_DIR", tmp_path / "nope")
-        monkeypatch.setattr(S, "_INDEX_CACHE", {"mtime": None, "text": ""})
-        page = S._index_page()
+        monkeypatch.setattr(SA, "_STATIC_DIR", tmp_path / "nope")
+        monkeypatch.setattr(SA, "_INDEX_CACHE", {"mtime": None, "text": ""})
+        page = SA._index_page()
         assert "静态资源" in page and page.startswith("<!DOCTYPE html>")
 
     def test_undecodable_index_returns_html_message(self, monkeypatch,
                                                     tmp_path):
-        monkeypatch.setattr(S, "_STATIC_DIR", tmp_path)
+        monkeypatch.setattr(SA, "_STATIC_DIR", tmp_path)
         (tmp_path / "index.html").write_bytes(b"\xff\xfe\x00bad")
-        monkeypatch.setattr(S, "_INDEX_CACHE", {"mtime": None, "text": ""})
-        page = S._index_page()
+        monkeypatch.setattr(SA, "_INDEX_CACHE", {"mtime": None, "text": ""})
+        page = SA._index_page()
         assert "读取失败" in page
 
 
@@ -310,4 +311,4 @@ class TestHandlerFallback:
 
 def test_static_dir_exists():
     """静态目录本体仍在（回归 guards 不被误改）。"""
-    assert Path(S._STATIC_DIR).name == "static"
+    assert Path(SA._STATIC_DIR).name == "static"
