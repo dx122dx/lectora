@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from typing import Any, Optional, Sequence
 
 from ..core.console import err_console
+from ._exit import Exit
 
 #: 引导键：必须早于 src 子模块加载 / 配置装配生效，只能经 ``-D`` 传入
 #: （``-c`` 一律按未知键拒绝）。与 ``typecheck.CLI_MODE_KEY``、
@@ -58,7 +59,7 @@ def _plugin_usage_error(arg: str) -> None:
     err_console.print(
         f"[red]-cplugin: 的形态是 -cplugin:<ns>:<key>=<value>"
         f"（得到 {arg!r}）[/red]")
-    sys.exit(2)
+    sys.exit(int(Exit.USAGE))
 
 
 def _boot_key(key: str) -> str:
@@ -68,7 +69,7 @@ def _boot_key(key: str) -> str:
         err_console.print(
             f"[red]-D 只接受引导键：{'、'.join(BOOT_KEYS)}"
             f"（{key} 是运行期配置，请用 -c）[/red]")
-        sys.exit(2)
+        sys.exit(int(Exit.CONFIG))
     return key
 
 
@@ -201,7 +202,7 @@ def extract_reserved(argv: Sequence[str]) -> ReservedArgs:
                 err_console.print(
                     f"[red]-c 不接受引导键：{key}[/red]\n"
                     f"（引导键只能用 -D，如 -D{key}=…）")
-                sys.exit(2)
+                sys.exit(int(Exit.CONFIG))
             overrides[key] = value
             i += step
             continue

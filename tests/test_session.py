@@ -159,12 +159,14 @@ def test_teardown_sees_live_resources(tmp_path):
 
 
 def test_lazy_attrs_do_not_resurrect_after_close(tmp_path):
-    """收尾后惰性属性一律 fail-fast：尤其不能重新铸 ROOT。"""
+    """收尾后惰性属性一律 fail-fast：尤其不能重新铸 ROOT / cli / app。"""
     sess = _make(tmp_path)
     sess.root_token                                # 先取一次（一次性凭证）
+    sess.cli_token
+    sess.app_token
     sess.close()
     for name in ("ctx", "registry", "security", "root_token",
-                 "tasks", "uri_registry"):
+                 "cli_token", "app_token", "tasks", "uri_registry"):
         with pytest.raises(SessionError):
             getattr(sess, name)
 

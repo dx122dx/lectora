@@ -237,7 +237,8 @@ def env(tmp_path, app_env, root_token):
     app_env(assets=lib.assets_dir, content=content, data=tmp_path / "data",
             tasks=tasks_dir, lib=lib, config=config)
 
-    srv = ExportServer(("127.0.0.1", 0), lib, tasks_dir)
+    srv = ExportServer(("127.0.0.1", 0), lib, tasks_dir,
+                       parent_token=Session.current().cli_token)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     yield srv, lib, tmp_path

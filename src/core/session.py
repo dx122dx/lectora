@@ -33,9 +33,16 @@ def _empty_args() -> argparse.Namespace:
 
 _log = get_logger("core.session")
 
-#: CLI 进程（应用自身）的权限：读内容 / 读资源 / 展开 base / 查配置 / 视图。
+#: CLI 的**管理身份**权限：CLI 是进程所有者，要覆盖任意源 / 脚本 / 导出模块
+#: 声明的权限（source_permissions 来自插件模块，无法在签发时枚举），因此能力
+#: 与 ROOT 等价；区别在身份（runtime、prefix=cli、不落盘、可吊销）。
+#: ROOT 只用于派生它（见 :attr:`Session.cli_token`），命令层不再直接使用 ROOT。
+CLI_PERMISSIONS = ("*://**",)
+
+#: CLI 的**只读身份**权限：读内容 / 读资源 / 展开 base / 查配置 / 视图。
+#: 由 :attr:`Session.cli_token` 派生（不是 ROOT），供 read / browse / export 使用；
 #: 写路径（open:// json://）不在这里发：更新源与占位符流水线各自按最小权限
-#: 从 ROOT 派生自己的 token（见 pipeline/source.py 与 derive_pipeline_token）。
+#: 从 cli token 派生自己的 token（见 pipeline/source.py 与 derive_pipeline_token）。
 APP_PERMISSIONS = (
     "get://assets/**",
     "get://content/**",
@@ -59,7 +66,8 @@ class Session:
     """进程环境：配置 + 惰性资源 + 收尾栈。
 
     ``config`` / ``args`` 必建；``registry`` / ``ctx`` / ``tasks`` /
-    ``security`` / ``uri_registry`` / ``root_token`` 全是惰性属性。
+    ``security`` / ``uri_registry`` / ``root_token`` / ``cli_token`` /
+    ``app_token`` 全是惰性属性。
     """
 
     def __init__(self, config: AppConfig, args: "argparse.Namespace | None" = None,
@@ -81,6 +89,7 @@ class Session:
         self._security: Any = UNSET
         self._uri_registry: Any = UNSET
         self._root_token: Any = UNSET
+        self._cli_token: Any = None
         self._app_token: Any = None
         self._legacy_warned = False
 
@@ -152,6 +161,7 @@ class Session:
             self._security = UNSET
             self._uri_registry = UNSET
             self._root_token = UNSET
+            self._cli_token = None
             self._app_token = None
             self._closing = False
             self._closed = True
@@ -218,7 +228,12 @@ class Session:
 
     @property
     def root_token(self) -> Optional["TokenLike"]:
-        """启动级 ROOT（一次性取走，随后缓存）。"""
+        """启动级 ROOT（一次性取走，随后缓存）。
+
+        **只作为派生根**：命令层不要直接读它，用 :attr:`cli_token` /
+        :attr:`app_token`。它留在 ``Session`` / ``AppContext`` 里，供
+        ``cli_token`` 与启动级操作派生。
+        """
         self._ensure_open()
         with self._lock:
             if self._root_token is UNSET:
@@ -226,20 +241,41 @@ class Session:
             return self._root_token
 
     @property
+    def cli_token(self):
+        """CLI 管理身份（由 ROOT 派生一次，SecurityManager 重置后重派生）。
+
+        能力与 ROOT 等价（见 :data:`CLI_PERMISSIONS`），但身份独立：
+        ``runtime:cli/...``、不落盘、可吊销；命令层的写/管理路径用它。
+        """
+        self._ensure_open()
+        with self._lock:
+            sec = self.security
+            if self._cli_token is not None and sec.lookup(self._cli_token) is not None:
+                return self._cli_token
+            from ..security import TokenKind
+            root = self.root_token
+            if root is None:
+                raise SessionError("ROOT token 缺失：无法派生 CLI 管理身份")
+            self._cli_token = sec.derive(
+                root, CLI_PERMISSIONS, kind=TokenKind.RUNTIME,
+                prefix="cli", note="internal:cli")
+            return self._cli_token
+
+    @property
     def app_token(self):
-        """CLI 进程的应用身份（由 ROOT 派生一次，SecurityManager 重置后重派生）。"""
+        """CLI 只读身份（``cli_token`` 的子 token）。
+
+        读路径（read / browse / export）用它，避免整条命令链都拿管理身份。
+        """
         self._ensure_open()
         with self._lock:
             sec = self.security
             if self._app_token is not None and sec.lookup(self._app_token) is not None:
                 return self._app_token
-            from ..security import DEFAULT_TOKEN_PREFIX, TokenKind
-            root = self.root_token
-            if root is None:
-                raise SessionError("ROOT token 缺失：无法派生 CLI 应用身份")
+            from ..security import TokenKind
             self._app_token = sec.derive(
-                root, APP_PERMISSIONS, kind=TokenKind.RUNTIME,
-                prefix=DEFAULT_TOKEN_PREFIX, note="cli")
+                self.cli_token, APP_PERMISSIONS, kind=TokenKind.RUNTIME,
+                prefix="app", note="internal:app")
             return self._app_token
 
     @property
@@ -283,18 +319,21 @@ class Session:
             return self._ctx
 
     def _build_ctx(self) -> "AppContext":
+        from functools import partial
+
         from ..content.library import Library
         from ..module.registry import get_module
         from .app_context import AppContext
 
+        # 身份自上而下传：占位符回调捕获 CLI 身份，不在回调里回查 Session。
         lib = Library(self.config,
                       plugin_resolver=get_module,
-                      placeholder_runner=_placeholder_runner,
+                      placeholder_runner=partial(
+                          _placeholder_runner, token=self.cli_token),
                       uri_registry=self.uri_registry)
         ctx = AppContext.from_config(
             self.config, lib,
             plugin_registry=self.registry,
-            root_token=self.root_token,
         )
         self._warn_legacy_exports()
         return ctx
@@ -401,7 +440,8 @@ def session_scope(session: Session, *,
 # placeholder runner（VFS 首次读取占位章节时触发）
 # --------------------------------------------------------------------------- #
 
-def _placeholder_runner(chapter, work_dir: str) -> None:
+def _placeholder_runner(chapter, work_dir: str, *,
+                        token: "TokenLike") -> None:
     from ..module.registry import get_module
     from ..pipeline import load_pipeline_file, run_subpipeline
 
@@ -410,7 +450,7 @@ def _placeholder_runner(chapter, work_dir: str) -> None:
     log = get_logger("placeholder")
     task = sess.tasks.create(
         "placeholder", work_dir, title=f"加载 {work_dir}",
-        token=sess.root_token, render=True)
+        token=token, render=True)
 
     def _run(t) -> None:
         pf = load_pipeline_file(chapter, sess.data_dir)
@@ -436,7 +476,7 @@ def _placeholder_runner(chapter, work_dir: str) -> None:
 
 
 __all__ = [
-    "Session", "SessionError", "APP_PERMISSIONS",
+    "Session", "SessionError", "APP_PERMISSIONS", "CLI_PERMISSIONS",
     "install_session", "current", "maybe_current", "reset_session",
     "session_scope",
 ]

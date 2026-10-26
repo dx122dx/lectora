@@ -20,6 +20,7 @@ from dataclasses import replace
 from typing import Iterable
 
 from ..core.console import err_console
+from ._exit import Exit
 from ..pipeline.overrides import (CATEGORIES, Rule, apply_format_rules,  # noqa: F401
                                   apply_pipeline_rules, apply_source_rules,
                                   match_names, parse_rule,
@@ -68,7 +69,7 @@ def cli_rules(rules: Iterable[Rule], category: str) -> list[Rule]:
         return with_default_category(rules, category)
     except argparse.ArgumentTypeError as e:
         err_console.print(f"[red]{e}[/red]")
-        sys.exit(2)
+        sys.exit(int(Exit.CONFIG))
 
 
 __all__ = ["_override_type", "with_default_category", "cli_rules"]

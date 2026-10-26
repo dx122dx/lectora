@@ -80,7 +80,8 @@ def _source(ns: str, name: str, path: str) -> dict[str, Any]:
 
 def test_download_source_logs_begin_and_end(app_env, logs, fake_pipeline):
     app_env()
-    n_dir, n_md = download_source(_source("ns", "src", "Demo"), _vfs())
+    n_dir, n_md = download_source(_source("ns", "src", "Demo"), _vfs(),
+                                 parent_token=Session.current().cli_token)
     assert (n_dir, n_md) == (0, 0)
 
     infos = _texts(logs, logging.INFO)
@@ -94,7 +95,8 @@ def test_download_source_failure_has_no_completion(app_env, logs, fake_pipeline)
     app_env()
     fake_pipeline.fail_names.add("src")
     with pytest.raises(RuntimeError):
-        download_source(_source("ns", "src", "Demo"), _vfs())
+        download_source(_source("ns", "src", "Demo"), _vfs(),
+                        parent_token=Session.current().cli_token)
     infos = _texts(logs, logging.INFO)
     assert any("开始更新" in m for m in infos)
     assert not any("更新完成" in m for m in infos)
@@ -104,7 +106,8 @@ def test_update_sources_summarizes(app_env, logs, fake_pipeline):
     app_env()
     fake_pipeline.fail_names.add("bad")
     sources = [_source("ns", "good", "Good"), _source("ns", "bad", "Bad")]
-    results = update_sources(sources, _vfs(), jobs=2)
+    results = update_sources(sources, _vfs(), jobs=2,
+                             parent_token=Session.current().cli_token)
 
     assert set(results) == {"good", "bad"}
     assert results["bad"][2] is not None
@@ -120,7 +123,8 @@ def test_update_sources_summarizes(app_env, logs, fake_pipeline):
 
 def test_update_sources_all_ok_has_no_failed_list(app_env, logs, fake_pipeline):
     app_env()
-    update_sources([_source("ns", "a", "A")], _vfs(), jobs=1)
+    update_sources([_source("ns", "a", "A")], _vfs(), jobs=1,
+                   parent_token=Session.current().cli_token)
     infos = _texts(logs, logging.INFO)
     assert any("批量更新结束：成功 1 失败 0" in m for m in infos), infos
     assert not any("失败源" in m for m in infos), infos
@@ -130,7 +134,8 @@ def test_update_sources_creates_tasks(app_env, fake_pipeline):
     """每源一个 Task（key = 源 id），结束后状态落在门面里。"""
     
     app_env()
-    update_sources([_source("ns", "src", "Demo")], _vfs(), jobs=1)
+    update_sources([_source("ns", "src", "Demo")], _vfs(), jobs=1,
+                   parent_token=Session.current().cli_token)
     task = Session.current().tasks.get("source", "src")
     assert task is not None
     assert task.snapshot["state"] == "done"

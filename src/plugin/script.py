@@ -73,9 +73,10 @@ class ScriptContext:
     """脚本视图：脚本能动的东西**只有**这里列出的几项。
 
     与 :class:`..module.context.PluginContext` 同一套路（``__slots__`` +
-    fail-closed ``__getattr__``）：``assets_dir`` / ``root_token`` / ``vfs`` /
-    ``config`` 这类东西不下发 —— 脚本访问资源一律经 ``ctx.uri``（内部 URI +
-    自己的受限 token），追加贡献一律经 ``ctx.contribute``。
+    fail-closed ``__getattr__``）：``assets_dir`` / ``root_token`` /
+    ``cli_token`` / ``vfs`` / ``config`` 这类东西不下发 —— 脚本访问资源一律经
+    ``ctx.uri``（内部 URI + 自己的受限 token），追加贡献一律经
+    ``ctx.contribute``。
     """
 
     __slots__ = ("_uri", "_ident", "_settings", "_log", "_progress")

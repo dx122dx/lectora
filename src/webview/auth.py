@@ -10,7 +10,7 @@ from ..core.config import ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS
 from ..core.console import (ask_code, ask_confirm, get_logger, markup_escape,
                             tree_marker)
 from ..core.session import Session
-from ..security import RenewPolicy, TokenKind
+from ..security import RenewPolicy, TokenKind, TokenLike
 
 _log = get_logger("webview")
 
@@ -219,11 +219,13 @@ class _AuthGate:
         self._asking_code = ""
 
     def decide(self, permissions, lines, *, code: str, client_id: str,
+               parent: Optional["TokenLike"] = None,
                ttl: Optional[float] = None,
                renew: Optional[RenewPolicy] = None,
                code_len: int = 0, shown: bool = True) -> str:
         """按本次申请的权限派生 token；被拒绝 / 核对码不符 / 超时 → ``""``。
 
+        ``parent`` 是签发父身份（由调用链自上而下传入；``None`` = 拒绝签发）。
         ``code_len`` = 核对码位数（0 = 不使用核对码，退回 y/N 确认）；
         ``shown`` = 是否把核对码打印到控制台（浏览器窗口始终显示核对码）。
         """
@@ -258,7 +260,7 @@ class _AuthGate:
                 allowed = self._ask(lines, code, code_len, shown)
             if not allowed:
                 return ""
-            return self._mint(permissions, ttl=ttl, renew=renew)
+            return self._mint(parent, permissions, ttl=ttl, renew=renew)
         return ""                 # 排队轮次耗尽 → 拒绝（fail-closed）
 
     def _ask(self, lines, code: str, code_len: int, shown: bool) -> bool:
@@ -278,22 +280,20 @@ class _AuthGate:
         return allowed
 
     @staticmethod
-    def _mint(permissions, ttl: Optional[float] = None,
+    def _mint(parent: Optional["TokenLike"], permissions,
+              ttl: Optional[float] = None,
               renew: Optional[RenewPolicy] = None) -> str:
-        """由启动级 ROOT 派生浏览器会话 token（persistent, prefix=browse）。
+        """由调用方传入的 CLI 管理身份派生浏览器会话 token（persistent, prefix=browse）。
 
-        ROOT 取自 ``AppContext.root_token``（**所有 token 都从 ROOT 派生**）；
-        环境缺失 / 未携带 ROOT → 拒绝签发（fail-closed）。
-        每次申请都新建一枚（persistent 落盘，重启后 cookie 仍有效）；
-        ``renew`` 是随 token 下发的续期策略（``None`` = 不可续期）。
+        父身份由 ``serve`` → ``ExportServer`` → 请求处理链自上而下传入；
+        ``None`` → 拒绝签发（fail-closed）。每次申请都新建一枚（persistent
+        落盘，重启后 cookie 仍有效）；``renew`` 是随 token 下发的续期策略。
         """
-        env = Session.maybe_current()
-        root = env.root_token if env is not None else None
-        if root is None:
-            _log.warning("Session 未携带 ROOT token，拒绝签发浏览器 token")
+        if parent is None:
+            _log.warning("未携带签发父身份，拒绝签发浏览器 token")
             return ""
         sec = Session.current().security
-        return str(sec.derive(root, permissions, kind=TokenKind.PERSISTENT,
+        return str(sec.derive(parent, permissions, kind=TokenKind.PERSISTENT,
                               prefix="browse", ttl=ttl, note="browse",
                               renew=renew))
 

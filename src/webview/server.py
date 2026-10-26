@@ -28,10 +28,13 @@ class ExportServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, addr, library: Library, tasks_dir: Path,
-                 output_dir: Optional[Path] = None) -> None:
+                 output_dir: Optional[Path] = None, *,
+                 parent_token: Optional[TokenLike] = None) -> None:
         self.library = library
         self.tasks_dir = tasks_dir
         self.output_dir = output_dir
+        # 浏览器 token 的签发父身份：由 serve() 自上而下传入，请求链不查 Session。
+        self.parent_token = parent_token
         super().__init__(addr, ExportHandler)
 
     @property
@@ -351,11 +354,13 @@ def serve(library: Library, tasks_dir: str | Path, host: str = "127.0.0.1",
     """
     tasks_dir = Path(tasks_dir)
     tasks_dir.mkdir(parents=True, exist_ok=True)
-    manager = Session.current().tasks
+    session = Session.current()
+    manager = session.tasks
     manager.cleanup(force_sweep=True)
     manager.start_sweeper()
     server = ExportServer((host, port), library, tasks_dir,
-                          Path(output_dir) if output_dir else None)
+                          Path(output_dir) if output_dir else None,
+                          parent_token=session.cli_token)
     url = server.url
     from ..core.console import console
     console.print(f"\n  [green]本地阅读器已启动[/green]: {url}"

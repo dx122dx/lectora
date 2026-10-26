@@ -4,7 +4,7 @@
 三层模型里的 core 层资产：
 
     core      AppContext —— 运行期环境（目录 / VFS / Library / config /
-              启动级 ROOT token / 插件注册表 / 数据源与格式缓存）
+              插件注册表 / 数据源与格式缓存）
     internal  module / plugin / pipeline —— 只用 URI 访问资源
     external  server —— 只做 HTTP →「URI + cookie token」的翻译
 
@@ -12,9 +12,8 @@
 按什么顺序收尾都由 Session 决定；这里只描述「环境长什么样」，并提供
 sources / formats 的惰性缓存。
 
-请求级身份（token）是**调用链级**的：「谁调用就用谁的 token」，显式传参。
-AppContext 里只放**启动级**的 ROOT token（所有 token 的派生源）—— 启动级
-容器不装请求级状态。
+**身份不进 AppContext**：ROOT / cli / app token 都由 ``Session`` 持有，
+调用方自上而下显式传参；AppContext 只装环境值。
 """
 from __future__ import annotations
 
@@ -28,7 +27,6 @@ from .config import (ConfigError, SourceInfo, collect_formats,
 if TYPE_CHECKING:  # 仅类型：避免 core → content 的循环导入
     from ..content.library import Library
     from ..content.vfs import VFS
-    from ..security import TokenLike
     from .config import AppConfig
 
 
@@ -49,9 +47,9 @@ class _CatalogState:
 class AppContext:
     """进程级环境。全部字段在构造时确定。
 
-    ``root_token`` 是唯一的身份类字段：ROOT 不是请求级身份，而是**启动级
-    能力**（所有 token 的派生源），因此随环境一起注入；请求级身份（browse
-    cookie / pipeline token / 调用链上的 token）仍显式传参，不进这里。
+    **不含身份**：ROOT / cli / app token 由 ``Session`` 持有，调用方显式
+    传参；请求级身份（browse cookie / pipeline token / 调用链上的 token）
+    同样不进这里。
     """
 
     data_dir: Path
@@ -61,7 +59,6 @@ class AppContext:
     vfs: "VFS"
     lib: "Library"
     config: "AppConfig"
-    root_token: Optional["TokenLike"] = None
     plugin_registry: Any = None
     _catalog: "_CatalogState" = field(
         default_factory=_CatalogState, compare=False, repr=False)
@@ -91,13 +88,8 @@ class AppContext:
 
     @classmethod
     def from_config(cls, config: "AppConfig", lib: "Library", *,
-                    plugin_registry: Any = None,
-                    root_token: Optional["TokenLike"] = None) -> "AppContext":
-        """由 ``AppConfig`` + 已装配好的 ``Library`` 构造环境。
-
-        ROOT token 由调用方（:class:`~src.core.session.Session`）注入：
-        ``take_root()`` 是一次性操作，只能由持有 SecurityManager 的入口取。
-        """
+                    plugin_registry: Any = None) -> "AppContext":
+        """由 ``AppConfig`` + 已装配好的 ``Library`` 构造环境（不含身份）。"""
         return cls(
             data_dir=config.data_dir,
             assets_dir=lib.assets_dir,
@@ -106,7 +98,6 @@ class AppContext:
             vfs=lib.vfs,
             lib=lib,
             config=config,
-            root_token=root_token,
             plugin_registry=plugin_registry,
         )
 

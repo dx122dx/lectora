@@ -503,7 +503,9 @@ def _auth_request(h) -> None:
             max_expires_at=(time.time() + max_ttl if max_ttl > 0 else 0.0))
     token = _AUTH_GATE.decide(
         permissions, _permission_lines(picked, ttl, max_ttl),
-        code=code, client_id=client, ttl=(float(ttl) or None),
+        code=code, client_id=client,
+        parent=getattr(h.server, "parent_token", None),
+        ttl=(float(ttl) or None),
         renew=renew, code_len=code_len, shown=_auth_code_shown())
     if not token:
         return h._err("用户拒绝授权", 403)

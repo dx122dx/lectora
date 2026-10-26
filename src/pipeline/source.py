@@ -14,10 +14,11 @@ from ..core.console import Progress, ProgressSink, default_sink, get_logger
 from ..core.http import default_http
 from ..core.log_scope import spawn, tag_scope
 from ..core.retry import RetryPolicy
+from ..core.session import Session
 from ..core.types import Bundle
 from ..module.context import ModuleContext
+from ..security import TokenLike
 from .steps import build_steps, run_steps
-from ..core.session import Session
 
 if TYPE_CHECKING:
     from ..plugin.registry import PluginRegistry
@@ -99,6 +100,7 @@ def download_source(source: dict[str, Any],
                     lock_dir: Optional[Path] = None,
                     registry: "PluginRegistry | None" = None,
                     task: Any = None,
+                    parent_token: "TokenLike | None" = None,
                     ) -> tuple[int, int]:
     """执行单个源，返回 ``(目录数, 章节数)``。
 
@@ -150,10 +152,11 @@ def download_source(source: dict[str, Any],
                 raise RuntimeError(
                     f"无法为源 {ns}:{name} 派生 token（调用者未授权）")
         else:
-            root = sess.root_token
-            if root is None:
-                raise RuntimeError("Session 未携带 ROOT token")
-            token = sec.derive(root, list(source_permissions(ns, name)),
+            if parent_token is None:
+                raise RuntimeError(
+                    f"源 {ns}:{name} 缺少调用方 token："
+                    f"download_source 需要 task 或 parent_token")
+            token = sec.derive(parent_token, list(source_permissions(ns, name)),
                                kind=TokenKind.EPHEMERAL,
                                prefix=f"sources/{ns}:{name}",
                                ttl=_SOURCE_TOKEN_TTL,
@@ -208,6 +211,7 @@ def update_sources(sources: list[dict[str, Any]],
                    jobs: int = 2,
                    lock_dir: Optional[Path] = None,
                    registry: "PluginRegistry | None" = None,
+                   parent_token: "TokenLike | None" = None,
                    ) -> dict[str, tuple[int, int, Optional[Exception]]]:
     """逐源更新（可并行的并发跑），返回 ``{源名: (目录数, 章节数, 异常)}``。
 
@@ -217,9 +221,8 @@ def update_sources(sources: list[dict[str, Any]],
     """
     vfs = (content_dir_or_vfs if isinstance(content_dir_or_vfs, VFS)
            else VFS(content_dir_or_vfs))
-    root = Session.current().root_token
-    if root is None:
-        raise RuntimeError("Session 未携带 ROOT token")
+    if parent_token is None:
+        raise RuntimeError("update_sources 缺少调用方 token（parent_token）")
     mgr = Session.current().tasks
     tasks: list[Any] = []
     tasks_lock = threading.Lock()
@@ -238,13 +241,14 @@ def update_sources(sources: list[dict[str, Any]],
 
     def _run_one(s: dict[str, Any]) -> tuple[int, int, Optional[Exception]]:
         sid = str(s.get("id") or s.get("name") or "")
-        task = mgr.create("source", sid, title=f"更新 {sid}", token=root,
-                          render=True)
+        task = mgr.create("source", sid, title=f"更新 {sid}",
+                          token=parent_token, render=True)
         box: dict[str, tuple[int, int]] = {}
 
         def _fn(t: Any) -> None:
             box["n"] = download_source(
-                s, vfs, task=t, lock_dir=lock_dir, registry=registry)
+                s, vfs, task=t, lock_dir=lock_dir, registry=registry,
+                parent_token=parent_token)
 
         with tasks_lock:
             tasks.append(task)

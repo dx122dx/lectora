@@ -159,7 +159,7 @@ def app_env(tmp_path: Path, root_token, session: Session):
             data_dir=data_dir, assets_dir=assets_dir,
             lock_dir=data_dir / "lock", tasks_dir=tasks_dir,
             vfs=VFS(content_dir), lib=lib or stub_lib, config=cfg,
-            root_token=root_token, plugin_registry=plugin_registry,
+            plugin_registry=plugin_registry,
         )
         return session
 
