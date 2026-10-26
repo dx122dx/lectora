@@ -22,12 +22,17 @@ dependencies = [
     "typing_extensions>=4.16",
 ]
 
+[project.optional-dependencies]
+# 纯 Python 分页器；未安装时回退 less.exe / 直接打印。
+pypager = ["pypager>=3.0.1"]
+
 [dependency-groups]
 dev = [
     "pytest>=7",
     "pytest-xdist>=3.0",
     "pytest-cov>=5.0",
     "markdown>=3.5",
+    "pypager>=3.0.1",
 ]
 
 [tool.pytest.ini_options]
