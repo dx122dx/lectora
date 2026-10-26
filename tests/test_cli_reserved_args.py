@@ -106,7 +106,7 @@ class TestExtractHead:
         """``-c`` 不接受引导键：直接报错并提示改用 ``-D``。"""
         with pytest.raises(SystemExit) as ei:
             extract_reserved(["list", "-croot=."])
-        assert ei.value.code == 2
+        assert ei.value.code == 3
 
     def test_d_boot_key(self):
         r = extract_reserved(["-Dtype.mode=debug", "list"])
@@ -119,15 +119,15 @@ class TestExtractHead:
         r = extract_reserved([f"-D{key}=x", "list"])
         assert r.defines == {key: "x"}
 
-    def test_d_non_boot_key_exits_2(self):
+    def test_d_non_boot_key_exits_3(self):
         with pytest.raises(SystemExit) as ei:
             extract_reserved(["-Dlog.level=DEBUG", "list"])
-        assert ei.value.code == 2
+        assert ei.value.code == 3
 
-    def test_d_two_token_non_boot_key_exits_2(self):
+    def test_d_two_token_non_boot_key_exits_3(self):
         with pytest.raises(SystemExit) as ei:
             extract_reserved(["-Dlog", ".level=DEBUG", "list"])
-        assert ei.value.code == 2
+        assert ei.value.code == 3
 
     def test_defines_and_overrides_kept_separate(self):
         """合并（``-c`` 覆盖 ``-D``）由调用方做，这里只保证不丢项。"""
@@ -306,16 +306,17 @@ class TestTerminatorEndToEnd:
         assert _run("list", "--config=no-such.json").returncode != 0
 
     def test_config_after_terminator_is_positional(self):
-        assert _run("list", "--", "--config=no-such.json").returncode == 0
+        assert _run("list", "--", "--config=no-such.json").returncode == 4
 
     def test_unknown_override_key_fails(self):
         assert _run("list", "-cno.such.key=1").returncode != 0
 
     def test_override_after_terminator_is_positional(self):
-        assert _run("list", "--", "-cno.such.key=1").returncode == 0
+        # 位置参数是一个不存在的目录：走 list 的 4，而不是配置错误 3
+        assert _run("list", "--", "-cno.such.key=1").returncode == 4
 
     def test_d_non_boot_key_rejected(self):
-        assert _run("-Dlog.level=DEBUG", "list").returncode == 2
+        assert _run("-Dlog.level=DEBUG", "list").returncode == 3
 
     def test_d_two_token_form_accepted(self, tmp_path):
         """断词形态（``-Dtype`` ``.mode=…``）不得漏成位置参数。
@@ -331,11 +332,11 @@ class TestTerminatorEndToEnd:
         assert r.returncode == 0, r.stderr
 
     def test_d_two_token_non_boot_key_rejected(self):
-        assert _run("-Dlog", ".level=DEBUG", "list").returncode == 2
+        assert _run("-Dlog", ".level=DEBUG", "list").returncode == 3
 
     def test_d_after_terminator_is_positional(self):
         r = _run("list", "--", "-Dlog.level=DEBUG")
-        assert r.returncode == 0
+        assert r.returncode == 4
         assert "-D 只接受引导键" not in r.stdout + r.stderr
 
     def test_no_plugins_smoke(self):

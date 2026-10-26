@@ -188,9 +188,9 @@ class TestList:
         assert r.returncode == 0
 
     def test_list_missing_dir(self):
-        # 不存在的目录 → 空输出，但**不**崩
+        # 不存在的目录 → 未找到（4），不崩
         r = _run("list", "no/such/path")
-        assert r.returncode == 0
+        assert r.returncode == 4
 
 
 # --------------------------------------------------------------------------- #
@@ -219,8 +219,8 @@ class TestPlugins:
 
     def test_plugins_check(self):
         r = _run("plugins", "check")
-        # 0（全 OK）或 1（依赖缺失）
-        assert r.returncode in (0, 1)
+        # 0（全 OK）或 5（依赖缺失）
+        assert r.returncode in (0, 5)
 
     def test_plugins_list(self):
         r = _run("plugins", "list")
@@ -238,7 +238,7 @@ class TestPlugins:
 
     def test_trust_unknown_name_makes_no_write(self):
         r = _run("plugins", "trust", "no-such-plugin")
-        assert r.returncode == 1
+        assert r.returncode == 4
         assert "未找到插件" in r.stderr
 
     def test_list_rejects_name(self):
@@ -277,6 +277,23 @@ class TestConfigOverride:
         r = _run("list", "--config", "no-such.json")
         assert r.returncode != 0
 
+    def test_config_and_usage_errors_are_both_printed(self):
+        r = _run("-ca=0", "plugins", "sb")
+        assert r.returncode == 2
+        out = (r.stdout + r.stderr).replace("\n", "")
+        assert "配置错误" in out and "取值非法" in out
+
+    def test_config_error_alone_exits_3(self):
+        r = _run("-ca=0", "read", "0")
+        assert r.returncode == 3
+        assert "配置错误" in r.stdout + r.stderr
+
+    def test_help_still_works_with_bad_config(self):
+        r = _run("-ca=0", "--help")
+        assert r.returncode == 0
+        assert "配置覆盖" in r.stdout
+        assert "配置错误" in r.stdout + r.stderr
+
 
 # --------------------------------------------------------------------------- #
 # 引导键（-D）
@@ -291,7 +308,7 @@ class TestBootKeys:
     ])
     def test_c_rejects_boot_keys(self, arg):
         r = _run("list", "-cplugin.enabled=false", arg)
-        assert r.returncode == 2, arg
+        assert r.returncode == 3, arg
         out = (r.stdout + r.stderr).replace("\n", "")
         assert "-c 不接受引导键" in out
         assert "-D" in out
@@ -303,7 +320,7 @@ class TestBootKeys:
 
     def test_d_rejects_other_keys(self):
         r = _run("-Dlog.level=DEBUG", "list", "-cplugin.enabled=false")
-        assert r.returncode == 2
+        assert r.returncode == 3
         # 引导键清单变长后 rich 会折行，匹配前先把换行去掉
         out = (r.stdout + r.stderr).replace("\n", "")
         assert "-D 只接受引导键" in out
@@ -385,13 +402,15 @@ class TestLegacyUpdateName:
 
 class TestExportEncoding:
     def test_unknown_codec_rejected(self):
-        r = _run("export", "--encoding", "nope-8", "-cplugin.enabled=false")
+        r = _run("export", "-f", "builtin:txt", "--encoding", "nope-8",
+                 "-cplugin.enabled=false")
         assert r.returncode == 2                       # argparse 直接拒
         assert "未知编码" in r.stderr
 
     def test_any_codec_accepted(self):
         """不在旧白名单里的合法编码（如 gb18030）不再被 argparse 挡住。"""
-        r = _run("export", "--encoding", "gb18030", "-cplugin.enabled=false")
+        r = _run("export", "-f", "builtin:txt", "--encoding", "gb18030",
+                 "-cplugin.enabled=false")
         assert r.returncode != 2
         assert "未知编码" not in r.stderr
 
@@ -502,7 +521,7 @@ class TestScriptsCommand:
 
     def test_run_unknown_script(self):
         r = _run(_TRUST, "scripts", "run", "no-such-script")
-        assert r.returncode == 1
+        assert r.returncode == 4
         assert "未找到脚本" in r.stdout + r.stderr
 
     def test_plugins_info_lists_scripts(self):

@@ -72,8 +72,10 @@ def _patch_update(monkeypatch, calls: dict) -> None:
     """把更新路径上的重活换掉：不触网、不写盘。"""
     import src.cli.commands.sources as mod
 
-    def fake_update(src_dicts, vfs, *, jobs, lock_dir, registry):
+    def fake_update(src_dicts, vfs, *, jobs, lock_dir, registry,
+                    parent_token=None):
         calls["src_dicts"] = src_dicts
+        calls["parent_token"] = parent_token
         return {s["id"]: (1, 2, None) for s in src_dicts}
 
     monkeypatch.setattr(mod, "update_sources", fake_update)
@@ -133,7 +135,7 @@ def test_unknown_target_warns_but_continues(project: Path, monkeypatch,
 
 def test_bad_override_file_exits_1(project: Path, capsys):
     _write_json(project / "data" / "overrides" / "a.json", {"not": "a list"})
-    assert _code_sources(AppConfig(root=project)) == 1
+    assert _code_sources(AppConfig(root=project)) == 3
     assert "覆盖表错误" in capsys.readouterr().err
 
 
@@ -141,7 +143,7 @@ def test_broken_json_in_override_dir_exits_1(project: Path, capsys):
     p = project / "data" / "overrides" / "a.json"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text("{ not json", encoding="utf-8")
-    assert _code_sources(AppConfig(root=project)) == 1
+    assert _code_sources(AppConfig(root=project)) == 3
     assert "覆盖表错误" in capsys.readouterr().err
 
 

@@ -67,11 +67,13 @@ def _patch_update(monkeypatch, calls: dict) -> None:
     """把更新路径上的重活换掉：不触网、不写盘。"""
     import src.cli.commands.sources as mod
 
-    def fake_update(src_dicts, vfs, *, jobs, lock_dir, registry):
+    def fake_update(src_dicts, vfs, *, jobs, lock_dir, registry,
+                    parent_token=None):
         calls["src_dicts"] = src_dicts
         calls["jobs"] = jobs
         calls["lock_dir"] = lock_dir
         calls["registry"] = registry
+        calls["parent_token"] = parent_token
         return {s["id"]: (1, 2, None) for s in src_dicts}
 
     monkeypatch.setattr(mod, "update_sources", fake_update)
@@ -132,8 +134,8 @@ class TestInfo:
         _run(AppConfig(root=project), names=["demo-on"])
         assert "并行    : 自动" in capsys.readouterr().out
 
-    def test_unknown_name_exits_1(self, project, capsys):
-        assert _code(AppConfig(root=project), names=["nope"]) == 1
+    def test_unknown_name_exits_4(self, project, capsys):
+        assert _code(AppConfig(root=project), names=["nope"]) == 4
         err = capsys.readouterr().err
         assert "未找到数据源: nope" in err
         assert err.count("未找到") == 1        # 原因与前缀重复，不再多印一遍
@@ -141,14 +143,14 @@ class TestInfo:
     def test_ambiguous_bare_name_shows_reason(self, tmp_path, capsys):
         """裸名撞多个命名空间：真正有信息量的原因要照常给出。"""
         _write_sources(tmp_path, [{"id": "ns1:dup"}, {"id": "ns2:dup"}])
-        assert _code(AppConfig(root=tmp_path), names=["dup"]) == 1
+        assert _code(AppConfig(root=tmp_path), names=["dup"]) == 4
         err = capsys.readouterr().err
         assert "未找到数据源: dup" in err
         assert "多个命名空间" in err
 
     def test_no_sources_configured(self, tmp_path):
         (tmp_path / "data").mkdir()
-        assert _code(AppConfig(root=tmp_path), cmd="info") == 1
+        _run(AppConfig(root=tmp_path), cmd="info")       # no-op，不退出
 
 
 # --------------------------------------------------------------------------- #
@@ -230,15 +232,15 @@ class TestUpdate:
         assert d["path"] == "sub"                   # 源级字段保持不变
         assert d["parallel"] is False
 
-    def test_unknown_name_exits_1(self, project, monkeypatch):
+    def test_unknown_name_exits_4(self, project, monkeypatch):
         _patch_update(monkeypatch, {})
         assert _code(AppConfig(root=project), names=["nope"],
-                     cmd="update") == 1
+                     cmd="update") == 4
 
-    def test_all_non_default_exits_1(self, tmp_path, monkeypatch):
+    def test_all_non_default_is_noop(self, tmp_path, monkeypatch):
         _write_sources(tmp_path, [{"id": "off", "default": False}])
         _patch_update(monkeypatch, {})
-        assert _code(AppConfig(root=tmp_path), cmd="update") == 1
+        _run(AppConfig(root=tmp_path), cmd="update")     # no-op，不退出
 
     def test_reports_failure_per_source(self, project, monkeypatch, capsys):
         calls: dict = {}
@@ -249,6 +251,8 @@ class TestUpdate:
             lambda src, vfs, **kw: {s["id"]: (0, 0, RuntimeError("网络错误"))
                                     for s in src})
 
-        _run(AppConfig(root=project), cmd="update")
+        with pytest.raises(SystemExit) as e:
+            _run(AppConfig(root=project), cmd="update")
+        assert e.value.code == 1                  # 全部失败 → 通用失败
         err = capsys.readouterr().err
         assert "更新失败" in err and "网络错误" in err

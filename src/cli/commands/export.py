@@ -16,6 +16,8 @@ from ...pipeline.export import (EXPORT_PERMISSIONS, EXPORT_TOKEN_TTL,
                                 export_task)
 from ...pipeline.overrides import (apply_format_rules, load_rules,
                                    match_names)
+from .._errors import fail
+from .._exit import Exit
 from .._overrides import cli_rules
 from ...core.session import Session
 
@@ -97,26 +99,22 @@ def cmd_export(session: Session) -> None:
     if (err := env.formats_error()) is not None:
         files = ", ".join(str(p) for p in config.snapshot.export_config) \
             or "(未配置)"
-        err_console.print(f"[red]导出格式配置错误：{err}[/red]")
-        err_console.print(f"[dim]请检查配置文件：{files}[/dim]")
-        sys.exit(1)
+        fail(Exit.CONFIG, f"导出格式配置错误：{err}",
+             detail=f"请检查配置文件：{files}")
 
     fmt = env.find_format(args.format)
     if fmt is None:
         names = ", ".join(f["id"] for f in env.formats())
-        err_console.print(
-            f"[red]未知格式: {args.format}[/red]（可用: {names}）")
-        sys.exit(1)
+        fail(Exit.NOT_FOUND, f"未知格式: {args.format}",
+             detail=f"可用: {names}")
 
     # 覆盖链：文件覆盖表 → 命令行 --override（后者为准）；都只作用于 -f 格式
     fmt_names = [str(f.get("id") or "") for f in env.formats()]
     try:
         file_rules = load_rules(config.snapshot.overrides)
     except ConfigError as e:
-        err_console.print(f"[red]覆盖表错误：{e}[/red]")
-        err_console.print(
-            f"[dim]请检查覆盖目录：{config.snapshot.overrides}[/dim]")
-        sys.exit(1)
+        fail(Exit.CONFIG, f"覆盖表错误：{e}",
+             detail=f"请检查覆盖目录：{config.snapshot.overrides}")
     if file_rules:
         fmt = apply_format_rules(fmt, file_rules, all_names=fmt_names)
 
@@ -125,16 +123,13 @@ def cmd_export(session: Session) -> None:
         for rule in rules:
             hits, _reason = match_names(rule.selector.targets, fmt_names)
             if args.format not in hits:
-                err_console.print(
-                    f"[red]--override 引用了非当前格式 "
-                    f"{args.format}：{rule.text}[/red]")
-                sys.exit(1)
+                fail(Exit.CONFIG,
+                     f"--override 引用了非当前格式 {args.format}：{rule.text}")
         fmt = apply_format_rules(fmt, rules, all_names=fmt_names)
 
     targets = _expand_targets(lib, args.spec or [""])
     if not targets:
-        err_console.print(f"[red]未找到目标 {args.spec}[/red]")
-        sys.exit(1)
+        fail(Exit.NOT_FOUND, f"未找到目标 {args.spec}")
 
     warm_images = (config.snapshot.export.warm_images
                    if args.warm_images is None
@@ -183,11 +178,9 @@ def cmd_export(session: Session) -> None:
     state = snap.get("state")
     if state == "cancelled":
         err_console.print("\n[yellow]导出已取消。[/yellow]")
-        sys.exit(130)
+        sys.exit(int(Exit.INTERRUPT))
     if state != "done":
-        err_console.print(
-            f"[red]\n导出失败: {snap.get('error') or state}[/red]")
-        sys.exit(1)
+        fail(Exit.TASK, f"导出失败: {snap.get('error') or state}")
 
     product = task.product_dir()
     files = sorted(Path(p) for p in (snap.get("files") or {}).values())
@@ -200,8 +193,7 @@ def cmd_export(session: Session) -> None:
         try:
             copied = task.copy_out(output)
         except Exception as e:  # noqa: BLE001 —— 产物已在 product，可重试
-            err_console.print(f"[red]复制到 {output} 失败: {e}[/red]")
-            sys.exit(1)
+            fail(Exit.FAIL, f"复制到 {output} 失败: {e}")
         console.print(
             f"[green]↪ 已复制 {len(copied)} 个文件到 {output}[/green]")
 

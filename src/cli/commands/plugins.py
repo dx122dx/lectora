@@ -16,9 +16,12 @@ loader 的查找键都取自那里），全程不 import 插件代码、不询�
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import sys
 from typing import Any, Optional
+
+from rich.console import Console
 
 from ...core.config import AppConfig, ConfigError
 from ...core.console import console, err_console, get_logger
@@ -30,6 +33,8 @@ from ...plugin.settings import (dot_get, dot_set, dot_unset,
                                 load_settings, save_settings, settings_path)
 from ...plugin.trust import load_trusted, make_trusted_entry, save_trusted
 from ...sentinels import MISSING
+from .._exit import Exit
+from .._render import emit, emit_sections, table
 
 
 def _filter(infos: list[PluginInfo],
@@ -64,22 +69,19 @@ def _trust_key(info: PluginInfo) -> str:
     return info.manifest.id if info.manifest is not None else info.id
 
 
-def _display(info: PluginInfo) -> None:
-    """打印单个插件的详情（list / info 共用）：名称做标题、标识单独一行。
-
-    名称缺失时回落 id（``display_name``）—— 不拿描述顶替。
-    """
+def _display(info: PluginInfo, out: Optional[Console] = None) -> None:
+    """打印单个插件的详情（info 用）：名称做标题、标识单独一行。"""
+    c = out or console
     manifest = info.manifest
     head = f"[cyan]▸ {info.display_name}[/cyan]"
     if manifest is not None:
-        console.print(f"{head}  v{manifest.version}")
-        console.print(f"  标识    : {manifest.id}")
+        c.print(f"{head}  v{manifest.version}")
+        c.print(f"  标识    : {manifest.id}")
     else:
-        console.print(head)
+        c.print(head)
 
     if info.parse_error:
-        console.print(
-            f"  状态    : [red]解析失败 — {info.parse_error}[/red]")
+        c.print(f"  状态    : [red]解析失败 — {info.parse_error}[/red]")
         return
 
     if not info.enabled:
@@ -91,13 +93,13 @@ def _display(info: PluginInfo) -> None:
 
     deps = ("[green]OK[/green]" if not info.deps_missing
             else "[red]缺失：" + "; ".join(info.deps_missing) + "[/red]")
-    console.print(f"  状态    : {trust_s}，依赖 {deps}")
+    c.print(f"  状态    : {trust_s}，依赖 {deps}")
 
     if info.digest:
-        console.print(f"  指纹    : [dim]{info.digest}[/dim]", soft_wrap=True)
+        c.print(f"  指纹    : [dim]{info.digest}[/dim]", soft_wrap=True)
 
     if info.root is not None:
-        console.print(f"  路径    : [dim]{info.root.display_path()}[/dim]")
+        c.print(f"  路径    : [dim]{info.root.display_path()}[/dim]")
     else:
         get_logger("cli.plugins").debug("插件 %s 无 root 对象", info.id)
 
@@ -105,16 +107,39 @@ def _display(info: PluginInfo) -> None:
         return
 
     if manifest.description:
-        console.print(f"  描述    : {manifest.description}")
+        c.print(f"  描述    : {manifest.description}")
     decls = summarize(manifest.declarations)
     if not decls:
-        console.print("  声明    : （无）")
+        c.print("  声明    : （无）")
     for label, items in decls:
-        console.print(f"  声明{label}: {', '.join(items)}")
+        c.print(f"  声明{label}: {', '.join(items)}")
+
+
+def _status(info: PluginInfo) -> str:
+    if info.parse_error:
+        return "解析失败"
+    if not info.enabled:
+        return "已禁用"
+    if info.deps_missing:
+        return "缺依赖"
+    return "已信任" if info.trusted else "未信任"
+
+
+def _list_table(infos: list[PluginInfo]) -> Any:
+    rows = [{
+        "id": info.id,
+        "name": info.display_name,
+        "version": (info.manifest.version if info.manifest else "-"),
+        "status": _status(info),
+        "path": (info.root.display_path() if info.root else "-"),
+    } for info in infos]
+    return table(rows, [("id", "ID"), ("name", "名称"),
+                        ("version", "版本"), ("status", "状态"),
+                        ("path", "路径")])
 
 
 def _cmd_check(targets: list[PluginInfo]) -> int:
-    """依赖 / 解析检查，返回退出码（0 = 全 OK，1 = 有缺失）。"""
+    """依赖 / 解析检查：0 = 全 OK，5 = 有缺失。"""
     bad = 0
     for info in targets:
         if info.parse_error:
@@ -128,11 +153,11 @@ def _cmd_check(targets: list[PluginInfo]) -> int:
             bad += 1
         else:
             console.print(f"[green]{info.id}  OK[/green]")
-    return 1 if bad else 0
+    return int(Exit.DEPENDENCY) if bad else int(Exit.OK)
 
 
 def _cmd_trust(config: AppConfig, targets: list[PluginInfo]) -> int:
-    """信任指定插件，返回退出码（0 = 全部写入，1 = 有跳过）。"""
+    """信任指定插件：0 = 全部写入，6 = 部分，5 = 全部不可用。"""
     trusted_path = _trusted_path(config)
     table = load_trusted(trusted_path)
     changed = False
@@ -154,7 +179,9 @@ def _cmd_trust(config: AppConfig, targets: list[PluginInfo]) -> int:
             f"[dim]指纹 {info.digest}[/dim]")
     if changed:
         save_trusted(trusted_path, table)
-    return 1 if bad else 0
+    if not bad:
+        return int(Exit.OK)
+    return int(Exit.PARTIAL if changed else Exit.DEPENDENCY)
 
 
 def _cmd_untrust(config: AppConfig, names: list[str],
@@ -224,7 +251,7 @@ def _cmd_config(config: AppConfig, infos: list[PluginInfo],
     info = next((i for i in infos if i.id == ns), None)
     if info is None:
         err_console.print(f"[red]未找到插件：{ns}[/red]")
-        return 1
+        return int(Exit.NOT_FOUND)
 
     try:
         if action == "get":
@@ -237,12 +264,12 @@ def _cmd_config(config: AppConfig, infos: list[PluginInfo],
                                  str(getattr(args, "key", "") or ""))
     except ConfigError as e:
         err_console.print(f"[red]插件配置错误：{e}[/red]")
-        return 1
+        return int(Exit.CONFIG)
     except ValueError as e:
         err_console.print(f"[red]{e}[/red]")
-        return 2
+        return int(Exit.USAGE)
     err_console.print(f"[red]未知 config 动作：{action}[/red]")
-    return 2
+    return int(Exit.USAGE)
 
 
 def _config_get(config: AppConfig, info: PluginInfo,
@@ -252,7 +279,7 @@ def _config_get(config: AppConfig, info: PluginInfo,
         value = dot_get(data, key)
         if value is MISSING:
             err_console.print(f"[red]未设置：{info.id}.{key}[/red]")
-            return 1
+            return int(Exit.NOT_FOUND)
         if isinstance(value, (dict, list)):
             console.print(json.dumps(value, ensure_ascii=False, indent=2))
         else:
@@ -314,7 +341,7 @@ def cmd_plugins(session: Session) -> None:
     if action == "check":
         sys.exit(_cmd_check(targets))
     if missing:
-        sys.exit(1)
+        sys.exit(int(Exit.NOT_FOUND))
 
     if action == "trust":
         sys.exit(_cmd_trust(config, targets))
@@ -328,8 +355,24 @@ def cmd_plugins(session: Session) -> None:
     if action == "list":
         console.print(f"[bold]插件目录：{config.snapshot.plugins}"
                       f"（{len(targets)} 个）[/bold]")
-    for info in targets:
-        _display(info)
+        emit(_list_table(targets))
+        return
+
+    if action == "info" and len(targets) == 1:
+        _display(targets[0])
+        return
+
+    def _display_text(info: PluginInfo) -> str:
+        buf = io.StringIO()
+        _display(info, Console(file=buf, width=None, soft_wrap=False,
+                               force_terminal=False, color_system=None))
+        return buf.getvalue()
+
+    sections = [(f"{info.id} — {info.display_name}", _display_text(info))
+                for info in targets]
+    emit_sections(
+        "插件详情", sections,
+        toc_hint=lambda _name, i: f"main.py plugins info {targets[i - 1].id}")
 
 
 __all__ = ["cmd_plugins"]

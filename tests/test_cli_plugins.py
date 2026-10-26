@@ -95,7 +95,7 @@ class TestHandleIsIdOnly:
     def test_folder_name_is_not_a_handle(self, project, capsys):
         _make_plugin(project, "folder-x", {"id": "plug"})
         assert _run_code(AppConfig(root=project), "info",
-                         names=["folder-x"]) == 1
+                         names=["folder-x"]) == 4
         assert "未找到插件" in capsys.readouterr().err
 
     def test_id_is_the_handle(self, project, capsys):
@@ -130,7 +130,7 @@ class TestHandleIsIdOnly:
     def test_config_rejects_folder_name(self, project, capsys):
         _make_plugin(project, "folder-x", {"id": "plug"})
         assert _run_code(AppConfig(root=project), "config", config_cmd="get",
-                         ns="folder-x", key="x") == 1
+                         ns="folder-x", key="x") == 4
         assert "未找到插件" in capsys.readouterr().err
 
 
@@ -161,12 +161,12 @@ class TestTrust:
     def test_skips_unparseable(self, project):
         _make_broken(project, "broken")
         assert _run_code(AppConfig(root=project), "trust",
-                         names=["broken"]) == 1    # 有跳过 → 退出码 1
+                         names=["broken"]) == 5    # 全部不可用 → 依赖错误
         assert _table(AppConfig(root=project)) == {}
 
     def test_unknown_name(self, project):
         _make_plugin(project, "plug")
-        assert _run_code(AppConfig(root=project), "trust", names=["nope"]) == 1
+        assert _run_code(AppConfig(root=project), "trust", names=["nope"]) == 4
 
 
 class TestUntrust:
@@ -197,6 +197,14 @@ class TestDiagnostics:
         _run(AppConfig(root=project), "list")
         out = capsys.readouterr().out
         assert "插件目录" in out and "plug" in out
+        assert "ID" in out and "状态" in out       # 紧凑表，不再逐条详情
+
+    def test_info_without_names_is_all(self, project, capsys):
+        _make_plugin(project, "a")
+        _make_plugin(project, "b")
+        _run(AppConfig(root=project), "info")
+        out = capsys.readouterr().out
+        assert "a" in out and "b" in out and "目录" in out
 
     def test_info_shows_state(self, project, capsys):
         _make_plugin(project, "plug")
@@ -210,7 +218,7 @@ class TestDiagnostics:
         assert _run_code(config, "check") == 0
 
         _make_broken(project, "broken")
-        assert _run_code(config, "check") == 1
+        assert _run_code(config, "check") == 5
 
     def test_empty_dir(self, project, capsys):
         _run(AppConfig(root=project), "list")
@@ -251,7 +259,7 @@ class TestMultipleTargets:
         _make_broken(project, "bad")
         config = AppConfig(root=project)
         assert _run_code(config, "check", names=["good"]) == 0
-        assert _run_code(config, "check") == 1
+        assert _run_code(config, "check") == 5
 
 
 # --------------------------------------------------------------------------- #
@@ -300,7 +308,7 @@ class TestConfig:
     def test_get_missing_key_exits_1(self, project):
         _make_plugin(project, "plug")
         assert _run_code(AppConfig(root=project), "config",
-                         config_cmd="get", ns="plug", key="nope") == 1
+                         config_cmd="get", ns="plug", key="nope") == 4
 
     def test_unset(self, project):
         _make_plugin(project, "plug")
@@ -320,7 +328,7 @@ class TestConfig:
     def test_unknown_plugin_exits_1(self, project):
         _make_plugin(project, "plug")
         assert _run_code(AppConfig(root=project), "config",
-                         config_cmd="get", ns="nope") == 1
+                         config_cmd="get", ns="nope") == 4
 
     def test_set_needs_key_value(self, project, capsys):
         _make_plugin(project, "plug")

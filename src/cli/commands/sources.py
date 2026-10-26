@@ -18,6 +18,8 @@ from ...pipeline.overrides import (apply_source_rules, load_rules,
                                    match_names)
 from ...pipeline.source import (ensure_root_index, update_sources,
                                 write_index_if_missing)
+from .._errors import fail
+from .._exit import Exit
 from .._overrides import cli_rules
 
 
@@ -82,24 +84,37 @@ def _show_list(sources: list[SourceInfo]) -> None:
         console.print(f"    [dim]path: {s.path}[/dim]")
 
 
+def _info_text(s: SourceInfo) -> str:
+    lines = [
+        f"标识    : {s.qualified_name}",
+        f"命名空间: {s.namespace or '（内置）'}",
+        f"默认    : {'是' if s.default else '否'}",
+        f"描述    : {s.description}",
+        f"path    : [dim]{s.path}[/dim]",
+        # 未指定（None）= 交给 pipeline 判定（模块都支持并行才并行），不是「否」。
+        "并行    : " + ("自动" if s.parallel is None
+                       else ("是" if s.parallel else "否")),
+    ]
+    if s.pipeline:
+        lines.append(f"pipeline: [dim]{s.pipeline}[/dim]")
+    return "\n".join(lines)
+
+
 def _show_info(sources: list[SourceInfo]) -> None:
-    """详情模式：逐源打印名称 / 标识 / 命名空间 / 默认 / 描述 / path / 并行 / pipeline。"""
+    """详情模式：逐源打印；多条时末尾带目录。"""
     if not sources:
         console.print("[dim]（无匹配的数据源）[/dim]")
         return
-    for s in sources:
+    if len(sources) == 1:
+        s = sources[0]
         console.print(f"[cyan]▸ {s.name or s.id}[/cyan]")
-        console.print(f"  标识    : {s.qualified_name}")
-        console.print(f"  命名空间: {s.namespace or '（内置）'}")
-        console.print(f"  默认    : {'是' if s.default else '否'}")
-        console.print(f"  描述    : {s.description}")
-        console.print(f"  path    : [dim]{s.path}[/dim]")
-        # 未指定（None）= 交给 pipeline 判定（模块都支持并行才并行），不是「否」。
-        console.print(f"  并行    : "
-                      + ("自动" if s.parallel is None
-                         else ("是" if s.parallel else "否")))
-        if s.pipeline:
-            console.print(f"  pipeline: [dim]{s.pipeline}[/dim]")
+        console.print(_info_text(s))
+        return
+    from .._render import emit_sections
+    emit_sections(
+        "数据源详情",
+        [(s.name or s.id, _info_text(s)) for s in sources],
+        toc_hint=lambda _name, i: f"main.py sources info {sources[i - 1].qualified_name}")
 
 
 def _load_sources(config: AppConfig, registry=None) -> list[SourceInfo]:
@@ -109,9 +124,8 @@ def _load_sources(config: AppConfig, registry=None) -> list[SourceInfo]:
     except ConfigError as e:
         files = ", ".join(str(p) for p in config.snapshot.sources) \
             or "(未配置)"
-        err_console.print(f"[red]数据源配置错误：{e}[/red]")
-        err_console.print(f"[dim]请检查配置文件：{files}[/dim]")
-        sys.exit(1)
+        fail(Exit.CONFIG, f"数据源配置错误：{e}",
+             detail=f"请检查配置文件：{files}")
 
 
 def _overridden_sources(config: AppConfig,
@@ -124,9 +138,8 @@ def _overridden_sources(config: AppConfig,
     try:
         rules = load_rules(overrides_dir)
     except ConfigError as e:
-        err_console.print(f"[red]覆盖表错误：{e}[/red]")
-        err_console.print(f"[dim]请检查覆盖目录：{overrides_dir}[/dim]")
-        sys.exit(1)
+        fail(Exit.CONFIG, f"覆盖表错误：{e}",
+             detail=f"请检查覆盖目录：{overrides_dir}")
     if not rules:
         return sources
     return apply_source_rules(
@@ -135,10 +148,13 @@ def _overridden_sources(config: AppConfig,
 
 def _run_update(session: Session,
                 todo: list[SourceInfo], all_sources: list[SourceInfo],
-                jobs: int) -> None:
-    """真正更新：override → 根索引 → update_sources → 收尾统计。"""
+                jobs: int) -> tuple[int, int]:
+    """真正更新：override → 根索引 → update_sources → 收尾统计。
+
+    返回 ``(成功数, 总数)``，由调用方决定退出码（部分失败 6 / 全失败 1）。
+    """
     # 环境由 Session 持有：源流水线经 ``ctx.uri`` 访问 assets / content，
-    # 「每源身份」由 ``session.root_token`` 派生 —— 首次取 ctx 时才建 VFS。
+    # 「每源身份」由 ``session.cli_token`` 派生 —— 首次取 ctx 时才建 VFS。
     args = session.args
     env = session
 
@@ -182,6 +198,7 @@ def _run_update(session: Session,
             jobs=jobs,
             lock_dir=env.lock_dir,
             registry=env.plugin_registry,
+            parent_token=session.cli_token,
         )
     except KeyboardInterrupt:
         err_console.print("\n[yellow]  ⊘ 已中断[/yellow]")
@@ -205,6 +222,7 @@ def _run_update(session: Session,
     console.print(
         f"[bold]更新完成（{ok}/{len(src_dicts)}）："
         f"content/ 共 {total} 篇章节。[/bold]")
+    return ok, len(src_dicts)
 
 
 def cmd_sources(session: Session) -> None:
@@ -220,27 +238,38 @@ def cmd_sources(session: Session) -> None:
     # 覆盖表先于命令行 --override 生效（三条路径都看覆盖后的最终值）
     sources = _overridden_sources(
         config, _load_sources(config, session.registry))
-    if not sources:
-        err_console.print("[red]未配置任何数据源[/red]")
-        sys.exit(1)
 
     cmd = str(getattr(args, "sources_cmd", "") or "")
     if cmd == "list":
-        _show_list(sources)
+        if not sources:
+            console.print("[dim]（未配置数据源）[/dim]")
+        else:
+            _show_list(sources)
         return
 
     wanted = list(getattr(args, "names", None) or [])
 
     if cmd == "info":
+        if not sources:
+            if wanted:
+                fail(Exit.NOT_FOUND, f"未找到数据源: {wanted[0]}")
+            console.print("[dim]（未配置数据源）[/dim]")
+            return
         todo, missing = (_resolve_targets(sources, wanted)
                          if wanted else (sources, []))
         _show_missing(missing)
         if missing:
-            sys.exit(1)
+            sys.exit(int(Exit.NOT_FOUND))
         _show_info(todo)
         return
 
     # update：唯一会写盘 / 触网的路径（list / info 的参数冲突由 argparse 拦）
+    if not sources:
+        if wanted:
+            fail(Exit.NOT_FOUND, f"未找到数据源: {wanted[0]}")
+        console.print("[dim]没有需要更新的源（未配置数据源）[/dim]")
+        return
+
     if wanted:
         todo, missing = _resolve_targets(sources, wanted)
         if missing:
@@ -248,7 +277,7 @@ def cmd_sources(session: Session) -> None:
             err_console.print(
                 f"[dim]可用: "
                 f"{', '.join(s.qualified_name for s in sources)}[/dim]")
-            sys.exit(1)
+            sys.exit(int(Exit.NOT_FOUND))
         skipped = len(sources) - len(todo)
         if skipped:
             console.print(
@@ -261,11 +290,15 @@ def cmd_sources(session: Session) -> None:
                 f"[dim]（{skipped} 个非默认源已跳过）[/dim]")
 
     if not todo:
-        err_console.print("[yellow]没有需要更新的源[/yellow]")
-        sys.exit(1)
+        console.print("[dim]没有需要更新的源[/dim]")
+        return
 
     jobs = getattr(args, "jobs", None)          # None = 用户没显式传 -j
-    _run_update(session, todo, sources, 2 if jobs is None else int(jobs))
+    ok, total = _run_update(session, todo, sources,
+                            2 if jobs is None else int(jobs))
+    if ok == total:
+        return
+    sys.exit(int(Exit.PARTIAL if ok else Exit.FAIL))
 
 
 __all__ = ["cmd_sources"]

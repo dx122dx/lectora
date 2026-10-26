@@ -11,6 +11,10 @@
     python main.py sources list                  # 列出数据源
     python main.py sources info huijiwiki        # 看指定源详情
     python main.py sources update                # 更新全部默认源
+    python main.py contributions list             # 查看贡献
+    python main.py tokens list                    # 查看持久化 token
+    python main.py tasks list                     # 查看任务
+    python main.py help export                    # 命令/主题帮助
 """
 from src.cli import main
 

@@ -694,7 +694,7 @@ class TestCmdScriptsListInfo:
 
     def test_info_missing_exits_1(self, tmp_path, capsys):
         env = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
-        assert _run_code(env, "info", names=["nosuch"]) == 1
+        assert _run_code(env, "info", names=["nosuch"]) == 4
         assert "未找到脚本" in capsys.readouterr().err
 
 
@@ -742,20 +742,20 @@ class TestCmdScriptsRun:
     def test_missing_script_exits_1(self, tmp_path, capsys):
         env = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
         assert _run_code(env, "run", name="nosuch", argv=[],
-                         reserved_tail=None) == 1
+                         reserved_tail=None) == 4
         assert "未找到脚本" in capsys.readouterr().err
 
     def test_script_crash_is_reported(self, tmp_path, capsys):
         env = _load(_project(tmp_path, {"boom": _BOOM_CODE}))
         assert _run_code(env, "run", name="plug:boom", argv=[],
-                         reserved_tail=None) == 1
+                         reserved_tail=None) == 8
         assert "脚本执行失败" in capsys.readouterr().err
 
     def test_plugins_disabled_exits_1(self, tmp_path, capsys):
         config = AppConfig(root=tmp_path,
                            overrides={"plugin.enabled": "false"})
         assert _run_code(config, "run", name="plug:echo", argv=[],
-                         reserved_tail=None) == 1
+                         reserved_tail=None) == 5
         assert "插件未启用" in capsys.readouterr().err
 
     def test_contribute_writes_overlay(self, tmp_path, capsys):
@@ -788,7 +788,7 @@ class TestCmdScriptsRun:
         """没声明权限 → 脚本写不进去：CLI 退出码 1，且**不落盘**。"""
         env = _load(_project(tmp_path, {"add-book": _CONTRIB_CODE}))
         assert _run_code(env, "run", name="plug:add-book", argv=[],
-                         reserved_tail=None) == 1
+                         reserved_tail=None) == 8
         assert not (tmp_path / "data" / "plugins" / "plug"
                     / "contributions.json").exists()
         assert "脚本执行失败" in capsys.readouterr().err

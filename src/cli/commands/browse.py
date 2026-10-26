@@ -7,6 +7,8 @@ from pathlib import Path
 
 from ...core.console import console, err_console, get_logger
 from ...core.session import Session
+from .._errors import fail
+from .._exit import Exit
 
 # --------------------------------------------------------------------------- #
 # browse
@@ -64,7 +66,10 @@ def cmd_list(session: Session) -> None:
         for c in lib.children("", 0, 250)["children"]:
             _print_node(c, 1)
         return
-    for c in lib.children(args.path.strip("/"), 0, 250)["children"]:
+    rel = args.path.strip("/")
+    if not lib.vfs.exist(rel):
+        fail(Exit.NOT_FOUND, f"未找到 {args.path}")
+    for c in lib.children(rel, 0, 250)["children"]:
         _print_node(c, 0)
 
 
@@ -80,8 +85,7 @@ def cmd_read(session: Session) -> None:
     # 身份显式传：渲染正文里的图片 URI 用 CLI 自己的 runtime token 鉴权
     c = lib.get_md(args.path.strip("/"), token=session.app_token)
     if not c:
-        err_console.print(f"[red]未找到 {args.path}[/red]")
-        sys.exit(1)
+        fail(Exit.NOT_FOUND, f"未找到 {args.path}")
     if args.raw:
         console.print(c["body"])
         return

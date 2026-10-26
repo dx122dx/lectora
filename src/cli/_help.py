@@ -12,15 +12,19 @@
 from __future__ import annotations
 
 import argparse
+import io
 import os
+import re
 import sys
-from typing import Any, Optional
+from typing import Any, NoReturn, Optional
 
 from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
-from ..core.console import get_output_console
+from ..core.console import err_console, get_output_console
+from ._pager import page_text
+from ._render import HelpSection, print_toc
 
 # argparse 的默认英文标签（命令名 / 选项说明都在各子命令自己的 help 里）。
 _USAGE_PREFIX = "usage: "
@@ -74,6 +78,32 @@ def _make_console(file: Any = None, *, width: Optional[int] = 10_000,
     )
 
 
+def _localize_argparse(message: str) -> str:
+    """把 argparse 的固定英文句型译成中文（保留原始细节）。"""
+    msg = (message or "").strip()
+    m = re.match(r"the following arguments are required: (.+)", msg)
+    if m:
+        return f"缺少必填参数：{m.group(1)}"
+    m = re.match(r"argument (.+?): invalid choice: (.+?) "
+                 r"\(choose from (.+)\)", msg)
+    if m:
+        return f"参数 {m.group(1)} 取值非法：{m.group(2)}（可选：{m.group(3)}）"
+    m = re.match(r"unrecognized arguments: (.+)", msg)
+    if m:
+        return f"无法识别的参数：{m.group(1)}"
+    m = re.match(r"argument (.+?): expected one argument", msg)
+    if m:
+        return f"参数 {m.group(1)} 缺少取值"
+    m = re.match(r"argument (.+?): invalid (int|float) value: (.+)", msg)
+    if m:
+        kind = "整数" if m.group(2) == "int" else "浮点数"
+        return f"参数 {m.group(1)} 取值不是{kind}：{m.group(3)}"
+    m = re.match(r"argument (.+?): (.+)", msg)
+    if m:
+        return f"参数 {m.group(1)}：{m.group(2)}"
+    return f"参数错误：{msg}" if msg else "参数错误"
+
+
 class RichArgumentParser(argparse.ArgumentParser):
     """用 Rich 渲染 ``-h/--help`` 的 ArgumentParser。
 
@@ -88,12 +118,38 @@ class RichArgumentParser(argparse.ArgumentParser):
     ``width=10_000`` 的文本 console，其余 renderable 用真实终端宽度渲染。
     """
 
+    pending_errors: list[str]
+    """启动期已存在的错误（配置错误）；``-h`` 与用法错误都要同时显示它们。"""
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.help_blocks = []
+        self.pending_errors = []
 
     def print_help(self, file: Any = None) -> None:  # noqa: D401 - 重写走 Rich
+        # 只有 stdout + TTY 才尝试分页；file=True/重定向保持纯文本。
+        if file is None:
+            buf = io.StringIO()
+            self._render_help(
+                _make_console(buf, width=10_000, soft_wrap=True), buf)
+            text = buf.getvalue()
+            if page_text(text):
+                return
+            sys.stdout.write(text)
+            return
         self._render_help(_make_console(file), file)
+
+    def error(self, message: str) -> NoReturn:  # noqa: D401 - 重写走 Rich
+        """用法错误：中文 + Rich 用法行，并同时打印已存在的配置错误。"""
+        usage = self.format_usage().strip()
+        if usage.startswith(_USAGE_PREFIX):
+            usage = "用法: " + usage[len(_USAGE_PREFIX):]
+        if usage:
+            err_console.print(Text(usage, style="bold"))
+        for pending in self.pending_errors:
+            err_console.print(Text(pending, style="red"))
+        err_console.print(Text(_localize_argparse(message), style="red"))
+        self.exit(2)
 
     # -- 内部渲染 ----------------------------------------------------------- #
 
@@ -150,12 +206,31 @@ class RichArgumentParser(argparse.ArgumentParser):
 
         # 富块（可选）：str 按 markup 走文本段 console；其余 renderable
         # （如 Table）用「真实终端宽度」渲染——说明列才会按终端折行。
+        sections: list[HelpSection] = []
         for block in getattr(self, "help_blocks", ()) or ():
-            if isinstance(block, str):
+            if isinstance(block, HelpSection):
+                sections.append(block)
+                console.print()
+                console.print(Text(block.title, style="bold cyan"))
+                if isinstance(block.body, str):
+                    console.print(block.body, markup=True)
+                else:
+                    _make_console(file, width=None,
+                                  soft_wrap=False).print(block.body)
+            elif isinstance(block, str):
                 console.print(block, markup=True)
             else:
                 _make_console(file, width=None,
                               soft_wrap=False).print(block)
+
+        print_toc(console, sections,
+                  hint=lambda s: f"main.py help {s.slug}")
+
+        # 帮助照常可用，但把启动期错误一并说明（不阻塞 -h / help）。
+        if self.pending_errors:
+            console.print()
+            for pending in self.pending_errors:
+                console.print(Text(pending, style="yellow"))
 
     @staticmethod
     def _render_subcommands(table: Table,
@@ -171,4 +246,48 @@ class RichArgumentParser(argparse.ArgumentParser):
                           Text(sub.help or ""))
 
 
-__all__ = ["RichArgumentParser"]
+def _sub_choices(parser: argparse.ArgumentParser) -> dict[str, Any]:
+    for action in getattr(parser, "_actions", ()):
+        choices = getattr(action, "choices", None)
+        if isinstance(choices, dict):
+            return choices
+    return {}
+
+
+def _sections(parser: argparse.ArgumentParser) -> dict[str, HelpSection]:
+    out = {s.slug: s for s in getattr(parser, "help_blocks", ())
+           if isinstance(s, HelpSection)}
+    for child in _sub_choices(parser).values():
+        out.update(_sections(child))
+    return out
+
+
+def print_help_topic(parser: argparse.ArgumentParser,
+                     topic: Optional[str]) -> None:
+    """``main.py help [topic]``：命令名 → 命令帮助；slug → 根帮助的一节。"""
+    if not topic:
+        parser.print_help()
+        return
+    choices = _sub_choices(parser)
+    if topic in choices:
+        choices[topic].print_help()
+        return
+    section = _sections(parser).get(topic)
+    if section is not None:
+        from rich.console import Group
+        from ._render import emit
+        body = [Text(section.title, style="bold cyan"), section.body]
+        pending = list(getattr(parser, "pending_errors", ()) or ())
+        if pending:
+            body.append(Text(""))
+            body.extend(Text(p, style="yellow") for p in pending)
+        emit(Group(*body))
+        return
+    err_console.print(Text(f"未知帮助主题：{topic}", style="red"))
+    topics = sorted(set(choices) | set(_sections(parser)))
+    if topics:
+        err_console.print(Text("可用主题：" + "、".join(topics), style="dim"))
+    raise SystemExit(2)
+
+
+__all__ = ["RichArgumentParser", "print_help_topic"]
