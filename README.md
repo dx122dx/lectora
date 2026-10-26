@@ -9,6 +9,7 @@
 ```bash
 uv sync                     # 运行依赖
 uv sync --group dev         # 额外装测试依赖（pytest / xdist / cov）
+uv sync --extra pypager     # 可选：纯 Python 分页器（否则回退 less / 直接打印）
 
 python3 main.py browse                       # 启动 Web 阅读器 → http://127.0.0.1:8000
 python3 main.py sources list                  # 列出数据源
@@ -31,9 +32,13 @@ python3 main.py plugins trust sudugu     # 信任插件（写入 data/lock/plugi
 | `browse` | 启动本地 Web 阅读器（`--host` / `--port` / `--open` / `-o` 导出目录） |
 | `list [路径]` | 列出目录，省略 = 根 |
 | `read 路径 [--raw]` | 终端阅读单章，`--raw` 只输出正文 |
-| `export [目标 …]` | 导出（`-f` 格式，默认 `builtin:docx`；`-o` 输出目录、`--name`、`--override` 等） |
+| `export [目标 …] -f 格式` | 导出；`-f` **必填**，`-o` 输出目录、`--name`、`--override` 等 |
 | `sources list \| info [源 …] \| update [源 …]` | 数据源：`list` 列表、`info` 详情（只读）；`update` 才真正更新（`-j` 并行度，默认 2；`--override` 临时覆盖参数），只有 `update` 会触网 |
-| `plugins list \| info 名 … \| check [名 …] \| trust 名 … \| untrust 名 … \| config …` | 插件诊断、信任与配置；`check` 只做依赖检查（不执行插件代码），有缺失时退出码 1 |
+| `plugins list \| info [名 …] \| check [名 …] \| trust 名 … \| untrust 名 … \| config …` | 插件诊断、信任与配置；`info` 省略名 = 全部；`check` 只做依赖检查（不执行插件代码），有缺失时退出码 5 |
+| `contributions list \| info \| remove \| path` | 查看贡献；`remove` 只删 dynamic 层，新增请直接改配置文件 |
+| `tokens list \| info \| issue \| revoke \| prune` | 持久化 token 管理；只改盘，运行中的 browse 需重启 |
+| `tasks list \| info \| prune` | 任务查看与按策略清理；`list/info` 只读 |
+| `help [主题]` | 显示根帮助 / 命令帮助 / 主题小节 |
 
 - 导出目标可为目录（整卷）、单章或范围（`Halu/0004/0001-0010`），逗号分隔多个；省略 = 全部。
 - `export` 常用选项：`--font` / `--size` / `--line-height` / `--page-size`（A4、A5、B5、16K）/ `--margin-top|bottom|left|right` / `--no-header` / `--no-page-numbers` / `--encoding`（TXT）/ `--warm-images` / `--no-warm-images`。
@@ -42,7 +47,7 @@ python3 main.py plugins trust sudugu     # 信任插件（写入 data/lock/plugi
 - 数据源 / 格式 / 模块名统一 `命名空间:名字`；本地配置默认 `builtin:`，裸名等价（内置优先 + 插件唯一匹配）。
 - 全局选项（子命令前后均可）：`-cKEY=VALUE` 配置覆盖、`-DKEY=VALUE` 引导键、`--config FILE`、`--no-plugins`。
 - 引导键（`-D` 专用，须早于任何 src 子模块加载）：`-Droot=PATH`、`-Ddata=PATH`、`-Dtype.mode=trace`、`-Dtype.strict=true`；`-c` 不接受引导键（会报未知选项）。类型检查模式也可用环境变量 `READER_TYPE_MODE`、`READER_TYPE_STRICT`。
-- `python main.py --help` 打印全部键位表与更多示例。
+- `python main.py --help` 打印全部键位表与更多示例；完整命令 / 退出码 / 分页说明见 [`docs/cli.md`](docs/cli.md)。
 
 ## Web 阅读器与授权
 

@@ -203,25 +203,30 @@ manager 手里只剩 digest+元数据，**无法重建**该 token），随
 token → 文本只在出界时 `str(token)`；digest 一律 `TokenDigest`
 （`TokenDigest.of` / `.digest()`，`blake2b(完整 token 原始字节)`）。
 
-### CLI 应用身份（Session.app_token）
+### CLI 身份（Session.cli_token / app_token）
 
-`Session.app_token` 由 `Session.root_token` 派生一次
-runtime token（prefix=`app`），沿调用链显式传给 `Library.get_md` / `export`：
+ROOT 只作为派生根；命令层不再直接使用 ROOT：
 
-    get://assets/
-    get://content/
-    url-bases://assets/
-    library://content/
-    get://config/
+- `Session.cli_token`：`runtime`、prefix=`cli`，能力与 ROOT 等价（CLI 是进程
+  所有者，需覆盖任意源/脚本/导出模块声明的权限）；管理/写路径用它。
+- `Session.app_token`：由 `cli_token` 派生的只读子 token（prefix=`app`），
+  沿调用链显式传给 `Library.get_md` / `export`：
 
-**不含** `open://` / `json://` / `read://` —— 那些是写路径，由需要写的调用方
-（source pipeline / placeholder pipeline）**从 ROOT 另行派生**。
+      get://assets/
+      get://content/
+      url-bases://assets/
+      library://content/
+      get://config/
+
+**不含** `open://` / `json://` / `read://` —— 那些是写路径，由 source /
+placeholder / scripts 从 `cli_token` 另行派生。`AppContext` 不含任何 token；
+身份一律由调用方显式传参。
 
 ### security origin（URI 化 token 管理）
 
 `get://security/tokens/<op>/...`（runner=``get``）：
 
-    derive/<tokenKind>/<prefix>/?permissions=a,b[&ttl=s]
+    derive/<tokenKind>/<prefix>/?permissions=a,b[&ttl=s][&note=n]
         由**当前调用者**派生：permissions 必须在其授权范围内；
         kind=root 禁止（ROOT 是启动级凭证，不可经 URI 复制）
     query/<prefix>/<data>     token 元数据（digest 口径之外的公开项）
@@ -229,7 +234,16 @@ runtime token（prefix=`app`），沿调用链显式传给 `Library.get_md` / `e
     covers/<prefix>/<data>/?permissions=a,b   该 token 是否**完整覆盖**这些
         权限模式（逐条都要覆盖；保守判定，证明不了即 False）→ bool
     revoke/<prefix>/<data>   吊销（bool）
+    list[?prefix=&kind=]     列出非 ROOT / 非 internal 的 token 元数据
+    prune                    清理过期 token → int
+    query/@digest/<prefix>/<digestPrefix>    按区 + digest 前缀查单条
+    revoke/@digest/<prefix>/<digestPrefix>   按区 + digest 前缀撤单枚
     <op>/@self               目标锁定为调用者自身（需对应 @self 模式显式授权）
+
+`@digest` **只允许 query / revoke**；derive / renew / test / covers 遇到
+`@digest` 一律拒绝（不得发放 / 续期 / 提权）。digest 前缀至少 8 位，必须在
+同一 `<prefix>` 内唯一；解析后校验 `info.prefix == <prefix>`。`list` / `prune`
+不在默认权限集，只有显式授权（ROOT/CLI）可用。
 
 ### contribution origin（URI 化登记项管理）
 

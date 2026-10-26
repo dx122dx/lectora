@@ -418,8 +418,8 @@ get://contribution/<static|dynamic>/<verb>/<kind>/<ns>/<bare>
 
 ```
 main.py plugins list                       # 列出全部插件
-main.py plugins info NAME…                 # 插件详情
-main.py plugins check [NAME…]              # 依赖检查（退出码 1 = 有缺失）
+main.py plugins info [NAME…]               # 插件详情（省略 = 全部）
+main.py plugins check [NAME…]              # 依赖检查（退出码 5 = 有缺失）
 main.py plugins trust NAME…                # 信任（写 data/lock/plugin-lock.json）
 main.py plugins untrust NAME…              # 取消信任
 main.py plugins config [list]              # 列出各插件已配置的键
@@ -445,6 +445,8 @@ python main.py -cplugin:sudugu:http.timeout=5 sources update …
 - 与核心配置键不冲突：`plugin.enabled` / `plugin.trusted` 是 `plugin.`（点）前缀，
   仍走 `-c`；`plugin:`（冒号）只用于插件配置覆盖；
 - 形态不合法 → 打印用法并退出 2（不会静默落到核心配置里）。
+
+CLI 的贡献 / token / 任务管理见 [`cli.md`](cli.md)。
 
 分工：**覆盖表改 pipeline 内容**（模块参数，三类目标都覆盖）；
 **插件配置放插件自定设置**，由插件自己读。占位符流水线没有源身份，
