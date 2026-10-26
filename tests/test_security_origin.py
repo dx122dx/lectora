@@ -448,3 +448,43 @@ class TestSelf:
             admin_factory(["get://assets/**"]),
             ["get://assets/**"], kind=TokenKind.RUNTIME,
             prefix="sources/ns:src")
+
+class TestDigestAddressing:
+    def _child(self, sec, admin):
+        return sec.derive(admin, ["get://assets/**"],
+                          kind=TokenKind.PERSISTENT, prefix="browse")
+
+    def test_query_and_revoke_by_digest_prefix(self, reg, admin_factory):
+        sec = Session.current().security
+        admin = admin_factory(["get://security/tokens/**",
+                               "get://assets/**"])
+        child = self._child(sec, admin)
+        digest = str(child.digest())
+
+        r = reg.resolve(
+            f"get://security/tokens/query/@digest/browse/{digest[:12]}",
+            token=str(admin))
+        assert r.ok, r.data["message"]
+        assert r.data["digest"] == digest
+
+        r2 = reg.resolve(
+            f"get://security/tokens/revoke/@digest/browse/{digest[:12]}",
+            token=str(admin))
+        assert r2.ok and r2.data is True
+        assert sec.lookup(child) is None
+
+    def test_list_and_prune(self, reg, admin_factory):
+        admin = admin_factory(["get://security/tokens/**"])
+        r = reg.resolve("get://security/tokens/list", token=str(admin))
+        assert r.ok and isinstance(r.data, list)
+        assert all("digest" in x for x in r.data)
+        r2 = reg.resolve("get://security/tokens/prune", token=str(admin))
+        assert r2.ok and isinstance(r2.data, int)
+
+    def test_digest_not_allowed_for_derive(self, reg, admin_factory):
+        admin = admin_factory(["get://security/tokens/**"])
+        r = reg.resolve(
+            "get://security/tokens/derive/@digest/browse/abc?permissions=x",
+            token=str(admin))
+        assert not r.ok
+        assert r.data["code"] in (ERROR_CODE_MALFORMED, ERROR_CODE_UNSUPPORTED)

@@ -418,6 +418,7 @@ class TokenInfoView(TypedDict, total=False):
     expires_at: float
     parent: str
     renew: RenewView
+    digest: str                     # 仅 list / @digest 视图返回
 
 
 def _task_item(segs: list[str], dot_path: tuple[str, ...],
@@ -611,18 +612,20 @@ def _sec_derive(rest: list[str], params: dict,
     if token is None or sec.lookup(token) is None:
         raise ResourceError("缺少或未识别的调用者 token",
                             code=ERROR_CODE_UNAUTHENTICATED)
+    note = str(params.get("note") or "")
     try:
-        tok = sec.derive(token, permissions, kind=kind, prefix=zone, ttl=ttl)
+        tok = sec.derive(token, permissions, kind=kind, prefix=zone, ttl=ttl,
+                         note=note)
     except ValueError as e:
         raise ResourceError(str(e),
                             code=ERROR_CODE_UNAUTHORIZED) from e
     return TokenStr(tok)                 # 出界（URI 响应）：token → 文本
 
 
-def _sec_view(info: Any) -> TokenInfoView:
+def _sec_view(info: Any, *, include_digest: bool = False) -> TokenInfoView:
     """TokenInfo → 对外元数据视图（含 ``renew`` 续期策略）。"""
     policy = info.renew
-    return {
+    view: TokenInfoView = {
         "kind": info.kind.value,
         "prefix": info.prefix,
         "permissions": list(info.permissions),
@@ -636,6 +639,9 @@ def _sec_view(info: Any) -> TokenInfoView:
             "max_expires_at": float(policy.max_expires_at),
         },
     }
+    if include_digest:
+        view["digest"] = str(info.digest)
+    return view
 
 
 def _sec_query(target: "TokenLike", sec: Any) -> TokenInfoView:
@@ -652,6 +658,26 @@ def _sec_renew(target: "TokenLike", sec: Any) -> TokenInfoView:
         raise ResourceError("token 不可续期（未授权续期 / 已过期 / 超出上限）",
                             code=ERROR_CODE_UNAUTHORIZED)
     return _sec_view(info)
+
+
+def _sec_digest_target(rest: list[str], sec: Any) -> "Any":
+    """``@digest/<prefix>/<digestPrefix>`` → TokenDigest（同区唯一匹配）。"""
+    if len(rest) < 3 or rest[0] != "@digest":
+        raise ResourceError("@digest 形态：@digest/<prefix>/<digestPrefix>",
+                            code=ERROR_CODE_MALFORMED)
+    prefix = urllib.parse.unquote("/".join(rest[1:-1])).strip("/")
+    wanted = urllib.parse.unquote(rest[-1]).strip()
+    if not prefix or not wanted:
+        raise ResourceError("@digest 缺少 prefix 或 digest",
+                            code=ERROR_CODE_MALFORMED)
+    try:
+        digest = sec.find_digest(prefix, wanted)
+    except ValueError as e:
+        raise ResourceError(str(e), code=ERROR_CODE_MALFORMED) from e
+    if digest is None:
+        raise ResourceError(f"token 不存在：{prefix}/{wanted}",
+                            code=ERROR_CODE_NOT_FOUND)
+    return digest
 
 
 def _resolve_security(path: str, params: dict,
@@ -699,10 +725,35 @@ def _resolve_security(path: str, params: dict,
     rest = segs[2:]
     sec = _security_manager()
 
+    if op == "list":
+        if rest:
+            raise ResourceError("list 不接受路径参数",
+                                code=ERROR_CODE_MALFORMED)
+        from ..security import TokenKind
+        kind = None
+        kind_raw = str(params.get("kind") or "").strip()
+        if kind_raw:
+            try:
+                kind = TokenKind(kind_raw)
+            except ValueError:
+                raise ResourceError(f"未知 tokenKind：{kind_raw!r}",
+                                    code=ERROR_CODE_MALFORMED) from None
+        prefix = str(params.get("prefix") or "").strip()
+        return [_sec_view(i, include_digest=True)
+                for i in sec.infos(prefix=prefix, kind=kind)]
+
+    if op == "prune":
+        if rest:
+            raise ResourceError("prune 不接受路径参数",
+                                code=ERROR_CODE_MALFORMED)
+        return sec.purge_expired()
+
     if op == "derive":
         return _sec_derive(rest, params, token, sec)
 
     if op == "revoke":
+        if rest[:1] == ["@digest"]:
+            return sec.revoke(_sec_digest_target(rest, sec))
         # 目标两义：**已登记 token** → 只撤这一枚；否则按**完整前缀**退区
         # （``revoke/browse`` 退掉整个 browse 区）。鉴权仍在 ``resolve``：
         # URI 必须被调用者的权限模式覆盖 —— ``@self`` 走"自身已登记"这一支，
@@ -719,6 +770,16 @@ def _resolve_security(path: str, params: dict,
         return sec.revoke(target_text)
 
     if op in ("query", "test", "covers", "renew"):
+        if rest[:1] == ["@digest"]:
+            if op != "query":
+                raise ResourceError(
+                    "只有 query / revoke 支持 @digest（不得发放/续期/提权）",
+                    code=ERROR_CODE_UNSUPPORTED)
+            digest = _sec_digest_target(rest, sec)
+            info = sec.lookup_digest(digest)
+            if info is None:
+                raise ResourceError("token 不存在", code=ERROR_CODE_NOT_FOUND)
+            return _sec_view(info, include_digest=True)
         if rest == ["@self"]:
             if token is None:
                 raise ResourceError("缺少调用者 token（@self）",

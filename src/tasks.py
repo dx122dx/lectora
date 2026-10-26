@@ -426,7 +426,8 @@ class TaskManager:
         self._persist_enabled = root is not None or self._session_present()
         if self._persist_enabled:
             self._load_index()
-        self.cleanup(force_sweep=True)
+        # 构造不清理：只读命令（tasks list/info）不能因为 new 一个 manager
+        # 就删产物。需要清理的调用方显式 cleanup(force_sweep=True)。
 
     # ---- 基础 ----
 
@@ -841,6 +842,33 @@ class TaskManager:
         self._write_index()
 
     # ---- 淘汰 ----
+
+    def expired_keys(self, now: Optional[float] = None,
+                     now_wall: Optional[float] = None) -> set[tuple[str, str]]:
+        """只读预览：哪些任务会因 TTL / 心跳超时被 ``cleanup`` 删除。"""
+        now_mono = time.monotonic() if now is None else now
+        now_wall = time.time() if now_wall is None else now_wall
+        out: set[tuple[str, str]] = set()
+        with self._lock:
+            for key, task in self._tasks.items():
+                if task.state in (TaskState.PENDING, TaskState.RUNNING):
+                    if (not task.persistent
+                            and self.policy.stale_after > 0
+                            and now_mono - task.last_progress_at
+                            > self.policy.stale_after):
+                        out.add(key)
+                    continue
+                finished = self._finished_at.get(key, task.finished_at)
+                if _has_product(task):
+                    ttl = (self.policy.web_product_ttl if task.web
+                           else self.policy.product_ttl)
+                    anchor = max(task.finished_wall, task.last_access_wall)
+                    if ttl > 0 and now_wall - anchor > ttl:
+                        out.add(key)
+                elif (self.policy.task_ttl > 0 and finished
+                      and now_mono - finished > self.policy.task_ttl):
+                    out.add(key)
+        return out
 
     def cleanup(self, now: Optional[float] = None,
                 now_wall: Optional[float] = None,

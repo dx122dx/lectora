@@ -620,7 +620,63 @@ class SecurityManager:
                 out.append(p)
         return tuple(out)
 
-    def revoke(self, target: "TokenLike | str") -> bool:
+    def infos(self, *, prefix: str = "",
+              kind: Optional["TokenKind"] = None) -> list[TokenInfo]:
+        """列出现存 token 的元数据（不返回明文）。
+
+        排除 ROOT 与 ``note`` 以 ``internal:`` 开头的进程内部身份
+        （cli / app）；过期条目顺带从内存摘掉。
+        """
+        with self._lock:
+            out: list[TokenInfo] = []
+            for digest, info in list(self._tokens.items()):
+                if info.kind is TokenKind.ROOT:
+                    continue
+                if info.note.startswith("internal:"):
+                    continue
+                if self._expired(info):
+                    del self._tokens[digest]
+                    continue
+                if prefix and info.prefix != prefix:
+                    continue
+                if kind is not None and info.kind is not kind:
+                    continue
+                out.append(replace(info))
+            return sorted(out, key=lambda i: i.issued_at)
+
+    def find_digest(self, prefix: str,
+                    digest_prefix: str) -> Optional[TokenDigest]:
+        """在同一 ``prefix`` 内按 digest 前缀找唯一 token。
+
+        0 条 → ``None``；多条 → ``ValueError``（调用方按用法错误处理）。
+        最短 8 位，64 位即全量；不接受非 hex。
+        """
+        text = str(digest_prefix or "").strip().lower()
+        if len(text) < 8:
+            raise ValueError("digest 前缀至少 8 位")
+        try:
+            int(text, 16)
+        except ValueError as e:
+            raise ValueError(f"digest 前缀不是 hex：{digest_prefix!r}") from e
+        hits = [i.digest for i in self.infos(prefix=prefix)
+                if str(i.digest).startswith(text)]
+        if not hits:
+            return None
+        if len(hits) > 1:
+            shown = "、".join(str(d)[:12] for d in hits[:5])
+            raise ValueError(f"digest 前缀不唯一：{shown}")
+        return hits[0]
+
+    def lookup_digest(self, digest: TokenDigest) -> Optional[TokenInfo]:
+        """按 digest 查元数据（不接收裸 str；过期 → ``None``）。"""
+        with self._lock:
+            info = self._tokens.get(digest)
+            if info is not None and self._expired(info):
+                del self._tokens[digest]
+                info = None
+            return replace(info) if info is not None else None
+
+    def revoke(self, target: "TokenLike | TokenDigest | str") -> bool:
         """撤销：**先按 token 解析，解析不到就按完整前缀（zone）退区**。
 
         - ``target`` 是 **token 形态**（``TokenLike``，或
@@ -642,8 +698,11 @@ class SecurityManager:
         if target is None:
             raise TypeError("revoke(target) 不接受 None："
                             "请传 TokenLike 或 prefix 字符串")
-        if isinstance(target, (Token, TokenStr)):
-            digest: Optional[TokenDigest] = target.digest()
+        if isinstance(target, TokenDigest):
+            digest: Optional[TokenDigest] = target
+            text = str(target)
+        elif isinstance(target, (Token, TokenStr)):
+            digest = target.digest()
             text = str(target)
         elif isinstance(target, str):
             text = target
