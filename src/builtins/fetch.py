@@ -15,6 +15,7 @@ import threading
 import time
 import urllib.parse
 from pathlib import Path
+from typing import TypedDict
 
 from ..core import types as B
 from ..core.console import get_logger, stage
@@ -23,8 +24,19 @@ from ..core.retry import RetryPolicy, retry_call
 from ..core.text import resolve_url, strip_tags
 from ..core.types import Bundle
 from ..module.module import Module, ModuleManifest
+from ..typecheck import is_meta
 
 _log = get_logger("builtins.fetch")
+
+
+class TreeEntry(TypedDict):
+    """tree API 单个条目里本模块取用的键。
+
+    响应还带 ``mode`` / ``sha`` / ``size`` / ``url``，这里不读就不写进契约：
+    ``is_meta`` 对未知键放行，写全反而会对合法响应报错。
+    """
+    path: str
+    type: str
 
 
 # =========================================================================== #
@@ -271,7 +283,7 @@ def _extract(tarball: Path, target: Path, content_subdir: str, ctx) -> int:
     return n_md
 
 
-def _fetch_tree(repo: str, branch: str, ctx) -> list[dict]:
+def _fetch_tree(repo: str, branch: str, ctx) -> list[TreeEntry]:
     q = urllib.parse.quote(branch, safe="")
     url = (f"https://api.github.com/repos/{repo}/git/trees/{q}?recursive=1")
     _log.debug("tree API %s", url)
@@ -284,10 +296,16 @@ def _fetch_tree(repo: str, branch: str, ctx) -> list[dict]:
             f"⚠ tree API 失败（{e}），{w:.1f}s 后重试…"),
     )
     data = json.loads(text)
-    if not isinstance(data, dict) or "tree" not in data:
-        raise RuntimeError(
-            f"tree API 错误：{data.get('message', text[:200])}")
-    return data["tree"]
+    tree = data.get("tree") if isinstance(data, dict) else None
+    if not isinstance(tree, list):
+        detail = data.get("message", text[:200]) if isinstance(
+            data, dict) else text[:200]
+        raise RuntimeError(f"tree API 错误：{detail}")
+    for i, entry in enumerate(tree):
+        if not is_meta(entry, TreeEntry):
+            raise RuntimeError(
+                f"tree API 第 {i} 项结构异常：{repr(entry)[:200]}")
+    return tree
 
 
 def _fetch_api(params: dict, content_subdir: str, target: Path,
