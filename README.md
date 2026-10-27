@@ -135,8 +135,9 @@ data/ assets/ content/ tasks/     运行期数据（不入 git）
 
 ## 更多文档
 
+- [docs/facade.md](docs/facade.md) — **公开 API**（Facade 子域 / 返回类型 / FacadeError 契约）
 - [docs/config.md](docs/config.md) — 配置字段表、网页权限组、类型安全模式
-- [docs/internal_uri.md](docs/internal_uri.md) — 内部 URI 规范
+- [docs/internal_uri.md](docs/internal_uri.md) — 内部 URI 规范（Facade 的实现细节）
 
 ## 测试与覆盖率
 

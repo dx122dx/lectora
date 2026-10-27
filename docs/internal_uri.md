@@ -33,6 +33,11 @@
     基础设施：            Parser / UriRegistry / Runner / parse_resource
                            AssetStore / JsonFile / links / SecurityManager
 
+**对外契约是 Facade，不是 URI**：webview / CLI / 插件上下文都经 `Facade`
+（`src/facade/`，见 [facade.md](facade.md)）访问资源，本文的 URI 语法是它的
+内部实现。只有 `Facade.invoke` 直接暴露 URI，且不保证长期稳定。新增能力时
+先想"Facade 的哪个子域加方法"，再决定 URI 形态。
+
 ## origin_type 分类（白名单）
 
     INTERNAL_ORIGINS  = frozenset({"assets", "content"})
@@ -79,6 +84,14 @@
 
 `<rel>`（无 `sources/` 前缀）：origin 调 `ctx.lib.get_md(rel)`，产出 **Chapter**（dict）。
 目录与章节**同类型**（用 `is_dir` 区分），空 rel → 根。
+
+`?raw=1`：不渲染 HTML / 纯文本，也**不触发占位符展开**（`vfs.read(rel, load=False)`），
+给"要原文、不要副作用"的调用方（CLI 读、导出目标枚举）。产出的 Chapter 只有
+`path / name / title / meta / body / chain / is_dir`。
+
+`library://content/<rel>?query=nav` 给同目录的上一章 / 下一章
+（`prev` / `next` / `index` / `total`）；它走 `library` runner，因此授权需要
+`library://content/**`。
 
 ### external
 
@@ -150,7 +163,7 @@ value，都由 origin 决定；Runner 不认识 origin-type 与 path。文件类
 | `json` | `JsonFile` |
 | `content` | 章节 dict |
 | `value` | JSON 字段值 / token 字符串（TokenStr） |
-| `stream` | `ChildrenStream` / `SearchStream`（`total` + 惰性迭代器；`library://content/…?query=children\|search&iter=1`，handler 逐行写出 NDJSON） |
+| `stream` | `ChildrenStream` / `SearchStream`（`total` + 惰性迭代器；`library://content/…?query=children\|search&iter=1`，handler 逐行写出 NDJSON；`query=nav` 是普通 `value`） |
 | `error` | `ErrorInfo`（`code` / `message` / `origin` / `extra`） |
 
 失败响应的唯一构造入口是 `Response.fail()`；消费方读 `resp.data["code"]` /
@@ -456,12 +469,13 @@ cookie 带 `Max-Age`（`server.auth.cookie-days`，0 = 会话级）—— 服务
 `lock_dir` / `out_dir` 等 core 层对象。插件模块（`manifest.namespace !=
 builtin`）执行时经 `run_steps` 收到 **`PluginContext` 收窄门面**，只暴露：
 
-    uri / constants / save_image
+    reader / constants / save_image
     progress / retry / log
     spec / params / work_dir / source_ns / source_name
 
+`ctx.reader` 即 `Facade`（见 [facade.md](facade.md)），是插件唯一的资源通道；
 访问 `ctx.vfs` / `ctx.http` / `ctx.lock_dir` / `ctx.out_dir` → `AttributeError`。
-即「插件只用 URI」从约定变成执行层面的边界。**这是防误用，不是安全边界** ——
+即「插件只用公开 API」从约定变成执行层面的边界。**这是防误用，不是安全边界** ——
 进程内插件仍可 `import src` 绕过。
 
 ## url-bases 的语义约束
@@ -474,6 +488,7 @@ builtin`）执行时经 `run_steps` 收到 **`PluginContext` 收窄门面**，�
 
 | 组件 | 文件 |
 |---|---|
+| 公开 API（Facade / 子域 / FacadeError） | `src/facade/` |
 | Parser / Registry / Runner / parse_resource / AssetRef | `src/resource/uri.py` |
 | 内置 Runner（get / read / open / json / url-bases） | `src/resource/runners.py` |
 | AssetStore（origin 分派 + 下载 + 缓存） | `src/resource/asset.py` |

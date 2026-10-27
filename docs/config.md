@@ -395,8 +395,8 @@ get://contribution/<static|dynamic>/<verb>/<kind>/<ns>/<bare>
 
 - 身份是 `ns` / `bare` **两段**，视图里给 `id = "ns:bare"`；`list` 可省 `<ns>`（按
   命名空间过滤，动态层不带则枚举所有插件）；
-- `new` 载荷在 query：`data=<条目 JSON 文本>`（`ctx.uri.resolve` 里也可直接传对象）
-  与可选 `description=`（条目自己没有描述时补上）；
+- `new` 载荷在 query：`data=<条目 JSON 文本>`（`Facade.contributions.add` 收对象，
+  由它序列化）与可选 `description=`（条目自己没有描述时补上）；
 - 例：`get://contribution/static/info/module/builtin/update-library`、
   `get://contribution/dynamic/new/source/sudugu/sudugu-123?data=…`；
 - **鉴权在 `UriRegistry.resolve`**：`get://contribution/...` **不在任何默认权限集
