@@ -1040,11 +1040,13 @@ def _contrib_guard(token: "TokenLike | None", kind: str, ns: str) -> None:
                 code=ERROR_CODE_UNAUTHORIZED)
 
 
-def _contrib_payload(params: dict, ns: str, ident: Identifier) -> dict:
+def _contrib_payload(params: dict, ns: str, ident: Identifier,
+                     kind: str) -> dict:
     """``new`` 的载荷：``data``（JSON 文本或对象）+ 可选 ``description``。
 
     条目自带 ``name`` 时**必须**与 URI 身份一致（URI 是权威，条目不许自说自话）；
-    落盘前把名字规范成限定名，条目因此自描述、读回来不会歧义。
+    落盘前把名字规范成限定名，条目因此自描述、读回来不会歧义。落盘形态按类别
+    契约（``KindSpec.item_schema``）过一遍校验，别等回读时才暴露坏键。
     """
     raw = params.get("data")
     if isinstance(raw, str):
@@ -1081,6 +1083,11 @@ def _contrib_payload(params: dict, ns: str, ident: Identifier) -> dict:
             item["description"] = desc
     # 标识以 URI 段为权威（载荷里的 id 只允许一致），落盘写限定名
     item["id"] = ident.qualified
+    from ..plugin.kinds import KIND_SPECS
+    from ..typecheck import check_meta
+
+    check_meta(item, KIND_SPECS[kind].item_schema,
+               where=f"contribution:{ident}")
     return item
 
 
@@ -1191,7 +1198,8 @@ def _resolve_contribution(path: str, params: dict,
 
     replaced = any(c.kind == kind and c.ident.name == bare
                    for c in load_overlay(data_dir, ns))
-    upsert_overlay(data_dir, ns, kind, _contrib_payload(params, ns, ident))
+    upsert_overlay(data_dir, ns, kind,
+                   _contrib_payload(params, ns, ident, kind))
     # 写入后**回读**：视图反映文件里的真实内容，而不是「我们以为写了什么」
     view = _contrib_view(_contrib_find("dynamic", spec, ns, bare),
                          replaced=replaced)

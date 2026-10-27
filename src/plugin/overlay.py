@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ..core.config import ConfigError, write_json_atomic
+from ..typecheck import check_meta
 from .contribution import Contribution, source_dynamic
 from .kinds import (KIND_SPECS, KIND_SPECS_BY_KEY, items_to_contributions,
                     overlay_keys)
@@ -85,7 +86,8 @@ def parse_overlay(raw: Any, ns: str, *, where: str) -> list[Contribution]:
                 f"{where} 不允许类别 {key!r}：覆盖层是数据文件，只放行数据型"
                 f"类别（{'、'.join(overlay_keys())}）—— 引用型类别与脚本会把"
                 f"可执行引用注入进程")
-        items = _items_of(value, where=f"{where}.{key}")
+        items = _items_of(value, where=f"{where}.{key}",
+                          schema=spec.item_schema)
         out.extend(items_to_contributions(spec.kind, items, ns,
                                          source=source_dynamic(ns)))
     return out
@@ -200,8 +202,12 @@ def remove_overlay(data_dir: str | Path, ns: str, kind: str,
     return True
 
 
-def _items_of(value: Any, *, where: str) -> list[dict]:
-    """覆盖层的取值必须是**内联条目数组**（与 ``provides`` 的文件路径数组不同）。"""
+def _items_of(value: Any, *, where: str, schema: Any = None) -> list[dict]:
+    """覆盖层的取值必须是**内联条目数组**（与 ``provides`` 的文件路径数组不同）。
+
+    条目按类别契约（``KindSpec.item_schema``）做已知键校验：覆盖层是手写文件，
+    坏键在这里就要有记录，不能等到换算成 ``Contribution`` 才炸。
+    """
     if not isinstance(value, list):
         raise ConfigError(
             f"{where} 必须是数组（内联条目；覆盖层不指向文件）：{value!r}")
@@ -209,6 +215,7 @@ def _items_of(value: Any, *, where: str) -> list[dict]:
     for i, item in enumerate(value):
         if not isinstance(item, dict):
             raise ConfigError(f"{where}[{i}] 必须是对象：{item!r}")
+        check_meta(item, schema, where=f"{where}[{i}]")
         out.append(item)
     return out
 

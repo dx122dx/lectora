@@ -23,7 +23,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import (TYPE_CHECKING, Any, Callable, Iterable, Optional)
 
-from ..core.config import (ConfigError, format_identifier, normalize_formats,
+from ..core.config import (ConfigError, FormatItem, SourceItem,
+                           format_identifier, normalize_formats,
                            parse_json_list, source_from_item)
 from ..core.identifier import Identifier
 from ..core.types import BundleManifest
@@ -83,6 +84,9 @@ class KindSpec:
     expand: Callable[[ContributionDecl, "PluginRoot", str],
                      list[Contribution]]
     overlay_safe: bool = False      # 是否允许出现在本地覆盖层（数据型才放行）
+    #: 单条条目的已知键契约（``SourceItem`` / ``FormatItem``）；引用型类别没有
+    #: 数据载荷，留 ``None``。文件声明与覆盖层内联条目共用这一份。
+    item_schema: Any = None
 
 
 # --------------------------------------------------------------------------- #
@@ -247,9 +251,11 @@ _SPECS: tuple[KindSpec, ...] = (
     KindSpec(key="bundles", kind=KIND_BUNDLE, provider="ref",
              singular="bundle", expand=_expand_bundle),
     KindSpec(key="sources", kind=KIND_SOURCE, provider="file",
-             singular="数据源", expand=_expand_source, overlay_safe=True),
+             singular="数据源", expand=_expand_source, overlay_safe=True,
+             item_schema=SourceItem),
     KindSpec(key="formats", kind=KIND_FORMAT, provider="file",
-             singular="导出格式", expand=_expand_format, overlay_safe=True),
+             singular="导出格式", expand=_expand_format, overlay_safe=True,
+             item_schema=FormatItem),
     KindSpec(key="scripts", kind=KIND_SCRIPT, provider="ref",
              singular="脚本", expand=_expand_script),
 )
