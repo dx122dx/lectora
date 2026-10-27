@@ -153,8 +153,8 @@ def _run_update(session: Session,
 
     返回 ``(成功数, 总数)``，由调用方决定退出码（部分失败 6 / 全失败 1）。
     """
-    # 环境由 Session 持有：源流水线经 ``ctx.uri`` 访问 assets / content，
-    # 「每源身份」由 ``session.cli_token`` 派生 —— 首次取 ctx 时才建 VFS。
+    # 环境由 Session 持有：源流水线经 ``ctx.reader``（Facade）访问 assets /
+    # content，「每源身份」由 ``session.cli_token`` 派生 —— 首次取 ctx 时才建 VFS。
     args = session.args
     env = session
 

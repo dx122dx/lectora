@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Any
 
 from ...core.console import console, err_console, get_logger
 from ...core.session import Session
-from .._errors import fail
+from ...facade import Facade, FacadeError, FacadeNotFound
+from .._errors import fail, fail_from_facade
 from .._exit import Exit
 
 # --------------------------------------------------------------------------- #
@@ -40,36 +42,44 @@ def cmd_browse(session: Session) -> None:
 # list
 # --------------------------------------------------------------------------- #
 
-def _print_node(n: dict, indent: int) -> None:
+def _meta_of(ch: Any) -> dict:
+    """章节的 ``meta``（TypedDict 的键可能缺失，一律降级成空 dict）。"""
+    meta = ch.get("meta")
+    return meta if isinstance(meta, dict) else {}
+
+
+def _print_node(n: Any, indent: int) -> None:
     pad = "   " * indent
     src = f"  [dim]［{n['source']}］[/dim]" if n.get("source") else ""
     extra = (f"[dim]（{n['n']} 篇）[/dim]"
-             if n["kind"] == "dir" and n.get("n") else "")
-    if n["kind"] == "dir":
+             if n.get("kind") == "dir" and n.get("n") else "")
+    if n.get("kind") == "dir":
         console.print(
-            f"{pad}[cyan]▸ {n['name']}[/cyan]  {n['title']}{src}{extra}")
+            f"{pad}[cyan]▸ {n.get('name', '')}[/cyan]  {n.get('title', '')}"
+            f"{src}{extra}")
     else:
-        console.print(f"{pad}· {n['name']}  {n['title']}{src}")
+        console.print(f"{pad}· {n.get('name', '')}  {n.get('title', '')}{src}")
 
 
 def cmd_list(session: Session) -> None:
     args = session.args
     get_logger("cli.list").debug("cmd_list path=%r", args.path)
-    lib = session.ctx.lib
+    content = Facade(session.app_token).content
     if args.path is None:
-        root = lib.root_node()
-        src = f" ［{root['source']}］" if root.get("source") else ""
-        desc = (f"  - {root['description']}"
-                if root.get("description") else "")
-        console.print(
-            f"[bold cyan]▸ {root['title']}[/bold cyan]{src}{desc}")
-        for c in lib.children("", 0, 250)["children"]:
+        root = content.root()
+        meta = _meta_of(root)
+        title = str(meta.get("title") or root.get("title") or "根目录")
+        src = f" ［{meta['source']}］" if meta.get("source") else ""
+        desc = (f"  - {meta['description']}"
+                if meta.get("description") else "")
+        console.print(f"[bold cyan]▸ {title}[/bold cyan]{src}{desc}")
+        for c in content.children("", limit=250).get("children") or []:
             _print_node(c, 1)
         return
     rel = args.path.strip("/")
-    if not lib.vfs.exist(rel):
+    if not content.exists(rel):
         fail(Exit.NOT_FOUND, f"未找到 {args.path}")
-    for c in lib.children(rel, 0, 250)["children"]:
+    for c in content.children(rel, limit=250).get("children") or []:
         _print_node(c, 0)
 
 
@@ -81,19 +91,22 @@ def cmd_read(session: Session) -> None:
     args = session.args
     get_logger("cli.read").debug("cmd_read path=%r raw=%s",
                                  args.path, args.raw)
-    lib = session.ctx.lib
-    # 身份显式传：渲染正文里的图片 URI 用 CLI 自己的 runtime token 鉴权
-    c = lib.get_md(args.path.strip("/"), token=session.app_token)
-    if not c:
+    # 身份显式传：渲染正文里的图片 URI 用 CLI 自己的只读 token 鉴权
+    try:
+        c = Facade(session.app_token).content.read(args.path.strip("/"))
+    except FacadeNotFound:
         fail(Exit.NOT_FOUND, f"未找到 {args.path}")
+    except FacadeError as e:
+        fail_from_facade(e, what="读取章节失败")
     if args.raw:
-        console.print(c["body"])
+        console.print(c.get("body") or "")
         return
-    console.print(f"[bold]{c['title']}[/bold]")
-    if c["meta"].get("author"):
-        console.print(f"[dim]作者：{c['meta']['author']}[/dim]")
+    meta = _meta_of(c)
+    console.print(f"[bold]{c.get('title') or ''}[/bold]")
+    if meta.get("author"):
+        console.print(f"[dim]作者：{meta['author']}[/dim]")
     console.print("[dim]" + "=" * 40 + "[/dim]")
-    console.print(c["text"])
+    console.print(c.get("text") or "")
 
 
 __all__ = ["cmd_browse", "cmd_list", "cmd_read"]

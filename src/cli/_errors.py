@@ -48,6 +48,13 @@ def fail_from_response(resp: Any, *, what: str = "操作失败") -> NoReturn:
     fail(_URI_CODES.get(code, Exit.FAIL), f"{what}：{message}")
 
 
+def fail_from_facade(exc: Any, *, what: str = "操作失败") -> NoReturn:
+    """把 ``FacadeError`` 翻成退出码 + 红色错误（与上面同一份码表）。"""
+    code = str(getattr(exc, "code", "") or "")
+    message = str(getattr(exc, "message", "") or code or "未知错误")
+    fail(_URI_CODES.get(code, Exit.FAIL), f"{what}：{message}")
+
+
 def exit_for_code(code: str) -> Exit:
     """URI 语义码 → 退出码。"""
     return _URI_CODES.get(str(code or ""), Exit.FAIL)
@@ -60,4 +67,5 @@ def response_code(resp: Any) -> Exit:
     return exit_for_code(str(info.get("code") or ""))
 
 
-__all__ = ["fail", "fail_from_response", "exit_for_code", "response_code"]
+__all__ = ["fail", "fail_from_response", "fail_from_facade",
+           "exit_for_code", "response_code"]

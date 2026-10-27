@@ -8,29 +8,23 @@ overlay 逻辑。动态层读/删不需要加载插件代码。
 from __future__ import annotations
 
 import json
-import urllib.parse
 
 from ...core.console import console, get_logger
 from ...core.identifier import Identifier
 from ...core.session import Session
+from ...facade import Facade, FacadeError
+from ...plugin.contribution import ContributionView
 from ...plugin.overlay import FILENAME, overlay_path
-from .._errors import fail, fail_from_response
+from .._errors import fail, fail_from_facade
 from .._exit import Exit
 from .._render import emit, emit_sections, table
 
 _log = get_logger("cli.contributions")
 
 
-def _q(value: str) -> str:
-    return urllib.parse.quote(str(value), safe="")
-
-
-def _resolve(session: Session, path: str, *, what: str):
-    resp = session.uri_registry.resolve(
-        f"get://contribution/{path}", token=session.cli_token)
-    if not resp.ok:
-        fail_from_response(resp, what=what)
-    return resp.data
+def _contribs(session: Session):
+    """登记项管理面（身份 = CLI 管理 token）。"""
+    return Facade(session.cli_token).contributions
 
 
 def _parse_ident(text: str) -> Identifier:
@@ -43,7 +37,7 @@ def _parse_ident(text: str) -> Identifier:
     return ident
 
 
-def _detail_text(view: dict) -> str:
+def _detail_text(view: ContributionView) -> str:
     data = view.get("data")
     data_s = json.dumps(data, ensure_ascii=False, indent=2) \
         if isinstance(data, (dict, list)) else str(data)
@@ -60,14 +54,13 @@ def _detail_text(view: dict) -> str:
     return "\n".join(lines)
 
 
-def _list_views(session: Session, layer: str, kind: str, ns: str) -> list[dict]:
-    path = f"{layer}/list"
-    if kind:
-        path += f"/{_q(kind)}"
-        if ns:
-            path += f"/{_q(ns)}"
-    views = _resolve(session, path, what="读取贡献失败")
-    if ns and not kind:
+def _list_views(session: Session, layer: str, kind: str,
+                ns: str) -> list[ContributionView]:
+    try:
+        views = _contribs(session).list(layer=layer, kind=kind)
+    except FacadeError as e:
+        fail_from_facade(e, what="读取贡献失败")
+    if ns:
         views = [v for v in views if v.get("ns") == ns]
     return list(views or [])
 
@@ -91,12 +84,10 @@ def cmd_contributions(session: Session) -> None:
         if not kind:
             fail(Exit.USAGE, "remove 需要 KIND")
         ident = _parse_ident(ident_text)
-        resp = session.uri_registry.resolve(
-            "get://contribution/dynamic/remove/"
-            f"{_q(kind)}/{_q(ident.namespace)}/{_q(ident.name)}",
-            token=session.cli_token)
-        if not resp.ok:
-            fail_from_response(resp, what="删除动态贡献失败")
+        try:
+            _contribs(session).remove(kind, ident.namespace, ident.name)
+        except FacadeError as e:
+            fail_from_facade(e, what="删除动态贡献失败")
         console.print(f"[green]已删除动态贡献[/green]  {kind}  {ident}")
         return
 
@@ -123,10 +114,11 @@ def cmd_contributions(session: Session) -> None:
             if not kind:
                 fail(Exit.USAGE, "info 指定标识时需要 KIND")
             ident = _parse_ident(ident_text)
-            view = _resolve(
-                session,
-                f"{layer}/info/{_q(kind)}/{_q(ident.namespace)}/{_q(ident.name)}",
-                what="读取贡献失败")
+            try:
+                view = _contribs(session).info(
+                    kind, ident.namespace, ident.name, layer=layer)
+            except FacadeError as e:
+                fail_from_facade(e, what="读取贡献失败")
             console.print(f"[cyan]▸ {view.get('name') or view.get('id')}[/cyan]")
             console.print(_detail_text(view))
             return

@@ -20,6 +20,8 @@ from .._errors import fail
 from .._exit import Exit
 from .._overrides import cli_rules
 from ...core.session import Session
+from ...facade import Facade, FacadeNotFound
+from ...facade.content import ContentDomain
 
 
 class ExportOpts(TypedDict, total=False):
@@ -38,7 +40,7 @@ class ExportOpts(TypedDict, total=False):
     warm_images: str
 
 
-def _expand_targets(lib: Library, specs: list[str]) -> list[dict]:
+def _expand_targets(content: ContentDomain, specs: list[str]) -> list[dict]:
     """把位置参数展开成 ``[{path, kind}, ...]``。"""
     targets: list[dict] = []
     for spec in specs:
@@ -53,21 +55,23 @@ def _expand_targets(lib: Library, specs: list[str]) -> list[dict]:
             dir_path, a_name = (a.rsplit("/", 1) if "/" in a else ("", a))
             if a_name.isdigit() and b.isdigit():
                 lo, hi = sorted((int(a_name), int(b)))
-                for c in lib.children(dir_path, 0, 0)["children"]:
-                    if c["kind"] == "md" and c["name"].isdigit():
-                        n = int(c["name"])
+                for c in content.children(dir_path, limit=0).get("children") or []:
+                    name = str(c.get("name") or "")
+                    if c.get("kind") == "md" and name.isdigit():
+                        n = int(name)
                         if lo <= n <= hi:
-                            targets.append({"path": c["path"], "kind": "md"})
+                            targets.append({"path": c.get("path") or "",
+                                            "kind": "md"})
                 continue
 
         if "," in s:
             for part in s.split(","):
                 part = part.strip().strip("/")
                 if part:
-                    targets.append(_spec_target(lib, part))
+                    targets.append(_spec_target(content, part))
             continue
 
-        targets.append(_spec_target(lib, s))
+        targets.append(_spec_target(content, s))
 
     seen: set = set()
     out: list[dict] = []
@@ -78,11 +82,13 @@ def _expand_targets(lib: Library, specs: list[str]) -> list[dict]:
     return out
 
 
-def _spec_target(lib: Library, spec: str) -> dict:
-    ch = lib.vfs.read(spec, load=False)
-    if ch is not None and ch.is_volume:
-        return {"path": spec, "kind": "dir"}
-    return {"path": spec, "kind": "md"}
+def _spec_target(content: ContentDomain, spec: str) -> dict:
+    """按节点类型判 dir / md（读不到就按单章处理，交给导出链报错）。"""
+    try:
+        ch = content.read(spec, raw=True)
+    except FacadeNotFound:
+        return {"path": spec, "kind": "md"}
+    return {"path": spec, "kind": "dir" if ch.get("is_dir") else "md"}
 
 
 def cmd_export(session: Session) -> None:
@@ -127,7 +133,8 @@ def cmd_export(session: Session) -> None:
                      f"--override 引用了非当前格式 {args.format}：{rule.text}")
         fmt = apply_format_rules(fmt, rules, all_names=fmt_names)
 
-    targets = _expand_targets(lib, args.spec or [""])
+    targets = _expand_targets(
+        Facade(session.app_token).content, args.spec or [""])
     if not targets:
         fail(Exit.NOT_FOUND, f"未找到目标 {args.spec}")
 
