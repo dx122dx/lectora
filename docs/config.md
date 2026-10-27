@@ -626,6 +626,12 @@ CLI 的贡献 / token / 任务管理见 [`cli.md`](cli.md)。
   `src.webview.debug.repl.run`。名字不在名单里直接报错并列出本层可用项；空对象
   不是合法节点，`help(src)` 只列配置给出的名字。代理只读，赋值会报错；类型行
   显示为 `<Proxied> src.resource`。默认空名单：不配置就一个节点都点不开。
+- `import` 走同一份名单，配置里的顶层键就是可导入的根：`import src.webview.debug`
+  拿到的仍是 `src` 代理（之后的 `src.webview.debug` 逐层过名单），
+  `from src.resource.uri import Response` 也只是对代理取一次受控属性。根不在表里
+  （如未配置 `os` 时的 `import os`）直接报错并列出可导入的根；点名到终点后再往下
+  （`uri` 已是终点时的 `import src.resource.uri.Response`）同样拒绝。要放开别的
+  模块，把它加进 `proxied`，例如 `"re": ["compile", "match"]`。
 - 暴露面靠默认关闭、本机访问、会话绑定、回显上限（`max-output`）、执行超时与
   代理名单（`proxied`）共同压缩。
 

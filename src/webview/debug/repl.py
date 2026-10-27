@@ -30,15 +30,15 @@ from RestrictedPython.Eval import (default_guarded_getitem,
                                    default_guarded_getiter)
 from RestrictedPython.Guards import (full_write_guard,
                                      guarded_iter_unpack_sequence,
-                                     guarded_unpack_sequence, safe_globals,
-                                     safer_getattr)
+                                     guarded_unpack_sequence, safe_builtins,
+                                     safe_globals, safer_getattr)
 from RestrictedPython.PrintCollector import PrintCollector
 
 from ...content.library import ChildrenStream, SearchStream
 from ...json_file import JsonFile
 from ...resource.uri import Response
 from .context import DebugContext
-from .proxy import SrcProxy, build
+from .proxy import Proxy, build, importer
 
 _MAX_DEPTH = 4
 _MAX_ITEMS = 50
@@ -99,6 +99,9 @@ def _inplacevar(op: str, left: Any, right: Any) -> Any:
 def new_globals() -> dict[str, Any]:
     """一套干净的执行命名空间：安全内建 + RestrictedPython 守卫。"""
     namespace: dict[str, Any] = dict(safe_globals)
+    # 浅拷贝后 __builtins__ 仍指向共享的 safe_builtins；换成副本才能在会话里
+    # 注入受限 __import__ 而不污染别的命名空间。
+    namespace["__builtins__"] = dict(safe_builtins)
     namespace.update({
         "_getattr_": safer_getattr,
         "_getitem_": default_guarded_getitem,
@@ -148,6 +151,8 @@ def _namespace(store: dict[str, Any], ctx: DebugContext) -> str:
     lines.append("注入对象：ctx（当前上下文）、facade（门面）、"
                  "webapi（本机接口）、get_ctx('名称')（取另一个已注册上下文）、"
                  "src（按 server.debug.proxied 下钻的内部对象）")
+    lines.append("import 只能进 server.debug.proxied 名单里的根，"
+                 "from … import … 取的名字同样过名单。")
     builtins_ = sorted(name for name in safe_globals
                        if not name.startswith("_"))
     lines.append(f"可用内建（{len(builtins_)}）：")
@@ -159,7 +164,7 @@ def _namespace(store: dict[str, Any], ctx: DebugContext) -> str:
 
 def _type_name(value: Any) -> str:
     """类型的限定名：代理报它指向的路径，内置类型用短名，其余带模块前缀。"""
-    if isinstance(value, SrcProxy):
+    if isinstance(value, Proxy):
         return f"<Proxied> {value._qualified}"
     cls = type(value)
     if cls.__module__ == "builtins":
@@ -175,7 +180,7 @@ def _describe(target: Any) -> str:
                 "  facade  门面：content / assets / config / fonts / external / tasks / tokens\n"
                 "  webapi  以该上下文的 token 调本机 /api/*："
                 'get(path, **query) / post(path, body)')
-    if isinstance(target, SrcProxy):
+    if isinstance(target, Proxy):
         # 代理只看配置：能点哪些名字全在 server.debug.proxied 里，别的一概不列。
         names = target._names()
         lines = [f"类型：{_type_name(target)}", f"可用（{len(names)}）："]
@@ -280,7 +285,8 @@ def run(source: str, ctx: DebugContext, store: dict[str, Any],
 
     ``timeout`` 秒内没结束就向执行线程注入 ``_ExecTimeout`` 把它打断；只有
     阻塞在 C 调用里的代码打断不了，那时返回超时错误并放弃等待（daemon 线程，
-    不阻塞进程退出）。``proxied`` 是 ``src`` 代理的可达名单。
+    不阻塞进程退出）。``proxied`` 是代理名单：``src`` 的属性与 ``import`` 的根
+    都受它约束。
     """
     if not source.strip():
         return _result(True, "", "", "")
@@ -395,6 +401,11 @@ def _bind(store: dict[str, Any], ctx: DebugContext,
     store["webapi"] = ctx.webapi
     store["get_ctx"] = partial(_get_ctx, contexts)
     store["src"] = build(proxied)
+    # import 语句只查 builtins 里的 __import__；每轮按当前名单重造，配置改了
+    # 不用换会话也立即生效。
+    namespace = store.get("__builtins__")
+    if isinstance(namespace, dict):
+        namespace["__import__"] = importer(proxied)
     # help 要看见会话命名空间，所以绑定当前 store（活引用）而不是无参函数。
     store["help"] = partial(_help, store, ctx)
 

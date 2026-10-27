@@ -654,6 +654,47 @@ class TestSrcProxy:
         assert "  Response" in text
 
 
+class TestProxiedImport:
+    """``import`` 走同一份名单：拿到的始终是代理，属性判断交给 proxy。"""
+
+    def test_import_src_binds_the_proxy(self):
+        result = _proxy_run("import src.resource.uri\n"
+                            "print(src.resource.uri.Response)")
+        assert result["ok"] is True
+        assert "Response" in result["stdout"]
+
+    def test_from_import_goes_through_the_list(self):
+        result = _proxy_run("from src.resource import uri\nprint(uri)")
+        assert result["stdout"].strip() == "<Proxied src.resource.uri>"
+
+    def test_from_import_unknown_name(self):
+        result = _proxy_run("from src.resource.uri import nope")
+        assert result["ok"] is False
+        assert "本层可用" in result["error"]
+
+    def test_import_other_root(self):
+        result = repl.run("import re\nprint(re.compile)", _ctx(), {}, {},
+                          max_output=0, timeout=0,
+                          proxied={"re": ["compile", "match"]})
+        assert result["ok"] is True
+        assert "compile" in result["stdout"]
+
+    def test_import_unknown_root(self):
+        result = _proxy_run("import os")
+        assert result["ok"] is False
+        assert "可导入的根" in result["error"]
+
+    def test_star_import_rejected(self):
+        assert _proxy_run("from src import *")["ok"] is False
+
+    def test_import_past_the_terminal_rejected(self):
+        result = repl.run("import src.resource.uri.Response", _ctx(), {}, {},
+                          max_output=0, timeout=0,
+                          proxied={"src": {"resource": ["uri"]}})
+        assert result["ok"] is False
+        assert "名单终点" in result["error"]
+
+
 class TestWebApiGuard:
     def test_rejects_non_api_paths(self, dbg_token):
         token = TokenStr.of(dbg_token())

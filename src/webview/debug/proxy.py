@@ -10,20 +10,65 @@
 名称出现在名单里就是终点，取值时解析成真实对象（模块 / 类 / 函数）。名字
 不在名单里一律报错——调试控制台要能翻看内部实现，可达集就必须是写死在
 配置里、审得清的一份。
+
+``import`` 走同一份名单：``importer()`` 造出的 ``__import__`` 只从这棵树里取
+节点。``from X import Y`` 被 CPython 拆成 ``__import__(X, fromlist=('Y',))``
+加一次 C 层 ``getattr``，返回代理后那次 ``getattr`` 就落进
+``SrcProxy.__getattr__``，边界没有旁路。
 """
 from __future__ import annotations
 
 import importlib
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 # 代理根：既是注入到命名空间的名字，也是配置树的第一个键。
 ROOT = "src"
 
 
-def build(proxied: Mapping[str, Any] | None) -> SrcProxy:
+def build(proxied: Mapping[str, Any] | None) -> Proxy:
     """按配置建根代理；没配 ``src`` 段时得到一个什么都不许点的空代理。"""
     tree: Any = proxied if isinstance(proxied, Mapping) else {}
-    return SrcProxy((ROOT,), tree.get(ROOT, []))
+    return Proxy((ROOT,), tree.get(ROOT, []))
+
+
+def importer(proxied: Mapping[str, Any] | None) -> Callable[..., Any]:
+    """造受限 ``__import__``：只从 proxied 树里取节点，不碰标准导入系统。
+
+    ``import X.Y`` 不真导入，只沿名单校验整条路径再返回根代理——Python 本来也
+    只绑定根名，之后的 ``X.Y`` 是普通属性链，逐层过名单。``from X import Y``
+    返回 ``X`` 的代理，CPython 的 ``IMPORT_FROM`` 对代理做 ``getattr``，取什么
+    名字同样由名单决定。
+    """
+    tree: Mapping[str, Any] = proxied if isinstance(proxied, Mapping) else {}
+    roots = "、".join(sorted(tree)) or "（无）"
+
+    def proxied_import(name: str, globals: Any = None, locals: Any = None,
+                       fromlist: Any = (), level: int = 0) -> Any:
+        if level:
+            raise ImportError("不支持相对导入")
+        if fromlist and "*" in fromlist:
+            raise ImportError("不支持 import *")
+        parts = name.split(".")
+        if not name or not all(part.isidentifier() for part in parts):
+            raise ImportError(f"模块名不合法：{name!r}")
+        root = parts[0]
+        if root not in tree:
+            raise ImportError(
+                f"{root} 不在 server.debug.proxied 名单里；可导入的根：{roots}")
+        node: Any = Proxy((root,), tree[root])
+        for depth, part in enumerate(parts[1:], start=2):
+            if not isinstance(node, Proxy):
+                raise ImportError(
+                    f"{'.'.join(parts[:depth - 1])} 是名单终点，不能再取 {part}")
+            try:
+                node = getattr(node, part)
+            except ProxiedNameError as exc:
+                raise ImportError(str(exc)) from None
+        if fromlist:
+            return node
+        return Proxy((root,), tree[root])
+
+    return proxied_import
 
 
 class ProxiedNameError(LookupError):
@@ -35,7 +80,7 @@ class ProxiedNameError(LookupError):
     """
 
 
-class SrcProxy:
+class Proxy:
     """一个尚未展开的限定名前缀。
 
     ``__getattr__`` 只看当前层的名单：名字还有下一层规则就返回下一个代理，
@@ -62,7 +107,7 @@ class SrcProxy:
         sub = kids[name]
         if sub is None:  # 名单终点：解析成真实对象
             return _resolve((*self.path, name))
-        return SrcProxy((*self.path, name), sub)
+        return Proxy((*self.path, name), sub)
 
     def __setattr__(self, name: str, value: Any) -> None:
         raise ProxiedNameError(f"{self._qualified} 是只读代理，不能赋值")
@@ -147,4 +192,4 @@ def _unavailable(path: tuple[str, ...],
     return ProxiedNameError(text)
 
 
-__all__ = ["ProxiedNameError", "ROOT", "SrcProxy", "build"]
+__all__ = ["ProxiedNameError", "ROOT", "Proxy", "build", "importer"]
