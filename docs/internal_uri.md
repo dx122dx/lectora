@@ -309,8 +309,13 @@ cookie 带 `Max-Age`（`server.auth.cookie-days`，0 = 会话级）—— 服务
 
     {"total": 1818}                  # 首行（/api/tree 为 {"root": …, "total": …}）
     {"kind":"md","name":"0611", …}    # 每行一个条目（TreeNode / SearchHit 同构）
+    {"total": 95}                     # 可选尾行：首行报不出总数时补发（紧邻 done 之前）
     {"done": true}                    # 末行
     {"error": "…"}                    # 中途异常（状态码已发出，前端按失败处理）
+
+`/api/search` 的首行 `total` 可能是 `null`：索引未建好时命中是**边扫边出**的
+（一条一条读、一条一条发，不等整库扫完），总数只能在扫完后作为尾行补发。
+首行已知总数（空查询）时不发尾行。
 
 `offset` / `limit` 只作**断线续传**兜底；`typecheck` 模式逐行校验条目类型。
 `/api/node`、`/api/chapter` 的 `path` 参数**必须存在**（空值 = 根目录）；

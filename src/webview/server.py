@@ -6,7 +6,7 @@ import json
 import mimetypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import IO, Any, Optional
+from typing import IO, Any, Callable, Optional
 from urllib.parse import quote, unquote, urlparse
 
 from ..content.library import ChildrenStream, Library, SearchStream
@@ -158,11 +158,14 @@ class ExportHandler(BaseHTTPRequestHandler):
 
     def _stream_items(self, stream: ChildrenStream | SearchStream, *,
                       head: Optional[FreeDict] = None,
-                      item_type: type[Any] | None = None) -> None:
-        """把惰性条目流写成 NDJSON：``head``（可选）→ 逐条 → ``{"done": true}``。
+                      item_type: type[Any] | None = None,
+                      tail: Optional[Callable[[], FreeDict]] = None) -> None:
+        """把惰性条目流写成 NDJSON：``head``（可选）→ 逐条 → ``tail`` → ``done``。
 
         - 鉴权已在 ``resolve`` 内完成，**通过后才走到这里**；
         - typecheck 模式逐条校验 ``item_type``（热路径免检，保护首屏）；
+        - ``tail`` 在条目走后求值：给「首行还报不出总数」的流（搜索边扫边出）
+          补一条收尾数据，它仍排在 ``done`` 之前；
         - 中途异常只能追加 ``{"error": …}`` 行（状态码已发出）；
         - 客户端断开按 ``_CLIENT_GONE`` 吞掉并记 DEBUG，不刷屏。
         """
@@ -175,6 +178,8 @@ class ExportHandler(BaseHTTPRequestHandler):
                 if check and item_type is not None:
                     check_out(item, item_type, where="stream/item")
                 self._stream_line(item)
+            if tail is not None:
+                self._stream_line(tail())
             self._stream_line({"done": True})
             self._stream_end()
         except _CLIENT_GONE as e:

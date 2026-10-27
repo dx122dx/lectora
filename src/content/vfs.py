@@ -68,6 +68,27 @@ def _merge_placeholder_meta(new_ch: Chapter, old_meta: dict,
 UpdateData = Chapter | dict | str
 
 
+def _scan_dir(d: Path) -> Iterator[tuple[Path, str, bool, int, int]]:
+    """按节点名自然序产出目录项 ``(path, 节点名, 是否目录, mtime_ns, size)``。
+
+    过滤口径与 :meth:`VFS._candidates` 一致（隐藏条目 / ``_index.md`` 不列），
+    但**不构造 Node**：只要 stat，供标题索引做增量校验。
+    """
+    try:
+        entries = [e for e in os.scandir(d)
+                   if not is_hidden_name(e.name) and e.name != "_index.md"]
+    except OSError:
+        return
+    entries.sort(key=lambda e: _natural_key(e.name))
+    for e in entries:
+        try:
+            st = e.stat()
+            is_dir = e.is_dir()
+        except OSError:
+            continue
+        yield Path(e.path), e.name, is_dir, st.st_mtime_ns, st.st_size
+
+
 class VFS:
     """content/ 的章节级读写。对外 5 个方法 + 装配辅助。"""
 
@@ -120,6 +141,40 @@ class VFS:
                 except OSError:
                     return 0
         return 0
+
+    def read_meta(self, rel: str) -> dict:
+        """只读 front matter（前 8KB），不解析正文。
+
+        与 :meth:`read` 的差别只在**读多少**：章节页要正文，索引 / 列表只要
+        front matter。标题索引靠它把「整库 200MB」降成「每个文件 8KB」。
+        """
+        rel = _norm(rel)
+        for phys in (f"{rel}.md" if rel else "", self._index_phys(rel)):
+            p = self._abs(phys) if phys else None
+            if p is not None and p.is_file():
+                return self._read_meta_path(p)
+        return {}
+
+    def iter_md_entries(self) -> Iterator[tuple[str, int, int]]:
+        """按树序产出章节 ``(rel, mtime_ns, size)``，**不打开任何文件**。
+
+        顺序与 :meth:`iter_scan` 同源：每层按节点名自然序，卷就地递归
+        （混排）。不打开文件是刻意的 —— 标题索引拿它做增量校验，未变的
+        文件不必再读 front matter。
+        """
+        stack: list[tuple[str, Iterator[tuple[Path, str, bool, int, int]]]] = [
+            ("", _scan_dir(self._root))]
+        while stack:
+            rel, it = stack[-1]
+            for p, name, is_dir, mt_ns, size in it:
+                child = f"{rel}/{name}".strip("/")
+                if is_dir:
+                    stack.append((child, _scan_dir(p)))
+                    break
+                if name.lower().endswith(".md"):
+                    yield child[:-3], mt_ns, size
+            else:
+                stack.pop()
 
     # ------------------------------------------------------------------ #
     # 对外 5 接口

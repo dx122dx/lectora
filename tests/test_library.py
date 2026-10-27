@@ -392,12 +392,13 @@ class TestSearch:
 
 
 class TestIterSearch:
-    """搜索流：total 为命中总数，items 逐条产出（等价 ``search``）。"""
+    """搜索流：``total`` 边扫边出时未知，走完后 ``count`` 即命中总数。"""
 
     def test_hits(self, lib):
         stream = lib.iter_search("章")
-        assert stream.total == 3
+        assert stream.total is None
         assert list(stream.items) == lib.search("章")["items"]
+        assert stream.count == 3
 
     def test_empty_query(self, lib):
         stream = lib.iter_search("")
@@ -406,9 +407,47 @@ class TestIterSearch:
 
     def test_paging(self, lib):
         stream = lib.iter_search("章", offset=1, limit=1)
-        assert stream.total == 3
         assert [x["title"] for x in stream.items] == \
             [x["title"] for x in lib.search("章", offset=1, limit=1)["items"]]
+        assert stream.count == 3          # 被 limit 截断也报得出命中总数
+
+
+class TestTitleIndexCache:
+    """标题索引落盘：二次启动不重读 front matter，改过的文件才重读。"""
+
+    def test_second_instance_reuses_cache(self, tmp_path, content_root,
+                                          monkeypatch):
+        from src.content.vfs import VFS
+
+        assert Library(AppConfig(root=tmp_path)).search("章")["total"] == 3
+        assert (tmp_path / "assets" / "cache"
+                / "content-index.json").exists()
+
+        reads: list[str] = []
+        real = VFS.read_meta
+        monkeypatch.setattr(
+            VFS, "read_meta",
+            lambda self, rel: (reads.append(rel), real(self, rel))[1])
+
+        assert Library(AppConfig(root=tmp_path)).search("章")["total"] == 3
+        assert reads == []                      # 全部命中缓存，一次没读
+
+    def test_changed_file_is_reread(self, tmp_path, content_root, monkeypatch):
+        from src.content.vfs import VFS
+
+        assert Library(AppConfig(root=tmp_path)).search("章")["total"] == 3
+        (content_root / "Halu" / "0001" / "0002.md").write_text(
+            "---\ntitle: 新章\n---\n正文\n", encoding="utf-8")
+
+        reads: list[str] = []
+        real = VFS.read_meta
+        monkeypatch.setattr(
+            VFS, "read_meta",
+            lambda self, rel: (reads.append(rel), real(self, rel))[1])
+
+        lib = Library(AppConfig(root=tmp_path))
+        assert lib.search("新章")["total"] == 1
+        assert reads == ["Halu/0001/0002"]      # 只重读变了的那一章
 
 
 class TestNav:

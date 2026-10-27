@@ -156,8 +156,10 @@ function renderFeed(f){
   if(!st||!box||!box.isConnected){ dropFeed(f); return; }
   if(f.shown<st.items.length&&isVisible(box)){
     renderUpTo(f,st,Math.min(st.items.length,f.shown+f.batch));
-    if(f.onProgress) f.onProgress(st);
   }
+  // 每帧都回调：进度不只随「新渲染出的条目」变化，也会随 total / done 变化
+  // （搜索的 total 是扫完才补发的尾行，那一帧没有新条目可渲染）
+  if(f.onProgress) f.onProgress(st);
   paintSentinel(f,st);
   if(f.shown<st.items.length&&inRange(f.send,f.root())) notifyFeed();
 }

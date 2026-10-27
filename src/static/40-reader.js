@@ -319,7 +319,12 @@ function renderSearch(q){
     </div>`;
   const items=rd.querySelector('.dir-items');
   const totalEl=rd.querySelector('#search-total');
-  const paint=s=>{ if(s.head||s.total) totalEl.textContent=`共 ${s.total} 条结果`; };
+  // total 是扫完才补发的尾行：扫的过程中先报已收到的条数
+  const paint=s=>{
+    if(typeof s.total==='number'&&s.total>0) totalEl.textContent=`共 ${s.total} 条结果`;
+    else if(s.done) totalEl.textContent='无匹配结果';
+    else totalEl.textContent=`搜索中… 已 ${s.items.length} 条`;
+  };
   makeFeed({key,box:()=>items,root:()=>$('main'),row:searchItemRow,onProgress:paint});
   paint(ensureNodeStream(key));
   $('main').scrollTop=0;

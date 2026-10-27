@@ -103,8 +103,13 @@ def _get_search(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     limit = _qint(qs, "limit", 0)      # 0 = 全量（流式）
     stream = Facade(h._token()).content.iter_search(
         q, offset=offset, limit=limit)
-    h._stream_items(stream, head={"total": stream.total},
-                    item_type=SearchHit)
+    # 首行就可能还报不出总数：索引未建好时命中是**边扫边出**的，total 只能
+    # 在扫完后补发（尾行，仍排在 done 之前）
+    def _count_tail() -> dict[str, Any]:
+        return {"total": stream.count}
+
+    h._stream_items(stream, head={"total": stream.total}, item_type=SearchHit,
+                    tail=None if stream.total is not None else _count_tail)
     return
 
 

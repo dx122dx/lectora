@@ -13,7 +13,9 @@ core 层的 ``AppContext`` 提供；渲染时解析图片 URI 所需的身份由
 """
 from __future__ import annotations
 
+import json
 import os
+import threading
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -38,6 +40,28 @@ if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环�
 PluginResolver = Callable[[str], Optional[Any]]
 
 _log = get_logger("data.library")
+
+# 标题索引的磁盘缓存：与图片缓存同处 assets/cache（都是可重建的派生物）
+_INDEX_CACHE_NAME = "content-index.json"
+_INDEX_CACHE_VERSION = 1
+
+
+def _title_matches(q: str, rel: str, info: TitleIndexEntry) -> bool:
+    """标题或路径命中（``q`` 已小写）。"""
+    return q in info["title"].lower() or q in rel.lower()
+
+
+def _cache_row(row: object) -> Optional[tuple[str, int, int, TitleIndexEntry]]:
+    """缓存行 → ``(rel, mtime_ns, size, 索引项)``；形态不符 → None（丢弃该行）。"""
+    if not isinstance(row, list) or len(row) != 5:
+        return None
+    rel, mtime_ns, size, title, tags = row
+    if (not isinstance(rel, str) or not isinstance(title, str)
+            or not isinstance(tags, list)
+            or not isinstance(mtime_ns, int) or not isinstance(size, int)):
+        return None
+    return rel, mtime_ns, size, {
+        "title": title, "tags": [str(t) for t in tags]}
 
 
 # =========================================================================== #
@@ -117,9 +141,14 @@ class ChildrenStream:
 
 @dataclass
 class SearchStream:
-    """``?query=search&iter=1`` 的惰性产物（``items`` 同 :class:`SearchHit`）。"""
-    total: int
+    """``?query=search&iter=1`` 的惰性产物（``items`` 同 :class:`SearchHit`）。
+
+    ``total`` 为 ``None`` 表示**边扫边出、总数未定**（冷启动时索引还在建）：
+    此时 ``count`` 是已扫到的命中数，流走完即命中总数。
+    """
+    total: Optional[int]
     items: Iterator[SearchHit]
+    count: int = 0
 
 
 class TreeView(TypedDict, total=False):
@@ -189,6 +218,7 @@ class Library:
 
         self._chapter_cache: dict[str, tuple] = {}
         self._title_index: Optional[dict[str, TitleIndexEntry]] = None
+        self._index_lock = threading.Lock()
         # 注意：Library **不持有 token**（身份是调用链级的，谁调用用谁的）。
         # 需要解析资源的方法（get_md 渲染图片 URI）都收 ``token`` 参数。
 
@@ -375,79 +405,173 @@ class Library:
 
     def iter_search(self, q: str, offset: int = 0,
                     limit: int = 0) -> SearchStream:
-        """搜索命中的惰性流：``total`` 为命中总数，``items`` 逐条投影。
+        """搜索命中的惰性流：``items`` 逐条投影，``total`` 见 :class:`SearchStream`。
 
-        首次调用会构建标题索引（之后走缓存）；``limit=0`` 表示全量。
+        **不等索引建完**：冷启动时边扫边出（第一条命中不必等整库读完），扫完
+        顺手把索引与磁盘缓存落下；之后的搜索走内存索引。``limit=0`` 表示全量。
         """
         q = (q or "").strip().lower()
         if not q:
             return SearchStream(total=0, items=iter(()))
-        self._ensure_title_index()
-        hits = [(p, info) for p, info in (self._title_index or {}).items()
-                if q in info["title"].lower() or q in p.lower()]
-        hits.sort(key=lambda x: natural_key(x[0]))
-        return SearchStream(total=len(hits),
-                            items=self._iter_hits(hits, offset, limit))
+        stream = SearchStream(total=None, items=iter(()))
+        stream.items = self._iter_page(stream, q, offset, limit)
+        return stream
 
-    def _iter_hits(self, hits: list[tuple[str, TitleIndexEntry]], offset: int,
+    def _iter_page(self, stream: SearchStream, q: str, offset: int,
                    limit: int) -> Iterator[SearchHit]:
         end = offset + limit if limit else None
-        for i, (p, info) in enumerate(hits):
+        dirs: dict[str, list[dict[str, str]]] = {}
+        for i, (rel, info) in enumerate(self._iter_matches(q)):
+            stream.count = i + 1
             if i < offset:
                 continue
+            # 越过页尾仍继续数（不产出）：count 因此恒等于命中总数，
+            # 分页流也能报出准确 total
             if end is not None and i >= end:
-                return
-            yield self._hit_to_dict(p, info)
+                continue
+            yield self._hit_to_dict(rel, info, dirs)
 
-    def _hit_to_dict(self, p: str, info: TitleIndexEntry) -> SearchHit:
+    def _iter_matches(self, q: str) -> Iterator[tuple[str, TitleIndexEntry]]:
+        """按树序产出命中的 ``(rel, 索引项)``。
+
+        有内存索引 → 直接过滤（1.4 万条子串匹配，毫秒级）；没有（冷启动）→
+        边扫边建边吐，扫完落到 ``_title_index`` 与磁盘缓存。
+        """
+        index = self._title_index
+        if index is not None:
+            for rel, info in index.items():
+                if _title_matches(q, rel, info):
+                    yield rel, info
+            return
+        built: dict[str, TitleIndexEntry] = {}
+        for rel, info in self._iter_index_entries():
+            built[rel] = info
+            if _title_matches(q, rel, info):
+                yield rel, info
+        # 并发冷启动可能扫了两遍：谁先完成谁留下（内容同源）
+        with self._index_lock:
+            if self._title_index is None:
+                self._title_index = built
+
+    def _hit_to_dict(
+            self, p: str, info: TitleIndexEntry,
+            dirs: Optional[dict[str, list[dict[str, str]]]] = None
+    ) -> SearchHit:
         tags = info.get("tags") or []
+        leaf = p.rsplit("/", 1)[-1] if "/" in p else p
+        parent = p.rsplit("/", 1)[0] if "/" in p else ""
+        if dirs is None:
+            dirs = {}
+        prefix = dirs.get(parent)
+        if prefix is None:
+            # 同一目录下的命中共享祖先链：整条链只解析一次（同目录几千条命中
+            # 不必把根 _index.md 读几千遍），叶子用索引里已有的标题。
+            prefix = [{"name": x.get("name", ""), "title": x.get("title", "")}
+                      for x in self.dir_chain(parent)]
+            dirs[parent] = prefix
         return {
             "kind": "md",
-            "name": p.rsplit("/", 1)[-1] if "/" in p else p,
+            "name": leaf,
             "path": p,
             "title": info["title"],
             "meta": {"tags": [t for t in tags if t]},
-            "chain": [{"name": x.get("name", ""),
-                       "title": x.get("title", "")}
-                      for x in self.dir_chain(p)],
+            "chain": [*prefix, {"name": leaf, "title": info["title"]}],
         }
 
     def search(self, q: str, offset: int = 0, limit: int = 100) -> dict:
-        if not (q or "").strip():
+        """分页搜索视图（要知道确切 ``total``，所以先把命中扫完再切片）。"""
+        q = (q or "").strip().lower()
+        if not q:
             return {"items": [], "total": 0}
-        stream = self.iter_search(q, offset, limit)
-        return {"items": list(stream.items), "total": stream.total,
-                "offset": offset}
+        hits = list(self._iter_matches(q))
+        end = offset + limit if limit else None
+        dirs: dict[str, list[dict[str, str]]] = {}
+        return {
+            "items": [self._hit_to_dict(rel, info, dirs)
+                      for rel, info in hits[offset:end]],
+            "total": len(hits),
+            "offset": offset,
+        }
 
-    def _ensure_title_index(self) -> None:
-        if self._title_index is not None:
-            return
-        from concurrent.futures import ThreadPoolExecutor
+    # ------------------------------------------------------------------ #
+    # 标题索引：只读 front matter + 磁盘缓存做增量校验
+    # ------------------------------------------------------------------ #
 
-        rels: list[str] = []
-        for root, dirs, fs in os.walk(self.content_dir):
-            dirs[:] = [x for x in dirs if not is_hidden_name(x)]
-            for fn in fs:
-                if (is_hidden_name(fn) or fn == "_index.md"
-                        or not fn.endswith(".md")):
-                    continue
-                p = Path(root) / fn
-                rels.append(p.relative_to(self.content_dir)
-                            .with_suffix("").as_posix())
+    def _cache_path(self) -> Path:
+        """索引缓存落点：``assets/cache/`` 与图片缓存同级（可重建的派生物）。"""
+        return self.assets_dir / "cache" / _INDEX_CACHE_NAME
 
-        def read_one(rel: str) -> tuple[str, TitleIndexEntry]:
-            ch = self.vfs.read(rel, load=False)
-            if ch is None:
-                return rel, {"title": rel.rsplit("/", 1)[-1], "tags": []}
-            return rel, {"title": ch.title,
-                         "tags": norm_tags(ch.meta.get("tags"))}
+    def _index_entry(self, rel: str) -> TitleIndexEntry:
+        meta = self.vfs.read_meta(rel)
+        return {
+            "title": str(meta.get("title") or rel.rsplit("/", 1)[-1]),
+            "tags": norm_tags(meta.get("tags")),
+        }
 
-        idx: dict[str, TitleIndexEntry] = {}
-        with ThreadPoolExecutor(max_workers=16) as ex:
-            for rel, info in ex.map(read_one, rels):
-                idx[rel] = info
-        _log.debug("title index built: %d entries", len(idx))
-        self._title_index = idx
+    def _iter_index_entries(self) -> Iterator[tuple[str, TitleIndexEntry]]:
+        """按树序产出 ``(rel, 索引项)``，并把校验过的快照写回磁盘缓存。
+
+        只对 ``mtime_ns`` / ``size`` 变了的文件读 front matter（前 8KB），
+        其余直接复用缓存 —— 加一章只重读一章，不是重读整库。
+        """
+        cached = self._load_cache()
+        rows: list[tuple[str, int, int, TitleIndexEntry]] = []
+        stale = False
+        completed = False
+        try:
+            for rel, mtime_ns, size in self.vfs.iter_md_entries():
+                hit = cached.get(rel)
+                if hit is not None and hit[0] == mtime_ns and hit[1] == size:
+                    info = hit[2]
+                else:
+                    info = self._index_entry(rel)
+                    stale = True
+                rows.append((rel, mtime_ns, size, info))
+                yield rel, info
+            completed = True
+        finally:
+            # 缓存是**逐文件备忘录**（键为 rel，值带 mtime/size 校验），不是
+            # 整库快照 —— 因此半份也有效：客户端中途断开时把已读到的部分落下，
+            # 下次只补剩下的那截。全量走完且条目集变了（文件被删）才需要剪枝。
+            if stale or (completed and len(cached) != len(rows)):
+                self._write_cache(rows)
+
+    def _load_cache(self) -> dict[str, tuple[int, int, TitleIndexEntry]]:
+        try:
+            raw = json.loads(self._cache_path().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        if raw.get("version") != _INDEX_CACHE_VERSION:
+            return {}
+        files = raw.get("files")
+        if not isinstance(files, list):
+            return {}
+        out: dict[str, tuple[int, int, TitleIndexEntry]] = {}
+        for row in files:
+            parsed = _cache_row(row)
+            if parsed is not None:
+                rel, mtime_ns, size, info = parsed
+                out[rel] = (mtime_ns, size, info)
+        return out
+
+    def _write_cache(
+            self, rows: list[tuple[str, int, int, TitleIndexEntry]]) -> None:
+        path = self._cache_path()
+        payload = {
+            "version": _INDEX_CACHE_VERSION,
+            "files": [[rel, mtime_ns, size, info["title"], info["tags"]]
+                      for rel, mtime_ns, size, info in rows],
+        }
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps(payload, ensure_ascii=False),
+                           encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError as e:
+            _log.debug("标题索引缓存写入失败: %s", e)
 
     # ------------------------------------------------------------------ #
     # 导航 / 展开

@@ -456,7 +456,8 @@ class TestApiSearch:
         code, lines = _ndjson(srv, f"/api/search?q={q}",
                               token=lib._test_token)
         assert code == 200
-        assert lines[0]["total"] >= 1
+        assert lines[0] == {"total": None}
+        assert lines[-2]["total"] >= 1
         assert lines[-1] == {"done": True}
 
     def test_search_empty(self, env):

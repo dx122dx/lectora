@@ -36,8 +36,8 @@ Library / 任务目录都由 origin / runner 从 `Session` 取）。
 | `exists(rel="")` | `bool` | 只把 `not_found` 当 `False`，其余失败照常抛 |
 | `children(rel="", *, offset=0, limit=250)` | `ChildrenView` | 直接子条目（分页视图） |
 | `iter_children(rel="", *, offset=0, limit=0)` | `ChildrenStream` | 惰性子条目流（`limit=0` 全量） |
-| `search(q, *, offset=0, limit=100)` | `SearchResult` | 标题 / 标签搜索 |
-| `iter_search(q, *, offset=0, limit=0)` | `SearchStream` | 搜索惰性流 |
+| `search(q, *, offset=0, limit=100)` | `SearchResult` | 标题 / 路径子串搜索（`total` 为命中总数） |
+| `iter_search(q, *, offset=0, limit=0)` | `SearchStream` | 搜索惰性流：`total` 为 `None` 表示边扫边出，走完后 `count` 即命中总数 |
 | `count(rel="")` | `int` | 该节点下的章节数（`""` = 整库） |
 | `counts(rels)` | `dict[str, int]` | 多条路径逐个计数 |
 | `nav(rel)` | `NavResult` | 同目录上一章 / 下一章（`prev` / `next` / `index` / `total`） |

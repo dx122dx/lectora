@@ -147,11 +147,14 @@ class TestStreamProtocol:
         assert lines[-1] == {"done": True}
 
     def test_search_stream(self, env):
+        """命中边扫边出：首行报不出总数，总数由 ``done`` 之前的尾行补发。"""
         srv, lib, _ = env
         _, _, lines = _stream(srv, f"/api/search?q={quote('第')}",
                               token=lib._test_token)
-        assert lines[0]["total"] == 3
-        assert all(x["kind"] == "md" for x in lines[1:-1])
+        assert lines[0] == {"total": None}
+        assert all(x["kind"] == "md" for x in lines[1:-2])
+        assert len(lines[1:-2]) == 3
+        assert lines[-2] == {"total": 3}
         assert lines[-1] == {"done": True}
 
     def test_search_empty_stream(self, env):
