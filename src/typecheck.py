@@ -5,7 +5,8 @@
 的模块生效，所以 :func:`install` 必须在任何 ``src`` 子模块被导入之前调用 ——
 唯一满足该条件的位置是 ``src/__init__.py``。由此产生两条硬约束：
 
-1. 本模块**只能依赖标准库**；trycast / typeguard 一律在函数内惰性导入。
+1. 本模块只依赖标准库与 ``trycast``（必需依赖，顶层导入）；typeguard 一律在
+   函数内惰性导入 —— hook 只对安装之后导入的模块生效。
 2. 本模块**不得 import 任何 ``src.*`` 子模块**（否则 hook 会漏装它们）。
 
 四级模式（见 :class:`Mode`）：
@@ -45,10 +46,12 @@ import os
 import sys
 from collections import abc as _abc
 from enum import StrEnum
-from typing import (Annotated, Any, Callable, ForwardRef, Iterable, Literal,
-                    NotRequired, Optional, Required, Sequence, TypedDict,
-                    TypeGuard, TypeVar, Union, get_args, get_origin,
+from typing import (Annotated, Any, Callable, Iterable, Literal, NotRequired,
+                    Optional, Required, Sequence, TypedDict, TypeGuard,
+                    TypeVar, Union, cast, get_args, get_origin,
                     get_type_hints, is_typeddict, no_type_check)
+
+import trycast as tc
 
 __all__ = [
     # 模式
@@ -78,6 +81,9 @@ _log = logging.getLogger("reader.typecheck")
 
 FreeDict = dict[str, Any]
 """自由形态 JSON 对象。用途受限，见模块 docstring。"""
+
+_T = TypeVar("_T", default=FreeDict)
+"""边界校验函数的返回值类型：``schema`` 或入参驱动。"""
 
 
 EXEMPTIONS: tuple[str, ...] = (
@@ -257,8 +263,6 @@ _hook: Any = None
 _records: list[str] = []
 _log_sink: Optional[Callable[[str], None]] = None
 _max_records = 2000
-
-_TRYCAST: Any = None
 
 
 def current_mode() -> Mode:
@@ -611,20 +615,6 @@ def _resolve_expected(t: Any, depth: int = 0) -> Any:
     return _cache_put(t, _rebuild(origin, new_args, t))
 
 
-def _trycast() -> Any:
-    """惰性导入 trycast；不可用时返回 ``None``（降级为透传）。"""
-    global _TRYCAST
-    if _TRYCAST is None:
-        try:
-            import trycast as _tc
-        except ImportError as e:  # pragma: no cover - 依赖缺失时降级
-            _log.warning("trycast 未安装，边界校验降级为透传：%s", e)
-            _TRYCAST = False
-        else:
-            _TRYCAST = _tc
-    return _TRYCAST or None
-
-
 def _describe(value: Any) -> str:
     """只描述形态，不打印内容 —— 避免大 payload 入日志。"""
     if isinstance(value, dict):
@@ -640,9 +630,6 @@ def _describe(value: Any) -> str:
 def _check(value: Any, expected: Any, *, where: str, direction: str) -> Any:
     """边界校验的公共实现。"""
     if not _mode.boundary or expected is None:
-        return value
-    tc = _trycast()
-    if tc is None:
         return value
     expected = _resolve_expected(expected)
 
@@ -678,21 +665,25 @@ def _name(t: Any) -> str:
 
 
 def check_in(value: Any, expected: Any, *, where: str = "") -> Any:
-    """**入口**边界校验：外部 → 内部（HTTP 请求体、JSON/YAML 解析…）。"""
+    """**入口**边界校验：外部 → 内部（HTTP 请求体、JSON/YAML 解析…）。
+
+    入口数据本身没有静态类型，返回值无从收窄；要拿到类型用
+    :func:`check_meta`（``schema`` 驱动）或 :func:`is_meta`（``TypeGuard``）。
+    """
     return _check(value, expected, where=where, direction="in")
 
 
-def check_out(value: Any, expected: Any, *, where: str = "") -> Any:
-    """**出口**边界校验：内部 → 外部（HTTP 响应、写出文件…）。"""
-    return _check(value, expected, where=where, direction="out")
+def check_out(value: _T, expected: Any, *, where: str = "") -> _T:
+    """**出口**边界校验：内部 → 外部（HTTP 响应、写出文件…）。
+
+    返回类型沿用 ``value``：出口侧的值已有静态类型，校验只确认形态。
+    """
+    return cast(_T, _check(value, expected, where=where, direction="out"))
 
 
 def try_in(value: Any, expected: Any) -> Optional[Any]:
     """宽松入口校验：匹配返回值，不匹配返回 ``None``，不告警、不记录。"""
     if expected is None:
-        return value
-    tc = _trycast()
-    if tc is None:
         return value
     try:
         return tc.trycast(_resolve_expected(expected), value)
@@ -705,22 +696,26 @@ def is_shape(value: Any, expected: Any) -> bool:
     return try_in(value, expected) is not None
 
 
-def check_meta(value: Any, schema: Any, *, where: str = "") -> Any:
+def check_meta(value: Any, schema: type[_T] | None, *,
+               where: str = "") -> _T:
     """**开放文档**边界校验：已知键宽容，未知键放行，不重建、不改数据。
 
     与 :func:`check_in`（trycast，拒绝未知键，适合封闭 payload）互补——本函数
     用于 sources.json / exports.json / plugin.json 这类可能携带
     未知键的外部文档：只校验已知键类型，问题记入 :func:`records` 并原样返回。
 
+    返回类型取自 ``schema``：``doc = check_meta(doc, Doc)`` 之后 ``doc`` 静态
+    窄化为 ``Doc``。运行期不重建 —— 未知键仍原样保留，TypedDict 允许额外键。
+
     ``optimized`` 模式（``_mode.boundary`` 为 ``False``）下直接透传。
     """
     if not _mode.boundary or schema is None:
-        return value
+        return cast(_T, value)
     errs = meta_errors(value, schema)
     label = f"in:{where or '?'}"
     for e in errs:
         _record(f"{label} {e}", tag="mismatch")
-    return value
+    return cast(_T, value)
 
 
 # =========================================================================== #
@@ -739,9 +734,6 @@ def check_meta(value: Any, schema: Any, *, where: str = "") -> Any:
 #   ``schema``（或带 ``dict``）时退化为「任意 dict 形态」，恒真。
 # - ``meta_errors(value, schema) -> list[str]``：同上但返回具体问题列表
 #   （空表示通过），便于边界处记入 :func:`records` / 翻成错误响应。
-
-_T = TypeVar("_T", default=dict[str, Any])
-
 
 def _known_hints(schema: Any) -> dict[str, Any]:
     """解析 TypedDict 的「已知键 → (已解析类型, 是否可选)」，供 lenient 校验。
@@ -793,7 +785,6 @@ def is_meta(value: Any, schema: type[_T] = dict) -> TypeGuard[_T]:
     hints = _known_hints(schema)
     if not hints:
         return True
-    tc = _trycast()
     for k, (t, opt) in hints.items():
         if k not in value:
             if not opt:
@@ -802,7 +793,7 @@ def is_meta(value: Any, schema: type[_T] = dict) -> TypeGuard[_T]:
         v = value[k]
         if v is None and opt:
             continue
-        if tc is not None and tc.trycast(t, v) is None:
+        if tc.trycast(t, v) is None:
             return False
     return True
 
@@ -816,7 +807,6 @@ def meta_errors(value: Any, schema: Any) -> list[str]:
     hints = _known_hints(schema)
     if not hints:
         return []
-    tc = _trycast()
     errs: list[str] = []
     for k, (t, opt) in hints.items():
         if k not in value:
@@ -826,6 +816,6 @@ def meta_errors(value: Any, schema: Any) -> list[str]:
         v = value[k]
         if v is None and opt:
             continue
-        if tc is not None and tc.trycast(t, v) is None:
+        if tc.trycast(t, v) is None:
             errs.append(f"键 {k!r} 期望 {_name(t)}，实际 {_describe(v)}")
     return errs
