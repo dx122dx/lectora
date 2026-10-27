@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Optional, TypedDict
 from urllib.parse import quote
 
 import yaml
@@ -35,6 +35,7 @@ from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
 from src.resource.asset import decode_data_uri
 from src.resource.links import find_urls, is_headless, join_urls
+from src.typecheck import check_meta
 
 _FM_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
 
@@ -43,6 +44,11 @@ _PARAM_KEY = "image_bases"                  # ctx.params 里的 key
 _CONSTANTS_KEY = "halu.image_bases"         # constants.json 里的点分路径
 _URL_BASES_PREFIX = "url-bases://assets/sources"
 _CACHE_PREFIX = "get://assets/cache"         # data URI 落盘后引用的前缀
+
+class _PageHead(TypedDict, total=False):
+    """文章头部里能精确判型的键；其余键由 ``_fold_extra`` 折进 ``extra``。"""
+    title: str
+
 
 # Reader 消费的字段留在顶层；其余（volume/chapter/zid/aid 及未知键）归 extra
 _CORE_KEYS = frozenset({
@@ -169,6 +175,7 @@ def _normalize(text: str, stem: str, qualified: str, *,
         except yaml.YAMLError:
             meta = None
         if isinstance(meta, dict):
+            check_meta(meta, _PageHead, where=f"{stem} front-matter")
             meta.setdefault("title", stem)
             head = front_matter(_fold_extra(meta))
         else:                       # 非法 YAML：原文兜底，只补 title
