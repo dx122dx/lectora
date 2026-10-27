@@ -25,6 +25,7 @@ from ..core.text import resolve_url, strip_tags
 from ..core.types import Bundle
 from ..module.module import Module, ModuleManifest
 from ..typecheck import is_meta
+from .contracts import PhMeta
 
 _log = get_logger("builtins.fetch")
 
@@ -504,7 +505,7 @@ def _run_get_web(bundle, ctx):
     tmp = Path(tempfile.mkdtemp(prefix="lgqm_get_web_"))
     try:
         (tmp / "page.html").write_text(html, encoding="utf-8")
-        meta: dict = {"url": url}
+        meta: PhMeta = {"url": url}
         title = _html_title(html)
         if title:
             meta["title"] = title

@@ -21,6 +21,8 @@ from ..core.text import (front_matter, resolve_url, short_digest,
 from ..core.types import Bundle, Chapter
 from ..module.module import Module, ModuleManifest
 from ..security import TokenLike
+from ..typecheck import is_meta
+from .contracts import PhMeta
 
 _log = get_logger("builtins.transform")
 
@@ -194,14 +196,15 @@ def _ph_split_h2(md: str) -> tuple[str, list[tuple[str, str]]]:
     return "\n".join(intro_lines).strip(), sections
 
 
-def _ph_load_meta(folder: Path) -> dict:
+def _ph_load_meta(folder: Path) -> PhMeta:
     f = folder / "meta.json"
     if not f.is_file():
         return {}
     try:
-        return json.loads(f.read_text(encoding="utf-8"))
+        raw = json.loads(f.read_text(encoding="utf-8"))
     except Exception:
         return {}
+    return raw if is_meta(raw, PhMeta) else {}
 
 
 # --- 统一构造：所有路径都经过这里加 front matter --- #
@@ -271,8 +274,9 @@ def _run_process_html(bundle, ctx):
                     if not meta.get("title") and page_title:
                         meta["title"] = page_title
                     fm = {"title": meta.get("title") or page_title}
-                    if meta.get("author"):
-                        fm["author"] = str(meta["author"])
+                    author = meta.get("author")
+                    if author:
+                        fm["author"] = str(author)
                     chapters.append(_chapter(
                         page_rel, fm, _ph_index_body(intro, sections),
                         is_volume=True))
