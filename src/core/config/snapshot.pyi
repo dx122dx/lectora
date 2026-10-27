@@ -36,6 +36,7 @@ class ServerNode:
     host: str
     port: int
     auth: ServerAuthNode
+    debug: ServerDebugNode
 
 
 class ServerAuthNode:
@@ -49,6 +50,14 @@ class ServerAuthNode:
 class ServerAuthAskingCodeNode:
     length: int
     shown_in_console: bool
+
+
+class ServerDebugNode:
+    enabled: bool
+    session_ttl: int
+    max_sessions: int
+    max_output: int
+    exec_timeout: float
 
 
 class ExportNode:

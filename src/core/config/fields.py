@@ -125,6 +125,28 @@ FIELDS: dict[str, Any] = {
                                 "（浏览器窗口始终显示核对码）"),
             },
         },
+        # 调试控制台：浏览器里执行受限 Python；默认关闭，避免任何已登录
+        # 会话都能触达「执行代码」这条高权路径。
+        "debug": {
+            "enabled": Field(
+                BOOL, False,
+                description="启用 /debug 调试控制台：可在浏览器执行受限 "
+                            "Python；仅建议本机调试时临时打开"),
+            "session-ttl": Field(
+                IntType(min=0), 1800,
+                description="调试会话空闲回收时长（秒）：0 = 不回收；"
+                            "回收即丢弃会话命名空间与明文 token"),
+            "max-sessions": Field(
+                IntType(min=1), 8,
+                description="同时保留的调试会话上限；超限淘汰最久未用者"),
+            "max-output": Field(
+                IntType(min=0), 20000,
+                description="单次执行回显的字符上限；0 = 不截断"),
+            "exec-timeout": Field(
+                FloatType(min=0), 10.0,
+                description="单条命令的执行超时（秒）：超时后不再等待并报错，"
+                            "命令可能仍在后台运行；0 = 不限制"),
+        },
     },
 
     # -------- 导出 -------- #

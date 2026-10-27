@@ -69,3 +69,29 @@ class FormatView(TypedDict):
     description: str
     fields: list[FormatField]
     defaults: FreeDict             # pipeline 各步 params 的合并值（键由模块决定）
+
+
+# =========================================================================== #
+# /debug 调试控制台（独立页面，不进主 SPA）
+# =========================================================================== #
+
+class DebugSessionRequest(TypedDict, total=False):
+    """``POST /debug/api/session``：带上已有 id 时复用，否则新建。"""
+
+    sessionId: str
+
+
+class DebugExecRequest(TypedDict, total=False):
+    """``POST /debug/api/exec``：一次 REPL 执行。"""
+
+    sessionId: str
+    code: str
+    context: str                   # 缺省 = 会话当前上下文
+
+
+class DebugContextRequest(TypedDict, total=False):
+    """``POST /debug/api/contexts``：用明文 token 注册额外上下文。"""
+
+    sessionId: str
+    name: str
+    token: str                     # 仅服务端保存，响应 / 日志都不回显

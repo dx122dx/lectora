@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.content.library import Library
+from src.content.library import ChainNode, Library
 from src.core.config import AppConfig
 from src.pipeline.naming import (DEFAULT_CONFIG, _trim_to_volume, auto_name,
                                  chain_label, safe_name, total_items)
@@ -60,19 +60,19 @@ class TestChainLabel:
         assert chain_label([{"title": "A"}]) == "A"
 
     def test_multiple(self):
-        c = [{"title": "A"}, {"title": "B"}, {"title": "C"}]
+        c: list[ChainNode] = [{"title": "A"}, {"title": "B"}, {"title": "C"}]
         assert chain_label(c) == "A · B · C"
 
     def test_custom_sep(self):
-        c = [{"title": "A"}, {"title": "B"}]
+        c: list[ChainNode] = [{"title": "A"}, {"title": "B"}]
         assert chain_label(c, " / ") == "A / B"
 
     def test_missing_title_uses_name(self):
-        c = [{"name": "x"}, {"title": "y"}]
+        c: list[ChainNode] = [{"name": "x"}, {"title": "y"}]
         assert chain_label(c) == "x · y"
 
     def test_empty_titles_skipped(self):
-        c = [{"title": ""}, {"title": "B"}]
+        c: list[ChainNode] = [{"title": ""}, {"title": "B"}]
         assert chain_label(c) == "B"
 
 
@@ -103,19 +103,20 @@ class TestTrimToVolume:
         assert _trim_to_volume([]) == []
 
     def test_only_volumes(self):
-        c = [{"is_volume": True}, {"is_volume": True}]
+        c: list[ChainNode] = [{"is_volume": True}, {"is_volume": True}]
         assert _trim_to_volume(c) == c
 
     def test_trailing_chapter(self):
-        c = [{"is_volume": True}, {"is_volume": False}]
+        c: list[ChainNode] = [{"is_volume": True}, {"is_volume": False}]
         assert _trim_to_volume(c) == [{"is_volume": True}]
 
     def test_only_chapters(self):
-        c = [{"is_volume": False}, {"is_volume": False}]
+        c: list[ChainNode] = [{"is_volume": False}, {"is_volume": False}]
         assert _trim_to_volume(c) == []
 
     def test_mixed(self):
-        c = [{"is_volume": True}, {"is_volume": False}, {"is_volume": False}]
+        c: list[ChainNode] = [{"is_volume": True}, {"is_volume": False},
+                              {"is_volume": False}]
         assert _trim_to_volume(c) == [{"is_volume": True}]
 
 

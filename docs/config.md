@@ -123,6 +123,11 @@
 | `server.auth.groups` | json | 内置 5 组 | 网页可申请的权限组（配置后**整体覆盖**内置默认） |
 | `server.auth.asking-code.length` | int | `6` | 授权人工核对码位数：`0` = 不使用（退回 y/N），正数 = N 位数字；**负数非法**，上限 `64`（超出即拒绝：位数要人工手敲，且前端会按位数分配内存） |
 | `server.auth.asking-code.shown-in-console` | bool | `true` | 是否把核对码打印到服务端控制台（浏览器窗口**始终**显示） |
+| `server.debug.enabled` | bool | `false` | 启用 `/debug` 调试控制台（浏览器内执行受限 Python）；关闭时整棵 `/debug` 一律 404 |
+| `server.debug.session-ttl` | int | `1800` | 调试会话空闲回收秒数；`0` = 不回收 |
+| `server.debug.max-sessions` | int | `8` | 同时保留的调试会话上限；超限淘汰最久未用者 |
+| `server.debug.max-output` | int | `20000` | 单次执行回显的字符上限；`0` = 不截断 |
+| `server.debug.exec-timeout` | float | `10` | 单条命令的执行超时（秒）；`0` = 不限制 |
 | `export.warm-images` | bool | `true` | 导出时预热图片 |
 | `tasks.dir` | path | `tasks` | 任务工作/产物根目录（`temp/` 与 `product/` 两区） |
 | `tasks.task-ttl` | float | `1800` | 无产物结束态任务在内存表保留秒数；`0` = 不自动回收 |
@@ -560,6 +565,46 @@ CLI 的贡献 / token / 任务管理见 [`cli.md`](cli.md)。
   数字；**负数非法**（AppConfig 构造期即报错）；
 - `shown-in-console`：是否把核对码打印到服务端控制台。浏览器窗口**始终**
   显示核对码；关掉控制台打印意味着你必须看着浏览器窗口把号码敲进终端。
+
+## 调试控制台（server.debug）
+
+`/debug` 是独立页面（不进主 SPA），在浏览器里对**当前进程**执行受限 Python：
+
+```json
+"server": {
+  "debug": {
+    "enabled": true,
+    "session-ttl": 1800,
+    "max-sessions": 8,
+    "max-output": 20000
+  }
+}
+```
+
+- 默认关闭；关闭时 `/debug` 与普通未知路径一样 404，不暴露端点存在性。开启后启动
+  横幅打 WARNING，会话创建记 INFO，每条命令执行记 `webview.debug` 的 DEBUG
+  （用 `-clog.level=webview.debug=DEBUG` 单独放大）。
+- 只接受持有**有效浏览器 token** 的调用者。会话由服务端签发 `sessionId` 并绑定创建
+  者的 token 摘要（续期不换串，摘要稳定）；换一个 token 携带同一 `sessionId` 一律按
+  「会话不存在」处理，不泄露它是否被占用。
+- 会话只活在进程内存里，重启即清空；空闲超过 `session-ttl` 秒回收，超过
+  `max-sessions` 时淘汰最久未用者（连同其明文 token）。
+- REPL 用 RestrictedPython，命名空间只有 `facade` / `webapi` / `ctx` /
+  `get_ctx` / `help`，没有 `import` 与 `open`；`webapi` 以当前上下文的 token
+  打本机 `/api/*`。
+- 可在页面上用明文 token 注册额外上下文，再用 `get_ctx("名称")` 取用（取用不改变
+  当前上下文，`ctx` / `facade` / `webapi` 仍指向会话当前上下文）；token 只存服务端，
+  响应与日志都不回显。
+- `help()` 无参列出当前上下文、会话变量、注入对象与可用内建；`help(对象)` 给出
+  类型、签名、完整文档，以及沙箱内可访问的成员——方法带签名、属性带类型，
+  下划线开头的一律不可用。
+- 表达式的结果上方标出类型限定名：内置类型用短名（`int`），其余带模块前缀
+  （`src.resource.uri.Response`）；`help(对象)` 的类型行与属性列表用同一格式。
+- `exec-timeout` 秒内没执行完就返回超时错误，不再继续等。超时点向执行线程注入
+  中断异常，纯 Python 的循环（哪怕自己关了 `sys.settrace`）会被真正打断、线程随之
+  结束；卡在 C 调用（大数组运算、系统调用）里的代码没有字节码可打断，命令会在后台
+  跑完（daemon 线程，进程退出即消失）。`0` = 不限制。
+- 暴露面靠默认关闭、本机访问、会话绑定、回显上限（`max-output`）与执行超时压缩。
 
 ## 类型安全模式（type.mode / type.strict）
 

@@ -20,6 +20,7 @@ dependencies = [
     "trycast>=1.3",
     "typeguard>=4.6",
     "typing_extensions>=4.16",
+    "RestrictedPython>=8.0",
 ]
 
 [project.optional-dependencies]
