@@ -189,22 +189,26 @@ def test_list_natural_order(tmp_content: Path):
     assert [n.name for n in nodes] == ["1", "2", "10"]
 
 
-def test_list_volume_first(tmp_content: Path):
+def test_list_volume_interleaved_by_id(tmp_content: Path):
+    """卷不因「是目录」而整体前置：卷名就是节点 id，与章节一起按 id 排。"""
     vfs = VFS(tmp_content)
     vfs.update("A/1", "x", force=True)
     vfs.update("A/B", {"type": "volume", "title": "B"}, force=True)
+    vfs.update("A/2", "x", force=True)
     nodes = vfs.list("A")
-    assert nodes[0].kind == "volume"
+    assert [(n.name, n.kind) for n in nodes] == [("1", "chapter"),
+                                                 ("2", "chapter"),
+                                                 ("B", "volume")]
 
 
 def test_iter_scan_matches_list(tmp_content: Path):
-    """iter_scan 的顺序与过滤与 list 完全一致（卷先 + 自然序）。"""
+    """iter_scan 的顺序与过滤与 list 完全一致（纯 id 自然序，混排）。"""
     vfs = VFS(tmp_content)
     for name in ["A/10", "A/1", "A/2"]:
         vfs.update(name, "x", force=True)
     vfs.update("A/B", {"type": "volume", "title": "B"}, force=True)
     expected = [n.rel for n in vfs.list("A")]
-    assert expected == ["A/B", "A/1", "A/2", "A/10"]
+    assert expected == ["A/1", "A/2", "A/10", "A/B"]
     assert [n.rel for n in vfs.iter_scan("A")] == expected
 
 

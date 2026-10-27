@@ -447,11 +447,15 @@ class VFS:
         return tuple(sig)
 
     def _candidates(self, d: Path) -> list[tuple[Path, str, bool]]:
-        """``(path, 节点名, 是否卷)``，已排序（卷先 + 自然序），不解析内容。
+        """``(path, 节点名, 是否卷)``，已按节点名排序，不解析内容。
 
         节点名与 :meth:`list` 产出的 ``Node.name`` 一致（卷用目录名、章节用
         去掉 ``.md`` 的文件名），过滤规则也完全一致 —— 因此
         :meth:`count_children` 的计数与 :meth:`iter_scan` 的产出条数必然吻合。
+
+        排序只看节点名，卷与章节**混排**：卷名就是它的节点 id，不能因为
+        「它是目录」就整体浮到章节之前（那会把 ``Huiji/0002`` .. ``Huiji/2077``
+        的章节序列截断成「先 12 个卷、再 2206 章」）。
         """
         try:
             items = list(d.iterdir())
@@ -466,7 +470,7 @@ class VFS:
                 out.append((p, p.name, True))
             elif p.suffix.lower() == ".md":
                 out.append((p, p.stem, False))
-        out.sort(key=lambda c: (0 if c[2] else 1, _natural_key(c[1])))
+        out.sort(key=lambda c: _natural_key(c[1]))
         return out
 
     def _node_of(self, p: Path, name: str, is_volume: bool, rel: str) -> Node:
