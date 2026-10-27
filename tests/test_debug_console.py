@@ -253,6 +253,20 @@ class TestExec:
         assert data["value"] == "42"
         assert data["valueType"] == "int"
 
+    def test_src_proxy_follows_config(self, debug_env, dbg_token):
+        srv = debug_env(proxied={"src": {"resource": {"uri": "__all__"}}})
+        token = dbg_token()
+        sid = _state(srv, token)["sessionId"]
+        # 名称来源里导出的名字解析成真实对象（这里是 uri.Response 类）。
+        status, data = _exec(srv, token, sid, "src.resource.uri.Response")
+        assert status == 200
+        assert data["ok"] is True
+        assert "Response" in data["value"]
+        # 名单没配的一级，和普通未定义名字一样报错。
+        status, data = _exec(srv, token, sid, "src.webview")
+        assert data["ok"] is False
+        assert "本层可用：resource" in data["error"]
+
     def test_import_is_blocked(self, debug_env, dbg_token):
         srv = debug_env()
         token = dbg_token()
@@ -555,6 +569,89 @@ class TestRepl:
         shown = repl._display(many, 0)
         assert len(shown) == repl._MAX_ITEMS + 1
         assert "还有" in shown[-1]
+
+
+# --------------------------------------------------------------------------- #
+# src 代理（配置驱动的下钻）
+# --------------------------------------------------------------------------- #
+
+_PROXIED: dict[str, Any] = {
+    "src": {
+        "resource": {"uri": "__all__"},
+        "webview": {"debug": {"repl": ["new_globals", "run"]}},
+    }
+}
+
+
+def _proxy_run(code: str) -> dict:
+    return repl.run(code, _ctx(), {}, {}, max_output=0, timeout=0,
+                    proxied=_PROXIED)
+
+
+class TestSrcProxy:
+    def test_node_is_a_proxy(self):
+        result = _proxy_run("src.resource")
+        assert result["value"] == "<Proxied src.resource>"
+        assert result["valueType"] == "<Proxied> src.resource"
+
+    def test_name_source_is_still_a_node(self):
+        # "__all__" 只是名称来源：这一层仍是代理，help 才列得出它导出的名字。
+        result = _proxy_run("src.resource.uri")
+        assert result["value"] == "<Proxied src.resource.uri>"
+
+    def test_listed_name_is_the_real_object(self):
+        result = _proxy_run("src.resource.uri.Response")
+        assert result["ok"] is True
+        assert "Response" in result["value"]
+
+    def test_explicit_list_leaf(self):
+        result = _proxy_run("src.webview.debug.repl.run")
+        assert result["ok"] is True
+        assert "run" in result["value"]
+
+    def test_unlisted_name_lists_siblings(self):
+        result = _proxy_run("src.nope")
+        assert result["ok"] is False
+        assert "ProxiedNameError" in result["error"]
+        assert "本层可用：resource、webview" in result["error"]
+
+    def test_unlisted_name_inside_source(self):
+        result = _proxy_run("src.resource.nope")
+        assert result["ok"] is False
+        assert "本层可用：uri" in result["error"]
+
+    def test_empty_config_rejects_everything(self):
+        result = repl.run("src.resource", _ctx(), {}, {},
+                          max_output=0, timeout=0)
+        assert result["ok"] is False
+        assert "本层可用：（无）" in result["error"]
+
+    def test_missing_name_source_explains(self):
+        # src/__init__.py 没有 __all__：名称来源读不到时要指名道姓。
+        result = repl.run("help(src)", _ctx(), {}, {}, max_output=0,
+                          timeout=0, proxied={"src": "__all__"})
+        assert result["ok"] is False
+        assert "__all__" in result["error"]
+
+    def test_assignment_rejected(self):
+        assert _proxy_run("src.resource = 1")["ok"] is False
+
+    def test_internal_names_are_not_reachable(self):
+        # _names / _qualified 是宿主侧接口，沙箱里访问下划线名一律被拒。
+        assert _proxy_run("src._names")["ok"] is False
+        assert _proxy_run("src._qualified")["ok"] is False
+
+    def test_help_lists_only_configured_children(self):
+        text = _proxy_run("help(src)")["value"]
+        assert "类型：<Proxied> src" in text
+        assert "可用（2）：" in text
+        assert "  resource" in text and "  webview" in text
+        # 深一层的名字不该出现：help 只报本层可用项。
+        assert "  uri" not in text
+
+    def test_help_expands_name_source(self):
+        text = _proxy_run("help(src.resource.uri)")["value"]
+        assert "  Response" in text
 
 
 class TestWebApiGuard:

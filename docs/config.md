@@ -128,6 +128,7 @@
 | `server.debug.max-sessions` | int | `8` | 同时保留的调试会话上限；超限淘汰最久未用者 |
 | `server.debug.max-output` | int | `20000` | 单次执行回显的字符上限；`0` = 不截断 |
 | `server.debug.exec-timeout` | float | `10` | 单条命令的执行超时（秒）；`0` = 不限制 |
+| `server.debug.proxied` | json | `{}` | `src` 代理的可达名单（属性树：值是子树，或名称来源属性名（如 `__all__`），或名称数组） |
 | `export.warm-images` | bool | `true` | 导出时预热图片 |
 | `tasks.dir` | path | `tasks` | 任务工作/产物根目录（`temp/` 与 `product/` 两区） |
 | `tasks.task-ttl` | float | `1800` | 无产物结束态任务在内存表保留秒数；`0` = 不自动回收 |
@@ -590,8 +591,8 @@ CLI 的贡献 / token / 任务管理见 [`cli.md`](cli.md)。
 - 会话只活在进程内存里，重启即清空；空闲超过 `session-ttl` 秒回收，超过
   `max-sessions` 时淘汰最久未用者（连同其明文 token）。
 - REPL 用 RestrictedPython，命名空间只有 `facade` / `webapi` / `ctx` /
-  `get_ctx` / `help`，没有 `import` 与 `open`；`webapi` 以当前上下文的 token
-  打本机 `/api/*`。
+  `get_ctx` / `help` / `src`，没有 `import` 与 `open`；`webapi` 以当前上下文的
+  token 打本机 `/api/*`。`src` 只能走到 `server.debug.proxied` 里列出的节点。
 - 可在页面上用明文 token 注册额外上下文，再用 `get_ctx("名称")` 取用（取用不改变
   当前上下文，`ctx` / `facade` / `webapi` 仍指向会话当前上下文）；token 只存服务端，
   响应与日志都不回显。
@@ -604,7 +605,29 @@ CLI 的贡献 / token / 任务管理见 [`cli.md`](cli.md)。
   中断异常，纯 Python 的循环（哪怕自己关了 `sys.settrace`）会被真正打断、线程随之
   结束；卡在 C 调用（大数组运算、系统调用）里的代码没有字节码可打断，命令会在后台
   跑完（daemon 线程，进程退出即消失）。`0` = 不限制。
-- 暴露面靠默认关闭、本机访问、会话绑定、回显上限（`max-output`）与执行超时压缩。
+- `proxied` 决定 `src` 能翻到哪些内部对象：每个节点给出一份「可用名字」，名字
+  出现在名单里就解析成真实对象（模块 / 类 / 函数）。
+
+  ```json
+  "debug": {
+    "enabled": true,
+    "proxied": {
+      "src": {
+        "resource": {"uri": "__all__"},
+        "webview": {"debug": {"repl": ["run", "new_globals"]}}
+      }
+    }
+  }
+  ```
+
+  值有三种写法：**对象** = 继续下钻（键是属性名，值递归）；**字符串** = 从该对象
+  的这个属性取名称数组（`"__all__"` 最常用）；**字符串数组** = 直接列名。上面这
+  例子能点到 `src.resource.uri.Response`（`uri.__all__` 导出的名字）和
+  `src.webview.debug.repl.run`。名字不在名单里直接报错并列出本层可用项；空对象
+  不是合法节点，`help(src)` 只列配置给出的名字。代理只读，赋值会报错；类型行
+  显示为 `<Proxied> src.resource`。默认空名单：不配置就一个节点都点不开。
+- 暴露面靠默认关闭、本机访问、会话绑定、回显上限（`max-output`）、执行超时与
+  代理名单（`proxied`）共同压缩。
 
 ## 类型安全模式（type.mode / type.strict）
 

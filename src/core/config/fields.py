@@ -19,7 +19,8 @@ from ...sentinels import MISSING
 from .adapters import (BOOL, JSON, PATH, PATH_LIST, PATH_OPT, STR,
                        ConfigType, FloatType, IntType)
 from .validation import (ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS,
-                         normalize_auth_groups, type_mode_value)
+                         normalize_auth_groups, proxied_tree_value,
+                         type_mode_value)
 
 # =========================================================================== #
 # Field
@@ -146,6 +147,12 @@ FIELDS: dict[str, Any] = {
                 FloatType(min=0), 10.0,
                 description="单条命令的执行超时（秒）：超时后不再等待并报错，"
                             "命令可能仍在后台运行；0 = 不限制"),
+            "proxied": Field(
+                JSON, {},
+                description="src 代理的可达名单（属性树：值可以是子树、"
+                            "名称来源属性名（如 __all__）或名称数组；"
+                            "未列入的属性一律报错）",
+                validator=proxied_tree_value),
         },
     },
 

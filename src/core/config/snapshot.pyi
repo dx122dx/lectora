@@ -58,6 +58,7 @@ class ServerDebugNode:
     max_sessions: int
     max_output: int
     exec_timeout: float
+    proxied: dict[str, Any]
 
 
 class ExportNode:

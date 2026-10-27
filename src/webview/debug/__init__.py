@@ -6,8 +6,8 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
 
 from ...core.console import get_logger
 from ...core.session import Session
@@ -26,6 +26,8 @@ class DebugSettings:
     max_sessions: int = 8
     max_output: int = 20000
     exec_timeout: float = 10.0
+    # ``src`` 代理的可达名单（树形 JSON，见 proxy.py）。
+    proxied: dict[str, Any] = field(default_factory=dict)
 
 
 def settings() -> DebugSettings:
@@ -43,6 +45,7 @@ def settings() -> DebugSettings:
         max_sessions=max(1, int(node.max_sessions)),
         max_output=max(0, int(node.max_output)),
         exec_timeout=max(0.0, float(node.exec_timeout)),
+        proxied=dict(node.proxied or {}),
     )
 
 

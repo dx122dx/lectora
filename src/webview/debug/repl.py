@@ -38,6 +38,7 @@ from ...content.library import ChildrenStream, SearchStream
 from ...json_file import JsonFile
 from ...resource.uri import Response
 from .context import DebugContext
+from .proxy import SrcProxy, build
 
 _MAX_DEPTH = 4
 _MAX_ITEMS = 50
@@ -114,7 +115,7 @@ def new_globals() -> dict[str, Any]:
 _HELP_HINT = "提示：help() 列出命名空间；help(对象) 查看文档、方法与属性。"
 
 # 每轮重新绑定的注入对象：它们不是"用户变量"，不该出现在会话变量列表里。
-_INJECTED = frozenset({"ctx", "facade", "webapi", "get_ctx", "help"})
+_INJECTED = frozenset({"ctx", "facade", "webapi", "get_ctx", "help", "src"})
 
 # 成员一次最多列这么多，避免把巨量成员刷满整屏。
 _ATTR_LIMIT = 80
@@ -145,7 +146,8 @@ def _namespace(store: dict[str, Any], ctx: DebugContext) -> str:
         lines.append("  （无）")
     lines.append("")
     lines.append("注入对象：ctx（当前上下文）、facade（门面）、"
-                 "webapi（本机接口）、get_ctx('名称')（取另一个已注册上下文）")
+                 "webapi（本机接口）、get_ctx('名称')（取另一个已注册上下文）、"
+                 "src（按 server.debug.proxied 下钻的内部对象）")
     builtins_ = sorted(name for name in safe_globals
                        if not name.startswith("_"))
     lines.append(f"可用内建（{len(builtins_)}）：")
@@ -156,7 +158,9 @@ def _namespace(store: dict[str, Any], ctx: DebugContext) -> str:
 
 
 def _type_name(value: Any) -> str:
-    """类型的限定名：内置类型用短名，其余带模块前缀，同名类才分得清。"""
+    """类型的限定名：代理报它指向的路径，内置类型用短名，其余带模块前缀。"""
+    if isinstance(value, SrcProxy):
+        return f"<Proxied> {value._qualified}"
     cls = type(value)
     if cls.__module__ == "builtins":
         return cls.__qualname__
@@ -171,6 +175,16 @@ def _describe(target: Any) -> str:
                 "  facade  门面：content / assets / config / fonts / external / tasks / tokens\n"
                 "  webapi  以该上下文的 token 调本机 /api/*："
                 'get(path, **query) / post(path, body)')
+    if isinstance(target, SrcProxy):
+        # 代理只看配置：能点哪些名字全在 server.debug.proxied 里，别的一概不列。
+        names = target._names()
+        lines = [f"类型：{_type_name(target)}", f"可用（{len(names)}）："]
+        lines.extend(f"  {name}" for name in names[:_ATTR_LIMIT])
+        if not names:
+            lines.append("  （无；server.debug.proxied 未给这一层可用名字）")
+        elif len(names) > _ATTR_LIMIT:
+            lines.append(f"…（另有 {len(names) - _ATTR_LIMIT} 项未列出）")
+        return "\n".join(lines)
     lines = [f"类型：{_type_name(target)}"]
     signature = _signature(target)
     if signature:
@@ -260,16 +274,17 @@ def _oneline(value: Any, limit: int = 72) -> str:
 
 def run(source: str, ctx: DebugContext, store: dict[str, Any],
         contexts: Mapping[str, DebugContext], *,
-        max_output: int, timeout: float) -> ExecResult:
+        max_output: int, timeout: float,
+        proxied: Mapping[str, Any] | None = None) -> ExecResult:
     """在会话命名空间里执行 ``source``；错误一律回文本，不向上抛。
 
     ``timeout`` 秒内没结束就向执行线程注入 ``_ExecTimeout`` 把它打断；只有
     阻塞在 C 调用里的代码打断不了，那时返回超时错误并放弃等待（daemon 线程，
-    不阻塞进程退出）。
+    不阻塞进程退出）。``proxied`` 是 ``src`` 代理的可达名单。
     """
     if not source.strip():
         return _result(True, "", "", "")
-    _bind(store, ctx, contexts)
+    _bind(store, ctx, contexts, proxied)
     mode, code, syntax_error = _compile(source)
     if code is None:
         return _result(False, "", "", syntax_error)
@@ -370,7 +385,8 @@ def _format_syntax(errors: Sequence[str]) -> str:
 # --------------------------------------------------------------------------- #
 
 def _bind(store: dict[str, Any], ctx: DebugContext,
-          contexts: Mapping[str, DebugContext]) -> None:
+          contexts: Mapping[str, DebugContext],
+          proxied: Mapping[str, Any] | None = None) -> None:
     if not store:
         store.update(new_globals())
     # 每轮重新绑定：用户把 facade 赋成别的值也不会跨命令残留。
@@ -378,6 +394,7 @@ def _bind(store: dict[str, Any], ctx: DebugContext,
     store["facade"] = ctx.facade
     store["webapi"] = ctx.webapi
     store["get_ctx"] = partial(_get_ctx, contexts)
+    store["src"] = build(proxied)
     # help 要看见会话命名空间，所以绑定当前 store（活引用）而不是无参函数。
     store["help"] = partial(_help, store, ctx)
 

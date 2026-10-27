@@ -161,7 +161,8 @@ def _exec(h: "ExportHandler") -> None:
             context = session.context(context_name)
             result: ExecResult = run_code(
                 code, context, session.globals, dict(session.contexts),
-                max_output=config.max_output, timeout=config.exec_timeout)
+                max_output=config.max_output, timeout=config.exec_timeout,
+                proxied=config.proxied)
     except SessionNotFound:
         h._err("上下文不存在", 400)
         return
