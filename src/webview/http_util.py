@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from http.cookies import CookieError, SimpleCookie
-from typing import Any, Optional
+from http.server import BaseHTTPRequestHandler
+from typing import Any, Optional, Protocol, Sequence, cast
 
 from ..resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
                               ERROR_CODE_MALFORMED, ERROR_CODE_UNAUTHENTICATED,
                               ERROR_CODE_UNAUTHORIZED, ERROR_CODE_UNSUPPORTED)
+from ..typecheck import FreeDict
 
 # 浏览器会话 token 的 cookie 名
 _COOKIE_NAME = "lgqm_token"
@@ -17,9 +19,34 @@ _COOKIE_NAME = "lgqm_token"
 _CLIENT_GONE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
 
 
-def _err_info(resp) -> tuple[str, str]:
+class _HasData(Protocol):
+    """``_err_info`` 只读 ``data``：测试替身不必是完整 ``Response``。"""
+
+    data: Any
+
+
+def _as_dict(value: Any) -> FreeDict:
+    """外部 JSON 的对象侧收窄：非对象 → 空对象。
+
+    ``data`` / ``json.loads`` 的值是 ``Any``；直接 ``isinstance(value, dict)``
+    会被推成 ``dict[Unknown, Unknown]``，未知类型随字段读取一路扩散到调用方。
+    """
+    return cast(FreeDict, value) if isinstance(value, dict) else {}
+
+
+def _as_list(value: Any) -> list[Any]:
+    """外部 JSON 的数组侧收窄：非数组 → 空数组。"""
+    return cast(list[Any], value) if isinstance(value, list) else []
+
+
+def _as_dicts(value: Any) -> list[FreeDict]:
+    """外部 JSON 数组里的对象项（非对象项丢弃）。"""
+    return [cast(FreeDict, x) for x in _as_list(value) if isinstance(x, dict)]
+
+
+def _err_info(resp: _HasData) -> tuple[str, str]:
     """失败 Response 的 ``(code, message)``（data 非 dict 时安全兜底）。"""
-    info = resp.data if isinstance(resp.data, dict) else {}
+    info = _as_dict(resp.data)
     return str(info.get("code") or ""), str(info.get("message") or "")
 
 
@@ -39,7 +66,7 @@ def _http_status(code: str, default: int = 404) -> int:
     return default
 
 
-def _qint(qs: dict, key: str, default: int, *,
+def _qint(qs: dict[str, list[str]], key: str, default: int, *,
           lo: int = 0, hi: int = 10_000) -> int:
     """取整型 query 参数；脏值回落 ``default``，不抛穿 handler。"""
     raw = (qs.get(key) or [""])[0]
@@ -56,7 +83,7 @@ def _is_svg(name: str, ctype: str) -> bool:
         ctype or "").startswith("image/svg+xml")
 
 
-def _read_cookie(handler, name: str) -> str:
+def _read_cookie(handler: BaseHTTPRequestHandler, name: str) -> str:
     """从请求头的 Cookie 里取指定 key 的值；没有 → ""。
 
     交给 ``http.cookies.SimpleCookie``：quoted-string / 转义 / 同名重复都
@@ -94,7 +121,7 @@ def _json_safe(obj: Any) -> Any:
     if obj is None or isinstance(obj, (str, int, float, bool)):
         return obj
     if isinstance(obj, dict):
-        return {str(k): _json_safe(v) for k, v in obj.items()}
+        return {str(k): _json_safe(v) for k, v in _as_dict(obj).items()}
     if isinstance(obj, (list, tuple)):
-        return [_json_safe(x) for x in obj]
+        return [_json_safe(x) for x in cast(Sequence[Any], obj)]
     return str(obj)

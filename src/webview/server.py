@@ -6,17 +6,18 @@ import json
 import mimetypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Optional
+from typing import IO, Any, Optional
 from urllib.parse import quote, unquote, urlparse
 
-from ..content.library import Library
+from ..content.library import ChildrenStream, Library, SearchStream
 from ..core.console import get_logger
 from ..core.paths import is_contained, is_valid_rel_path
+from ..resource.asset import Asset
 from ..security import TokenLike, TokenStr
-from ..typecheck import check_out, typecheck_enabled
+from ..typecheck import FreeDict, check_out, typecheck_enabled
 from ..core.session import Session
-from .http_util import (_CLIENT_GONE, _COOKIE_NAME, _is_svg, _json_safe,
-                        _read_cookie)
+from .http_util import (_CLIENT_GONE, _COOKIE_NAME, _as_dict, _is_svg,
+                        _json_safe, _read_cookie)
 from .routes import dispatch_get, dispatch_post
 from .static_assets import _STATIC_DIR
 
@@ -26,7 +27,13 @@ _log = get_logger("webview")
 class ExportServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, addr, library: Library, tasks_dir: Path,
+    library: Library
+    tasks_dir: Path
+    output_dir: Optional[Path]
+    parent_token: Optional[TokenLike]
+
+    def __init__(self, addr: tuple[str, int], library: Library,
+                 tasks_dir: Path,
                  output_dir: Optional[Path] = None, *,
                  parent_token: Optional[TokenLike] = None) -> None:
         self.library = library
@@ -149,8 +156,9 @@ class ExportHandler(BaseHTTPRequestHandler):
         self.wfile.flush()
         self.close_connection = True
 
-    def _stream_items(self, stream, *, head: Optional[dict] = None,
-                      item_type: Any = None) -> None:
+    def _stream_items(self, stream: ChildrenStream | SearchStream, *,
+                      head: Optional[FreeDict] = None,
+                      item_type: type[Any] | None = None) -> None:
         """把惰性条目流写成 NDJSON：``head``（可选）→ 逐条 → ``{"done": true}``。
 
         - 鉴权已在 ``resolve`` 内完成，**通过后才走到这里**；
@@ -189,7 +197,8 @@ class ExportHandler(BaseHTTPRequestHandler):
         """
         return TokenStr.of(_read_cookie(self, _COOKIE_NAME))
 
-    def _serve_io(self, f, download_name: Optional[str] = None) -> None:
+    def _serve_io(self, f: IO[bytes],
+                  download_name: Optional[str] = None) -> None:
         """从已打开的 IO **流式**发文件（``f.name`` 是归一后的绝对路径）。
 
         头部与 :meth:`_put_body` 对齐（nosniff / CSP sandbox / SVG 转附件）；
@@ -231,7 +240,7 @@ class ExportHandler(BaseHTTPRequestHandler):
         except _CLIENT_GONE:
             _log.debug("客户端断开文件传输 path=%s", self.path)
 
-    def _serve_asset(self, asset,
+    def _serve_asset(self, asset: Asset,
                      download_name: Optional[str] = None) -> None:
         """``Asset`` → HTTP 响应；不暴露 path，用 ``Asset`` 的读取方法。"""
         data = asset.read_bytes()
@@ -299,7 +308,7 @@ class ExportHandler(BaseHTTPRequestHandler):
             self._fail_response()
 
 
-    def _read_json_body(self, *, limit: int = 256 * 1024) -> dict:
+    def _read_json_body(self, *, limit: int = 256 * 1024) -> FreeDict:
         """读 JSON 请求体；空 / 非法 → ``{}``（调用方按缺省处理）。"""
         try:
             length = int(self.headers.get("Content-Length") or 0)
@@ -312,7 +321,7 @@ class ExportHandler(BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001
             _log.debug("请求体解析失败: %s", e)
             return {}
-        return obj if isinstance(obj, dict) else {}
+        return _as_dict(obj)
 
 
 

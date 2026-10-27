@@ -8,8 +8,10 @@ from __future__ import annotations
 
 from typing import IO, Any, Optional, cast
 
+from ..core.types import ExportTarget
 from ..json_file import JsonFile
 from ..tasks import TaskSnapshot
+from ..typecheck import FreeDict
 from .base import Domain, path_segment
 
 
@@ -39,8 +41,8 @@ class TasksDomain(Domain):
             f"get://task/item/{path_segment(kind)}/{path_segment(key)}"
             f"/{path_segment(name)}")
 
-    def new_export(self, fmt: str, *, targets: list[dict],
-                   options: Optional[dict] = None, name: str = "",
+    def new_export(self, fmt: str, *, targets: list[ExportTarget],
+                   options: Optional[FreeDict] = None, name: str = "",
                    output: str = "") -> str:
         """创建并提交导出任务，返回任务 URI（``get://task/item/export/<key>``）。"""
         params: dict[str, Any] = {"targets": list(targets)}

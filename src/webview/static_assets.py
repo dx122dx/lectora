@@ -5,13 +5,24 @@ from __future__ import annotations
 import html as html_lib
 import re
 from pathlib import Path
+from typing import TypedDict
 
 from ..core.console import get_logger
 
 _log = get_logger("webview")
 
 _STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
-_INDEX_CACHE: dict = {"mtime": None, "stamp": None, "text": ""}
+
+
+class _IndexCache(TypedDict):
+    """首页缓存：mtime 判自身、stamp 判 static/ 整体（任一文件变更都失效）。"""
+
+    mtime: int | None
+    stamp: int | None
+    text: str
+
+
+_INDEX_CACHE: _IndexCache = {"mtime": None, "stamp": None, "text": ""}
 
 
 _STATIC_REF_RE = re.compile(r"/static/([A-Za-z0-9_.\-]+)")
@@ -62,7 +73,7 @@ def _index_page() -> str:
                "<p>静态资源缺失：static/index.html 不可读"
     stamp = _static_stamp()
     try:
-        if _INDEX_CACHE["mtime"] != mt or _INDEX_CACHE.get("stamp") != stamp:
+        if _INDEX_CACHE["mtime"] != mt or _INDEX_CACHE["stamp"] != stamp:
             _INDEX_CACHE["text"] = _versioned_index(
                 p.read_text(encoding="utf-8"))
             _INDEX_CACHE["mtime"] = mt

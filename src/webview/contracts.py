@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, TypedDict
 
 from ..core.types import ExportTarget
+from ..typecheck import FreeDict
 
 
 # =========================================================================== #
@@ -20,7 +21,7 @@ class ExportRequest(TypedDict, total=False):
 
     targets: list[ExportTarget]
     format: str
-    options: dict[str, Any]
+    options: FreeDict
     name: str
 
 
@@ -30,6 +31,15 @@ class AuthRequest(TypedDict, total=False):
     groups: list[str]
     code: str          # 6 位人工核对码（浏览器显示 / 终端手敲）
     client_id: str     # 询问分组键（前端每次页面加载生成；非授权因子）
+
+
+class AuthMenuEntry(TypedDict):
+    """``GET /api/auth/permissions`` 的 ``groups[]``：一个可申请的权限组。"""
+
+    id: str
+    label: str
+    permission: list[str]
+    type: str          # required | default | optional
 
 
 class FormatField(TypedDict, total=False):
@@ -58,4 +68,4 @@ class FormatView(TypedDict):
     name: str                      # ns:bare
     description: str
     fields: list[FormatField]
-    defaults: dict[str, Any]
+    defaults: FreeDict             # pipeline 各步 params 的合并值（键由模块决定）

@@ -9,15 +9,16 @@ from __future__ import annotations
 import json
 import re
 import time
-from typing import Any, Callable, Optional
+from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import parse_qs, unquote, urlparse
 
-from ..content.library import ChildrenStream, SearchHit, SearchStream, TreeNode
+from ..content.library import SearchHit, TreeNode
 from ..core.console import get_logger
 from ..core.paths import is_valid_filename
 from ..core.types import ExportTarget
 from ..facade import (Facade, FacadeError, FacadeUnauthenticated,
                       FacadeUnauthorized)
+from ..resource.origins import RenewView
 from ..resource.types import Chapter
 from ..resource.uri import Parser
 from ..security import RenewPolicy
@@ -32,36 +33,37 @@ from .formats import _formats_view
 from .http_util import _err_info, _http_status, _qint, _set_cookie_header
 from .static_assets import _index_page
 
+if TYPE_CHECKING:
+    from .server import ExportHandler
+
 _log = get_logger("webview")
 
 
-_GetHandler = Callable[[Any, dict[str, list[str]]], None]
-_PostHandler = Callable[[Any], None]
+_GetHandler = Callable[["ExportHandler", dict[str, list[str]]], None]
+_PostHandler = Callable[["ExportHandler"], None]
 
 
-def _get_index(h, qs) -> None:
+def _get_index(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     h._send(200, _index_page().encode("utf-8"),
             "text/html; charset=utf-8")
     return
 
 
 
-def _get_static(h, qs) -> None:
+def _get_static(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     path = unquote(urlparse(h.path).path)
     h._send_static(path[len("/static/"):])
     return
 
 
 
-def _get_tree(h, qs) -> None:
+def _get_tree(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     offset = _qint(qs, "offset", 0)    # 断线续传兜底
     limit = _qint(qs, "limit", 0)      # 0 = 全量（流式）
     content = Facade(h._token()).content
     c = content.root()
     meta = c.get("meta") or {}
     stream = content.iter_children("", offset=offset, limit=limit)
-    if not isinstance(stream, ChildrenStream):
-        return h._err("目录流不可用", 500)
     # 流式：首行 root + 全量条目数，随后逐条 TreeNode，末行 done
     h._stream_items(stream, head={
         "root": {
@@ -79,7 +81,7 @@ def _get_tree(h, qs) -> None:
 
 
 
-def _get_node(h, qs) -> None:
+def _get_node(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     if "path" not in qs:               # 空值 = 根目录；缺参数 = 请求错误
         return h._err("缺少 path", 400)
     p = (qs.get("path") or [""])[0]
@@ -89,29 +91,25 @@ def _get_node(h, qs) -> None:
         return h._err("路径不合法", 403)
     stream = Facade(h._token()).content.iter_children(
         p, offset=offset, limit=limit)
-    if not isinstance(stream, ChildrenStream):
-        return h._err("目录流不可用", 500)
     h._stream_items(stream, head={"total": stream.total},
                     item_type=TreeNode)
     return
 
 
 
-def _get_search(h, qs) -> None:
+def _get_search(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     q = (qs.get("q") or [""])[0]
     offset = _qint(qs, "offset", 0)
     limit = _qint(qs, "limit", 0)      # 0 = 全量（流式）
     stream = Facade(h._token()).content.iter_search(
         q, offset=offset, limit=limit)
-    if not isinstance(stream, SearchStream):
-        return h._err("搜索流不可用", 500)
     h._stream_items(stream, head={"total": stream.total},
                     item_type=SearchHit)
     return
 
 
 
-def _get_count(h, qs) -> None:
+def _get_count(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     paths = qs.get("paths") or []
     content = Facade(h._token()).content
     counts: dict[str, int] = {}
@@ -130,7 +128,7 @@ def _get_count(h, qs) -> None:
 
 
 
-def _get_auth_check(h, qs) -> None:
+def _get_auth_check(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     """``query/@self`` 能否走通：鉴权失败 → False，其余失败仍算"认得出"。"""
     try:
         Facade(h._token()).tokens.query_self()
@@ -142,7 +140,7 @@ def _get_auth_check(h, qs) -> None:
 
 
 
-def _get_auth_info(h, qs) -> None:
+def _get_auth_info(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     try:
         info = Facade(h._token()).tokens.query_self()
     except FacadeError:
@@ -151,7 +149,7 @@ def _get_auth_info(h, qs) -> None:
         return
     renew = info.get("renew")
     if not isinstance(renew, dict):
-        renew = {}
+        renew = RenewView()
     h._json({
         "authorized": True,
         "kind": str(info.get("kind") or ""),
@@ -171,7 +169,7 @@ def _get_auth_info(h, qs) -> None:
 
 
 
-def _get_auth_covers(h, qs) -> None:
+def _get_auth_covers(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     perms = [p.strip()
              for p in (qs.get("permissions") or [""])[0].split(",")
              if p.strip()]
@@ -188,14 +186,14 @@ def _get_auth_covers(h, qs) -> None:
 
 
 
-def _get_auth_permissions(h, qs) -> None:
+def _get_auth_permissions(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     h._json({"groups": _auth_menu(),
              "asking_code": {"length": _auth_code_len()}})
     return
 
 
 
-def _get_internal(h, qs) -> None:
+def _get_internal(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     lib = h.server.library
     tok = h._token()
     uri = (qs.get("uri") or [""])[0]
@@ -225,7 +223,7 @@ def _get_internal(h, qs) -> None:
 
 
 
-def _get_chapter(h, qs) -> None:
+def _get_chapter(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     lib = h.server.library
     tok = h._token()
     facade = Facade(tok)
@@ -254,7 +252,7 @@ def _get_chapter(h, qs) -> None:
 
     # 出参内容契约校验：章节响应为热路径，仅在 typecheck 模式
     # （trace / debug）开启，避免拖慢首屏。
-    if typecheck_enabled() and isinstance(c, dict):
+    if typecheck_enabled():
         check_out(c, Chapter, where="reply/chapter")
 
     # 整批预热：把本章节 HTML 里所有内部 URI 展开成 http URL 后入队。
@@ -291,14 +289,14 @@ def _get_chapter(h, qs) -> None:
 
 
 
-def _get_formats(h, qs) -> None:
+def _get_formats(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     tok = h._token()
     h._json(_formats_view(Facade(tok).config.formats(), tok))
     return
 
 
 
-def _get_task(h, qs) -> None:
+def _get_task(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     kind = (qs.get("kind") or [""])[0]
     key = (qs.get("key") or [""])[0]
     if not kind or not key:
@@ -308,7 +306,7 @@ def _get_task(h, qs) -> None:
 
 
 
-def _get_tasks(h, qs) -> None:
+def _get_tasks(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     path = unquote(urlparse(h.path).path)
     tail = path[len("/tasks/"):]
     kind, _, rest = tail.partition("/")
@@ -324,7 +322,7 @@ def _get_tasks(h, qs) -> None:
     return
 
 
-def _post_export(h) -> None:
+def _post_export(h: ExportHandler) -> None:
     try:
         length = int(h.headers.get("Content-Length") or 0)
         if length > 4 * 1024 * 1024:
@@ -338,16 +336,13 @@ def _post_export(h) -> None:
         # check_meta 只记录不抛错；非对象请求体必须在这里挡掉，
         # 否则下面的 payload.get(...) 会 AttributeError → 500。
         return h._err("请求体必须是 JSON 对象", 400)
-    check_meta(payload, ExportRequest, where="api/export")
-    for t in payload.get("targets") or []:
-        if isinstance(t, dict):
-            check_meta(t, ExportTarget, where="api/export/target")
+    payload = check_meta(payload, ExportRequest, where="api/export")
 
     targets = payload.get("targets")
     if not isinstance(targets, list) or not targets:
         return h._err("请先勾选要导出的内容")
 
-    clean: list = []
+    clean: list[ExportTarget] = []
     for t in targets:
         if not isinstance(t, dict):
             continue
@@ -396,7 +391,7 @@ def _post_export(h) -> None:
     h._json({"task_id": uri.rsplit("/", 1)[-1]})
 
 
-def _auth_request(h) -> None:
+def _auth_request(h: ExportHandler) -> None:
     """浏览器申请授权：前端勾选权限组 → 控制台 y/N → 通过则 Set-Cookie。
 
     权限组由 ``config.json`` 的 ``server.auth.groups`` 定义，前端只提交
@@ -425,7 +420,7 @@ def _auth_request(h) -> None:
     """
     payload = h._read_json_body()
     # 入参边界校验（已知键宽容，未知键放行；失败只记录、不改流程）
-    check_meta(payload, AuthRequest, where="api/auth/request")
+    payload = check_meta(payload, AuthRequest, where="api/auth/request")
     # 人工核对码：位数由配置决定；需要核对时缺失 / 位数不符 → 400（fail-closed）
     code_len = _auth_code_len()
     code = str(payload.get("code") or "")
@@ -480,7 +475,7 @@ def _auth_request(h) -> None:
     h.wfile.write(body)
 
 
-def _auth_renew(h) -> None:
+def _auth_renew(h: ExportHandler) -> None:
     """续期当前浏览器 token（``renew/@self``）：成功回新的过期时间。
 
     不可续期（未授予续期策略 / 已过期 / 已达 ``token-max-ttl`` 上限）
@@ -502,7 +497,7 @@ def _auth_renew(h) -> None:
     h.wfile.write(body)
 
 
-def _auth_revoke(h) -> None:
+def _auth_revoke(h: ExportHandler) -> None:
     """撤销当前浏览器 token（``revoke/@self``）：成功后清 cookie。
 
     目标锁定调用者自身（``@self``），需要 ``get://security/tokens/*/@self``
@@ -555,7 +550,7 @@ _POST_ROUTES: dict[str, _PostHandler] = {
 }
 
 
-def _run(h, fn, arg: Any = None) -> None:
+def _run(h: ExportHandler, fn: Callable[..., None], arg: Any = None) -> None:
     """执行端点；``FacadeError`` 统一翻成 HTTP 状态（端点内没接住的兜底）。"""
     try:
         fn(h) if arg is None else fn(h, arg)
@@ -563,7 +558,7 @@ def _run(h, fn, arg: Any = None) -> None:
         h._err(e.message or "请求失败", _http_status(e.code))
 
 
-def dispatch_get(h) -> None:
+def dispatch_get(h: ExportHandler) -> None:
     parsed = urlparse(h.path)
     path = unquote(parsed.path)
     qs = parse_qs(parsed.query, keep_blank_values=True)
@@ -578,7 +573,7 @@ def dispatch_get(h) -> None:
     h._err("Not Found", 404)
 
 
-def dispatch_post(h) -> None:
+def dispatch_post(h: ExportHandler) -> None:
     parsed = urlparse(h.path)
     fn = _POST_ROUTES.get(parsed.path)
     if fn is not None:

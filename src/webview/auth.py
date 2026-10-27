@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import re
 import threading
-from typing import Any, Optional
+from typing import Any, Iterable, Optional, cast
 
-from ..core.config import ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS
+from ..core.config import (ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS,
+                           AuthGroupSpec)
 from ..core.console import (ask_code, ask_confirm, get_logger, markup_escape,
                             tree_marker)
 from ..core.session import Session
 from ..security import RenewPolicy, TokenKind, TokenLike
+from .contracts import AuthMenuEntry
 
 _log = get_logger("webview")
 
@@ -54,12 +56,12 @@ def _auth_settings() -> Any:
     return env.config.snapshot.server.auth if env is not None else None
 
 
-def _auth_groups() -> dict:
+def _auth_groups() -> dict[str, AuthGroupSpec]:
     """当前权限组表：``server.auth.groups``（环境缺失 → 内置默认）。"""
     auth = _auth_settings()
     groups = auth.groups if auth is not None else None
     if isinstance(groups, dict) and groups:
-        return groups
+        return cast(dict[str, AuthGroupSpec], groups)
     return DEFAULT_AUTH_GROUPS
 
 
@@ -126,7 +128,7 @@ def _auth_code_shown() -> bool:
     return auth.asking_code.shown_in_console if auth is not None else True
 
 
-def _auth_menu() -> list[dict]:
+def _auth_menu() -> list[AuthMenuEntry]:
     """可申请的权限组菜单（前端按 type 渲染勾选框）。"""
     return [
         {"id": gid,
@@ -137,7 +139,7 @@ def _auth_menu() -> list[dict]:
     ]
 
 
-def _resolve_permissions(ids) -> tuple[tuple[str, ...], tuple[str, ...]]:
+def _resolve_permissions(ids: Optional[Iterable[str]]) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """勾选的组名 → ``(有效组名, 通配符授权模式)``。
 
     - ``required`` 组始终授予（勾不勾都一样；前端锁定勾选框）；
@@ -211,6 +213,12 @@ class _AuthGate:
     _WAIT_TIMEOUT = 300.0     # 等待同一次询问结果的上限（秒）
     _MAX_ROUNDS = 5           # 异 client 排队重试上限（防活锁）
 
+    _cv: threading.Condition
+    _asking: bool
+    _allowed: bool
+    _asking_client: str
+    _asking_code: str
+
     def __init__(self) -> None:
         self._cv = threading.Condition()
         self._asking = False
@@ -218,8 +226,9 @@ class _AuthGate:
         self._asking_client = ""
         self._asking_code = ""
 
-    def decide(self, permissions, lines, *, code: str, client_id: str,
-               parent: Optional["TokenLike"] = None,
+    def decide(self, permissions: tuple[str, ...],
+               lines: Optional[list[str]], *, code: str, client_id: str,
+               parent: Optional[TokenLike] = None,
                ttl: Optional[float] = None,
                renew: Optional[RenewPolicy] = None,
                code_len: int = 0, shown: bool = True) -> str:
@@ -263,7 +272,8 @@ class _AuthGate:
             return self._mint(parent, permissions, ttl=ttl, renew=renew)
         return ""                 # 排队轮次耗尽 → 拒绝（fail-closed）
 
-    def _ask(self, lines, code: str, code_len: int, shown: bool) -> bool:
+    def _ask(self, lines: Optional[list[str]], code: str, code_len: int,
+             shown: bool) -> bool:
         allowed = False
         try:
             if code_len > 0:
@@ -280,7 +290,7 @@ class _AuthGate:
         return allowed
 
     @staticmethod
-    def _mint(parent: Optional["TokenLike"], permissions,
+    def _mint(parent: Optional[TokenLike], permissions: tuple[str, ...],
               ttl: Optional[float] = None,
               renew: Optional[RenewPolicy] = None) -> str:
         """由调用方传入的 CLI 管理身份派生浏览器会话 token（persistent, prefix=browse）。

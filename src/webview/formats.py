@@ -6,9 +6,11 @@ from typing import Any, Optional, cast
 
 from ..core.console import get_logger
 from ..facade import Facade, FacadeError
-from ..module.module import ModuleView
+from ..module.module import ModuleView, ParamProperty
 from ..security import TokenLike
+from ..typecheck import FreeDict, check_meta
 from .contracts import FormatField, FormatView
+from .http_util import _as_dict, _as_dicts, _as_list
 
 _log = get_logger("webview")
 
@@ -30,7 +32,7 @@ def _module_view(name: str, tok: Optional[TokenLike]) -> Optional[ModuleView]:
                      name, e.code, e.message)
         return None
     # 登记项视图的三件套在外层，能力信息在 data 里（模块载荷 = ModuleView）
-    payload = view.get("data") if isinstance(view, dict) else None
+    payload = view.get("data")
     return cast(ModuleView, payload) if isinstance(payload, dict) else None
 
 
@@ -44,19 +46,19 @@ def _examples_from(uri: str, tok: Optional[TokenLike]) -> list[str]:
     """
     resp = Facade(tok).invoke(uri)
     if not resp.ok:
-        info = resp.data if isinstance(resp.data, dict) else {}
+        info = _as_dict(resp.data)
         _log.warning("建议值来源不可用 uri=%r code=%s: %s", uri,
                      info.get("code"), info.get("message"))
         return []
     out: list[str] = []
-    for item in (resp.data if isinstance(resp.data, list) else []):
-        name = item.get("family") if isinstance(item, dict) else None
+    for item in _as_dicts(resp.data):
+        name = item.get("family")
         if isinstance(name, str) and name and name not in out:
             out.append(name)
     return out
 
 
-def _field_view(key: str, prop: dict, tok: Optional[TokenLike],
+def _field_view(key: str, prop: ParamProperty, tok: Optional[TokenLike],
                 sources: dict[str, list[str]]) -> FormatField:
     """``params_schema.properties.<key>`` → :class:`FormatField`（只带已知键）。
 
@@ -97,33 +99,29 @@ def _formats_view(formats: Any, tok: Optional[TokenLike]) -> list[FormatView]:
     cache: dict[str, Optional[ModuleView]] = {}
     sources: dict[str, list[str]] = {}
     out: list[FormatView] = []
-    for fmt in (formats if isinstance(formats, list) else []):
-        if not isinstance(fmt, dict):
-            continue
+    for fmt in _as_dicts(formats):
         fields: list[FormatField] = []
         seen: set[str] = set()
-        defaults: dict[str, Any] = {}
-        for step in fmt.get("pipeline") or []:
-            name = step.get("module") if isinstance(step, dict) else None
+        defaults: FreeDict = {}
+        for step in _as_dicts(fmt.get("pipeline")):
+            name = step.get("module")
             if not isinstance(name, str) or not name:
                 continue
-            params = step.get("params")
-            if isinstance(params, dict):
-                defaults.update(params)
+            defaults.update(_as_dict(step.get("params")))
             if name not in cache:
                 cache[name] = _module_view(name, tok)
             view = cache[name]
             if view is None:
                 continue
-            props = (view.get("params_schema") or {}).get("properties")
-            for key in view.get("user_params") or []:
+            props = _as_dict(_as_dict(view.get("params_schema"))
+                             .get("properties"))
+            for key in _as_list(view.get("user_params")):
                 if key in seen:
                     continue
                 seen.add(key)
-                prop = props.get(key) if isinstance(props, dict) else None
-                fields.append(_field_view(str(key),
-                                          prop if isinstance(prop, dict) else {},
-                                          tok, sources))
+                known = check_meta(_as_dict(props.get(key)), ParamProperty,
+                                   where=f"formats/{name}")
+                fields.append(_field_view(str(key), known, tok, sources))
         out.append(FormatView(
             name=str(fmt.get("id") or ""),
             description=str(fmt.get("description") or ""),

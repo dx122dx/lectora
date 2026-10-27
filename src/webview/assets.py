@@ -7,6 +7,7 @@ import re
 from typing import Optional
 from urllib.parse import unquote
 
+from ..content.library import Library
 from ..security import TokenLike
 
 # 渲染后的 HTML 里，图片 src 形如：
@@ -14,7 +15,7 @@ from ..security import TokenLike
 _INTERNAL_URI_RE = re.compile(r'src="/api/internal\?uri=([^"]+)"')
 
 
-def _warm_internal_uris(lib, token: Optional[TokenLike],
+def _warm_internal_uris(lib: Optional[Library], token: Optional[TokenLike],
                         uris: list[str]) -> None:
     """把内部 URI 展开成 http URL 后提交下载队列（预热）。
 
