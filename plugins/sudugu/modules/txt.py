@@ -35,7 +35,7 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, TypedDict
 from urllib.parse import urlsplit
 
 from src.core import types as B
@@ -46,11 +46,22 @@ from src.core.types import Bundle, Chapter
 from src.facade import FacadeError
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
+from src.typecheck import check_meta
 
 from .book import BOOK_KIND, parse_part_range
 from .common import (DEFAULT_JITTER, DEFAULT_MIN_INTERVAL,
                      DEFAULT_READ_TIMEOUT, FetchError, SiteResolver,
                      clean_text, decode_bytes, strip_edges)
+
+
+class _SplitMeta(TypedDict, total=False):
+    """``meta.json`` 里能精确判型的顶层键。
+
+    ``book`` / ``downloaded`` 是自由结构（站点字段会变），写进契约只会对合法
+    缓存误报，改由使用点做结构检查。
+    """
+    covered: list[int]
+
 
 _META_NAME = "meta.json"
 _PART_NAME = "part-%04d.txt"
@@ -569,7 +580,10 @@ def _run_split_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
     if not meta_path.is_file():
         raise RuntimeError(f"split-txt 缺少 {_META_NAME}")
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    book = meta["book"]
+    check_meta(meta, _SplitMeta, where=str(meta_path))
+    book = meta.get("book") if isinstance(meta, dict) else None
+    if not isinstance(book, dict):
+        raise RuntimeError(f"{_META_NAME} 缺少 book 对象：{meta_path}")
     toc = list(book.get("toc") or [])
     downloaded = list(meta.get("downloaded") or [])
     covered = list(meta.get("covered") or [])
