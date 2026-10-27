@@ -23,9 +23,10 @@
 中断或限速失败后再跑一次，已下好的分包直接复用，只补缺包；
 ``force: true`` 强制全量重下。
 
-所有缓存读写都经 ``ctx.uri``（用本插件自己的 token）：插件不拼 assets 路径、
-不写 content/，也没有指向任意目录的 ``cache_dir`` 逃生口。``split-txt`` 消费的
-是 get-txt 交出的**临时目录**（硬链接到缓存文件），管线 dispose 它不影响缓存。
+所有缓存读写都经 ``ctx.reader.assets``（用本插件自己的 token）：插件不拼 assets
+路径、不写 content/，也没有指向任意目录的 ``cache_dir`` 逃生口。``split-txt``
+消费的是 get-txt 交出的**临时目录**（硬链接到缓存文件），管线 dispose 它不影响
+缓存。
 """
 from __future__ import annotations
 
@@ -42,6 +43,7 @@ from src.core.console import stage
 from src.core.retry import RetryPolicy
 from src.core.text import front_matter
 from src.core.types import Bundle, Chapter
+from src.facade import FacadeError
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
 
@@ -59,7 +61,7 @@ _MODULE_NAME = "get-txt"
 
 # 无来源信息时的兜底缓存区（测试 / 手工调用；与每源 token 的
 # ``open://assets/cache/**`` 授权对齐）
-_FALLBACK_CACHE = "assets/cache/sudugu"
+_FALLBACK_CACHE = "cache/sudugu"
 
 
 # --------------------------------------------------------------------------- #
@@ -67,13 +69,13 @@ _FALLBACK_CACHE = "assets/cache/sudugu"
 # --------------------------------------------------------------------------- #
 
 def cache_prefix(ctx: ModuleContext, book_id: str) -> str:
-    """书籍缓存目录（assets 语义路径，不含 runner）。
+    """书籍缓存目录（assets 相对路径）。
 
     键是**站点书籍 id**（不是源名）：同一本书换源名 / 被多个源引用时，
     缓存都接着用。有源身份 → 模块级私有区
-    ``assets/modules/<ns>:<模块>/cache/<book_id>``（每源 token 的
+    ``modules/<ns>:<模块>/cache/<book_id>``（每源 token 的
     ``open://assets/modules/<ns>:*/**`` 授权范围）；无源身份（测试 /
-    手工调用）→ 共享区 ``assets/cache/sudugu/<book_id>``。
+    手工调用）→ 共享区 ``cache/sudugu/<book_id>``。
     """
     bid = str(book_id or "").strip()
     if not bid:
@@ -81,11 +83,11 @@ def cache_prefix(ctx: ModuleContext, book_id: str) -> str:
     ns = (ctx.source_ns or "").strip()
     if not ns:
         return f"{_FALLBACK_CACHE}/{bid}"
-    return f"assets/modules/{ns}:{_MODULE_NAME}/cache/{bid}"
+    return f"modules/{ns}:{_MODULE_NAME}/cache/{bid}"
 
 
 def cache_uri(ctx: ModuleContext, book_id: str, filename: str) -> str:
-    """缓存区里某个文件的 assets 语义路径（配合 runner 使用）。"""
+    """缓存区里某个文件的 assets 相对路径（配合 ``ctx.reader.assets`` 使用）。"""
     return f"{cache_prefix(ctx, book_id)}/{filename}"
 
 
@@ -105,13 +107,10 @@ def _read_prev_meta(ctx: ModuleContext, cache: str) -> dict[int, dict]:
 
     没有凭据的缓存文件不会被直接复用（宁可重下，不要用陈旧内容）。
     """
-    resp = ctx.uri.send("get", f"{cache}/{_META_NAME}")
-    if not resp.ok:
-        return {}
     try:
-        with resp.data as f:
+        with ctx.reader.assets.get(f"{cache}/{_META_NAME}") as f:
             raw = json.loads(f.read().decode("utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
+    except (FacadeError, OSError, ValueError, UnicodeDecodeError):
         return {}
     out: dict[int, dict] = {}
     for rec in (raw.get("downloaded") or []) if isinstance(raw, dict) else []:
@@ -129,49 +128,44 @@ def _probe(ctx: ModuleContext, uri: str) -> Optional[int]:
 
     半截文件（0 字节）不算命中。
     """
-    resp = ctx.uri.send("get", uri)
-    if not resp.ok:
-        return None
     try:
-        with resp.data as f:
+        with ctx.reader.assets.get(uri) as f:
             f.seek(0, os.SEEK_END)
             size = f.tell()
-    except (OSError, ValueError):
+    except (FacadeError, OSError, ValueError):
         return None
     return size if size > 0 else None
 
 
 def _truncate(ctx: ModuleContext, uri: str) -> None:
-    """把缓存文件截断成 0 字节（URI 层没有删除语义）。
+    """把缓存文件截断成 0 字节（公开 API 没有删除语义）。
 
     0 字节按「未缓存」处理，效果等价于删掉半成品；尽力而为，不抛错。
     """
     try:
-        resp = ctx.uri.send("open", uri, mode="wb")
-        if resp.ok:
-            resp.data.close()
+        ctx.reader.assets.open(uri, mode="wb").close()
     except Exception:                                # noqa: BLE001
         pass
 
 
 def _write_text(ctx: ModuleContext, uri: str, text: str) -> None:
-    """把文本写进缓存文件（``open://…?mode=wb``）。"""
-    resp = ctx.uri.send("open", uri, mode="wb")
-    if not resp.ok:
-        raise RuntimeError(f"缓存不可写（{uri}）：{resp.data['message']}")
-    with resp.data as f:
-        f.write(text.encode("utf-8"))
+    """把文本写进缓存文件。"""
+    try:
+        ctx.reader.assets.write_bytes(uri, text.encode("utf-8"))
+    except FacadeError as e:
+        raise RuntimeError(f"缓存不可写（{uri}）：{e.message}") from e
 
 
 def _handoff(ctx: ModuleContext, uri: str, dest: Path) -> None:
     """把缓存文件交接进临时目录：优先硬链接（同盘零拷贝），失败退回拷贝。
 
-    源路径取自 URI 句柄的 ``f.name``（归一绝对路径；插件不拼 assets 布局）。
+    源路径取自句柄的 ``f.name``（归一绝对路径；插件不拼 assets 布局）。
     """
-    resp = ctx.uri.send("get", uri)
-    if not resp.ok:
-        raise RuntimeError(f"缓存读取失败（{uri}）：{resp.data['message']}")
-    with resp.data as f:
+    try:
+        handle = ctx.reader.assets.get(uri)
+    except FacadeError as e:
+        raise RuntimeError(f"缓存读取失败（{uri}）：{e.message}") from e
+    with handle as f:
         src = Path(f.name)
         try:
             os.link(src, dest)
@@ -430,9 +424,9 @@ def _run_get_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
     parts, all_known = resolve_part_ranges(parts, len(toc))
     total = len(parts)
 
-    # 模块级中转缓存区（URI，键为书籍 id）：跨多次 `sources update` 复用，
-    # 失败的分包下次只补缺包、不重下整本。读写全走 ctx.uri（本插件自己的
-    # token）—— 不碰 content/。
+    # 模块级中转缓存区（键为书籍 id）：跨多次 `sources update` 复用，
+    # 失败的分包下次只补缺包、不重下整本。读写全走 ctx.reader.assets（本插件
+    # 自己的 token）—— 不碰 content/。
     cache = cache_prefix(ctx, book_id)
 
     downloaded: list[dict] = []
@@ -476,12 +470,13 @@ def _run_get_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
             # 显式初始化只为让类型检查器也证得出这一点。
             got = 0
             try:
-                resp = ctx.uri.send("open", uri, mode="wb")
-                if not resp.ok:
+                try:
+                    handle = ctx.reader.assets.open(uri, mode="wb")
+                except FacadeError as e:
                     raise RuntimeError(
-                        f"缓存不可写（{uri}）：{resp.data['message']}")
-                # 直接流式写进 URI 句柄：不落本地中转文件，缓存只在 assets 区
-                with resp.data as fh:
+                        f"缓存不可写（{uri}）：{e.message}") from e
+                # 直接流式写进句柄：不落本地中转文件，缓存只在 assets 区
+                with handle as fh:
                     with bar.child(label or f"分包 {i}") as part_bar:
                         got = resolver.download(
                             str(part["url"]), fh, referer=book_url or "",
@@ -551,8 +546,8 @@ GET_TXT = Module(
         user_params=["html_fallback", "force"],
         supports_parallel=False,
         retry=RetryPolicy(max_times=3, delay=5.0),
-        # 本模块经 ctx.uri 做的事：读写本源缓存区（``{ns}`` / ``{name}`` 由
-        # 执行时的源信息替换；占位符 pipeline 按它派生最小权限 token）。
+        # 本模块经 ctx.reader.assets 做的事：读写本源缓存区（``{ns}`` /
+        # ``{name}`` 由执行时的源信息替换；占位符 pipeline 按它派生最小权限 token）。
         uri_permissions=(
             "get://assets/sources/{ns}:{name}/**",
             "open://assets/sources/{ns}:{name}/**",

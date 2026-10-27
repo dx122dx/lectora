@@ -240,7 +240,7 @@ def stream_to_file(url: str, dest: Any, *, policy,
     """边下边写到 ``dest``，返回字节数。
 
     ``dest`` 可以是本地 ``Path``，也可以是**已打开的可写二进制流**（例如
-    ``ctx.uri.send("open", "assets/...", mode="wb")`` 得到的句柄）—— 后者
+    ``ctx.reader.assets.open("...", mode="wb")`` 得到的句柄）—— 后者
     让缓存直接落进 assets，全程不碰本地中转文件。
 
     关键点：``read_timeout`` 是**每次读**的超时，所以对限速数分钟的大包也
@@ -282,8 +282,8 @@ def stream_to_file(url: str, dest: Any, *, policy,
 
 _URLS_MAX = 8
 
-#: 网址缓存的 assets 语义路径（``ctx.uri.send`` 收 runner + 路径，不带 scheme）
-_URLS_PATH = f"assets/plugins/{PLUGIN_NS}/urls.json"
+#: 网址缓存的 assets 相对路径（``ctx.reader.assets`` 收路径，不带 scheme）
+_URLS_PATH = f"plugins/{PLUGIN_NS}/urls.json"
 _URLS_KEY = "urls"
 
 
@@ -304,13 +304,13 @@ def load_known_urls(ctx: Any) -> list[str]:
     缺失 / 损坏 / 非列表 → ``[]``（缓存不是功能必需，读失败不致命）。
     """
     try:
-        resp = ctx.uri.send("get", f"{_URLS_PATH}${_URLS_KEY}")
+        urls = ctx.reader.assets.field(_URLS_PATH, _URLS_KEY)
     except Exception:                            # noqa: BLE001（缓存读失败）
         return []
-    if not resp.ok or not isinstance(resp.data, list):
+    if not isinstance(urls, list):
         return []
     out: list[str] = []
-    for u in resp.data:
+    for u in urls:
         origin = _origin_of(str(u or ""))
         if origin and origin not in out:
             out.append(origin)
@@ -322,12 +322,7 @@ def save_known_urls(ctx: Any, urls: list[str]) -> None:
     payload = json.dumps({"urls": urls}, ensure_ascii=False,
                          indent=2).encode("utf-8")
     try:
-        resp = ctx.uri.send("open", _URLS_PATH, mode="wb")
-        if not resp.ok:
-            info = resp.data if isinstance(resp.data, dict) else {}
-            raise RuntimeError(str(info.get("message") or "open 失败"))
-        with resp.data as fh:
-            fh.write(payload)
+        ctx.reader.assets.write_bytes(_URLS_PATH, payload)
     except Exception as e:                       # noqa: BLE001（写失败不中断）
         ctx.log(f"⚠ 网址缓存写入失败（忽略）：{e}")
 

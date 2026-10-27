@@ -205,14 +205,14 @@ class TestPluginView:
             seen["lock"] = hasattr(ctx, "lock_dir")
             seen["out"] = hasattr(ctx, "out_dir")
             seen["params"] = dict(ctx.params)
-            seen["uri"] = ctx.uri is not None
+            seen["reader"] = ctx.reader is not None
             return None
 
         run_steps([(_ns_mod("plug", ns="sudugu", run=run), {"a": 1})],
                   _steps_ctx(tmp_path))
         assert seen == {"type": "PluginContext", "vfs": False, "http": False,
                         "lock": False, "out": False, "params": {"a": 1},
-                        "uri": True}
+                        "reader": True}
 
     def test_plugin_cannot_set_core_field(self, tmp_path):
         from src.pipeline.steps import run_steps

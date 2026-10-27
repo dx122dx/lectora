@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING
 from src.content.vfs import VFS
 from src.core.http import default_http
 from src.json_file import JsonFile
+from src.facade import Facade
 from src.module.context import ModuleContext
-from src.resource.uri import UriFacade
 from src.core.session import Session
 
 if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
@@ -42,15 +42,15 @@ def ctx(tmp_path):
     )
 
 
-class TestUri:
+class TestReader:
     def test_lazy_and_cached(self, ctx):
-        u1 = ctx.uri
-        u2 = ctx.uri
-        assert isinstance(u1, UriFacade)
-        assert u1 is u2
+        r1 = ctx.reader
+        r2 = ctx.reader
+        assert isinstance(r1, Facade)
+        assert r1 is r2
 
-    def test_uses_default_registry(self, ctx):
-        assert ctx.uri._registry is Session.current().uri_registry
+    def test_uses_session_registry(self, ctx):
+        assert ctx.reader._registry is Session.current().uri_registry
 
 
 class TestConstants:

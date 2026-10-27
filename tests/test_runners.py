@@ -11,9 +11,10 @@ from types import SimpleNamespace
 import pytest
 
 from src.content.library import ChildrenStream, SearchStream
+from src.facade import Facade
 from src.json_file import JsonFile
 from src.resource.runners import register_builtin_runners
-from src.resource.uri import AssetRef, UriFacade, UriRegistry
+from src.resource.uri import AssetRef, UriRegistry
 from src.core.session import Session
 
 
@@ -272,21 +273,20 @@ class TestDispatch:
 
     def test_via_facade(self, reg, ctx):
         _write(ctx.assets_dir / "c.json", {"x": 1})
-        facade = UriFacade(reg, ctx.access_token)
-        r = facade.resolve("get://assets/c.json$x")
+        facade = Facade(ctx.access_token, registry=reg)
+        r = facade.invoke("get://assets/c.json$x")
         assert r.ok and r.data == 1
 
-    def test_facade_send(self, reg, ctx):
+    def test_facade_domain(self, reg, ctx):
         _write(ctx.assets_dir / "c.json", {"x": 1})
-        facade = UriFacade(reg, ctx.access_token)
-        r = facade.send("get", "assets/c.json$x")
-        assert r.ok and r.data == 1
+        facade = Facade(ctx.access_token, registry=reg)
+        assert facade.assets.field("c.json", "x") == 1
 
     def test_params_merge_into_query(self, reg, ctx):
         _write(ctx.assets_dir / "c.json", {"bases": ["http://a"]})
-        facade = UriFacade(reg, ctx.access_token)
-        r = facade.resolve("url-bases://assets/c.json$bases",
-                           path="1001/01.png")
+        facade = Facade(ctx.access_token, registry=reg)
+        r = facade.invoke("url-bases://assets/c.json$bases",
+                          path="1001/01.png")
         assert r.ok
         assert r.data == ["http://a/1001/01.png"]
 

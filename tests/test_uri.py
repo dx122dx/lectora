@@ -11,8 +11,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from src.facade import Facade
 from src.resource.uri import (ORIGIN_RESOLVERS, AssetRef, ParsedURI, Parser,
-                              Response, UriFacade, UriRegistry, parse_resource,
+                              Response, UriRegistry, parse_resource,
                               register_origin)
 from src.security import TokenStr
 from src.core.session import Session
@@ -280,29 +281,30 @@ class TestRegistry:
 
 
 # =========================================================================== #
-# UriFacade
+# Facade（身份 + invoke 逃生门）
 # =========================================================================== #
 
 class TestFacade:
     """facade **只带身份**（token），环境由 AppContext 提供。"""
 
-    def test_send(self, default_token, app_env):
+    def test_invoke(self, default_token, app_env):
         reg = UriRegistry()
         reg.register("get", "assets", _EchoRunner())
         app_env()
         app_env()
         app_env()
-        facade = UriFacade(reg, default_token)
-        resp = facade.send("get", "assets/cache/x.png")
+        facade = Facade(default_token, registry=reg)
+        resp = facade.invoke("get://assets/cache/x.png")
         assert resp.ok
 
-    def test_send_carries_caller_token(self, default_token, app_env):
+    def test_invoke_carries_caller_token(self, default_token, app_env):
         reg = UriRegistry()
         reg.register("get", "assets", _EchoRunner())
         app_env()
         app_env()
         app_env()
-        resp = UriFacade(reg, default_token).send("get", "assets/cache/x.png")
+        resp = Facade(default_token, registry=reg).invoke(
+            "get://assets/cache/x.png")
         assert resp.ok
         _, _, tok = resp.data
         assert tok == default_token
@@ -313,7 +315,7 @@ class TestFacade:
         reg.register("get", "assets", _EchoRunner())
         app_env()
         other = make_token(["get://assets/**"], prefix="other")
-        f1 = UriFacade(reg, default_token)
+        f1 = Facade(default_token, registry=reg)
         f2 = f1.bind(other)
         assert f2.token == other              # 原样携带（TokenLike 不做转换）
         assert str(f2.token) == str(other)
@@ -321,7 +323,7 @@ class TestFacade:
         # 文本边界（TokenStr.of）丢掉的形态 → None（fail-closed，不炸）
         assert f1.bind(TokenStr.of("not-a-token")).token is None
 
-    def test_send_with_kwargs(self, tmp_path, default_token, app_env):
+    def test_invoke_with_kwargs(self, tmp_path, default_token, app_env):
         import json
         app_env(assets=tmp_path)
         d = tmp_path / "local" / "sources" / "ns" / "src"
@@ -331,16 +333,15 @@ class TestFacade:
             encoding="utf-8")
         reg = UriRegistry()
         reg.register("url-bases", "assets", _EchoRunner())
-        facade = UriFacade(reg, default_token)
-        resp = facade.send("url-bases",
-                           "assets/sources/ns:src/@halu.bases",
-                           path="x.png")
+        facade = Facade(default_token, registry=reg)
+        resp = facade.invoke(
+            "url-bases://assets/sources/ns:src/@halu.bases", path="x.png")
         assert resp.ok
         _, params, _ = resp.data
         assert params == {"path": "x.png"}
 
     def test_no_registry_api(self):
-        facade = UriFacade(UriRegistry(), None)
+        facade = Facade(None, registry=UriRegistry())
         assert not hasattr(facade, "register")
         assert not hasattr(facade, "keys")
 

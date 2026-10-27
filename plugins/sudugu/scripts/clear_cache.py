@@ -5,9 +5,9 @@
 
     python main.py scripts run sudugu:clear-cache 51
 
-走 ``delete://assets/modules/sudugu:get-txt/cache/<id>``（目录删除需显式
-``recursive`` —— 由脚本自己声明，不劳使用者操心）；所需权限声明在 ``plugin.json``
-的 ``provides.scripts.clear-cache``。**已入库内容不受影响**。
+走 ``facade.assets.delete``（目录删除需显式 ``recursive`` —— 由脚本自己声明，
+不劳使用者操心）；所需权限声明在 ``plugin.json`` 的
+``provides.scripts.clear-cache``。**已入库内容不受影响**。
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import argparse
 import sys
 from typing import Any
 
+from src.facade import FacadeError, FacadeNotFound
 from src.plugin.script import PluginScript, ScriptManifest
 
 from . import books as _books
@@ -31,17 +32,17 @@ def _parse_args(argv: list) -> argparse.Namespace:
 
 def run(ctx: Any, argv: list) -> int:
     rel = _books.cache_rel(_parse_args(argv).book, ctx.plugin)
-    resp = ctx.send("delete", rel, recursive="1")
-    info = resp.data if isinstance(resp.data, dict) else {}
-    if resp.ok:
-        print(f"已清空中转缓存：{rel}（{int(info.get('removed') or 0)} 个条目）")
-        return 0
-    if info.get("code") == "not_found":
+    try:
+        info = ctx.reader.assets.delete(rel, recursive=True)
+    except FacadeNotFound:
         # 没东西可清 = 没清到，退出码 1
         print(f"没有可清空的缓存：{rel}")
         return 1
-    print(f"✗ 清缓存失败：{info.get('message') or resp.data}", file=sys.stderr)
-    return 1
+    except FacadeError as e:
+        print(f"✗ 清缓存失败：{e.message}", file=sys.stderr)
+        return 1
+    print(f"已清空中转缓存：{rel}（{int(info.get('removed') or 0)} 个条目）")
+    return 0
 
 
 #: 脚本声明（描述 / 用法 / 所需权限以 plugin.json 的 provides.scripts 为准）。

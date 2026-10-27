@@ -215,13 +215,13 @@ def _cmd_run(session: Session) -> int:
                       token=env.cli_token, render=True)
     task.adopt_token(token)          # 收尾统一 revoke（保留 script/<ns> 分区）
 
-    from ...resource.uri import UriFacade
+    from ...facade import Facade
 
     box: dict = {}
 
     def _run(t) -> None:
         ctx = ScriptContext(
-            uri=UriFacade(session.uri_registry, token),
+            reader=Facade(token, registry=session.uri_registry),
             ident=contrib.ident,
             settings=load_settings(config.data_dir, ns),
             progress=t.sink,

@@ -59,6 +59,8 @@ from src.module.context import ModuleContext         # noqa: E402
 from src.module.module import Module                 # noqa: E402
 from src.pipeline.source import source_permissions   # noqa: E402
 from src.core.session import Session
+from src.facade import FacadeError
+from src.resource.uri import Response
 
 
 # --------------------------------------------------------------------------- #
@@ -865,7 +867,7 @@ class TestCachePrefix:
         b = _txt.cache_prefix(
             _ctx(tmp_path, source_ns="sudugu",
                  source_name="mydbook"), "51")
-        assert a == b == "assets/modules/sudugu:get-txt/cache/51"
+        assert a == b == "modules/sudugu:get-txt/cache/51"
 
     def test_requires_book_id(self, tmp_path):
         with pytest.raises(ValueError):
@@ -873,7 +875,7 @@ class TestCachePrefix:
 
     def test_no_source_identity_falls_back(self, tmp_path):
         got = _txt.cache_prefix(_ctx(tmp_path), "51")
-        assert got == "assets/cache/sudugu/51"
+        assert got == "cache/sudugu/51"
 
 
 class TestGetTxt:
@@ -905,7 +907,7 @@ class TestGetTxt:
         assert (cache / "part-0001.txt").stat().st_size == 4096
         assert (cache / "meta.json").is_file()
         assert not (tmp_path / "content" / ".cache").exists()
-        assert out.meta["cache"] == "assets/modules/sudugu:get-txt/cache/51"
+        assert out.meta["cache"] == "modules/sudugu:get-txt/cache/51"
 
     def test_dual_track_progress(self, tmp_path, monkeypatch, sdg_ctx):
         """主轨 = 分包计数（depth 0），子轨 = 当前分包字节（depth 1）。"""
@@ -1155,16 +1157,32 @@ def _script_modules():
 _ROOT, _books, _add_book, _clear_cache = _script_modules()
 
 
-class _Resp:
-    """``Response`` 的极简替身（只看 ok / data）。"""
+class _FakeAssets:
+    """``ctx.reader.assets`` 的替身：记录调用并按 ``ok`` 决定成功 / 抛错。"""
 
-    def __init__(self, ok: bool, data: dict) -> None:
-        self.ok = ok
-        self.data = data
+    def __init__(self, owner: "_FakeCtx") -> None:
+        self._owner = owner
+
+    def delete(self, path, *, recursive: bool = False):
+        owner = self._owner
+        owner.sent.append(
+            ("delete", path, {"recursive": "1"} if recursive else {}))
+        if not owner._ok:
+            raise FacadeError.from_response(Response.fail(
+                str((owner._data or {}).get("code") or "internal"),
+                str((owner._data or {}).get("message") or "")))
+        return owner._data
+
+
+class _FakeReader:
+    """``ctx.reader`` 的替身（脚本只用到 assets 子域）。"""
+
+    def __init__(self, owner: "_FakeCtx") -> None:
+        self.assets = _FakeAssets(owner)
 
 
 class _FakeCtx:
-    """脚本上下文替身：只记录 ``contribute`` / ``send``（ScriptContext 的用法面）。
+    """脚本上下文替身：只记录 ``contribute`` / ``reader.assets``。
 
     默认 ``title_fetch=False``：这些用例不该联网（要书名就 monkeypatch
     ``books.fetch_title``）。
@@ -1177,14 +1195,11 @@ class _FakeCtx:
         self.sent: list = []
         self._ok = ok
         self._data = {"removed": 3} if data is None else data
+        self.reader = _FakeReader(self)
 
     def contribute(self, kind, ident, data, *, description=""):
         self.contrib.append((kind, str(ident), dict(data)))
         return {"id": f"{self.plugin}:{ident}", "replaced": False}
-
-    def send(self, operation, path, /, **kwargs):
-        self.sent.append((operation, path, dict(kwargs)))
-        return _Resp(self._ok, self._data)
 
 
 class TestScriptRegistration:
@@ -1302,7 +1317,7 @@ class TestAddBook:
 
     def test_cache_rel(self):
         assert _books.cache_rel("51") == (
-            "assets/modules/sudugu:get-txt/cache/51")
+            "modules/sudugu:get-txt/cache/51")
 
     def test_run_contributes_source(self):
         """加书经 ``ctx.contribute``（= 贡献 URI），只读声明、不自己拼路径。"""
@@ -1367,7 +1382,7 @@ class TestClearCache:
         ctx = _FakeCtx()
         assert _clear_cache.run(ctx, ["51"]) == 0
         assert ctx.sent == [("delete",
-                             "assets/modules/sudugu:get-txt/cache/51",
+                             "modules/sudugu:get-txt/cache/51",
                              {"recursive": "1"})]
 
     def test_accepts_url(self):

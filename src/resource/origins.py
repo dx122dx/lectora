@@ -25,7 +25,6 @@
 error Response。裸 ``ValueError`` 会被归类为 ``not_found``。
 """
 from __future__ import annotations
-from ..core.session import Session
 
 import json
 import threading
@@ -34,18 +33,19 @@ import urllib.parse
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import (TYPE_CHECKING, Any, NotRequired, Optional, TypedDict, cast)
+from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict, cast
 
+from ..core.config.adapters import to_bool
 from ..core.console import get_logger
-from ..core.session import SessionError
 from ..core.identifier import BUILTIN_NAMESPACE, Identifier
 from ..core.paths import has_dotdot, is_contained
+from ..core.session import Session, SessionError
 from ..core.types import ExportTarget
 from ..json_file import JsonFile
-from .types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
-                    ERROR_CODE_MALFORMED, ERROR_CODE_NOT_FOUND,
-                    ERROR_CODE_UNAUTHENTICATED, ERROR_CODE_UNAUTHORIZED,
-                    ERROR_CODE_UNSUPPORTED, Chapter, ResourceError, Url)
+from .types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL, ERROR_CODE_MALFORMED,
+                    ERROR_CODE_NOT_FOUND, ERROR_CODE_UNAUTHENTICATED,
+                    ERROR_CODE_UNAUTHORIZED, ERROR_CODE_UNSUPPORTED, Chapter,
+                    ResourceError, Url)
 
 if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
     from ..security import TokenLike, TokenStr
@@ -305,8 +305,27 @@ def _resolve_assets(path: str, params: dict,
 
 def _resolve_content(path: str, params: dict,
                      token: "TokenLike | None" = None) -> Chapter:
+    """``content/...`` → Chapter。
+
+    ``raw=1``：只给磁盘上的原始内容（不渲染 HTML / 纯文本，**不触发占位符
+    展开**），供 CLI 读与导出目标枚举这类"要原文、不要副作用"的调用方。
+    """
     rel = (path or "").strip("/")
     lib = _env().lib
+    if to_bool(params.get("raw")):
+        ch = lib.vfs.read(rel, load=False)
+        if ch is None:
+            raise ResourceError(f"章节不存在：{rel}",
+                                code=ERROR_CODE_NOT_FOUND)
+        return cast(Chapter, {
+            "path": rel,
+            "name": rel.rsplit("/", 1)[-1] if "/" in rel else rel,
+            "title": ch.title,
+            "meta": dict(ch.meta),
+            "body": ch.body,
+            "chain": lib.dir_chain(rel),
+            "is_dir": ch.is_volume,
+        })
     ch = lib.get_md(rel, token=token)
     if ch is None:
         raise ResourceError(f"章节不存在：{rel}",

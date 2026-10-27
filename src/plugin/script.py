@@ -6,10 +6,10 @@
 
 1. **声明式**：:class:`ScriptManifest` 声明名字 / 描述 / 用法 / 所需 URI 权限 ——
    ``scripts list`` / ``info`` 只读声明就能展示，不必加载插件代码；
-2. **受限身份**：脚本不拿进程全权。框架用声明里的 ``uri_permissions`` 由 ROOT
-   派生一枚 EPHEMERAL 子 token（前缀按插件分区，便于整区吊销），脚本只能经
-   ``ctx.uri`` 读写资源；声明为空 = **空权限** token（碰不到任何资源），
-   **不**静默给全权；
+2. **受限身份**：脚本不拿进程全权。框架用声明里的 ``uri_permissions`` 由 CLI
+   管理身份派生一枚 EPHEMERAL 子 token（前缀按插件分区，便于整区吊销），脚本
+   只能经 ``ctx.reader`` 读写资源；声明为空 = **空权限** token（碰不到任何
+   资源），**不**静默给全权；
 3. **fail-closed 上下文**：:class:`ScriptContext` 只暴露下面列出的能力，其余
    属性访问即 ``AttributeError``（与 ``module/context.py::PluginContext`` 同一
    套路：防误用，不是安全边界 —— 进程内脚本仍可 ``import src`` 绕过）。
@@ -28,7 +28,8 @@ from ..core.identifier import Identifier
 from ..module.permissions import resolve_placeholders
 
 if TYPE_CHECKING:  # 仅类型：运行期懒 import（避免与 resource / security 循环）
-    from ..resource.uri import Response, UriFacade
+    from ..facade import Facade
+    from ..plugin.contribution import ContributionView
     from ..security import TokenLike
 
 _log = get_logger("plugin.script")
@@ -75,17 +76,16 @@ class ScriptContext:
     与 :class:`..module.context.PluginContext` 同一套路（``__slots__`` +
     fail-closed ``__getattr__``）：``assets_dir`` / ``root_token`` /
     ``cli_token`` / ``vfs`` / ``config`` 这类东西不下发 —— 脚本访问资源一律经
-    ``ctx.uri``（内部 URI + 自己的受限 token），追加贡献一律经
-    ``ctx.contribute``。
+    ``ctx.reader``（公开 API + 自己的受限 token）。
     """
 
-    __slots__ = ("_uri", "_ident", "_settings", "_log", "_progress")
+    __slots__ = ("_reader", "_ident", "_settings", "_log", "_progress")
 
-    def __init__(self, *, uri: "UriFacade", ident: Identifier,
+    def __init__(self, *, reader: "Facade", ident: Identifier,
                  settings: Optional[dict] = None,
                  log: Optional[Callable[[str], None]] = None,
                  progress: Optional[Callable] = None) -> None:
-        self._uri = uri
+        self._reader = reader
         self._ident = ident
         self._settings = dict(settings or {})
         self._log = log or get_logger(f"plugin.script.{ident.namespace}").info
@@ -96,9 +96,9 @@ class ScriptContext:
     # ------------------------------------------------------------------ #
 
     @property
-    def uri(self) -> "UriFacade":
-        """内部 URI 入口（已绑定本次运行的受限 token）。"""
-        return self._uri
+    def reader(self) -> "Facade":
+        """公开 API 入口（已绑定本次运行的受限 token）。"""
+        return self._reader
 
     @property
     def ident(self) -> Identifier:
@@ -144,32 +144,22 @@ class ScriptContext:
         """
         return dict(self._settings)
 
-    def send(self, operation: str, path: str, /, **kwargs: Any) -> "Response":
-        """``ctx.send("get", "assets/sources/x:y/constants.json")``。
-
-        等价于 ``ctx.uri.resolve(f"{operation}://{path}", **kwargs)``。
-        """
-        return self._uri.send(operation, path, **kwargs)
-
     def contribute(self, kind: str, ident: "Identifier | str", data: dict, *,
-                   name: str = "", description: str = "") -> dict:
-        """把一条**数据型**贡献写进本插件的动态层（= 一次 URI 操作）。
+                   name: str = "",
+                   description: str = "") -> "ContributionView":
+        """把一条**数据型**贡献写进本插件的动态层。
 
-        等价于::
-
-            ctx.uri.resolve(
-                f"get://contribution/dynamic/new/{kind}/{ns}/{bare}",
-                description=…, data=json.dumps(data))
-
-        —— 保留这个易用入口，但**没有第二条写路径**：鉴权、类别白名单、命名空间
-        约束全在 URI 那侧（``resource/origins.py::_resolve_contribution``）。脚本
-        「能改什么」因此可以从它声明的 ``uri_permissions`` 里读出来。
+        走 ``facade.contributions.add``，**没有第二条写路径**：鉴权、类别白名单、
+        命名空间约束都在 URI 那侧（``resource/origins.py::_resolve_contribution``）。
+        脚本「能改什么」因此可以从它声明的 ``uri_permissions`` 里读出来。
 
         - ``ident``：``Identifier`` 或 ``ns:bare`` / 裸名（裸名按本插件命名空间）；
         - ``data``：内联载荷（数据源条目 / 导出格式定义）；
         - 返回写入后的视图（``id`` / ``kind`` / ``source`` / ``replaced`` …）；
         - 权限不够 / 类别不可写 / 跨命名空间 → ``ConfigError``，并附上该声明的权限。
         """
+        from ..facade import FacadeError
+
         ident_obj = (
             ident if isinstance(ident, Identifier)
             else Identifier.parse(str(ident),
@@ -177,18 +167,17 @@ class ScriptContext:
         if not isinstance(data, dict):
             raise ConfigError(
                 f"contribute 的载荷必须是对象：{type(data).__name__}")
-        uri = (f"get://contribution/dynamic/new/{kind}/"
-               f"{ident_obj.namespace}/{ident_obj.name}")
-        resp = self._uri.resolve(
-            uri, name=name, description=description,
-            data=json.dumps(data, ensure_ascii=False))
-        if not resp.ok:
-            info = resp.data if isinstance(resp.data, dict) else {}
+        try:
+            view = self._reader.contributions.add(
+                kind, ident_obj.namespace, ident_obj.name, data,
+                name=name, description=description)
+        except FacadeError as e:
+            wanted = (f"get://contribution/dynamic/new/{kind}/"
+                      f"{ident_obj.namespace}/{ident_obj.name}")
             raise ConfigError(
-                f"贡献写入被拒绝（{info.get('code') or '?'}）："
-                f"{info.get('message') or resp.data}"
-                f"；确需写入请在 plugin.json 的 uri_permissions 里声明 {uri}")
-        view = resp.data if isinstance(resp.data, dict) else {}
+                f"贡献写入被拒绝（{e.code}）：{e.message}"
+                f"；确需写入请在 plugin.json 的 uri_permissions 里声明 {wanted}"
+            ) from e
         _log.info("脚本 %s 追加贡献：%s %s%s", self._ident.qualified, kind,
                   ident_obj, "（覆盖）" if view.get("replaced") else "")
         return view
@@ -199,13 +188,13 @@ class ScriptContext:
 
     def __getattr__(self, name: str) -> Any:
         raise AttributeError(
-            f"脚本上下文不提供 {name!r}：脚本请经 ctx.uri 访问资源、"
+            f"脚本上下文不提供 {name!r}：脚本请经 ctx.reader 访问资源、"
             f"经 ctx.contribute 追加本地贡献（core 层对象不下发）")
 
     def __setattr__(self, name: str, value: Any) -> None:
         if name not in ScriptContext.__slots__:
             raise AttributeError(
-                f"脚本上下文不提供 {name!r}：脚本请经 ctx.uri 访问资源、"
+                f"脚本上下文不提供 {name!r}：脚本请经 ctx.reader 访问资源、"
                 f"经 ctx.contribute 追加本地贡献（core 层对象不下发）")
         object.__setattr__(self, name, value)
 

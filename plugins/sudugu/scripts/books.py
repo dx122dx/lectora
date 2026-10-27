@@ -61,13 +61,13 @@ def knobs(settings: dict) -> dict:
 
 
 def cache_rel(book_id: str, ns: str = NS) -> str:
-    """一书中转缓存的**内部寻址**路径（不含 runner 前缀）。
+    """一书中转缓存的 **assets 相对路径**（配合 ``ctx.reader.assets`` 使用）。
 
-    ``assets/modules/<ns>:get-txt/cache/<book_id>``
+    ``modules/<ns>:get-txt/cache/<book_id>``
     → ``<assets>/local/modules/<ns>/get-txt/cache/<book_id>``。
     """
     bid = _book.resolve_book_id(book_id, BASE_URL)
-    return f"assets/modules/{ns}:get-txt/cache/{bid}"
+    return f"modules/{ns}:get-txt/cache/{bid}"
 
 
 def build_source(book_id: str, *, title: Optional[str] = None,

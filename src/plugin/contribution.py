@@ -115,6 +115,8 @@ class ContributionView(TypedDict, total=False):
     ns: str
     source: str
     data: Any
+    #: 仅 ``dynamic/new`` 的返回带：本次写入是否覆盖了同 id 的旧条目
+    replaced: bool
 
 
 class ContributionRegistry:

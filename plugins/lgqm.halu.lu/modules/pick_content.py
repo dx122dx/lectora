@@ -4,7 +4,7 @@
 从 ``src/builtins/transform.py::PICK_HALU`` 迁移。K8 后新增：
 
 - 从 ``ctx.params[_PARAM_KEY]`` 读 base 列表，写入当前源的
-  ``constants.json`` 的 ``_CONSTANTS_KEY`` 路径（经 ``ctx.uri``）；
+  ``constants.json`` 的 ``_CONSTANTS_KEY`` 路径（经 ``ctx.reader.assets``）；
 - 把正文里的**无头图片链接**归一化为
   ``url-bases://assets/sources/<ns>:<name>/@<key>?path=<rel>``；
 - 把**内联 data URI 图片**解码、落盘到 ``assets/cache/``，
@@ -30,6 +30,7 @@ from src.core.console import stage
 from src.core.retry import RetryPolicy
 from src.core.text import front_matter
 from src.core.types import Bundle, Chapter
+from src.facade import FacadeError
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
 from src.resource.asset import decode_data_uri
@@ -203,11 +204,11 @@ def _write_image_bases(ctx: ModuleContext) -> None:
     if not name:
         return
 
-    r = ctx.uri.send("json", f"assets/sources/{ns}:{name}/constants.json")
-    if not r.ok:
-        raise RuntimeError(f"写入 constants.json 失败：{r.data['message']}")
+    try:
+        jf = ctx.reader.assets.json(f"sources/{ns}:{name}/constants.json")
+    except FacadeError as e:
+        raise RuntimeError(f"写入 constants.json 失败：{e.message}") from e
 
-    jf = r.data
     jf[_CONSTANTS_KEY] = bases
     jf.flush()
 
@@ -274,7 +275,7 @@ PICK_CONTENT = Module(
         user_params=[_PARAM_KEY],
         supports_parallel=True,
         retry=RetryPolicy(max_times=1, delay=0.0),
-        # 本插件经 ctx.uri 做的事：写当前源的 constants.json；渲染期展开
+        # 本插件经 ctx.reader.assets 做的事：写当前源的 constants.json；渲染期展开
         # 图片 base 列表。占位符 pipeline 若带上本步骤，就按这里派生最小
         # 权限 token（``{ns}`` / ``{name}`` 由执行时的源信息替换）。
         uri_permissions=(

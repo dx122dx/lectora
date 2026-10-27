@@ -38,7 +38,7 @@ from src.plugin.loader import load_plugins
 from src.plugin.script import (PluginScript, ScriptContext, ScriptManifest,
                                derive_script_token)
 from src.plugin.settings import load_settings, save_settings
-from src.resource.uri import UriFacade
+from src.facade import Facade
 from src.security import TokenKind
 
 
@@ -49,14 +49,7 @@ def _script(**kw) -> PluginScript:
 
 
 class _FakeFacade:
-    """只记录调用的 UriFacade 替身（``send`` 的委托口径）。"""
-
-    def __init__(self) -> None:
-        self.calls: list = []
-
-    def send(self, operation: str, path: str, /, **kwargs):
-        self.calls.append((operation, path, kwargs))
-        return "resp"
+    """身份替身：``ScriptContext`` 只把 ``reader`` 原样透出。"""
 
 
 @pytest.fixture
@@ -202,14 +195,14 @@ class TestExpandScript:
 class TestScriptContext:
     @staticmethod
     def _ctx(*, facade: Any = None, settings=None) -> ScriptContext:
-        return ScriptContext(uri=cast(Any, facade or _FakeFacade()),
+        return ScriptContext(reader=cast(Any, facade or _FakeFacade()),
                              ident=Identifier("plug", "add-book"),
                              settings=settings)
 
     def test_exposed_capabilities(self):
         facade = _FakeFacade()
         ctx = self._ctx(facade=facade, settings={"base_url": "u"})
-        assert ctx.uri is facade
+        assert ctx.reader is facade
         assert ctx.plugin == "plug"
         assert ctx.name == "add-book"
         assert ctx.ident == Identifier("plug", "add-book")
@@ -219,7 +212,7 @@ class TestScriptContext:
 
     def test_progress_reports_to_sink(self):
         seen: list = []
-        ctx = ScriptContext(uri=cast(Any, _FakeFacade()),
+        ctx = ScriptContext(reader=cast(Any, _FakeFacade()),
                             ident=Identifier("plug", "add-book"),
                             progress=seen.append)
         ctx.progress("开始")
@@ -253,19 +246,10 @@ class TestScriptContext:
         with pytest.raises(AttributeError, match="脚本上下文不提供"):
             ctx.assets_dir = "x"
 
-    def test_send_delegates_to_facade(self):
-        facade = _FakeFacade()
-        ctx = self._ctx(facade=facade)
-        assert ctx.send("get", "assets/x.json") == "resp"
-        assert ctx.send("open", "assets/y", mode="wb") == "resp"
-        assert facade.calls == [("get", "assets/x.json", {}),
-                                ("open", "assets/y", {"mode": "wb"})]
-
-
 class TestScriptContextContribute:
     """``ctx.contribute`` = 一次 ``get://contribution/dynamic/new/...``。
 
-    用**真** UriFacade + 真 token（``app_env`` 给环境、``root_token`` 给根）：
+    用**真** Facade + 真 token（``app_env`` 给环境、``root_token`` 给根）：
     没有「host 直写」旁路 —— 凭证没声明权限就写不进去，这是核心断言。
     """
 
@@ -276,8 +260,9 @@ class TestScriptContextContribute:
 
     @staticmethod
     def _ctx(token) -> ScriptContext:
-        return ScriptContext(uri=UriFacade(Session.current().uri_registry, token),
-                             ident=Identifier("plug", "add-book"))
+        return ScriptContext(
+            reader=Facade(token, registry=Session.current().uri_registry),
+            ident=Identifier("plug", "add-book"))
 
     @staticmethod
     def _token(root, *, perms=(WRITE_PERM,), prefix="script/plug"):
@@ -294,9 +279,9 @@ class TestScriptContextContribute:
         env = app_env()
         view = self._ctx(self._token(root_token)).contribute(
             KIND_SOURCE, "book-1", self.ITEM)
-        assert (view["id"], view["kind"], view["source"]) == (
+        assert (view.get("id"), view.get("kind"), view.get("source")) == (
             "plug:book-1", KIND_SOURCE, "dynamic:plug")
-        assert view["replaced"] is False
+        assert view.get("replaced") is False
         stored = self._raw(env)["sources"][0]
         assert stored["id"] == "plug:book-1"        # 落盘写限定名
         assert stored["description"] == "测试源"
@@ -312,7 +297,7 @@ class TestScriptContextContribute:
         ctx = self._ctx(self._token(root_token))
         ctx.contribute(KIND_SOURCE, "book-1", self.ITEM)
         view = ctx.contribute(KIND_SOURCE, "plug:book-1", self.ITEM)
-        assert view["replaced"] is True
+        assert view.get("replaced") is True
         assert len(self._raw(env)["sources"]) == 1    # 同标识 → 替换
 
     def test_description_fills_missing(self, app_env, root_token):
@@ -380,7 +365,7 @@ class TestScriptContextContribute:
         env = app_env()
         view = self._ctx(self._token(root_token)).contribute(
             KIND_SOURCE, "book-1", {**self.ITEM, "name": "测试书"})
-        assert view["name"] == "测试书"
+        assert view.get("name") == "测试书"
         stored = self._raw(env)["sources"][0]
         assert stored["name"] == "测试书"
         assert stored["id"] == "plug:book-1"     # 载荷没写 id → 由 URI 身份补齐

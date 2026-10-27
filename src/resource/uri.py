@@ -280,41 +280,9 @@ class UriRegistry:
         return resp
 
 
-# =========================================================================== #
-# UriFacade
-# =========================================================================== #
-
-class UriFacade:
-    """绑定 registry + **调用者身份** 的薄封装：只有身份，无环境。
-
-    环境（assets_dir / lib / ...）由 core 层的 AppContext 统一提供；
-    token 是调用链级的（谁调用就用谁的），因此 facade 只带 token。
-    """
-
-    def __init__(self, registry: UriRegistry,
-                 token: "TokenLike | None" = None) -> None:
-        self._registry = registry
-        self._token = token
-
-    @property
-    def token(self) -> "TokenLike | None":
-        return self._token
-
-    def bind(self, token: "TokenLike | None") -> "UriFacade":
-        """派生一个换身份的 facade（registry 不变）。"""
-        return UriFacade(self._registry, token)
-
-    def send(self, operation: str, path: str, /, **kwargs: Any) -> Response:
-        """send("get", "assets/sources/ns:bare/x.json") ≡ resolve("get://...")"""
-        return self.resolve(f"{operation}://{path}", **kwargs)
-
-    def resolve(self, uri: str, **params: Any) -> Response:
-        return self._registry.resolve(uri, token=self.token, **params)
-
-
 __all__ = [
     "AssetRef", "ORIGIN_RESOLVERS", "register_origin", "parse_resource",
     "ParsedURI", "Response", "Parser",
-    "UriRegistry", "UriFacade",
+    "UriRegistry",
     "is_anchor", "is_external",
 ]

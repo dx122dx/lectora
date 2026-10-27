@@ -23,6 +23,7 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ..core.config.adapters import to_bool
 from ..core.paths import is_contained
 from ..json_file import JsonFile
 from .types import (ERROR_CODE_INTERNAL, ERROR_CODE_MALFORMED,
@@ -57,12 +58,7 @@ def _int(value: Any, default: int, lo: int, hi: int) -> int:
     return max(lo, min(hi, n))
 
 
-_TRUE_VALUES = ("1", "true", "yes", "on")
 
-
-def _truthy(value: Any) -> bool:
-    """宽松真值解析（``1/true/yes/on``，大小写不敏感）—— query 参数用。"""
-    return str(value or "").strip().lower() in _TRUE_VALUES
 
 
 # --------------------------------------------------------------------------- #
@@ -107,9 +103,14 @@ class GetRunner:
 # --------------------------------------------------------------------------- #
 
 class LibraryRunner:
-    """``library://content/<rel>?query=...``：只接受 Chapter，只读。"""
+    """``library://content/<rel>?query=...``：只接受 Chapter，只读。
 
-    _QUERIES = ("children", "search", "count")
+    ``query`` ∈ ``children`` / ``search`` / ``count`` / ``nav``：
+    前两个支持 ``iter=1`` 惰性流，``count`` 给章节数，``nav`` 给同目录
+    内的上一章 / 下一章。
+    """
+
+    _QUERIES = ("children", "search", "count", "nav")
     _LIMIT_MAX = 1000
     _Q_MAX = 200
 
@@ -136,7 +137,7 @@ class LibraryRunner:
         rel = str(content.get("path") or "")
         # ``iter=1``：返回**惰性**流（``ChildrenStream`` / ``SearchStream``，
         # 由 handler 逐行写出）；此时 ``limit=0`` 表示全量。
-        lazy = _truthy(params.get("iter"))
+        lazy = to_bool(params.get("iter"))
         offset = _int(params.get("offset"), 0, 0, 10 ** 7)
         limit = _int(params.get("limit"), 0 if lazy else 250,
                      0 if lazy else 1, self._LIMIT_MAX)
@@ -154,6 +155,8 @@ class LibraryRunner:
                                 data=lib.iter_search(kw, offset, limit))
             return Response(kind="value",
                             data=lib.search(kw, offset, limit))
+        if q == "nav":
+            return Response(kind="value", data=lib.nav(rel))
         # ``rel=""`` = 根目录：同样走递归统计（"共 N 篇"要能统计整个库）
         return Response(kind="value", data={"counts": lib.count_paths([rel])})
 
@@ -296,7 +299,7 @@ class DeleteRunner:
                 origin=ORIGIN_RUNNER)
 
         if content.is_dir():
-            if not _truthy(params.get("recursive")):
+            if not to_bool(params.get("recursive")):
                 return Response.fail(
                     ERROR_CODE_MALFORMED,
                     f"目标是目录，需要显式 recursive=1：{content.name}",
