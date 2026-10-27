@@ -10,27 +10,26 @@ import json
 import re
 import time
 from typing import Any, Callable, Optional
-from urllib.parse import parse_qs, quote, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
-from ..content.library import (ChildrenStream, SearchHit, SearchStream,
-                              TreeNode)
+from ..content.library import ChildrenStream, SearchHit, SearchStream, TreeNode
 from ..core.console import get_logger
 from ..core.paths import is_valid_filename
-from ..core.session import Session
 from ..core.types import ExportTarget
-from ..resource.types import ERROR_CODE_UNAUTHENTICATED, Chapter
+from ..facade import (Facade, FacadeError, FacadeUnauthenticated,
+                      FacadeUnauthorized)
+from ..resource.types import Chapter
 from ..resource.uri import Parser
 from ..security import RenewPolicy
 from ..typecheck import check_meta, check_out, typecheck_enabled
 from .assets import _collect_internal_uris, _warm_internal_uris
-from .auth import (_AUTH_CLIENT_RE, _AUTH_GATE, _AUTH_PROBE, _auth_code_len,
+from .auth import (_AUTH_CLIENT_RE, _AUTH_GATE, _auth_code_len,
                    _auth_code_shown, _auth_cookie_max_age, _auth_groups,
                    _auth_menu, _auth_token_max_ttl, _auth_token_ttl,
                    _permission_lines, _resolve_permissions)
 from .contracts import AuthRequest, ExportRequest
 from .formats import _formats_view
-from .http_util import (_err_info, _http_status, _is_auth_error, _qint,
-                        _set_cookie_header)
+from .http_util import _err_info, _http_status, _qint, _set_cookie_header
 from .static_assets import _index_page
 
 _log = get_logger("webview")
@@ -55,22 +54,12 @@ def _get_static(h, qs) -> None:
 
 
 def _get_tree(h, qs) -> None:
-    tok = h._token()
     offset = _qint(qs, "offset", 0)    # 断线续传兜底
     limit = _qint(qs, "limit", 0)      # 0 = 全量（流式）
-    root_resp = Session.current().uri_registry.resolve(
-        "get://content/", token=tok)
-    if not h._reply(root_resp, not_found="根目录不存在"):
-        return
-    c = root_resp.data
+    content = Facade(h._token()).content
+    c = content.root()
     meta = c.get("meta") or {}
-    resp = Session.current().uri_registry.resolve(
-        "library://content/?query=children&iter=1"
-        f"&offset={offset}&limit={limit}",
-        token=tok)
-    if not h._reply(resp):
-        return
-    stream = resp.data
+    stream = content.iter_children("", offset=offset, limit=limit)
     if not isinstance(stream, ChildrenStream):
         return h._err("目录流不可用", 500)
     # 流式：首行 root + 全量条目数，随后逐条 TreeNode，末行 done
@@ -91,7 +80,6 @@ def _get_tree(h, qs) -> None:
 
 
 def _get_node(h, qs) -> None:
-    tok = h._token()
     if "path" not in qs:               # 空值 = 根目录；缺参数 = 请求错误
         return h._err("缺少 path", 400)
     p = (qs.get("path") or [""])[0]
@@ -99,12 +87,8 @@ def _get_node(h, qs) -> None:
     limit = _qint(qs, "limit", 0)      # 0 = 全量（流式）
     if p and not h._safe_rel(p):
         return h._err("路径不合法", 403)
-    resp = Session.current().uri_registry.resolve(
-        f"library://content/{p}?query=children&iter=1"
-        f"&offset={offset}&limit={limit}", token=tok)
-    if not h._reply(resp):
-        return
-    stream = resp.data
+    stream = Facade(h._token()).content.iter_children(
+        p, offset=offset, limit=limit)
     if not isinstance(stream, ChildrenStream):
         return h._err("目录流不可用", 500)
     h._stream_items(stream, head={"total": stream.total},
@@ -114,17 +98,11 @@ def _get_node(h, qs) -> None:
 
 
 def _get_search(h, qs) -> None:
-    tok = h._token()
     q = (qs.get("q") or [""])[0]
     offset = _qint(qs, "offset", 0)
     limit = _qint(qs, "limit", 0)      # 0 = 全量（流式）
-    resp = Session.current().uri_registry.resolve(
-        "library://content/?query=search&iter=1"
-        f"&q={quote(q, safe='')}&offset={offset}&limit={limit}",
-        token=tok)
-    if not h._reply(resp):
-        return
-    stream = resp.data
+    stream = Facade(h._token()).content.iter_search(
+        q, offset=offset, limit=limit)
     if not isinstance(stream, SearchStream):
         return h._err("搜索流不可用", 500)
     h._stream_items(stream, head={"total": stream.total},
@@ -134,44 +112,43 @@ def _get_search(h, qs) -> None:
 
 
 def _get_count(h, qs) -> None:
-    tok = h._token()
     paths = qs.get("paths") or []
+    content = Facade(h._token()).content
     counts: dict[str, int] = {}
     for p in paths:
         if p and not h._safe_rel(p):
             continue
-        resp = Session.current().uri_registry.resolve(
-            f"library://content/{p}?query=count", token=tok)
-        if not resp.ok:
-            code, msg = _err_info(resp)
-            if _is_auth_error(code):
-                return h._err(msg, 401)
-            continue
-        counts.update((resp.data or {}).get("counts") or {})
+        try:
+            n = content.count(p)
+        except (FacadeUnauthenticated, FacadeUnauthorized) as e:
+            return h._err(e.message, 401)
+        except FacadeError:
+            continue                       # 单条取不到不拖垮整批
+        counts[p.rstrip("/")] = n
     h._json({"counts": counts})
     return
 
 
 
 def _get_auth_check(h, qs) -> None:
-    tok = h._token()
-    resp = Session.current().uri_registry.resolve(_AUTH_PROBE, token=tok)
-    code, _ = _err_info(resp)
-    authed = resp.ok or not _is_auth_error(code)
-    h._json({"authed": authed})
-    return
+    """``query/@self`` 能否走通：鉴权失败 → False，其余失败仍算"认得出"。"""
+    try:
+        Facade(h._token()).tokens.query_self()
+    except (FacadeUnauthenticated, FacadeUnauthorized):
+        return h._json({"authed": False})
+    except FacadeError:
+        return h._json({"authed": True})
+    return h._json({"authed": True})
 
 
 
 def _get_auth_info(h, qs) -> None:
-    tok = h._token()
-    resp = Session.current().uri_registry.resolve(
-        "get://security/tokens/query/@self", token=tok)
-    if not resp.ok:
+    try:
+        info = Facade(h._token()).tokens.query_self()
+    except FacadeError:
         # 无 cookie / 未识别 / 已吊销 / 无 @self 授权 → 未授权（fail-closed）
         h._json({"authorized": False})
         return
-    info = resp.data if isinstance(resp.data, dict) else {}
     renew = info.get("renew")
     if not isinstance(renew, dict):
         renew = {}
@@ -195,21 +172,18 @@ def _get_auth_info(h, qs) -> None:
 
 
 def _get_auth_covers(h, qs) -> None:
-    tok = h._token()
     perms = [p.strip()
              for p in (qs.get("permissions") or [""])[0].split(",")
              if p.strip()]
     if not perms:
         return h._err("缺少 permissions 参数", 400)
-    resp = Session.current().uri_registry.resolve(
-        "get://security/tokens/covers/@self?permissions="
-        + quote(",".join(perms), safe=""), token=tok)
-    if not resp.ok:
-        code, msg = _err_info(resp)
-        if code == ERROR_CODE_UNAUTHENTICATED:
-            return h._json({"covered": False})
-        return h._err(msg or "覆盖判定不可用", _http_status(code))
-    h._json({"covered": bool(resp.data)})
+    try:
+        covered = Facade(h._token()).tokens.covers_self(perms)
+    except FacadeUnauthenticated:
+        return h._json({"covered": False})
+    except FacadeError as e:
+        return h._err(e.message or "覆盖判定不可用", _http_status(e.code))
+    h._json({"covered": covered})
     return
 
 
@@ -254,31 +228,29 @@ def _get_internal(h, qs) -> None:
 def _get_chapter(h, qs) -> None:
     lib = h.server.library
     tok = h._token()
+    facade = Facade(tok)
     if "path" not in qs:               # 空值 = 根目录；缺参数 = 请求错误
         return h._err("缺少 path", 400)
     p = (qs.get("path") or [""])[0]
     # 空 path = 根目录（目录页需要），只拦「有内容但不合法」的路径
     if p and not h._safe_rel(p):
         return h._err("路径不合法", 403)
-    # 章节定位就是 ``get://content/<rel>``：交给 resolve，
-    # 鉴权 + 分派一起走。无 cookie / 无效 cookie → 401。
     # 占位符加载还在跑 → 先返回 loading，让前端轮询，不阻塞首屏
-    st = Session.current().uri_registry.resolve(
-        f"get://task/item/placeholder/{quote(p, safe='')}", token=tok)
-    if st.ok and str(st.data.data.get("state") or "") == "running":
+    try:
+        snap = facade.tasks.get("placeholder", p)
+    except FacadeError:
+        snap = None
+    if snap and str(snap.get("state") or "") == "running":
         h._json({"state": "loading", "path": p})
         return
     try:
-        resp = Session.current().uri_registry.resolve(
-            f"get://content/{p}", token=tok)
+        c = facade.content.read(p)
+    except FacadeError as e:
+        return h._err(e.message or "章节不存在", _http_status(e.code))
     except Exception as e:
-        _log.error("resolve(%s) 失败: %s", p, e, exc_info=True)
+        _log.error("读取章节(%s) 失败: %s", p, e, exc_info=True)
         return h._err(
             f"章节加载失败: {type(e).__name__}: {e}", 500)
-    if not resp.ok:
-        code, msg = _err_info(resp)
-        return h._err(msg or "章节不存在", _http_status(code))
-    c = resp.data
 
     # 出参内容契约校验：章节响应为热路径，仅在 typecheck 模式
     # （trace / debug）开启，避免拖慢首屏。
@@ -294,7 +266,7 @@ def _get_chapter(h, qs) -> None:
         except Exception as e:
             _log.debug("chapter submit 失败: %s", e)
 
-    nav = lib.nav(p)
+    nav = facade.content.nav(p)
     # Chapter 是 TypedDict（运行时无保证）：键可能缺失 / 形态不符，
     # 直接下标会把「缺字段」变成 500，一律按缺省值降级。
     meta = c.get("meta")
@@ -311,8 +283,8 @@ def _get_chapter(h, qs) -> None:
                    "title": x.get("title", "")}
                   for x in chain if isinstance(x, dict)],
         "html": c.get("html", ""),
-        "index": nav["index"], "total": nav["total"],
-        "prev": nav["prev"], "next": nav["next"],
+        "index": nav.get("index", 0), "total": nav.get("total", 0),
+        "prev": nav.get("prev"), "next": nav.get("next"),
         "is_dir": bool(c.get("is_dir")),
     })
     return
@@ -321,33 +293,23 @@ def _get_chapter(h, qs) -> None:
 
 def _get_formats(h, qs) -> None:
     tok = h._token()
-    resp = Session.current().uri_registry.resolve(
-        "get://config/exports$formats", token=tok)
-    if not h._reply(resp, not_found="导出格式不可用"):
-        return
-    h._json(_formats_view(resp.data, tok))
+    h._json(_formats_view(Facade(tok).config.formats(), tok))
     return
 
 
 
 def _get_task(h, qs) -> None:
-    tok = h._token()
     kind = (qs.get("kind") or [""])[0]
     key = (qs.get("key") or [""])[0]
     if not kind or not key:
         return h._err("缺少 kind / key", 400)
-    resp = Session.current().uri_registry.resolve(
-        f"get://task/item/{kind}/{quote(key, safe='')}", token=tok)
-    if not h._reply(resp, not_found="任务不存在"):
-        return
-    h._json(resp.data.data)
+    h._json(Facade(h._token()).tasks.get(kind, key))
     return
 
 
 
 def _get_tasks(h, qs) -> None:
     path = unquote(urlparse(h.path).path)
-    tok = h._token()
     tail = path[len("/tasks/"):]
     kind, _, rest = tail.partition("/")
     tid, _, fname = rest.partition("/")
@@ -357,11 +319,7 @@ def _get_tasks(h, qs) -> None:
         return h._err("任务标识不合法", 403)
     if not fname or not is_valid_filename(fname):
         return h._err("产物名不合法（只能是单段文件名）", 403)
-    resp = Session.current().uri_registry.resolve(
-        f"get://task/item/{kind}/{tid}/{fname}", token=tok)
-    if not h._reply(resp, not_found="文件不存在"):
-        return
-    with resp.data as f:
+    with Facade(h._token()).tasks.open_file(kind, tid, fname) as f:
         h._serve_io(f, download_name=fname)
     return
 
@@ -423,19 +381,19 @@ def _post_export(h) -> None:
         "warm_images": payload.get("warm_images"),
     }
 
-    # 创建导出任务本身就是一次 resolve：origin 创建任务并返回其 URI，
-    # 鉴权同样只发生在 resolve 内部（未授权 → 401）。
+    # 创建导出任务是一次公开 API 调用：origin 创建任务并返回其 URI，
+    # 鉴权同样只发生在那一次调用里（未授权 → 401）。
     # 导出线程更长命：这里传的是**调用者 token**，由 origin 在必要处
     # 派生子 token 给后台任务使用（身份仍是「谁调用就用谁的」的延伸）。
-    resp = Session.current().uri_registry.resolve(
-        f"get://task/new/export/{fmt}", token=h._token(),
-        targets=clean, options=options,
-        name=str(payload.get("name") or ""),
-        output=str(h.server.output_dir or ""))
-    if not resp.ok:
-        code, msg = _err_info(resp)
-        return h._err(msg or "导出失败", _http_status(code, default=400))
-    h._json({"task_id": str(resp.data).rsplit("/", 1)[-1]})
+    try:
+        uri = Facade(h._token()).tasks.new_export(
+            fmt, targets=clean, options=options,
+            name=str(payload.get("name") or ""),
+            output=str(h.server.output_dir or ""))
+    except FacadeError as e:
+        return h._err(e.message or "导出失败",
+                      _http_status(e.code, default=400))
+    h._json({"task_id": uri.rsplit("/", 1)[-1]})
 
 
 def _auth_request(h) -> None:
@@ -529,13 +487,11 @@ def _auth_renew(h) -> None:
     → 401/403。前端静默忽略失败：真过期时数据请求会 401，由既有的
     ``ensureAuth()`` 流程接管重新申请。
     """
-    resp = Session.current().uri_registry.resolve(
-        "get://security/tokens/renew/@self", token=h._token())
-    if not resp.ok:
-        code, msg = _err_info(resp)
-        return h._err(msg or "续期失败",
-                      _http_status(code, default=403))
-    data = resp.data if isinstance(resp.data, dict) else {}
+    try:
+        data = Facade(h._token()).tokens.renew_self()
+    except FacadeError as e:
+        return h._err(e.message or "续期失败",
+                      _http_status(e.code, default=403))
     body = json.dumps({"ok": True, "expires_at": data.get("expires_at")},
                       ensure_ascii=False).encode("utf-8")
     h.send_response(200)
@@ -553,12 +509,11 @@ def _auth_revoke(h) -> None:
     授权（内置 ``manage`` 组，required）。撤销成功即 ``Set-Cookie`` 置空
     （``Max-Age=0``）；前端随后强制刷新界面。
     """
-    resp = Session.current().uri_registry.resolve(
-        "get://security/tokens/revoke/@self", token=h._token())
-    if not resp.ok:
-        code, msg = _err_info(resp)
-        return h._err(msg or "撤销失败", _http_status(code))
-    body = json.dumps({"ok": True, "revoked": bool(resp.data)},
+    try:
+        revoked = Facade(h._token()).tokens.revoke_self()
+    except FacadeError as e:
+        return h._err(e.message or "撤销失败", _http_status(e.code))
+    body = json.dumps({"ok": True, "revoked": revoked},
                       ensure_ascii=False).encode("utf-8")
     h.send_response(200)
     h.send_header("Content-Type", "application/json; charset=utf-8")
@@ -600,17 +555,25 @@ _POST_ROUTES: dict[str, _PostHandler] = {
 }
 
 
+def _run(h, fn, arg: Any = None) -> None:
+    """执行端点；``FacadeError`` 统一翻成 HTTP 状态（端点内没接住的兜底）。"""
+    try:
+        fn(h) if arg is None else fn(h, arg)
+    except FacadeError as e:
+        h._err(e.message or "请求失败", _http_status(e.code))
+
+
 def dispatch_get(h) -> None:
     parsed = urlparse(h.path)
     path = unquote(parsed.path)
     qs = parse_qs(parsed.query, keep_blank_values=True)
     fn = _GET_ROUTES.get(path)
     if fn is not None:
-        fn(h, qs)
+        _run(h, fn, qs)
         return
     for prefix, fn in _GET_PREFIX_ROUTES:
         if path.startswith(prefix):
-            fn(h, qs)
+            _run(h, fn, qs)
             return
     h._err("Not Found", 404)
 
@@ -619,6 +582,6 @@ def dispatch_post(h) -> None:
     parsed = urlparse(h.path)
     fn = _POST_ROUTES.get(parsed.path)
     if fn is not None:
-        fn(h)
+        _run(h, fn)
         return
     h._err("Not Found", 404)

@@ -1200,8 +1200,11 @@ class TestApiAuth:
     def test_concurrent_distinct_groups_not_mixed(self, env, patch_env,
                                                   tmp_path, monkeypatch):
         """并发不同权限组：只弹一次询问，但各自签发 token（不混发）。"""
+        # content 组按内置默认组的同一口径（正文 + 目录流 + 章节导航）
         cfg = _cfg_with_groups(tmp_path, {
-            "content": {"label": "阅读", "permission": ["get://content/**"],
+            "content": {"label": "阅读",
+                        "permission": ["get://content/**",
+                                       "library://content/**"],
                         "type": "optional"},
             "assets": {"label": "资源", "permission": ["get://assets/**"],
                        "type": "optional"},

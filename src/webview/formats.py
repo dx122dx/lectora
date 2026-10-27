@@ -3,20 +3,18 @@
 from __future__ import annotations
 
 from typing import Any, Optional, cast
-from urllib.parse import quote
 
 from ..core.console import get_logger
-from ..core.session import Session
+from ..facade import Facade, FacadeError
 from ..module.module import ModuleView
 from ..security import TokenLike
 from .contracts import FormatField, FormatView
-from .http_util import _err_info
 
 _log = get_logger("webview")
 
 
 def _module_view(name: str, tok: Optional[TokenLike]) -> Optional[ModuleView]:
-    """读一个模块的能力视图（``get://contribution/all/info/module/<ns>/<id>``）。
+    """读一个模块的能力视图（``contributions.info``）。
 
     失败（无权限 / 未知模块）返回 ``None`` 并记 WARNING：调用方跳过该模块，
     不让整张格式表失败。
@@ -25,28 +23,30 @@ def _module_view(name: str, tok: Optional[TokenLike]) -> Optional[ModuleView]:
     ns, sep, bare = name.partition(":")
     if not sep:
         ns, bare = "builtin", name
-    resp = Session.current().uri_registry.resolve(
-        f"get://contribution/all/info/module/{quote(ns, safe='')}"
-        f"/{quote(bare, safe='')}", token=tok)
-    if not resp.ok:
-        code, msg = _err_info(resp)
-        _log.warning("模块能力不可用 name=%r code=%s: %s", name, code, msg)
+    try:
+        view = Facade(tok).contributions.info("module", ns, bare)
+    except FacadeError as e:
+        _log.warning("模块能力不可用 name=%r code=%s: %s",
+                     name, e.code, e.message)
         return None
     # 登记项视图的三件套在外层，能力信息在 data 里（模块载荷 = ModuleView）
-    payload = resp.data.get("data") if isinstance(resp.data, dict) else None
+    payload = view.get("data") if isinstance(view, dict) else None
     return cast(ModuleView, payload) if isinstance(payload, dict) else None
 
 
 def _examples_from(uri: str, tok: Optional[TokenLike]) -> list[str]:
     """按 schema 声明的来源 URI 取建议值（如 ``get://fonts/local`` 的族名）。
 
+    ``examples_from`` 本身是 manifest 里的**内部 URI**，这里走 ``invoke``
+    逃生门读它（URI 语法不稳定，但这一份由宿主模块声明自带）。
     取不到（无权限 / 未知资源）→ ``[]`` 并记 WARNING：建议值缺失不该让整张
     格式表失败（选项本身仍然可用）。
     """
-    resp = Session.current().uri_registry.resolve(uri, token=tok)
+    resp = Facade(tok).invoke(uri)
     if not resp.ok:
-        code, msg = _err_info(resp)
-        _log.warning("建议值来源不可用 uri=%r code=%s: %s", uri, code, msg)
+        info = resp.data if isinstance(resp.data, dict) else {}
+        _log.warning("建议值来源不可用 uri=%r code=%s: %s", uri,
+                     info.get("code"), info.get("message"))
         return []
     out: list[str] = []
     for item in (resp.data if isinstance(resp.data, list) else []):

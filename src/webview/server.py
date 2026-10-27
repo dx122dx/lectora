@@ -12,12 +12,11 @@ from urllib.parse import quote, unquote, urlparse
 from ..content.library import Library
 from ..core.console import get_logger
 from ..core.paths import is_contained, is_valid_rel_path
-from ..resource.types import ErrorInfo
 from ..security import TokenLike, TokenStr
 from ..typecheck import check_out, typecheck_enabled
 from ..core.session import Session
-from .http_util import (_CLIENT_GONE, _COOKIE_NAME, _err_info, _http_status,
-                        _is_svg, _json_safe, _read_cookie)
+from .http_util import (_CLIENT_GONE, _COOKIE_NAME, _is_svg, _json_safe,
+                        _read_cookie)
 from .routes import dispatch_get, dispatch_post
 from .static_assets import _STATIC_DIR
 
@@ -178,22 +177,6 @@ class ExportHandler(BaseHTTPRequestHandler):
                 self._stream_line({"error": "服务端内部错误"})
             except Exception:  # noqa: BLE001
                 pass
-
-    def _reply(self, resp, *, not_found: str = "资源不存在") -> bool:
-        """``Response`` → HTTP；已回完错误码时返回 ``False``。
-
-        handler **不做任何授权判定**：只按 ``resp.data["code"]`` 翻译
-        状态码（``unauthorized`` → 401，``malformed``/``unsupported``
-        → 400，``internal`` → 500，其余 → 404）。
-        """
-        if resp.ok:
-            return True
-        code, msg = _err_info(resp)
-        # 出参错误契约校验（固定 ErrorInfo，严格；失败只记录、不改响应）
-        if isinstance(resp.data, dict):
-            check_out(resp.data, ErrorInfo, where="reply/error")
-        self._err(msg or not_found, _http_status(code))
-        return False
 
     def _token(self) -> Optional[TokenLike]:
         """本次请求的**调用者身份** = cookie 里的 token（缺失 / 非法 → None）。
