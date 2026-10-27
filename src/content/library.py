@@ -17,8 +17,8 @@ import os
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import (TYPE_CHECKING, Any, Callable, Iterator, NotRequired,
-                    Optional, TypedDict)
+from typing import (TYPE_CHECKING, Any, Callable, Iterator, Optional,
+                    TypedDict, cast)
 
 from ..core.config import AppConfig
 from ..core.console import get_logger
@@ -112,14 +112,14 @@ class ChildrenStream:
     ``items`` 逐条产出与 :class:`ChildrenView` 元素同构的节点 dict。
     """
     total: int
-    items: Iterator[dict]
+    items: Iterator[TreeNode]
 
 
 @dataclass
 class SearchStream:
     """``?query=search&iter=1`` 的惰性产物（``items`` 同 :class:`SearchHit`）。"""
     total: int
-    items: Iterator[dict]
+    items: Iterator[SearchHit]
 
 
 class TreeView(TypedDict, total=False):
@@ -160,7 +160,7 @@ class CollectItem(TypedDict, total=False):
     src_target: Optional[str]
 
 
-class TitleIndexEntry(TypedDict, total=False):
+class TitleIndexEntry(TypedDict):
     """``_title_index`` 缓存项。"""
     title: str
     tags: list[str]
@@ -188,7 +188,7 @@ class Library:
             self.vfs.set_runner(placeholder_runner)
 
         self._chapter_cache: dict[str, tuple] = {}
-        self._title_index: Optional[dict[str, dict]] = None
+        self._title_index: Optional[dict[str, TitleIndexEntry]] = None
         # 注意：Library **不持有 token**（身份是调用链级的，谁调用用谁的）。
         # 需要解析资源的方法（get_md 渲染图片 URI）都收 ``token`` 参数。
 
@@ -196,7 +196,7 @@ class Library:
     # 根节点 / 目录链
     # ------------------------------------------------------------------ #
 
-    def root_node(self) -> dict:
+    def root_node(self) -> RootNode:
         ch = self.vfs.read("", load=False)
         meta = ch.meta if ch else {}
         return {
@@ -206,17 +206,17 @@ class Library:
             "source": str(meta.get("source") or ""),
         }
 
-    def dir_chain(self, rel: str) -> list[dict]:
+    def dir_chain(self, rel: str) -> list[ChainNode]:
         norm = norm_rel(rel)
         parts = norm.split("/") if norm else []
-        chain: list[dict] = [self._chain_item("", "")]
+        chain: list[ChainNode] = [self._chain_item("", "")]
         cur = ""
         for part in parts:
             cur = f"{cur}/{part}".strip("/")
             chain.append(self._chain_item(part, cur))
         return chain
 
-    def _chain_item(self, name: str, rel: str) -> dict:
+    def _chain_item(self, name: str, rel: str) -> ChainNode:
         ch = self.vfs.read(rel, load=False)
         meta = ch.meta if ch else {}
         title = str(meta.get("title") or (name or "根目录"))
@@ -317,7 +317,7 @@ class Library:
                               items=self._iter_nodes(rel, offset, limit))
 
     def _iter_nodes(self, rel: str, offset: int,
-                    limit: int) -> Iterator[dict]:
+                    limit: int) -> Iterator[TreeNode]:
         end = offset + limit if limit else None
         for i, n in enumerate(self.vfs.iter_scan(rel)):
             if i < offset:
@@ -343,13 +343,13 @@ class Library:
         return out
 
     @staticmethod
-    def _node_to_dict(n: Node) -> dict:
+    def _node_to_dict(n: Node) -> TreeNode:
         meta = n.meta or {}
         extra = meta.get("extra")
-        meta_view: dict[str, Any] = {
+        meta_view: TreeNodeMeta = {
             "author": str(meta.get("author") or ""),
             "tags": norm_tags(meta.get("tags")),
-            "extra": extra if isinstance(extra, dict) else {},
+            "extra": cast(FreeDict, extra) if isinstance(extra, dict) else {},
         }
         if meta.get("date") is not None:      # YAML 日期保持原生类型
             meta_view["date"] = meta["date"]
@@ -389,8 +389,8 @@ class Library:
         return SearchStream(total=len(hits),
                             items=self._iter_hits(hits, offset, limit))
 
-    def _iter_hits(self, hits: list[tuple], offset: int,
-                   limit: int) -> Iterator[dict]:
+    def _iter_hits(self, hits: list[tuple[str, TitleIndexEntry]], offset: int,
+                   limit: int) -> Iterator[SearchHit]:
         end = offset + limit if limit else None
         for i, (p, info) in enumerate(hits):
             if i < offset:
@@ -399,10 +399,8 @@ class Library:
                 return
             yield self._hit_to_dict(p, info)
 
-    def _hit_to_dict(self, p: str, info: dict) -> dict:
+    def _hit_to_dict(self, p: str, info: TitleIndexEntry) -> SearchHit:
         tags = info.get("tags") or []
-        if not isinstance(tags, list):
-            tags = []
         return {
             "kind": "md",
             "name": p.rsplit("/", 1)[-1] if "/" in p else p,
@@ -437,14 +435,14 @@ class Library:
                 rels.append(p.relative_to(self.content_dir)
                             .with_suffix("").as_posix())
 
-        def read_one(rel: str) -> tuple:
+        def read_one(rel: str) -> tuple[str, TitleIndexEntry]:
             ch = self.vfs.read(rel, load=False)
             if ch is None:
                 return rel, {"title": rel.rsplit("/", 1)[-1], "tags": []}
             return rel, {"title": ch.title,
                          "tags": norm_tags(ch.meta.get("tags"))}
 
-        idx: dict[str, dict] = {}
+        idx: dict[str, TitleIndexEntry] = {}
         with ThreadPoolExecutor(max_workers=16) as ex:
             for rel, info in ex.map(read_one, rels):
                 idx[rel] = info

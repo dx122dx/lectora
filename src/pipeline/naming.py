@@ -2,7 +2,7 @@
 """导出文件名 / 分组标题命名工具，以及导出常量。"""
 from __future__ import annotations
 
-from ..content.library import Library
+from ..content.library import ChainNode, Library
 from ..core.paths import DANGEROUS_FILENAME_CHARS
 
 DEFAULT_CONFIG = "exportConfig.json"
@@ -29,14 +29,14 @@ def safe_name(s: str) -> str:
     return name or "导出"
 
 
-def chain_label(chain: list[dict], sep: str = " · ") -> str:
+def chain_label(chain: list[ChainNode], sep: str = " · ") -> str:
     """把目录链拼成可读标题，用于页眉。"""
     titles = [str(c.get("title", "") or c.get("name", "")) for c in chain]
     titles = [t for t in titles if t]
     return sep.join(titles) if titles else ""
 
 
-def _trim_to_volume(chain: list[dict]) -> list[dict]:
+def _trim_to_volume(chain: list[ChainNode]) -> list[ChainNode]:
     """从末尾去掉非卷节点（章节 / 单篇）。"""
     out = list(chain)
     while out and not out[-1].get("is_volume"):
@@ -75,7 +75,7 @@ def auto_name(lib: Library, targets: list[dict], mds: list[dict]) -> str:
         return f"{dir_name}_选集"
 
     chains = [lib.dir_chain(m["path"]) for m in mds]
-    common: list[dict] = []
+    common: list[ChainNode] = []
     for level in zip(*chains):
         keys = {(c.get("name"), c.get("title")) for c in level}
         if len(keys) == 1:

@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..json_file import JsonFile
+from ..typecheck import FreeDict
 from .base import Domain
 
 
@@ -18,7 +19,7 @@ class ConfigDomain(Domain):
         """导出配置文件的 dot-accessor 视图。"""
         return self._call("get://config/exports")
 
-    def formats(self) -> list[dict]:
+    def formats(self) -> list[FreeDict]:
         """导出格式定义（``id`` 为 ``ns:bare``，含 pipeline）。"""
         return self._call("get://config/exports$formats")
 
