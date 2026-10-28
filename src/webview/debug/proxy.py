@@ -112,22 +112,31 @@ class Proxy:
     def __setattr__(self, name: str, value: Any) -> None:
         raise ProxiedNameError(f"{self._qualified} 是只读代理，不能赋值")
 
-    # 下面两个供宿主侧（_type_name / help）用，故意以下划线开头：沙箱的
+    # 下面几个供宿主侧（_type_name / help）用，故意以下划线开头：沙箱的
     # _getattr_ 会拒掉这类名字，用户在 REPL 里不会把它们当成配置项。
     @property
     def _qualified(self) -> str:
         """完整路径，如 ``src.webview.debug.repl``。"""
         return ".".join(self.path)
 
+    def _target(self) -> Any:
+        """本节点指向的真实对象；解析失败抛 ``ProxiedNameError``。"""
+        return _resolve(self.path)
+
     def _names(self) -> list[str]:
-        """本层可用的名字；``help()`` 只列这些。"""
+        """本层可用的名字（``dir()`` 用）；名单外的一律报错。"""
         return sorted(self._children())
 
     def __dir__(self) -> list[str]:
         return self._names()
 
     def __repr__(self) -> str:
-        return f"<Proxied {self._qualified}>"
+        """真实对象的 repr，前置 ``(Proxied)`` 标明这一层来自名单。"""
+        try:
+            target = self._target()
+        except ProxiedNameError as exc:
+            return f"(Proxied) <无法解析：{exc}>"
+        return f"(Proxied) {target!r}"
 
     # ---- 名单展开 ------------------------------------------------------ #
 

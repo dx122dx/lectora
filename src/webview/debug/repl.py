@@ -20,9 +20,9 @@ import json
 import operator
 import threading
 import warnings
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
-from typing import Any, Optional, TypedDict
+from typing import Any, NamedTuple, Optional, TypedDict
 
 from RestrictedPython.compile import (compile_restricted_eval,
                                       compile_restricted_exec)
@@ -38,7 +38,7 @@ from ...content.library import ChildrenStream, SearchStream
 from ...json_file import JsonFile
 from ...resource.uri import Response
 from .context import DebugContext
-from .proxy import Proxy, build, importer
+from .proxy import ProxiedNameError, Proxy, build, importer
 
 _MAX_DEPTH = 4
 _MAX_ITEMS = 50
@@ -163,16 +163,52 @@ def _namespace(store: dict[str, Any], ctx: DebugContext) -> str:
 
 
 def _type_name(value: Any) -> str:
-    """类型的限定名：代理报它指向的路径，内置类型用短名，其余带模块前缀。"""
+    """类型的限定名。
+
+    模块 / 类 / 函数报自身标识（与 repr 同形，但不带来源路径与内存地址）；
+    其余报类型全名：内置类型用短名，其余带模块前缀。
+    """
     if isinstance(value, Proxy):
-        return f"<Proxied> {value._qualified}"
-    cls = type(value)
-    if cls.__module__ == "builtins":
-        return cls.__qualname__
-    return f"{cls.__module__}.{cls.__qualname__}"
+        try:
+            return f"(Proxied) {_type_name(value._target())}"
+        except ProxiedNameError as exc:
+            return f"(Proxied) <无法解析：{exc}>"
+    if inspect.ismodule(value):
+        return f"<module {value.__name__!r}>"
+    if inspect.isclass(value):
+        return f"<class {_qualified(value)!r}>"
+    if inspect.isfunction(value):
+        return f"<function {value.__name__}>"
+    if inspect.isbuiltin(value):
+        return f"<built-in function {value.__name__}>"
+    return _qualified(type(value))
+
+
+def _qualified(value: Any) -> str:
+    """类的限定名：内置类用短名，其余带模块前缀。"""
+    if value.__module__ == "builtins":
+        return value.__qualname__
+    return f"{value.__module__}.{value.__qualname__}"
+
+
+class _Members(NamedTuple):
+    """help 的成员分组：类 / 方法 / 属性 / 其它可调用对象。"""
+
+    classes: list[str]
+    methods: list[str]
+    attrs: list[str]
+    callables: list[str]
+    hidden: int
 
 
 def _describe(target: Any) -> str:
+    if isinstance(target, Proxy):
+        # 代理只是路径：类型/签名/文档照真实对象，成员只遍历名单。
+        try:
+            real: Any = target._target()
+        except ProxiedNameError as exc:
+            return f"类型：(Proxied) <无法解析：{exc}>"
+        return _layout(real, "(Proxied) ", _proxied_members(target, real))
     if isinstance(target, DebugContext):
         summary = target.summary()
         return (f"DebugContext：{summary['name']}"
@@ -180,34 +216,26 @@ def _describe(target: Any) -> str:
                 "  facade  门面：content / assets / config / fonts / external / tasks / tokens\n"
                 "  webapi  以该上下文的 token 调本机 /api/*："
                 'get(path, **query) / post(path, body)')
-    if isinstance(target, Proxy):
-        # 代理只看配置：能点哪些名字全在 server.debug.proxied 里，别的一概不列。
-        names = target._names()
-        lines = [f"类型：{_type_name(target)}", f"可用（{len(names)}）："]
-        lines.extend(f"  {name}" for name in names[:_ATTR_LIMIT])
-        if not names:
-            lines.append("  （无；server.debug.proxied 未给这一层可用名字）")
-        elif len(names) > _ATTR_LIMIT:
-            lines.append(f"…（另有 {len(names) - _ATTR_LIMIT} 项未列出）")
-        return "\n".join(lines)
-    lines = [f"类型：{_type_name(target)}"]
+    return _layout(target, "", _members(target))
+
+
+def _layout(target: Any, prefix: str, members: _Members) -> str:
+    """help 正文：类型、签名、文档，然后是类 / 方法 / 属性 / 可调用对象。"""
+    lines = [f"类型：{prefix}{_type_name(target)}"]
     signature = _signature(target)
     if signature:
         lines.append(f"签名：{signature}")
-    doc = _doc_lines(target)
-    if doc:
-        lines.append("文档：")
-        lines.extend("  " + line if line.strip() else "" for line in doc)
-    methods, attrs, hidden = _members(target)
-    if methods:
-        lines.append(f"方法（{len(methods)}）：")
-        lines.extend(f"  {item}" for item in methods)
-    if attrs:
-        lines.append(f"属性（{len(attrs)}）：")
-        lines.extend(f"  {item}" for item in attrs)
-    if hidden:
-        lines.append(f"…（另有 {hidden} 个成员未列出）")
-    if not signature and not doc and not methods and not attrs:
+    doc = _doc_block(target)
+    lines.extend(doc)
+    for title, items in (("类", members.classes), ("方法", members.methods),
+                         ("属性", members.attrs), ("可调用对象", members.callables)):
+        if items:
+            lines.append(f"{title}（{len(items)}）：")
+            lines.extend(f"  {item}" for item in items)
+    if members.hidden:
+        lines.append(f"…（另有 {members.hidden} 个成员未列出）")
+    if not signature and not doc and not any(
+            (members.classes, members.methods, members.attrs, members.callables)):
         lines.append("没有可展示的文档或属性。")
     return "\n".join(lines)
 
@@ -234,30 +262,56 @@ def _doc_lines(target: Any) -> list[str]:
     return raw.strip().splitlines()
 
 
-def _members(target: Any) -> tuple[list[str], list[str], int]:
-    """可访问成员按可调用与否分组：方法带签名，属性带类型。
+def _doc_block(target: Any) -> list[str]:
+    """文档段：非空行缩进两格，空行留空。"""
+    doc = _doc_lines(target)
+    if not doc:
+        return []
+    return ["文档："] + ["  " + line if line.strip() else "" for line in doc]
 
-    返回 ``(方法, 属性, 未列出的数量)``。沙箱拒绝下划线开头，所以只看其余成员；
-    取值失败的成员（property 抛异常）照样列出名字，类型标「不可读」。
+
+def _members(target: Any) -> _Members:
+    """可访问成员分类：类 / 方法 / 属性 / 其它可调用对象。
+
+    沙箱拒绝下划线开头，所以只看其余成员。
     """
-    methods: list[str] = []
-    attrs: list[str] = []
     try:
         names = sorted(name for name in dir(target)
                        if not name.startswith("_"))
-    except Exception:  # noqa: BLE001 - 个别代理对象的 dir 会抛
-        return methods, attrs, 0
+    except Exception:  # noqa: BLE001 - 个别对象的 dir 会抛
+        return _Members([], [], [], [], 0)
+    return _member_lines(names, lambda name: getattr(target, name))
+
+
+def _proxied_members(proxy: Proxy, target: Any) -> _Members:
+    """代理的成员只看名单：列出的名字都能点，名单外不出现在 help 里。"""
+    return _member_lines(proxy._names(),
+                         lambda name: getattr(target, name))
+
+
+def _member_lines(names: list[str],
+                  read: Callable[[str], Any]) -> _Members:
+    """成员分类；取值失败（property 抛异常）落到属性列并标「不可读」。"""
+    classes: list[str] = []
+    methods: list[str] = []
+    attrs: list[str] = []
+    callables: list[str] = []
     for name in names[:_ATTR_LIMIT]:
         try:
-            value = getattr(target, name)
+            value = read(name)
         except Exception:  # noqa: BLE001 - property 可能抛
             attrs.append(f"{name}（不可读）")
             continue
-        if callable(value):
+        if inspect.isclass(value):
+            classes.append(f"{name}{_signature(value)}")
+        elif inspect.isroutine(value):
             methods.append(f"{name}{_signature(value)}")
+        elif callable(value):
+            callables.append(f"{name}{_signature(value)}")
         else:
             attrs.append(f"{name}: {_type_name(value)}")
-    return methods, attrs, len(names) - min(len(names), _ATTR_LIMIT)
+    return _Members(classes, methods, attrs, callables,
+                    len(names) - min(len(names), _ATTR_LIMIT))
 
 
 def _get_ctx(contexts: Mapping[str, DebugContext], name: str) -> DebugContext:

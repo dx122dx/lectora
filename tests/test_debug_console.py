@@ -591,13 +591,21 @@ def _proxy_run(code: str) -> dict:
 class TestSrcProxy:
     def test_node_is_a_proxy(self):
         result = _proxy_run("src.resource")
-        assert result["value"] == "<Proxied src.resource>"
-        assert result["valueType"] == "<Proxied> src.resource"
+        assert result["value"].startswith("(Proxied) <module 'src.resource'")
+        assert result["valueType"] == "(Proxied) <module 'src.resource'>"
 
     def test_name_source_is_still_a_node(self):
         # "__all__" 只是名称来源：这一层仍是代理，help 才列得出它导出的名字。
         result = _proxy_run("src.resource.uri")
-        assert result["value"] == "<Proxied src.resource.uri>"
+        assert result["value"].startswith("(Proxied) <module 'src.resource.uri'")
+
+    def test_unresolvable_node_reports_in_repr(self):
+        # 名单指向无法导入的模块：repr 照样给文本，把原因写在括号里。
+        result = repl.run("src.missing", _ctx(), {}, {}, max_output=0,
+                          timeout=0, proxied={"src": {"missing": ["x"]}})
+        assert result["ok"] is True
+        assert result["value"].startswith("(Proxied) <无法解析：")
+        assert result["valueType"].startswith("(Proxied) <无法解析：")
 
     def test_listed_name_is_the_real_object(self):
         result = _proxy_run("src.resource.uri.Response")
@@ -628,7 +636,7 @@ class TestSrcProxy:
 
     def test_missing_name_source_explains(self):
         # src/__init__.py 没有 __all__：名称来源读不到时要指名道姓。
-        result = repl.run("help(src)", _ctx(), {}, {}, max_output=0,
+        result = repl.run("src.resource", _ctx(), {}, {}, max_output=0,
                           timeout=0, proxied={"src": "__all__"})
         assert result["ok"] is False
         assert "__all__" in result["error"]
@@ -641,17 +649,23 @@ class TestSrcProxy:
         assert _proxy_run("src._names")["ok"] is False
         assert _proxy_run("src._qualified")["ok"] is False
 
-    def test_help_lists_only_configured_children(self):
+    def test_help_lists_allowed_members_only(self):
         text = _proxy_run("help(src)")["value"]
-        assert "类型：<Proxied> src" in text
-        assert "可用（2）：" in text
-        assert "  resource" in text and "  webview" in text
-        # 深一层的名字不该出现：help 只报本层可用项。
-        assert "  uri" not in text
+        assert "类型：(Proxied) <module 'src'>" in text
+        # 文档照真实对象（src 包的 docstring），成员只遍历名单。
+        assert "文档：" in text and "临高启明本地阅读器" in text
+        assert "属性（2）：" in text
+        assert "  resource: <module 'src.resource'>" in text
+        assert "  webview: <module 'src.webview'>" in text
+        # 真实模块里有、但名单没配的成员不该出现。
+        assert "  markdown" not in text
 
     def test_help_expands_name_source(self):
         text = _proxy_run("help(src.resource.uri)")["value"]
         assert "  Response" in text
+        assert "  parse_resource" in text
+        # __all__ 之外的模块成员不该出现。
+        assert "  dataclass" not in text
 
 
 class TestProxiedImport:
@@ -665,7 +679,8 @@ class TestProxiedImport:
 
     def test_from_import_goes_through_the_list(self):
         result = _proxy_run("from src.resource import uri\nprint(uri)")
-        assert result["stdout"].strip() == "<Proxied src.resource.uri>"
+        assert result["stdout"].strip().startswith(
+            "(Proxied) <module 'src.resource.uri'")
 
     def test_from_import_unknown_name(self):
         result = _proxy_run("from src.resource.uri import nope")

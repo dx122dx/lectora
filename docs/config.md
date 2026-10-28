@@ -597,10 +597,12 @@ CLI 的贡献 / token / 任务管理见 [`cli.md`](cli.md)。
   当前上下文，`ctx` / `facade` / `webapi` 仍指向会话当前上下文）；token 只存服务端，
   响应与日志都不回显。
 - `help()` 无参列出当前上下文、会话变量、注入对象与可用内建；`help(对象)` 给出
-  类型、签名、完整文档，以及沙箱内可访问的成员——方法带签名、属性带类型，
-  下划线开头的一律不可用。
-- 表达式的结果上方标出类型限定名：内置类型用短名（`int`），其余带模块前缀
-  （`src.resource.uri.Response`）；`help(对象)` 的类型行与属性列表用同一格式。
+  类型、签名、完整文档，以及沙箱内可访问的成员——按类 / 方法 / 属性 / 可调用
+  对象分组，下划线开头的一律不可用。
+- 表达式的结果上方标出类型：模块 / 类 / 函数报自身标识（`<module 'src.core.app_context'>`、
+  `<class 'src.resource.uri.Response'>`、`<function run>`），其余用类型限定名——
+  内置类型用短名（`int`），其余带模块前缀（`src.resource.uri.ParsedURI`）；
+  `help(对象)` 的类型行与属性列表用同一格式。
 - `exec-timeout` 秒内没执行完就返回超时错误，不再继续等。超时点向执行线程注入
   中断异常，纯 Python 的循环（哪怕自己关了 `sys.settrace`）会被真正打断、线程随之
   结束；卡在 C 调用（大数组运算、系统调用）里的代码没有字节码可打断，命令会在后台
@@ -624,8 +626,10 @@ CLI 的贡献 / token / 任务管理见 [`cli.md`](cli.md)。
   的这个属性取名称数组（`"__all__"` 最常用）；**字符串数组** = 直接列名。上面这
   例子能点到 `src.resource.uri.Response`（`uri.__all__` 导出的名字）和
   `src.webview.debug.repl.run`。名字不在名单里直接报错并列出本层可用项；空对象
-  不是合法节点，`help(src)` 只列配置给出的名字。代理只读，赋值会报错；类型行
-  显示为 `<Proxied> src.resource`。默认空名单：不配置就一个节点都点不开。
+  不是合法节点。代理只读，赋值会报错；`repr`、类型行与 `help` 的类型/签名/文档
+  都取真实对象并加 `(Proxied)` 前缀（`repr` 如 `(Proxied) <module 'src.resource'
+  from '…'>`，类型如 `(Proxied) <module 'src.resource'>`）；成员列表与属性访问
+  只认配置给出的名字。默认空名单：不配置就一个节点都点不开。
 - `import` 走同一份名单，配置里的顶层键就是可导入的根：`import src.webview.debug`
   拿到的仍是 `src` 代理（之后的 `src.webview.debug` 逐层过名单），
   `from src.resource.uri import Response` 也只是对代理取一次受控属性。根不在表里
