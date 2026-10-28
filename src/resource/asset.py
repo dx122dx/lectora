@@ -798,3 +798,9 @@ __all__ = [
     # 数据类 & 协议 & Store
     "Asset", "HttpGetter", "AssetStore",
 ]
+
+#: 沙箱可见：纯字节判断与解析。``Asset`` 持有本地文件路径且带读取能力，
+#: ``save_image_bytes`` 落盘、``HttpGetter`` 联网、``AssetStore`` 管缓存目录，
+#: 都不下发。
+__safe__ = ["MAX_IMAGE_BYTES", "looks_like_image", "sniff_image_ext",
+            "decode_data_uri"]

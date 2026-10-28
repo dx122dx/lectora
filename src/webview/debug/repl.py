@@ -26,17 +26,14 @@ from typing import Any, NamedTuple, Optional, TypedDict
 
 from RestrictedPython.compile import (compile_restricted_eval,
                                       compile_restricted_exec)
-from RestrictedPython.Eval import (default_guarded_getitem,
-                                   default_guarded_getiter)
-from RestrictedPython.Guards import (full_write_guard,
-                                     guarded_iter_unpack_sequence,
-                                     guarded_unpack_sequence, safe_builtins,
-                                     safe_globals, safer_getattr)
+from RestrictedPython.Guards import (full_write_guard, safe_globals,
+                                     safer_getattr)
 from RestrictedPython.PrintCollector import PrintCollector
 
 from ...content.library import ChildrenStream, SearchStream
 from ...json_file import JsonFile
 from ...resource.uri import Response
+from ...sandbox import build_namespace
 from .context import DebugContext
 from .proxy import ProxiedNameError, Proxy, build, importer
 
@@ -97,21 +94,16 @@ def _inplacevar(op: str, left: Any, right: Any) -> Any:
 
 
 def new_globals() -> dict[str, Any]:
-    """一套干净的执行命名空间：安全内建 + RestrictedPython 守卫。"""
-    namespace: dict[str, Any] = dict(safe_globals)
-    # 浅拷贝后 __builtins__ 仍指向共享的 safe_builtins；换成副本才能在会话里
-    # 注入受限 __import__ 而不污染别的命名空间。
-    namespace["__builtins__"] = dict(safe_builtins)
-    namespace.update({
-        "_getattr_": safer_getattr,
-        "_getitem_": default_guarded_getitem,
-        "_getiter_": default_guarded_getiter,
-        "_iter_unpack_sequence_": guarded_iter_unpack_sequence,
-        "_unpack_sequence_": guarded_unpack_sequence,
-        "_write_": full_write_guard,
-        "_print_": PrintCollector,
-        "_inplacevar_": _inplacevar,
-    })
+    """一套干净的执行命名空间：安全内建 + RestrictedPython 守卫。
+
+    底座与插件沙箱共用 :func:`src.sandbox.build_namespace`；这里只保留调试
+    控制台特有的三处差异：``safer_getattr``（缺失属性交给代理自己报错）、
+    ``full_write_guard``（代理只读）和 ``PrintCollector``（回显）。
+    """
+    namespace = build_namespace(
+        None, strict_attr=False, plugin_builtins=False,
+        write_guard=full_write_guard, printer=PrintCollector)
+    namespace["_inplacevar_"] = _inplacevar
     return namespace
 
 

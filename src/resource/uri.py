@@ -286,3 +286,10 @@ __all__ = [
     "UriRegistry",
     "is_anchor", "is_external",
 ]
+
+#: 沙箱可见：URI 解析与数据结构。``register_origin`` / ``ORIGIN_RESOLVERS``
+#: 改的是全局解析器表，插件不该动。
+__safe__ = [
+    "AssetRef", "parse_resource", "ParsedURI", "Response", "Parser",
+    "UriRegistry", "is_anchor", "is_external",
+]

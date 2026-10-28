@@ -448,3 +448,12 @@ __all__ = [
     "BUILTIN_CHAPTERS", "BUILTIN_EXPORTABLE", "BUILTIN_DONE",
     "SYSTEM_KINDS",
 ]
+
+#: 沙箱可见：只有数据契约与内置 kind 常量。``register`` / ``clear_plugins``
+#: 这类会改全局注册表，插件模块不该碰。
+__safe__ = [
+    "Bundle", "BundleGroup", "BundleMeta", "ExportTarget",
+    "Chapter", "Node", "ExportItem", "PlaceholderRunner", "BundleManifest",
+    "BUILTIN_UPDATE_REQUEST", "BUILTIN_DIRECTORIES", "BUILTIN_CHAPTERS",
+    "BUILTIN_EXPORTABLE", "BUILTIN_DONE", "SYSTEM_KINDS",
+]

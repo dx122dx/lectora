@@ -118,8 +118,9 @@ class PluginContext:
     模块访问资源一律经 ``ctx.reader``（公开 API + 自己的 token）。这样
     "插件只经公开 API 访问资源"从约定变成执行层面的边界。
 
-    注意：这是**防误用**，不是安全边界 —— 进程内的插件仍可 ``import src``
-    绕过。
+    这层是**防误用**（收窄可见面）；进程内隔离由 ``plugin.sandbox`` 负责：
+    插件代码默认受限编译，``import`` 只认 ``plugin.sandbox.proxied`` 名单，
+    下划线字段另有 ``__getattribute__`` 与运行期黑名单兜底。
     """
 
     __slots__ = ("_ctx",)
@@ -134,6 +135,16 @@ class PluginContext:
 
     def __init__(self, ctx: ModuleContext) -> None:
         object.__setattr__(self, "_ctx", ctx)
+
+    def __getattribute__(self, name: str) -> Any:
+        # __slots__ 的 _ctx 会被默认查找直接命中，绕过下面 fail-closed 的
+        # __getattr__；这里先把下划线名统一挡掉，内部一律用
+        # object.__getattribute__ 取 _ctx。
+        if name.startswith("_"):
+            raise AttributeError(
+                f"插件上下文不提供 {name!r}：模块请经 ctx.reader 访问资源"
+                f"（core 层对象只对内置模块开放）")
+        return object.__getattribute__(self, name)
 
     def __getattr__(self, name: str) -> Any:
         if name not in PluginContext._ALLOWED:
@@ -154,3 +165,8 @@ class PluginContext:
 
 
 __all__ = ["ModuleContext", "PluginContext"]
+
+#: 沙箱可见：``ModuleContext`` 只作为类型注解出现（插件模块签名写它），
+#: 真实实例由框架以 ``PluginContext`` 收窄后传入；两个类的下划线字段都被
+#: ``PluginContext.__getattribute__`` 与运行期黑名单挡着。
+__safe__ = ["ModuleContext", "PluginContext"]

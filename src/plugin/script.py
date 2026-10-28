@@ -12,7 +12,8 @@
    资源），**不**静默给全权；
 3. **fail-closed 上下文**：:class:`ScriptContext` 只暴露下面列出的能力，其余
    属性访问即 ``AttributeError``（与 ``module/context.py::PluginContext`` 同一
-   套路：防误用，不是安全边界 —— 进程内脚本仍可 ``import src`` 绕过）。
+   套路）。进程内隔离由 ``plugin.sandbox`` 负责：插件代码默认受限编译，``import``
+   只认 ``plugin.sandbox.proxied`` 名单。
 """
 from __future__ import annotations
 from ..core.session import Session
@@ -253,3 +254,7 @@ def derive_script_token(root: Optional["TokenLike"], plugin_ns: str,
 
 __all__ = ["SCRIPT_TOKEN_TTL", "ScriptManifest", "PluginScript",
            "ScriptContext", "derive_script_token"]
+
+#: 沙箱可见：脚本声明与执行上下文。``derive_script_token`` 是宿主侧派生入口，
+#: 插件拿到的 token 由框架注入，不经这里。
+__safe__ = ["ScriptManifest", "PluginScript", "ScriptContext"]

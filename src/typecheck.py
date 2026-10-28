@@ -71,6 +71,10 @@ __all__ = [
     "FreeDict", "EXEMPTIONS",
 ]
 
+#: 沙箱可见：只读的边界校验。``configure`` / ``install`` / ``set_mode`` 会改
+#: 全局钩子与模式，插件不该碰。
+__safe__ = ["check_meta", "is_shape", "is_meta", "meta_errors", "FreeDict"]
+
 
 _log = logging.getLogger("reader.typecheck")
 

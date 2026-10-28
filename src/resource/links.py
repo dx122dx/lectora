@@ -24,6 +24,9 @@ from typing import Iterable, Iterator
 
 __all__ = ["Url", "find_urls", "is_headless", "join_urls"]
 
+#: 沙箱可见：纯 URL 解析 / 提取，不发起请求。
+__safe__ = ["Url", "find_urls", "is_headless", "join_urls"]
+
 
 # [text](url) / ![alt](url "title") / ![alt](url 'title')
 # - text/alt 不含 ']'

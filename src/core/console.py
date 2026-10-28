@@ -1206,3 +1206,7 @@ __all__ = [
     "RichHub", "RichSink", "get_rich_hub", "require_rich_hub",
     "rich_available",
 ]
+
+#: 沙箱可见：只给流水线阶段标记 ``stage``。日志初始化、stderr 接管、交互确认
+#: 都是宿主侧能力，插件不该碰。
+__safe__ = ["stage"]
