@@ -57,9 +57,6 @@ _SAFE_DUNDER = frozenset({
     "__version__", "__qualname__", "__module__",
 })
 
-_MISSING = object()
-
-
 class SandboxAttributeError(AttributeError):
     """沙箱拒绝的属性访问。"""
 

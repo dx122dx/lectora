@@ -21,11 +21,10 @@ from __future__ import annotations
 import ast
 from typing import Any
 
-from RestrictedPython import compile_restricted_exec
+from RestrictedPython.compile import compile_restricted_exec
 from RestrictedPython.transformer import (INSPECT_ATTRIBUTES,
                                           RestrictingNodeTransformer,
                                           copy_locations)
-
 
 #: 这些名字是执行底座本身，写进源码只会用来掏守卫，直接拒。
 _FORBIDDEN_NAMES = frozenset({
