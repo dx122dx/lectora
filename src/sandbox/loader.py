@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import importlib.util
 import sys
 import types
 from pathlib import Path
@@ -21,6 +22,31 @@ from typing import Any, Iterable, Mapping
 from .imports import SandboxImporter
 from .namespace import build_namespace
 from .policy import SandboxSyntaxError, compile_module
+
+
+class _SourceLoader:
+    """只提供给 importlib / linecache 的元信息，不参与真实导入。
+
+    没有它，模块缺 ``__spec__.loader``，``linecache`` 每次取 traceback 都会
+    发 DeprecationWarning。
+    """
+
+    def __init__(self, source: str, filename: str, is_package: bool) -> None:
+        self._source = source
+        self._filename = filename
+        self._is_package = is_package
+
+    def get_source(self, fullname: str) -> str:
+        return self._source
+
+    def get_filename(self, fullname: str) -> str:
+        return self._filename
+
+    def is_package(self, fullname: str) -> bool:
+        return self._is_package
+
+    def get_code(self, fullname: str) -> Any:
+        raise ImportError("沙箱模块不能被 importlib 重新导入")
 
 
 class PluginModuleLoader:
@@ -63,6 +89,7 @@ class PluginModuleLoader:
         filename = self._abs_path(source_rel)
         code = compile_module(source, filename)
 
+        loader = _SourceLoader(source, filename, is_package)
         module = types.ModuleType(dotted)
         module.__dict__.update(build_namespace(
             self.importer, printer=self._new_printer()))
@@ -70,7 +97,9 @@ class PluginModuleLoader:
             "__name__": dotted,
             "__file__": filename,
             "__package__": dotted if is_package else parent,
-            "__loader__": None,
+            "__loader__": loader,
+            "__spec__": importlib.util.spec_from_loader(
+                dotted, loader, origin=filename),
         })
         module.__dict__["__builtins__"]["__name__"] = "builtins"
 

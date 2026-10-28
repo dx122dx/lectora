@@ -2,6 +2,8 @@
 """沙箱：编译期放宽、运行期逃逸黑名单、模块名单。"""
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from src.sandbox import (SandboxImporter, build_namespace, compile_module,
@@ -109,6 +111,28 @@ class TestModules:
     def test_relative_import_without_loader_rejected(self):
         with pytest.raises(ImportError):
             _run("from . import x", {})
+
+
+class TestMarks:
+    """``@safe`` 与模块级 ``__safe__`` 是同一份名单。"""
+
+    def test_safe_decorator_registers_name(self):
+        from src.sandbox import is_safe, safe, safe_names
+
+        @safe
+        def _probe_helper():
+            return 1
+
+        assert is_safe(_probe_helper)
+        assert "_probe_helper" in safe_names(sys.modules[__name__])
+
+    def test_safe_names_ignores_bad_value(self):
+        from src.sandbox import safe_names
+
+        class _Box:
+            __safe__ = "not-a-list"
+
+        assert safe_names(_Box()) == []
 
 
 class TestBypassChannels:

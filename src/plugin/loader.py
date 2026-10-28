@@ -52,6 +52,11 @@ def load_plugins(config: "AppConfig") -> PluginRegistry:
         _log.debug("plugin dir 不存在: %s", plugins_dir)
         return registry
 
+    sandbox = getattr(config.snapshot.plugin, "sandbox", None)
+    if sandbox is not None and not bool(getattr(sandbox, "enabled", True)):
+        _log.warning("插件沙箱已关闭（plugin.sandbox.enabled=false）："
+                     "插件代码以全权限运行")
+
     trusted_path = _trusted_path(config)
     trusted = load_trusted(trusted_path)
     trust_dirty = False
