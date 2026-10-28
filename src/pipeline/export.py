@@ -22,7 +22,7 @@ from typing import (TYPE_CHECKING, Any, Callable, NotRequired, Optional,
 
 from ..content.library import Library
 from ..core import types as B
-from ..core.config import ConfigError
+from ..core.config import ConfigError, FormatItem
 from ..core.config.contracts import PipelineStepRaw
 from ..core.console import NullSink, Progress, ProgressSink, stage
 from ..core.identifier import same_identifier
@@ -144,7 +144,7 @@ def ensure_export_files(pipeline_def: list) -> list:
 def export(lib: Library, targets: list[dict], fmt_name: str,
            options: Optional[dict], out_dir: str | Path, name: str = "",
            progress: Optional[ProgressSink] = None,
-           fmt_override: Optional[dict] = None,
+           fmt_override: Optional[FormatItem] = None,
            token: Optional["TokenLike"] = None,
            cancel: Optional[Callable[[], None]] = None) -> list[Path]:
     """执行导出。``progress`` 为 None 时使用 NullSink（无进度）。
@@ -220,7 +220,7 @@ def export(lib: Library, targets: list[dict], fmt_name: str,
 def export_task(task: "Task", lib: Library, targets: list[dict], fmt_name: str,
                 options: Optional[dict], name: str = "",
                 token: Optional["TokenLike"] = None,
-                fmt_override: Optional[dict] = None) -> list[Path]:
+                fmt_override: Optional[FormatItem] = None) -> list[Path]:
     """任务版导出：staging → product，并把产物登记到 task。
 
     staging 在 ``tasks/temp/export/<id>``；成功后逐个搬到

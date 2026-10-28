@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ..core.config import SourceInfo
+from ..core.config import FormatItem, SourceInfo
 from ..module import Module
 from .contribution import (KIND_FORMAT, KIND_MODULE, KIND_SOURCE,
                            ContributionRegistry)
@@ -53,7 +53,7 @@ class PluginRegistry:
         return [c.data for c in self.contributions.list(KIND_SOURCE)]
 
     @property
-    def formats(self) -> list[dict]:
+    def formats(self) -> list[FormatItem]:
         """聚合后的导出格式（``name`` 已是 ``ns:bare``）。"""
         return [c.data for c in self.contributions.list(KIND_FORMAT)]
 

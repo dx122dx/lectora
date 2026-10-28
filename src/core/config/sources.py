@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Iterable, Optional
+from typing import TYPE_CHECKING, Any, Iterable, Optional, cast
 
 from ..identifier import BUILTIN_NAMESPACE, Identifier
 from .adapters import to_bool
@@ -130,8 +130,8 @@ def load_sources(
     return out
 
 
-def normalize_formats(items: list[dict], *,
-                      namespace: str = BUILTIN_NAMESPACE) -> list[dict]:
+def normalize_formats(items: list[dict[str, Any]], *,
+                      namespace: str = BUILTIN_NAMESPACE) -> list[FormatItem]:
     """归一导出格式：``id`` → ``ns:bare``，``pipeline`` str 项 → dict。
 
     与数据源同一套命名（``Identifier``）：裸名按 ``namespace`` 补齐（本地
@@ -140,7 +140,7 @@ def normalize_formats(items: list[dict], *,
     """
     from ...module.pipeline import normalize_pipeline
 
-    out: list[dict] = []
+    out: list[FormatItem] = []
     for item in items:
         if not isinstance(item, dict):
             raise ConfigError(f"导出格式项必须是对象：{item!r}")
@@ -153,7 +153,8 @@ def normalize_formats(items: list[dict], *,
             ident = Identifier.parse(raw_id, default_namespace=namespace)
         except ValueError as e:
             raise ConfigError(f"导出格式 id 非法：{raw_id!r}（{e}）") from e
-        fmt = dict(item)
+        # 上面的 raw_id 非空校验 + 归一就是 FormatItem 的 ``id: str`` 契约
+        fmt = cast("FormatItem", dict(item))
         fmt["id"] = ident.qualified
         pl = fmt.get("pipeline")
         if isinstance(pl, list):
@@ -163,9 +164,9 @@ def normalize_formats(items: list[dict], *,
 
 
 def load_formats(config_files: str | Path | Iterable[str | Path], *,
-                 namespace: str = BUILTIN_NAMESPACE) -> list[dict]:
+                 namespace: str = BUILTIN_NAMESPACE) -> list[FormatItem]:
     """读导出格式：``id`` 归一成 ``ns:bare``，pipeline 归一成 dict 列表。"""
-    out: list[dict] = []
+    out: list[FormatItem] = []
     for p in _as_path_list(config_files):
         if not p.is_file():
             continue
@@ -189,7 +190,7 @@ def collect_sources(files: str | Path | Iterable[str | Path],
 
 def collect_formats(files: str | Path | Iterable[str | Path],
                     registry: Optional["PluginRegistry"] = None,
-                    ) -> list[dict]:
+                    ) -> list[FormatItem]:
     """文件里的导出格式 + 插件贡献（本地在前、插件在后）。"""
     base = load_formats(files)
     if registry is not None:
@@ -197,13 +198,14 @@ def collect_formats(files: str | Path | Iterable[str | Path],
     return base
 
 
-def format_identifier(fmt: dict) -> Identifier:
+def format_identifier(fmt: FormatItem) -> Identifier:
     """格式的命名标识（``id`` 的 ``ns:bare``；裸名按 ``builtin``）。"""
     return Identifier.parse(str(fmt.get("id") or ""),
                             default_namespace=BUILTIN_NAMESPACE)
 
 
-def find_format(formats: list[dict], fmt_name: str) -> Optional[dict]:
+def find_format(formats: list[FormatItem],
+                fmt_name: str) -> Optional[FormatItem]:
     """按 ``ns:bare`` 查找（裸名按 ``builtin`` 补齐）；未找到 → ``None``。"""
     try:
         want = Identifier.parse(str(fmt_name or ""),

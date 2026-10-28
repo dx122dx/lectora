@@ -12,7 +12,8 @@ from rich.console import Group
 from rich.table import Table
 from rich.text import Text
 
-from ..core.config import ALL_FIELDS, AppConfig, load_formats
+from ..core.config import (ALL_FIELDS, AppConfig, FormatItem,
+                           load_formats)
 from ..core.text import validate_encoding
 from ._exit import EXIT_TEXT, Exit
 from ._help import RichArgumentParser
@@ -85,7 +86,7 @@ def _build_exit_table() -> Table:
     return table
 
 
-def _build_format_table(rows: list[dict]) -> Table:
+def _build_format_table(rows: list[FormatItem]) -> Table:
     table = Table(box=box.SIMPLE_HEAD, show_edge=False, padding=(0, 1),
                   expand=False)
     table.add_column("ID", style="cyan", no_wrap=True)
@@ -318,7 +319,7 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
 
     # ---- export ----
     # 只读文件里的格式（插件贡献不在帮助文本里；此时 Session 尚未装配）
-    fmt_rows: list[dict] = []
+    fmt_rows: list[FormatItem] = []
     if config is not None:
         try:
             fmt_rows = list(load_formats(config.snapshot.export_config))

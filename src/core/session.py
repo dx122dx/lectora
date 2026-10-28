@@ -29,7 +29,7 @@ if TYPE_CHECKING:  # 仅类型：避免 core ↔ content / resource 的循环导
     from ..security import SecurityManager, Token, TokenLike
     from ..tasks import Task, TaskManager
     from .app_context import AppContext
-    from .config import ConfigError, SourceInfo
+    from .config import ConfigError, FormatItem, SourceInfo
     from .types import Chapter
 
 
@@ -370,16 +370,16 @@ class Session:
     def require_sources(self) -> list["SourceInfo"]:
         return self.ctx.require_sources()
 
-    def formats(self) -> list[dict]:
+    def formats(self) -> list["FormatItem"]:
         return self.ctx.formats()
 
     def formats_error(self) -> Optional["ConfigError"]:
         return self.ctx.formats_error()
 
-    def require_formats(self) -> list[dict]:
+    def require_formats(self) -> list["FormatItem"]:
         return self.ctx.require_formats()
 
-    def find_format(self, name: str) -> Optional[dict]:
+    def find_format(self, name: str) -> Optional["FormatItem"]:
         return self.ctx.find_format(name)
 
     def reload(self) -> None:

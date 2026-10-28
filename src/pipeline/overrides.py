@@ -47,9 +47,9 @@ import copy
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterable, Optional
+from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional
 
-from ..core.config import ConfigError, read_text_smart
+from ..core.config import ConfigError, FormatItem, read_text_smart
 from ..core.console import get_logger
 from ..core.identifier import BUILTIN_NAMESPACE
 
@@ -598,7 +598,7 @@ def _source_from_raw(source: "SourceInfo", raw: dict[str, Any]) -> "SourceInfo":
     )
 
 
-def _apply_rule_to_container(raw: dict[str, Any], rule: Rule, *,
+def _apply_rule_to_container(raw: Mapping[str, Any], rule: Rule, *,
                              warn_missing: bool = True) -> None:
     pipeline = raw.get("pipeline")
     if not isinstance(pipeline, list) or not pipeline:
@@ -667,9 +667,9 @@ def apply_source_rules(sources: list["SourceInfo"],
     return out
 
 
-def apply_format_rules(fmt: dict[str, Any], rules: Iterable[Rule], *,
+def apply_format_rules(fmt: FormatItem, rules: Iterable[Rule], *,
                        all_names: Optional[Iterable[str]] = None
-                       ) -> dict[str, Any]:
+                       ) -> FormatItem:
     """对单个导出格式应用 ``category=export`` 的规则；返回新 dict。"""
     active = _rules_for(rules, "export")
     if not active:

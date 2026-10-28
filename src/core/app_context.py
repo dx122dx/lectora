@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
-from .config import (ConfigError, SourceInfo, collect_formats,
+from .config import (ConfigError, FormatItem, SourceInfo, collect_formats,
                      collect_sources, find_format)
 
 if TYPE_CHECKING:  # 仅类型：避免 core → content 的循环导入
@@ -39,7 +39,7 @@ class _CatalogState:
 
     sources: Optional[list[SourceInfo]] = None
     sources_error: Optional[ConfigError] = None
-    formats: Optional[list[dict]] = None
+    formats: Optional[list[FormatItem]] = None
     formats_error: Optional[ConfigError] = None
 
 
@@ -132,7 +132,7 @@ class AppContext:
     # formats
     # ------------------------------------------------------------------ #
 
-    def formats(self) -> list[dict]:
+    def formats(self) -> list[FormatItem]:
         state = self._catalog
         if state.formats is None:
             try:
@@ -149,13 +149,13 @@ class AppContext:
         self.formats()
         return self._catalog.formats_error
 
-    def require_formats(self) -> list[dict]:
+    def require_formats(self) -> list[FormatItem]:
         err = self.formats_error()
         if err is not None:
             raise err
         return self.formats()
 
-    def find_format(self, name: str) -> Optional[dict]:
+    def find_format(self, name: str) -> Optional[FormatItem]:
         return find_format(self.require_formats(), name)
 
     # ------------------------------------------------------------------ #

@@ -133,7 +133,7 @@ def read_text_smart(name: str, data: bytes) -> str:
 
 def parse_json_list(name: str, text: str, *, kind: str,
                     path: Optional[Path] = None,
-                    schema: Any = None) -> list[dict]:
+                    schema: Any = None) -> list[dict[str, Any]]:
     try:
         raw = json.loads(text)
     except json.JSONDecodeError as e:
@@ -173,7 +173,7 @@ def parse_json_list(name: str, text: str, *, kind: str,
 
 
 def _load_json_list(p: Path, *, kind: str,
-                    schema: Any = None) -> list[dict]:
+                    schema: Any = None) -> list[dict[str, Any]]:
     try:
         data = p.read_bytes()
     except OSError as e:
