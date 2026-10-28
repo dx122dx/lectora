@@ -5,12 +5,13 @@ from __future__ import annotations
 import re
 import time
 import urllib.parse
-from typing import Any, NotRequired, Optional, TypedDict
+from typing import Any, Optional, TypedDict
 
 from ..core import types as B
 from ..core.retry import RetryPolicy, retry_call
 from ..core.text import strip_tags
 from ..core.types import Bundle
+from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
 
 
@@ -54,7 +55,7 @@ def _throttle(host: str, min_interval: float) -> None:
     _LAST_REQ[host] = time.monotonic()
 
 
-def _fetch_page(url: str, ctx, headers: dict[str, str],
+def _fetch_page(url: str, ctx: ModuleContext, headers: dict[str, str],
                 min_interval: float) -> str:
     host = urllib.parse.urlsplit(url).netloc.lower()
 
@@ -109,7 +110,7 @@ def _parse_wikitable(page: str, header_keys: list[tuple[str, str]]
     return out
 
 
-def _try_select(page: str, selector: str):
+def _try_select(page: str, selector: str) -> Optional[list[Any]]:
     """尝试用 selectolax 或 bs4 做 CSS 选择；不可用则返回 None。"""
     try:
         from selectolax.parser import HTMLParser  # type: ignore
@@ -124,7 +125,7 @@ def _try_select(page: str, selector: str):
     return None
 
 
-def _extract_field(node, rule: str) -> str:
+def _extract_field(node: Any, rule: str) -> str:
     rule = (rule or "").strip()
     if not rule:
         return ""
@@ -170,7 +171,7 @@ def _parse_css(page: str, row_selector: str,
     return out
 
 
-def _run_scan_html(bundle, ctx):
+def _run_scan_html(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
     params = ctx.params
     url = str(params.get("url") or "")
     if not url:

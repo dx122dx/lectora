@@ -21,7 +21,7 @@ from ..core.session import Session
 
 import shutil
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any
 
 from ..core.config.adapters import to_bool
 from ..core.paths import is_contained
@@ -29,7 +29,7 @@ from ..json_file import JsonFile
 from .types import (ERROR_CODE_INTERNAL, ERROR_CODE_MALFORMED,
                     ERROR_CODE_NOT_FOUND, ERROR_CODE_UNSUPPORTED,
                     ORIGIN_RUNNER, Url)
-from .uri import Response
+from .uri import Response, UriRegistry
 
 if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
     from ..security import TokenLike
@@ -45,7 +45,7 @@ __all__ = [
 # 工具
 # --------------------------------------------------------------------------- #
 
-def _open_abs(path: Path, *args: Any, **kwargs: Any):
+def _open_abs(path: Path, *args: Any, **kwargs: Any) -> IO[Any]:
     """归一成绝对路径后再 open：调用方可用 ``f.name`` 拿到路径。"""
     return open(str(Path(path).resolve()), *args, **kwargs)
 
@@ -330,7 +330,7 @@ class DeleteRunner:
 # 注册
 # --------------------------------------------------------------------------- #
 
-def register_builtin_runners(reg) -> None:
+def register_builtin_runners(reg: UriRegistry) -> None:
     """注册 runner × origin 矩阵。非法组合在注册期就不存在。"""
     get_r = GetRunner()
     reg.register("get",       "assets",   get_r)

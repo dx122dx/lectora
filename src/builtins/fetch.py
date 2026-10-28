@@ -15,7 +15,7 @@ import threading
 import time
 import urllib.parse
 from pathlib import Path
-from typing import TypedDict
+from typing import Optional, TypedDict
 
 from ..core import types as B
 from ..core.console import get_logger, stage
@@ -23,6 +23,7 @@ from ..core.http import transport_errors
 from ..core.retry import RetryPolicy, retry_call
 from ..core.text import resolve_url, strip_tags
 from ..core.types import Bundle
+from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
 from ..typecheck import is_meta
 from .contracts import PhMeta
@@ -72,7 +73,7 @@ def _unlink(p: Path) -> None:
         pass
 
 
-def _download_single(url: str, dest: Path, ctx) -> None:
+def _download_single(url: str, dest: Path, ctx: ModuleContext) -> None:
     retry_call(
         ctx.retry,
         lambda: _download_once(url, dest, ctx),
@@ -84,7 +85,7 @@ def _download_single(url: str, dest: Path, ctx) -> None:
     )
 
 
-def _download_once(url: str, dest: Path, ctx) -> None:
+def _download_once(url: str, dest: Path, ctx: ModuleContext) -> None:
     """单线程流式下载（经 ``ctx.http``：复用 Session 与统一请求头）。
 
     ``timeout=_HANG_TIMEOUT``：curl 侧是"低速窗口"、urllib 侧是每次读超时 ——
@@ -110,7 +111,8 @@ def _download_once(url: str, dest: Path, ctx) -> None:
                     st.update(bytes_done=got)
 
 
-def _try_multipart(url: str, dest: Path, label: str, workers: int, ctx) -> bool:
+def _try_multipart(url: str, dest: Path, label: str, workers: int,
+                   ctx: ModuleContext) -> bool:
     size, supports = ctx.http.probe_range(url, timeout=15)
     if size < _MIN_PART or not supports:
         return False
@@ -126,7 +128,8 @@ def _try_multipart(url: str, dest: Path, label: str, workers: int, ctx) -> bool:
         return False
 
 
-def _multipart(url: str, dest: Path, size: int, workers: int, ctx) -> None:
+def _multipart(url: str, dest: Path, size: int, workers: int,
+               ctx: ModuleContext) -> None:
     """多线程分片下载。
 
     每个分片流式写盘（不把整段读进内存），逐块更新 ``done_bytes[i]``，
@@ -231,7 +234,8 @@ def _cleanup_parts(parts: list[Path], part_dir: Path) -> None:
         pass
 
 
-def _extract(tarball: Path, target: Path, content_subdir: str, ctx) -> int:
+def _extract(tarball: Path, target: Path, content_subdir: str,
+             ctx: ModuleContext) -> int:
     ctx.log(f"解压 {content_subdir}/ …")
     n_md = 0
     target.mkdir(parents=True, exist_ok=True)
@@ -284,7 +288,7 @@ def _extract(tarball: Path, target: Path, content_subdir: str, ctx) -> int:
     return n_md
 
 
-def _fetch_tree(repo: str, branch: str, ctx) -> list[TreeEntry]:
+def _fetch_tree(repo: str, branch: str, ctx: ModuleContext) -> list[TreeEntry]:
     q = urllib.parse.quote(branch, safe="")
     url = (f"https://api.github.com/repos/{repo}/git/trees/{q}?recursive=1")
     _log.debug("tree API %s", url)
@@ -310,7 +314,7 @@ def _fetch_tree(repo: str, branch: str, ctx) -> list[TreeEntry]:
 
 
 def _fetch_api(params: dict, content_subdir: str, target: Path,
-               workers: int, ctx) -> int:
+               workers: int, ctx: ModuleContext) -> int:
     archive_url = str(params.get("archive_url") or "")
     repo = str(params.get("repo") or "")
     branch = str(params.get("branch") or "")
@@ -397,7 +401,7 @@ def _fetch_api(params: dict, content_subdir: str, target: Path,
     return done[0]
 
 
-def _run_get_repo(bundle, ctx):
+def _run_get_repo(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
     params = ctx.params
     archive_url = str(params.get("archive_url") or "")
     if not archive_url:
@@ -480,7 +484,7 @@ def _html_title(html: str) -> str:
     return t
 
 
-def _run_get_web(bundle, ctx):
+def _run_get_web(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
     url = str(ctx.params.get("url") or "")
     if not url:
         raise ValueError("get-web 需要 params.url")
@@ -553,7 +557,7 @@ def _scrap_dump_meta(rec: dict) -> str:
     return json.dumps(safe, ensure_ascii=False, indent=2)
 
 
-def _run_scrap_web(bundle, ctx):
+def _run_scrap_web(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
     if bundle is None or not isinstance(bundle.data, list):
         raise RuntimeError("scrap-web 需要 paths bundle（data 是 list）")
     items: list[dict] = bundle.data

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Optional
 
 from ..core import types as B
 from ..core.console import get_logger, stage
 from ..core.paths import is_valid_filename
 from ..core.retry import RetryPolicy
 from ..core.types import Bundle, Chapter, ExportItem
+from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
 
 _log = get_logger("builtins.done")
@@ -30,7 +32,8 @@ def _norm_volume_rel(rel: str) -> str:
     return rel
 
 
-def _run_update_library(bundle, ctx):
+def _run_update_library(bundle: Optional[Bundle],
+                        ctx: ModuleContext) -> Bundle:
     if bundle is None or not isinstance(bundle.data, list):
         raise RuntimeError("update-library 需要 chapters bundle")
     chapters: list[Chapter] = bundle.data
@@ -101,7 +104,8 @@ UPDATE_LIBRARY = Module(
 # export_files
 # =========================================================================== #
 
-def _run_export_files(bundle, ctx):
+def _run_export_files(bundle: Optional[Bundle],
+                      ctx: ModuleContext) -> Bundle:
     if bundle is None or not isinstance(bundle.data, list):
         raise RuntimeError("export-files 需要 exportable bundle")
     if ctx.out_dir is None:

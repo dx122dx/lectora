@@ -2,9 +2,11 @@
 """tasks：只读查看 + 按策略 prune（不提供 cancel / dry-run / all）。"""
 from __future__ import annotations
 
+from typing import Optional
+
 from ...core.console import console, get_logger
 from ...core.session import Session
-from ...tasks import (TaskManager, default_task_policy,
+from ...tasks import (TaskManager, TaskSnapshot, default_task_policy,
                       task_policy_from_config)
 from .._errors import fail
 from .._exit import Exit
@@ -27,7 +29,7 @@ def _fmt_elapsed(seconds: float) -> str:
     return f"{s // 3600}h{(s % 3600) // 60:02d}m"
 
 
-def _find(snaps, token: str):
+def _find(snaps: list[TaskSnapshot], token: str) -> Optional[TaskSnapshot]:
     token = str(token or "").strip()
     if not token:
         return None

@@ -13,6 +13,7 @@ from ...core.console import console, get_logger
 from ...core.identifier import Identifier
 from ...core.session import Session
 from ...facade import Facade, FacadeError
+from ...facade.contributions import ContributionsDomain
 from ...plugin.contribution import ContributionView
 from ...plugin.overlay import FILENAME, overlay_path
 from .._errors import fail, fail_from_facade
@@ -22,7 +23,7 @@ from .._render import emit, emit_sections, table
 _log = get_logger("cli.contributions")
 
 
-def _contribs(session: Session):
+def _contribs(session: Session) -> ContributionsDomain:
     """登记项管理面（身份 = CLI 管理 token）。"""
     return Facade(session.cli_token).contributions
 

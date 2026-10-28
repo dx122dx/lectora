@@ -12,16 +12,17 @@ from pathlib import Path
 from ...core.console import console, err_console, get_logger
 from ...core.session import Session
 from ...facade import Facade, FacadeError
+from ...facade.tokens import TokensDomain
 from ...resource.origins import TokenInfoView
 from ...security import TokenKind, TokenStr
 from .._errors import fail, fail_from_facade
 from .._exit import Exit
-from .._render import emit, emit_sections, table
+from .._render import emit, table
 
 _log = get_logger("cli.tokens")
 
 
-def _tokens(session: Session):
+def _tokens(session: Session) -> TokensDomain:
     """token 管理面（身份 = CLI 管理 token）。"""
     return Facade(session.cli_token).tokens
 

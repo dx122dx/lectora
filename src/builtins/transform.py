@@ -9,20 +9,22 @@ from __future__ import annotations
 
 import json
 import re
-import urllib.parse
 from pathlib import Path
-from typing import Any, Iterator, Optional
+from typing import TYPE_CHECKING, Optional
 
 from ..core import types as B
 from ..core.console import get_logger, stage
 from ..core.retry import RetryPolicy
-from ..core.text import (front_matter, resolve_url, short_digest,
-                         strip_tags)
+from ..core.text import front_matter, resolve_url, short_digest, strip_tags
 from ..core.types import Bundle, Chapter
+from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
 from ..security import TokenLike
 from ..typecheck import is_meta
 from .contracts import PhMeta
+
+if TYPE_CHECKING:
+    from html.parser import HTMLParser
 
 _log = get_logger("builtins.transform")
 
@@ -35,13 +37,13 @@ class _Html2Md:
     _SKIP = {"script", "style", "table", "figure", "figcaption",
              "noscript", "iframe", "nav"}
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.parts: list[str] = []
-        self._skip = 0
-        self._toc_depth = 0
+        self._skip: int = 0
+        self._toc_depth: int = 0
         self._link_href: Optional[str] = None
         self._link_buf: list[str] = []
-        self._parser = _make_parser(self)
+        self._parser: "HTMLParser" = _make_parser(self)
 
     def feed(self, text: str) -> None:
         self._parser.feed(text)
@@ -51,15 +53,17 @@ class _Html2Md:
         return re.sub(r"\n{3,}", "\n\n", s).strip()
 
 
-def _make_parser(outer: "_Html2Md"):
+def _make_parser(outer: "_Html2Md") -> "HTMLParser":
     """构造 HTMLParser；用闭包捕获 outer，避免 self 参数冲突。"""
     from html.parser import HTMLParser
 
     class _P(HTMLParser):
-        def __init__(self):
+        def __init__(self) -> None:
             super().__init__(convert_charrefs=True)
 
-        def handle_starttag(self, tag, attrs):
+        def handle_starttag(
+                self, tag: str,
+                attrs: list[tuple[str, Optional[str]]]) -> None:
             a = dict(attrs)
             if outer._toc_depth:
                 if tag == "div":
@@ -93,7 +97,7 @@ def _make_parser(outer: "_Html2Md"):
             elif tag in ("i", "em"):
                 outer.parts.append("*")
 
-        def handle_endtag(self, tag):
+        def handle_endtag(self, tag: str) -> None:
             if outer._toc_depth:
                 if tag == "div":
                     outer._toc_depth -= 1
@@ -117,7 +121,7 @@ def _make_parser(outer: "_Html2Md"):
                          "h6", "li", "tr"):
                 outer.parts.append("\n")
 
-        def handle_data(self, data):
+        def handle_data(self, data: str) -> None:
             if outer._toc_depth or outer._skip:
                 return
             if outer._link_href is not None:
@@ -238,7 +242,7 @@ def _ph_index_body(intro: str, sections: list[tuple[str, str]]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _run_process_html(bundle, ctx):
+def _run_process_html(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
     if bundle is None or not isinstance(bundle.data, Path):
         raise RuntimeError("process-html 需要 directories bundle（data 为 Path）")
     root = bundle.data
@@ -361,7 +365,8 @@ def _cp_render(rec: dict, pipeline_rel: str) -> str:
     return "\n".join(lines)
 
 
-def _sub_token(ctx, sub_pipeline: list, ph_name: str) -> Optional[TokenLike]:
+def _sub_token(ctx: ModuleContext, sub_pipeline: list,
+               ph_name: str) -> Optional[TokenLike]:
     """给这条 sub_pipeline 派生一个最小权限 persistent token。
 
     - 权限来源 = 各步骤 ``manifest.uri_permissions`` 的并集（``{ns}`` /
@@ -388,7 +393,8 @@ def _sub_token(ctx, sub_pipeline: list, ph_name: str) -> Optional[TokenLike]:
         zone=f"pipelines/{Path(ph_name).stem}", note="placeholder pipeline")
 
 
-def _run_create_placeholder(bundle, ctx):
+def _run_create_placeholder(bundle: Optional[Bundle],
+                            ctx: ModuleContext) -> Bundle:
     if bundle is None or not isinstance(bundle.data, list):
         raise RuntimeError("create-placeholder 需要 paths bundle")
     items: list[dict] = bundle.data

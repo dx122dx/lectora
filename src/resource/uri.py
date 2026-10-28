@@ -18,18 +18,19 @@
 origin 产出什么**不由 Runner 意志转移**；Runner 不认识 origin-type / path。
 """
 from __future__ import annotations
-from ..core.session import Session
 
 import threading
 import urllib.parse
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Optional
 
+from ..core.session import Session
 from .origins import (ORIGIN_RESOLVERS, AssetRef, parse_resource,
                       register_origin)
 
 if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
     from ..security import TokenLike
+
 from .types import (ERROR_CODE_INTERNAL, ERROR_CODE_MALFORMED,
                     ERROR_CODE_NOT_FOUND, ERROR_CODE_UNAUTHORIZED,
                     ERROR_CODE_UNSUPPORTED, ORIGIN_ORIGIN, ORIGIN_PARSER,
@@ -161,7 +162,7 @@ class UriRegistry:
 
     def __init__(self) -> None:
         self._runners: dict[tuple[str, str], Any] = {}
-        self._lock = threading.Lock()
+        self._lock: threading.Lock = threading.Lock()
 
     def register(self, runner: str, origin_type: str, impl: Any) -> None:
         key = (runner.lower(), origin_type.lower())

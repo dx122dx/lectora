@@ -43,7 +43,7 @@ from ..core.http import default_http
 from ..core.paths import has_dotdot, is_contained
 from ..core.text import short_digest
 from .types import ERROR_CODE_MALFORMED, ORIGIN_ASSET
-from .uri import Parser, Response, UriRegistry
+from .uri import ParsedURI, Parser, Response, UriRegistry
 
 if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
     from ..security import TokenLike
@@ -272,35 +272,35 @@ class AssetStore:
                  http: Optional[HttpGetter] = None,
                  registry: Optional[UriRegistry] = None,
                  workers: int = _DOWNLOAD_WORKERS) -> None:
-        self.assets_dir = Path(assets_dir)
-        self.cache_dir = self.assets_dir / "cache"
-        self.local_dir = self.assets_dir / "local"
+        self.assets_dir: Path = Path(assets_dir)
+        self.cache_dir: Path = self.assets_dir / "cache"
+        self.local_dir: Path = self.assets_dir / "local"
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.local_dir.mkdir(parents=True, exist_ok=True)
         self.http: HttpGetter = http or default_http()
-        self.registry = registry or Session.current().uri_registry
+        self.registry: UriRegistry = registry or Session.current().uri_registry
 
         # ---- 常驻下载器（懒启动） ---- #
-        self._dl_workers_n = max(1, int(workers))
+        self._dl_workers_n: int = max(1, int(workers))
         self._dl_q: "queue.Queue[Optional[str]]" = queue.Queue()
-        self._dl_lock = threading.Lock()
-        self._dl_cond = threading.Condition(self._dl_lock)
+        self._dl_lock: threading.Lock = threading.Lock()
+        self._dl_cond: threading.Condition = threading.Condition(self._dl_lock)
         self._dl_done: set[str] = set()
         self._dl_failed: set[str] = set()
         self._dl_failed_urls: list[str] = []
         self._dl_inflight: set[str] = set()
         self._workers: list[threading.Thread] = []
-        self._workers_started = False
+        self._workers_started: bool = False
 
         # ---- 进度（窗口语义） ---- #
         self._sink: Optional[ProgressSink] = None
         self._task: Any = None
-        self._win_total = 0
-        self._win_done = 0
-        self._win_active = False
-        self._win_closed = True
-        self._win_shown = False
-        self._last_emit = 0.0
+        self._win_total: int = 0
+        self._win_done: int = 0
+        self._win_active: bool = False
+        self._win_closed: bool = True
+        self._win_shown: bool = False
+        self._last_emit: float = 0.0
 
     # ------------------------------------------------------------------ #
     # 公共只读接口
@@ -623,7 +623,7 @@ class AssetStore:
 
         return None
 
-    def _try_cache_fastpath(self, parsed, uri: str,
+    def _try_cache_fastpath(self, parsed: ParsedURI, uri: str,
                             token: "TokenLike | None") -> Optional[Asset]:
         """``get://assets/cache/<rel>`` → 直接本地 Asset（命中缓存时）。
 
@@ -709,7 +709,7 @@ class AssetStore:
         asset = self._resp_to_asset(resp, token, allow_download, depth)
         return resp, asset
 
-    def _resp_to_asset(self, resp, token: "TokenLike | None",
+    def _resp_to_asset(self, resp: Response, token: "TokenLike | None",
                        allow_download: bool,
                        depth: int) -> Optional[Asset]:
         """把 Response 转为本地 Asset。

@@ -17,21 +17,24 @@
 缓存；缺图渲染为 ``[图片：alt]`` / ``🖼 图片加载失败``。
 """
 from __future__ import annotations
-from ..core.session import Session
 
 import html
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict
+from typing import TYPE_CHECKING, Any, Callable, Optional, TypedDict
 
 from ..core import types as B
-from ..core.console import get_logger, stage
+from ..core.console import Stage, get_logger, stage
 from ..core.retry import RetryPolicy
+from ..core.session import Session
 from ..core.text import short_digest, validate_encoding, xml_safe
 from ..core.types import Bundle, Chapter, ExportItem
 from ..module.module import Module, ModuleManifest
 
-if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
+if TYPE_CHECKING:  # 仅类型：避免运行期循环导入
+    from ..content.library import Library
+    from ..markdown import LibraryLinks
+    from ..module.context import ModuleContext
     from ..security import TokenLike
 
 
@@ -58,7 +61,7 @@ def _find_volume_node(chain: list) -> dict:
     return {}
 
 
-def _header_label(chain, sep: str = " · ") -> str:
+def _header_label(chain: list[dict], sep: str = " · ") -> str:
     sub = list(chain[1:]) if len(chain) > 1 else []
     while sub and not sub[-1].get("is_volume"):
         sub.pop()
@@ -66,7 +69,7 @@ def _header_label(chain, sep: str = " · ") -> str:
     return sep.join(t for t in titles if t)
 
 
-def _group_by_volume(lib, chapters: list[Chapter],
+def _group_by_volume(lib: "Library", chapters: list[Chapter],
                      targets: list) -> list[dict]:
     dir_rels = {str(t.get("path", "")).strip("/")
                 for t in (targets or [])
@@ -100,7 +103,7 @@ def _group_by_volume(lib, chapters: list[Chapter],
     return groups
 
 
-def _emit(st, done: int, current: str = "") -> None:
+def _emit(st: Optional[Stage], done: int, current: str = "") -> None:
     """渲染进度：``st`` 是调用方开的 Stage；``None``（测试 / 直调）静默。"""
     if st is None:
         return
@@ -118,7 +121,7 @@ def _warm_opts(opts: dict) -> bool:
 # 图片 http URL 收集 + 逐章等待
 # --------------------------------------------------------------------------- #
 
-def _lib():
+def _lib() -> "Library":
     """当前进程环境里的 Library（core 层 Session）。
 
     模块不持有 lib —— 环境由 Session 提供（internal 层不碰 ctx）。
@@ -126,13 +129,13 @@ def _lib():
     return Session.current().lib
 
 
-def _tok(ctx) -> Optional["TokenLike"]:
+def _tok(ctx: Optional["ModuleContext"]) -> Optional["TokenLike"]:
     """本次导出的**调用者 token**（谁调用就用谁的）。"""
     return getattr(ctx, "access_token", None) or None
 
 
-def _body_image_urls(lib, body: str, rel: str,
-                     token: Optional["TokenLike"] = None) -> list:
+def _body_image_urls(lib: "Library", body: str, rel: str,
+                     token: Optional["TokenLike"] = None) -> list[str]:
     """收集一段 body 中引用的**候选 http URL**（用于预热）。
 
     图片集合来自节点树（``markdown.collect_images``）—— 与渲染器同源，
@@ -150,8 +153,8 @@ def _body_image_urls(lib, body: str, rel: str,
     return urls
 
 
-def _all_image_urls(lib, groups: list[dict],
-                    token: Optional["TokenLike"] = None) -> list:
+def _all_image_urls(lib: "Library", groups: list[dict],
+                    token: Optional["TokenLike"] = None) -> list[str]:
     urls: list = []
     for g in groups:
         if g.get("emit_volume") and g.get("volume_body"):
@@ -162,7 +165,7 @@ def _all_image_urls(lib, groups: list[dict],
     return urls
 
 
-def _warm_submit(lib, groups: list[dict], opts: dict,
+def _warm_submit(lib: "Library", groups: list[dict], opts: dict,
                  token: Optional["TokenLike"] = None) -> int:
     """提交候选 http URL 给 AssetStore；返回实际入队数。
 
@@ -179,7 +182,8 @@ def _warm_submit(lib, groups: list[dict], opts: dict,
     return n
 
 
-def _warm_report(ctx, lib, before_failed: int, n_submitted: int) -> None:
+def _warm_report(ctx: Optional["ModuleContext"], lib: "Library",
+                 before_failed: int, n_submitted: int) -> None:
     """统计一行 INFO；失败 URL 具体信息由 ``_download`` 在 DEBUG 打。"""
     after_failed = lib.asset_store.failed_count
     delta = after_failed - before_failed
@@ -188,7 +192,7 @@ def _warm_report(ctx, lib, before_failed: int, n_submitted: int) -> None:
     ctx.log(f"图片缓存：新增提交 {n_submitted} 张，失败 {delta}")
 
 
-def _wait_chapter(lib, body: str, rel: str,
+def _wait_chapter(lib: "Library", body: str, rel: str,
                   token: Optional["TokenLike"] = None) -> None:
     """等该段 body 引用的所有图完成（成功/失败都算完成）。"""
     urls = _body_image_urls(lib, body, rel, token)
@@ -201,7 +205,8 @@ def _wait_chapter(lib, body: str, rel: str,
 # txt-render
 # =========================================================================== #
 
-def _txt_body(lib, groups: list[dict], opts: dict, st=None) -> str:
+def _txt_body(lib: "Library", groups: list[dict], opts: dict,
+              st: Optional[Stage] = None) -> str:
     """新 TXT：走统一 md 层（列表 / 表格 / 脚注都有结构）。"""
     from ..markdown import parse_safe, render_with_notes
 
@@ -226,7 +231,8 @@ def _txt_body(lib, groups: list[dict], opts: dict, st=None) -> str:
     return "\n".join(parts).strip("\n") + "\n"
 
 
-def _run_txt_render(bundle, ctx):
+def _run_txt_render(bundle: Optional[Bundle],
+                    ctx: "ModuleContext") -> Bundle:
     """TXT 渲染：编码校验 / 分卷分组 / 延迟写盘。"""
     if bundle is None or not isinstance(bundle.data, list):
         raise RuntimeError("txt-render 需要 chapters bundle")
@@ -300,7 +306,7 @@ def _run_font(run: Any, font: str, size: Any = None) -> None:
         run.font.size = Pt(size)
 
 
-def _paragraph_adder(doc: Any):
+def _paragraph_adder(doc: Any) -> Callable[[], Any]:
     """返回 ``add_paragraph() -> Paragraph``，**与文档大小无关（O(1)）**。
 
     python-docx 的 ``Document.add_paragraph`` 每次都要走
@@ -375,7 +381,10 @@ def _add_page_numbers(doc: Any) -> None:
                                    {qn("w:fldCharType"): "end"}))
 
 
-def _docx_image_loader(lib, token: Optional["TokenLike"] = None):
+def _docx_image_loader(
+        lib: "Library",
+        token: Optional["TokenLike"] = None,
+) -> Callable[[str], Optional[bytes]]:
     """docx 渲染器的图片加载器：命中就给字节，未命中返回 None（渲染器出占位）。
 
     只读（``allow_download=False``）：本段图片已由 ``_wait_chapter`` 预热并
@@ -391,7 +400,8 @@ def _docx_image_loader(lib, token: Optional["TokenLike"] = None):
     return load
 
 
-def _docx_links(lib, rel: str, meta: Optional[dict] = None):
+def _docx_links(lib: "Library", rel: str,
+                meta: Optional[dict] = None) -> Optional["LibraryLinks"]:
     """章内链接策略：站内链接在 docx 里没有跳转目标（渲染器退化为文字），
     未命中的链接若配了 wiki 路径则拼成绝对地址（与网页口径一致）。
     """
@@ -406,8 +416,9 @@ def _docx_links(lib, rel: str, meta: Optional[dict] = None):
                         wiki_path=str(m.get("wiki_path") or ""))
 
 
-def _write_docx(lib, groups: list[dict], opts: dict, target: Path,
-                ctx=None, st=None) -> None:
+def _write_docx(lib: "Library", groups: list[dict], opts: dict, target: Path,
+                ctx: Optional["ModuleContext"] = None,
+                st: Optional[Stage] = None) -> None:
     from typing import cast
 
     from docx import Document
@@ -505,7 +516,8 @@ def _write_docx(lib, groups: list[dict], opts: dict, target: Path,
             _warm_report(ctx, lib, before_failed, n_submitted)
 
 
-def _run_docx_render(bundle, ctx):
+def _run_docx_render(bundle: Optional[Bundle],
+                     ctx: "ModuleContext") -> Bundle:
     if bundle is None or not isinstance(bundle.data, list):
         raise RuntimeError("docx-render 需要 chapters bundle")
     chapters: list[Chapter] = bundle.data
@@ -591,7 +603,7 @@ def _esc(s: str) -> str:
     return html.escape(xml_safe(s), quote=False)
 
 
-def _resolve_pdf_font(font_key: str):
+def _resolve_pdf_font(font_key: str) -> tuple[str, str]:
     """font 选项 → ``(font-family, 字体文件)``。
 
     空值不是错误：**没指定字体就用 WeasyPrint 的默认字体**（``sans-serif``，
@@ -716,8 +728,9 @@ def _prepare_weasyprint() -> tuple[str, ...]:
     return tuple(added)
 
 
-def _write_pdf(lib, groups: list[dict], opts: dict, target: Path,
-               ctx=None, st=None) -> None:
+def _write_pdf(lib: "Library", groups: list[dict], opts: dict, target: Path,
+               ctx: Optional["ModuleContext"] = None,
+               st: Optional[Stage] = None) -> None:
     """PDF 渲染：外层只负责收掉 GTK 从 C 层写进 stderr 的噪声。
 
     那几行 ``GLib-GIO-WARNING`` 绕开 Python 与 rich，会把进度条的排版撕开
@@ -729,8 +742,9 @@ def _write_pdf(lib, groups: list[dict], opts: dict, target: Path,
         return _write_pdf_inner(lib, groups, opts, target, ctx, st)
 
 
-def _write_pdf_inner(lib, groups: list[dict], opts: dict, target: Path,
-                     ctx=None, st=None) -> None:
+def _write_pdf_inner(lib: "Library", groups: list[dict], opts: dict,
+                     target: Path, ctx: Optional["ModuleContext"] = None,
+                     st: Optional[Stage] = None) -> None:
     _prepare_weasyprint()
     try:
         from weasyprint import CSS as WeasyCSS
@@ -806,7 +820,8 @@ def _write_pdf_inner(lib, groups: list[dict], opts: dict, target: Path,
             _warm_report(ctx, lib, before_failed, n_submitted)
 
 
-def _run_pdf_render(bundle, ctx):
+def _run_pdf_render(bundle: Optional[Bundle],
+                    ctx: "ModuleContext") -> Bundle:
     if bundle is None or not isinstance(bundle.data, list):
         raise RuntimeError("pdf-render 需要 chapters bundle")
     chapters: list[Chapter] = bundle.data
@@ -860,8 +875,9 @@ PDF_RENDER = Module(
 # epub-render
 # =========================================================================== #
 
-def _write_epub(lib, groups: list[dict], opts: dict, target: Path,
-                ctx=None, st=None) -> None:
+def _write_epub(lib: "Library", groups: list[dict], opts: dict, target: Path,
+                ctx: Optional["ModuleContext"] = None,
+                st: Optional[Stage] = None) -> None:
     import html as _html
     import re
     import uuid as _uuid
@@ -926,7 +942,7 @@ def _write_epub(lib, groups: list[dict], opts: dict, target: Path,
             调 local——file:// 已在 ``AssetStore.local`` 里被忽略，此处只
             做 URL 解析 + 字节读取）。
             """
-            def repl(m):
+            def repl(m: "re.Match[str]") -> str:
                 tag = m.group(0)
                 sm = re.search(r'src="([^"]+)"', tag)
                 if not sm:
@@ -1008,7 +1024,8 @@ def _write_epub(lib, groups: list[dict], opts: dict, target: Path,
             _warm_report(ctx, lib, before_failed, n_submitted)
 
 
-def _run_epub_render(bundle, ctx):
+def _run_epub_render(bundle: Optional[Bundle],
+                     ctx: "ModuleContext") -> Bundle:
     if bundle is None or not isinstance(bundle.data, list):
         raise RuntimeError("epub-render 需要 chapters bundle")
     chapters: list[Chapter] = bundle.data

@@ -18,7 +18,9 @@ from typing import Optional
 from ...core.console import console, err_console, get_logger
 from ...core.identifier import IdentifierError
 from ...core.session import Session
-from ...plugin.contribution import KIND_SCRIPT, Contribution
+from ...plugin.contribution import (KIND_SCRIPT, Contribution,
+                                    ContributionRegistry)
+from ...plugin.registry import PluginRegistry
 from ...plugin.script import PluginScript, ScriptContext, derive_script_token
 from ...plugin.settings import load_settings
 from ...tasks import Task
@@ -32,7 +34,9 @@ _log = get_logger("cli.scripts")
 # 取表 / 提示
 # --------------------------------------------------------------------------- #
 
-def _contributions(registry):
+def _contributions(
+        registry: Optional[PluginRegistry],
+) -> Optional[ContributionRegistry]:
     """当前贡献登记表；插件被禁用 → ``None``。"""
     return registry.contributions if registry is not None else None
 
@@ -43,7 +47,7 @@ def _disabled_hint() -> None:
         "脚本都由插件提供，没有可用的脚本。[/yellow]")
 
 
-def _show_unloaded(registry) -> None:
+def _show_unloaded(registry: Optional[PluginRegistry]) -> None:
     """列出**没加载成功**的插件及原因 —— 脚本"找不到"时最该看的就是这几行。"""
     reg = registry
     if reg is None:
@@ -58,7 +62,8 @@ def _show_unloaded(registry) -> None:
                 f"[dim]  先信任它：main.py plugins trust {ns}[/dim]")
 
 
-def _resolve_script(table, name: str) -> Optional[Contribution]:
+def _resolve_script(table: ContributionRegistry,
+                    name: str) -> Optional[Contribution]:
     """按 ``ns:bare`` / 裸名解析脚本（裸名走内置优先 + 插件唯一匹配）。"""
     try:
         return table.resolve(KIND_SCRIPT, name)
@@ -98,7 +103,7 @@ def _script_argv(args: argparse.Namespace) -> list[str]:
 # list / info
 # --------------------------------------------------------------------------- #
 
-def _cmd_list(registry) -> int:
+def _cmd_list(registry: Optional[PluginRegistry]) -> int:
     table = _contributions(registry)
     if table is None:
         _disabled_hint()
@@ -138,7 +143,8 @@ def _print_info(c: Contribution) -> None:
     console.print(_info_text(c))
 
 
-def _cmd_info(registry, names: list[str]) -> int:
+def _cmd_info(registry: Optional[PluginRegistry],
+              names: list[str]) -> int:
     table = _contributions(registry)
     if table is None:
         _disabled_hint()

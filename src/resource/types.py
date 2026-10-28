@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any, Optional, TypedDict
 
-
 # =========================================================================== #
 # 错误码契约：code 表语义，origin 表产生层（两者正交）
 # =========================================================================== #
@@ -52,8 +51,8 @@ class ResourceError(ValueError):
                  code: str = ERROR_CODE_NOT_FOUND,
                  extra: Optional[dict[str, Any]] = None) -> None:
         super().__init__(message)
-        self.code = code
-        self.extra = extra
+        self.code: str = code
+        self.extra: Optional[dict[str, Any]] = extra
 
 
 class Chapter(TypedDict, total=False):
