@@ -23,6 +23,7 @@ from typing import (TYPE_CHECKING, Any, Callable, NotRequired, Optional,
 from ..content.library import Library
 from ..core import types as B
 from ..core.config import ConfigError
+from ..core.config.contracts import PipelineStepRaw
 from ..core.console import NullSink, Progress, ProgressSink, stage
 from ..core.identifier import same_identifier
 from ..core.http import default_http
@@ -34,6 +35,7 @@ from .naming import (auto_name, chain_label, safe_name,  # noqa: F401
                      total_items)
 
 if TYPE_CHECKING:  # 仅类型：security / tasks 在运行期懒 import（避免循环）
+    from ..plugin.registry import PluginRegistry
     from ..security import TokenLike
     from ..tasks import Task
 
@@ -85,12 +87,16 @@ def _load_chapters(lib: Library, items: list[dict], progress: ProgressSink,
     return out
 
 
-def _merge_options(pipeline_def: list, options: dict, registry) -> list:
+def _merge_options(pipeline_def: list[PipelineStepRaw],
+                   options: dict[str, Any],
+                   registry: Optional["PluginRegistry"],
+                   ) -> list[PipelineStepRaw]:
     """把用户 options 里的键，按模块的 user_params 白名单分发。"""
     if not options:
         return pipeline_def
-    result = []
+    result: list[PipelineStepRaw] = []
     for item in pipeline_def:
+        d: dict[str, Any]
         if isinstance(item, str):
             try:
                 mod = get_module(item, registry=registry)
@@ -106,7 +112,7 @@ def _merge_options(pipeline_def: list, options: dict, registry) -> list:
             except Exception:
                 result.append(d)
                 continue
-        params = dict(d.get("params") or {})
+        params: dict[str, Any] = dict(d.get("params") or {})
         for k in mod.manifest.user_params:
             v = options.get(k)
             if v is not None and v != "":
