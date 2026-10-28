@@ -23,9 +23,14 @@ from .console import get_logger, setup_logging, shutdown_logging
 
 if TYPE_CHECKING:  # 仅类型：避免 core ↔ content / resource 的循环导入
     from ..content.library import Library
-    from ..security import SecurityManager, TokenLike
+    from ..content.vfs import VFS
+    from ..plugin.registry import PluginRegistry
+    from ..resource.uri import UriRegistry
+    from ..security import SecurityManager, Token, TokenLike
+    from ..tasks import Task, TaskManager
     from .app_context import AppContext
     from .config import ConfigError, SourceInfo
+    from .types import Chapter
 
 
 def _empty_args() -> argparse.Namespace:
@@ -74,15 +79,15 @@ class Session:
                  *,
                  load_plugins: bool = True,
                  configure_logging: bool = True) -> None:
-        self.config = config
+        self.config: AppConfig = config
         # args 常驻：命令层直接 session.args.xxx，不给 Optional
         self.args: "argparse.Namespace" = (
             args if args is not None else _empty_args())
-        self._load_plugins = bool(load_plugins)
-        self._lock = threading.RLock()
+        self._load_plugins: bool = bool(load_plugins)
+        self._lock: threading.RLock = threading.RLock()
         self._stack: list[tuple[str, Callable[[], None]]] = []
-        self._closed = False
-        self._closing = False
+        self._closed: bool = False
+        self._closing: bool = False
         self._ctx: Optional["AppContext"] = None
         self._registry: Any = UNSET
         self._tasks: Any = UNSET
@@ -91,7 +96,7 @@ class Session:
         self._root_token: Any = UNSET
         self._cli_token: Any = None
         self._app_token: Any = None
-        self._legacy_warned = False
+        self._legacy_warned: bool = False
 
         if configure_logging:
             setup_logging(config.snapshot.log.level, config.snapshot.log.file,
@@ -203,7 +208,7 @@ class Session:
     # ------------------------------------------------------------------ #
 
     @property
-    def registry(self):
+    def registry(self) -> Optional["PluginRegistry"]:
         """插件注册表（``load_plugins=False`` 的会话给 ``None``）。"""
         self._ensure_open()
         with self._lock:
@@ -241,7 +246,7 @@ class Session:
             return self._root_token
 
     @property
-    def cli_token(self):
+    def cli_token(self) -> "Token":
         """CLI 管理身份（由 ROOT 派生一次，SecurityManager 重置后重派生）。
 
         能力与 ROOT 等价（见 :data:`CLI_PERMISSIONS`），但身份独立：
@@ -262,7 +267,7 @@ class Session:
             return self._cli_token
 
     @property
-    def app_token(self):
+    def app_token(self) -> "Token":
         """CLI 只读身份（``cli_token`` 的子 token）。
 
         读路径（read / browse / export）用它，避免整条命令链都拿管理身份。
@@ -279,7 +284,7 @@ class Session:
             return self._app_token
 
     @property
-    def tasks(self):
+    def tasks(self) -> "TaskManager":
         self._ensure_open()
         with self._lock:
             if self._tasks is UNSET:
@@ -293,7 +298,7 @@ class Session:
             return self._tasks
 
     @property
-    def uri_registry(self):
+    def uri_registry(self) -> "UriRegistry":
         self._ensure_open()
         with self._lock:
             if self._uri_registry is UNSET:
@@ -305,7 +310,7 @@ class Session:
             return self._uri_registry
 
     @property
-    def plugin_registry(self):
+    def plugin_registry(self) -> Optional["PluginRegistry"]:
         """``session.registry`` 的语境别名（源流水线 / 渲染侧读它）。"""
         return self.registry
 
@@ -349,7 +354,7 @@ class Session:
 
     # ctx 访问器代理（懒惰指向 ctx；不复制状态）
     @property
-    def vfs(self):
+    def vfs(self) -> "VFS":
         return self.ctx.vfs
 
     @property
@@ -440,7 +445,7 @@ def session_scope(session: Session, *,
 # placeholder runner（VFS 首次读取占位章节时触发）
 # --------------------------------------------------------------------------- #
 
-def _placeholder_runner(chapter, work_dir: str, *,
+def _placeholder_runner(chapter: "Chapter", work_dir: str, *,
                         token: "TokenLike") -> None:
     from ..module.registry import get_module
     from ..pipeline import load_pipeline_file, run_subpipeline
@@ -452,7 +457,7 @@ def _placeholder_runner(chapter, work_dir: str, *,
         "placeholder", work_dir, title=f"加载 {work_dir}",
         token=token, render=True)
 
-    def _run(t) -> None:
+    def _run(t: "Task") -> None:
         pf = load_pipeline_file(chapter, sess.data_dir)
         log.debug("占位符加载 rel=%s pipeline=%s token=%s",
                   work_dir, pf.steps, bool(pf.token))

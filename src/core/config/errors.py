@@ -15,7 +15,7 @@ class ConfigError(ValueError):
     def __init__(self, message: str, *,
                  path: Optional[Path] = None) -> None:
         super().__init__(message)
-        self.path = path
+        self.path: Optional[Path] = path
 
 
 class ConfigAdaptFallback(Exception):
@@ -31,8 +31,8 @@ class ConfigAdaptFallback(Exception):
 
     def __init__(self, message: str, *, value: Any = UNSET) -> None:
         super().__init__(message)
-        self.message = message
-        self.value = value
+        self.message: str = message
+        self.value: Any = value
 
 
 @dataclass(frozen=True)

@@ -6,7 +6,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 from .errors import ConfigError
 
@@ -185,7 +185,7 @@ def _load_json_list(p: Path, *, kind: str,
     return parse_json_list(p.name, text, kind=kind, path=p, schema=schema)
 
 
-def _as_path_list(files) -> list[Path]:
+def _as_path_list(files: str | Path | Iterable[str | Path]) -> list[Path]:
     if isinstance(files, (str, Path)):
         return [Path(files)]
     return [Path(f) for f in files]

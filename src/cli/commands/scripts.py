@@ -15,13 +15,13 @@ import argparse
 import sys
 from typing import Optional
 
-from ...core.config import AppConfig
 from ...core.console import console, err_console, get_logger
 from ...core.identifier import IdentifierError
 from ...core.session import Session
 from ...plugin.contribution import KIND_SCRIPT, Contribution
 from ...plugin.script import PluginScript, ScriptContext, derive_script_token
 from ...plugin.settings import load_settings
+from ...tasks import Task
 from .._exit import Exit
 from .._render import emit_sections
 
@@ -219,7 +219,7 @@ def _cmd_run(session: Session) -> int:
 
     box: dict = {}
 
-    def _run(t) -> None:
+    def _run(t: Task) -> None:
         ctx = ScriptContext(
             reader=Facade(token, registry=session.uri_registry),
             ident=contrib.ident,

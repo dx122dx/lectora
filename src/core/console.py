@@ -20,12 +20,16 @@ import threading
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable, Optional, Protocol
+from typing import (TYPE_CHECKING, Callable, Generator, Optional, Protocol,
+                    Sequence, TypedDict, Unpack)
 
 from rich.console import Console
 
 if TYPE_CHECKING:
+    from rich.progress import Progress as _RichProgress
+    from rich.progress import Task as _RichTask
     from rich.progress import TaskID
+    from rich.text import Text as _RichText
 
 
 # =========================================================================== #
@@ -89,7 +93,7 @@ _LEVEL_WIDTH = 8      # 容纳 CRITICAL
 _LOGGER_WIDTH = 22    # 容纳 [builtins.transform] (21) + 1 空格
 
 
-def _resolve_level(v) -> int:
+def _resolve_level(v: str | int | None) -> int:
     if v is None:
         return logging.INFO
     if isinstance(v, int):
@@ -97,7 +101,7 @@ def _resolve_level(v) -> int:
     return _LEVELS.get(str(v).strip().upper(), logging.INFO)
 
 
-def _parse_level_spec(spec) -> tuple[int, dict[str, int]]:
+def _parse_level_spec(spec: str | None) -> tuple[int, dict[str, int]]:
     """解析 level spec。返回 ``(root_level, {模块名: level})``。"""
     text = str(spec or "").strip()
     if not text:
@@ -133,8 +137,8 @@ class _Formatter(logging.Formatter):
     def __init__(self, *, use_color: bool = False,
                  with_date: bool = False) -> None:
         super().__init__()
-        self._use_color = use_color
-        self._with_date = with_date
+        self._use_color: bool = use_color
+        self._with_date: bool = with_date
 
     def format(self, record: logging.LogRecord) -> str:
         name = record.name
@@ -192,7 +196,7 @@ class _RichLoggingHandler(logging.Handler):
     def __init__(self, target_console: Optional[Console] = None) -> None:
         super().__init__()
         # 未指定时动态取 ``get_output_console()``：运行时切换输出流也生效。
-        self._console = target_console
+        self._console: Optional[Console] = target_console
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
@@ -231,7 +235,7 @@ def _attach_file_handler(root: logging.Logger, log_file: Path | str) -> None:
     root.addHandler(fh)
 
 
-def setup_logging(level="INFO",
+def setup_logging(level: str | None = "INFO",
                   log_file: Optional[Path | str] = None,
                   stream: Optional[str] = None) -> None:
     """配置 reader logger（幂等）。
@@ -388,7 +392,10 @@ _FOREIGN_NOISE_MARKERS = (
 
 
 @contextlib.contextmanager
-def capture_foreign_stderr(*, drop=_FOREIGN_NOISE_MARKERS, on_line=None):
+def capture_foreign_stderr(
+        *, drop: Sequence[str] = _FOREIGN_NOISE_MARKERS,
+        on_line: Optional[Callable[[str], None]] = None,
+) -> Generator[list[str], None, None]:
     """接管 **C 层**直接写进 fd 2 的输出（Windows 专用；其它平台空操作）。
 
     GTK/GIO 用 C 层的 ``fprintf(stderr, …)`` 打 ``GLib-GIO-WARNING``，绕开
@@ -469,7 +476,7 @@ def capture_foreign_stderr(*, drop=_FOREIGN_NOISE_MARKERS, on_line=None):
 
 
 @contextlib.contextmanager
-def _progress_paused():
+def _progress_paused() -> Generator[None, None, None]:
     """询问期间收起 rich 进度条（没 hub / 本来没在跑 → 空操作）。
 
     ``print`` 钩子只在**打印那一刻**收起 Live；``input()`` 等待期间后台线程
@@ -623,8 +630,8 @@ class NullSink:
 class TeeSink:
     """把同一份 Progress 事件分发给多个 sink；子 sink 异常被吞掉。"""
 
-    def __init__(self, *sinks) -> None:
-        self._sinks = [s for s in sinks if s is not None]
+    def __init__(self, *sinks: Optional[ProgressSink]) -> None:
+        self._sinks: list[ProgressSink] = [s for s in sinks if s is not None]
 
     def __call__(self, p: Progress) -> None:
         for s in self._sinks:
@@ -683,14 +690,14 @@ def _fmt_eta(seconds: Optional[float]) -> str:
     return f"{hours:d}:{minutes:02d}:{sec:02d}"
 
 
-def _build_progress(target: Console):
+def _build_progress(target: Console) -> "_RichProgress":
     from rich.progress import BarColumn
     from rich.progress import Progress as RichProgress
     from rich.progress import ProgressColumn, TaskProgressColumn, TextColumn
     from rich.text import Text
 
     class _AdaptiveSizeColumn(ProgressColumn):
-        def render(self, task):
+        def render(self, task: "_RichTask") -> "_RichText":
             mode = task.fields.get("mode", "count")
             done = int(task.completed or 0)
             total = task.total
@@ -703,7 +710,7 @@ def _build_progress(target: Console):
             return Text(str(done))
 
     class _AdaptiveSpeedColumn(ProgressColumn):
-        def render(self, task):
+        def render(self, task: "_RichTask") -> "_RichText":
             speed = task.speed
             if speed is None:
                 return Text("")
@@ -715,7 +722,7 @@ def _build_progress(target: Console):
     class _AdaptiveTimeColumn(ProgressColumn):
         """剩余时间：算不出就不显示（总进度 / 分包计数前期都没有样本）。"""
 
-        def render(self, task):
+        def render(self, task: "_RichTask") -> "_RichText":
             if task.total is None:
                 return Text("")
             return Text(_fmt_eta(task.time_remaining))
@@ -743,16 +750,16 @@ class RichHub:
         except ImportError as e:
             raise RuntimeError("rich 未安装；请 pip install rich") from e
 
-        self._Text = Text
-        self._progress = _build_progress(get_output_console())
+        self._Text: type["_RichText"] = Text
+        self._progress: "_RichProgress" = _build_progress(get_output_console())
         self._tasks: dict[tuple, "TaskID"] = {}
         self._task_mode: dict[tuple, str] = {}
         self._task_phase: dict[tuple, str] = {}
         self._task_desc: dict[tuple, str] = {}
 
-        self._lock = threading.Lock()
-        self._started = False
-        self._started_lock = threading.Lock()
+        self._lock: threading.Lock = threading.Lock()
+        self._started: bool = False
+        self._started_lock: threading.Lock = threading.Lock()
 
     # ---- 生命周期 ---- #
 
@@ -774,7 +781,7 @@ class RichHub:
             self._started = False
 
     @contextlib.contextmanager
-    def paused(self):
+    def paused(self) -> Generator[None, None, None]:
         """收起进度条一段时间（**询问 / 独占终端的输入**用）。
 
         导出在后台线程跑着时，Live 每秒重绘几次会把刚打印的询问行盖掉 ——
@@ -829,7 +836,7 @@ class RichHub:
 
     # ---- 进度 ---- #
 
-    def report(self, name: str, p) -> None:
+    def report(self, name: str, p: Progress) -> None:
         self._ensure_started()
         phase = p.phase or ""
         if not phase:
@@ -896,7 +903,7 @@ class RichHub:
             tid = self._tasks.get(lane, tid)
         self._progress.update(tid, completed=completed, total=total)
 
-    def _task_by_id(self, tid: "TaskID"):
+    def _task_by_id(self, tid: "TaskID") -> Optional["_RichTask"]:
         """按 TaskID 取 rich Task（``tasks`` 是列表，不能用 id 当下标）。"""
         try:
             ids = self._progress.task_ids
@@ -972,10 +979,10 @@ class RichSink:
     """单个 source 的进度 sink。"""
 
     def __init__(self, hub: RichHub, name: str) -> None:
-        self._hub = hub
-        self._name = name
+        self._hub: RichHub = hub
+        self._name: str = name
 
-    def __call__(self, p) -> None:
+    def __call__(self, p: Progress) -> None:
         if p.phase == "info":
             if p.message:
                 self._hub.log(self._name, p.message)
@@ -1016,6 +1023,16 @@ class RichSink:
 _DEFAULT_STAGE_TICK = 0.05
 
 
+class _StageKwargs(TypedDict, total=False):
+    """``Stage`` 的可选关键字参数（``child`` / ``stage`` 原样透传）。"""
+
+    phase: str
+    depth: int
+    bytes_total: int
+    current: str
+    tick: float
+
+
 class ScopedSink:
     """把下层上报的进度整体抬到某一层（给手工拼 ``Progress`` 的调用方用）。
 
@@ -1025,7 +1042,7 @@ class ScopedSink:
 
     def __init__(self, sink: ProgressSink, base: int = 0) -> None:
         self.target: ProgressSink = getattr(sink, "target", sink)
-        self.depth = int(base)
+        self.depth: int = int(base)
 
     def __call__(self, p: Progress) -> None:
         if isinstance(p, Progress):
@@ -1047,18 +1064,18 @@ class Stage:
                  tick: float = _DEFAULT_STAGE_TICK) -> None:
         self._target: ProgressSink = getattr(sink, "target", sink)
         base = int(getattr(sink, "depth", 0) or 0)
-        self._depth = base if depth is None else base + int(depth)
-        self._title = title
-        self._phase = phase or "progress"
-        self._total = max(0, int(total or 0))
-        self._bytes_total = max(0, int(bytes_total or 0))
-        self._tick = max(0.0, float(tick or 0.0))
-        self._done = 0
-        self._bytes_done = 0
-        self._current = current
-        self._last = 0.0
-        self._lock = threading.Lock()
-        self._closed = False
+        self._depth: int = base if depth is None else base + int(depth)
+        self._title: str = title
+        self._phase: str = phase or "progress"
+        self._total: int = max(0, int(total or 0))
+        self._bytes_total: int = max(0, int(bytes_total or 0))
+        self._tick: float = max(0.0, float(tick or 0.0))
+        self._done: int = 0
+        self._bytes_done: int = 0
+        self._current: str = current
+        self._last: float = 0.0
+        self._lock: threading.Lock = threading.Lock()
+        self._closed: bool = False
 
     # ---- 生命周期 ---- #
 
@@ -1117,7 +1134,8 @@ class Stage:
         """下一层的 sink：手工上报的 ``Progress`` 会自动落到 depth+1。"""
         return ScopedSink(self._target, self._depth + 1)
 
-    def child(self, title: str = "", total: int = 0, **kw) -> "Stage":
+    def child(self, title: str = "", total: int = 0,
+              **kw: Unpack[_StageKwargs]) -> "Stage":
         """子阶段（depth+1）：``with st.child("单包", total=n) as item: ...``"""
         return Stage(self.sub_sink(), title, total, **kw)
 
@@ -1165,7 +1183,7 @@ class Stage:
 
 
 def stage(sink: ProgressSink, title: str = "", total: int = 0,
-          **kw) -> Stage:
+          **kw: Unpack[_StageKwargs]) -> Stage:
     """``with stage(ctx.progress, "标题", total=N) as st: ...``"""
     return Stage(sink, title, total, **kw)
 

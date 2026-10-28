@@ -500,9 +500,9 @@ class SecurityManager:
 
     def __init__(self, persist_path: Optional[Path] = None) -> None:
         self._tokens: dict[TokenDigest, TokenInfo] = {}   # digest -> TokenInfo
-        self._lock = threading.RLock()      # take_root / _register 会重入
-        self._persist_path = persist_path
-        self._root_taken = False            # ROOT 只允许被取走一次
+        self._lock: threading.RLock = threading.RLock()   # take_root / _register 会重入
+        self._persist_path: Optional[Path] = persist_path
+        self._root_taken: bool = False      # ROOT 只允许被取走一次
         self._load_persisted()
 
     # ---- 发放 / 撤销 ---- #

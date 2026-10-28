@@ -20,7 +20,8 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Callable, Iterator, Optional
+from email.message import Message
+from typing import Any, Callable, IO, Iterator, Mapping, Optional
 
 from .console import get_logger
 
@@ -74,7 +75,7 @@ def _host_of(url: str) -> str:
         return ""
 
 
-def _headers_to_lower_dict(headers) -> dict[str, str]:
+def _headers_to_lower_dict(headers: Mapping[str, object]) -> dict[str, str]:
     out: dict[str, str] = {}
     try:
         items = headers.items()
@@ -208,7 +209,10 @@ def _curl_fetch(session: Any, method: str, url: str, *, impersonate: str,
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     """禁止 urllib 自动跟随重定向（改由 :func:`_urllib_open` 逐跳校验）。"""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: N802
+    def redirect_request(  # noqa: N802
+            self, req: urllib.request.Request, fp: IO[bytes], code: int,
+            msg: str, headers: Message, newurl: str,
+    ) -> Optional[urllib.request.Request]:
         return None
 
 
@@ -310,11 +314,11 @@ class HttpHelper:
     """
 
     def __init__(self) -> None:
-        self._curl_disabled = False
+        self._curl_disabled: bool = False
         #: 吃过 Cloudflare 挑战的 host（本进程）：直连 urllib，不再白打 curl。
         self._urllib_hosts: set[str] = set()
-        self._lock = threading.Lock()
-        self._tls = threading.local()
+        self._lock: threading.Lock = threading.Lock()
+        self._tls: threading.local = threading.local()
 
     # ---- 内部：Session 管理 ---- #
 

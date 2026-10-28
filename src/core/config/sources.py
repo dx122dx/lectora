@@ -4,13 +4,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING, Iterable, Optional
 
 from ..identifier import BUILTIN_NAMESPACE, Identifier
 from .adapters import to_bool
 from .contracts import FormatItem, SourceItem
 from .errors import ConfigError, FormatConfigError, SourceConfigError
 from .io import _as_path_list, _load_json_list
+
+if TYPE_CHECKING:  # 仅类型：plugin 侧运行时依赖 core.config
+    from ...plugin.registry import PluginRegistry
 
 
 @dataclass
@@ -113,7 +116,8 @@ def source_from_item(item: dict, *,
 # 加载器
 # =========================================================================== #
 
-def load_sources(sources_files) -> list[SourceInfo]:
+def load_sources(
+        sources_files: str | Path | Iterable[str | Path]) -> list[SourceInfo]:
     out: list[SourceInfo] = []
     for p in _as_path_list(sources_files):
         if not p.is_file():
@@ -158,7 +162,7 @@ def normalize_formats(items: list[dict], *,
     return out
 
 
-def load_formats(config_files, *,
+def load_formats(config_files: str | Path | Iterable[str | Path], *,
                  namespace: str = BUILTIN_NAMESPACE) -> list[dict]:
     """读导出格式：``id`` 归一成 ``ns:bare``，pipeline 归一成 dict 列表。"""
     out: list[dict] = []
@@ -173,7 +177,9 @@ def load_formats(config_files, *,
     return out
 
 
-def collect_sources(files, registry=None) -> list[SourceInfo]:
+def collect_sources(files: str | Path | Iterable[str | Path],
+                    registry: Optional["PluginRegistry"] = None,
+                    ) -> list[SourceInfo]:
     """文件里的数据源 + 插件贡献（本地在前、插件在后）。"""
     base = load_sources(files)
     if registry is not None:
@@ -181,7 +187,9 @@ def collect_sources(files, registry=None) -> list[SourceInfo]:
     return base
 
 
-def collect_formats(files, registry=None) -> list[dict]:
+def collect_formats(files: str | Path | Iterable[str | Path],
+                    registry: Optional["PluginRegistry"] = None,
+                    ) -> list[dict]:
     """文件里的导出格式 + 插件贡献（本地在前、插件在后）。"""
     base = load_formats(files)
     if registry is not None:

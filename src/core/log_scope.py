@@ -24,7 +24,7 @@ import contextlib
 import contextvars
 import logging
 import threading
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Generator
 
 # 作用域栈：外层在前。默认空栈（= 无标签）。
 _TAGS: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
@@ -49,7 +49,7 @@ def current_tag() -> str:
 
 
 @contextlib.contextmanager
-def tag_scope(tag: str) -> Iterator[None]:
+def tag_scope(tag: str) -> Generator[None, None, None]:
     """进入一层作用域；空标签表示「不加层」，沿用外层。
 
     退出（含异常）自动还原进入前的栈；相邻同名不重复压入，避免把

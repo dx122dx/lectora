@@ -13,7 +13,7 @@ FIELDS 用**嵌套字典**表达层级（结构即层级，键即 JSON 原始名
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterator, Optional
 
 from ...sentinels import MISSING
 from .adapters import (BOOL, JSON, PATH, PATH_LIST, PATH_OPT, STR,
@@ -231,7 +231,9 @@ FIELDS: dict[str, Any] = {
 # 扁平视图
 # =========================================================================== #
 
-def _iter_all_fields(table: dict, prefix: tuple[str, ...] = ()):
+def _iter_all_fields(
+        table: dict, prefix: tuple[str, ...] = (),
+) -> Iterator[tuple[tuple[str, ...], Field]]:
     for k, v in table.items():
         if isinstance(v, dict):
             yield from _iter_all_fields(v, prefix + (k,))
