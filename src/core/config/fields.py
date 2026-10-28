@@ -18,9 +18,10 @@ from typing import Any, Callable, Optional
 from ...sentinels import MISSING
 from .adapters import (BOOL, JSON, PATH, PATH_LIST, PATH_OPT, STR,
                        ConfigType, FloatType, IntType)
+from ...sandbox.defaults import default_modules
 from .validation import (ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS,
-                         normalize_auth_groups, proxied_tree_value,
-                         type_mode_value)
+                         module_tree_value, normalize_auth_groups,
+                         proxied_tree_value, type_mode_value)
 
 # =========================================================================== #
 # Field
@@ -69,6 +70,19 @@ FIELDS: dict[str, Any] = {
                                      "（用于 CI / 可信环境）"),
         "strict": Field(BOOL, False,
                         description="插件加载失败是否终止"),
+        "sandbox": {
+            "enabled": Field(
+                BOOL, True,
+                description="插件代码在受限沙箱里执行（关掉即回到"
+                            "全权限导入，只建议在完全可信的环境里这么做）"),
+            "proxied": Field(
+                JSON, default_modules(),
+                description="沙箱可导入的模块树：true = 整模块放行；"
+                            "对象 = 只放下列子模块；名称数组 / 属性名字符串"
+                            "（如 __safe__）= 逐名放行。插件可在 plugin.json"
+                            " 的 sandbox.allow 里追加模块",
+                validator=module_tree_value),
+        },
     },
 
     # -------- 日志 -------- #

@@ -132,6 +132,52 @@ def proxied_tree_value(value: Any) -> Any:
     return value
 
 
+def module_tree_value(value: Any) -> Any:
+    """校验 ``plugin.sandbox.proxied`` 的模块树。
+
+    与 :func:`proxied_tree_value` 的区别是多了 ``true``（整模块放行）：
+    ``math`` / ``re`` 这类纯计算模块没有 ``__all__``，逐名列举没有意义。
+    """
+    if not isinstance(value, dict):
+        raise ConfigAdaptFallback(
+            f"必须是对象，得到 {type(value).__name__}")
+    for name, rule in value.items():
+        if not isinstance(name, str) or not name.isidentifier():
+            raise ConfigAdaptFallback(f"{name!r} 不是合法的模块名")
+        _check_module_rule(str(name), rule)
+    return value
+
+
+def _check_module_rule(where: str, rule: Any) -> None:
+    if rule is True:
+        return
+    if isinstance(rule, dict):
+        if not rule:
+            raise ConfigAdaptFallback(
+                f"{where} 不能是空对象：写 true 表示整模块放行，"
+                f"或列出子模块 / 属性名")
+        for name, sub in rule.items():
+            if not isinstance(name, str) or not name.isidentifier():
+                raise ConfigAdaptFallback(f"{where} 下的 {name!r} 不是合法名字")
+            _check_module_rule(f"{where}.{name}", sub)
+        return
+    if isinstance(rule, str):
+        if not rule.isidentifier():
+            raise ConfigAdaptFallback(
+                f"{where} 的名称来源必须是属性名，得到 {rule!r}")
+        return
+    if isinstance(rule, list):
+        if not rule:
+            raise ConfigAdaptFallback(f"{where} 不能是空数组")
+        for item in rule:
+            if not isinstance(item, str) or not item.isidentifier():
+                raise ConfigAdaptFallback(f"{where} 里的 {item!r} 不是合法名字")
+        return
+    raise ConfigAdaptFallback(
+        f"{where} 必须是 true / 对象 / 属性名字符串 / 名字数组，"
+        f"得到 {type(rule).__name__}")
+
+
 def _check_proxied_node(where: str, rule: Any) -> None:
     if isinstance(rule, dict):
         if not rule:
@@ -163,5 +209,6 @@ def _check_proxied_node(where: str, rule: Any) -> None:
 
 __all__ = [
     "AUTH_GROUP_TYPES", "ASKING_CODE_MAX_LEN", "DEFAULT_AUTH_GROUPS",
-    "normalize_auth_groups", "proxied_tree_value", "type_mode_value",
+    "module_tree_value", "normalize_auth_groups", "proxied_tree_value",
+    "type_mode_value",
 ]

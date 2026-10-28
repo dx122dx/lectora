@@ -24,6 +24,12 @@ class PluginNode:
     enabled: bool
     trusted: bool
     strict: bool
+    sandbox: PluginSandboxNode
+
+
+class PluginSandboxNode:
+    enabled: bool
+    proxied: dict[str, Any]
 
 
 class LogNode:

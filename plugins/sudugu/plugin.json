@@ -12,6 +12,12 @@
     "title_fetch",
     "base_url"
   ],
+  "sandbox": {
+    "allow": [
+      "sys", "socket", "threading", "urllib.request", "urllib.error",
+      "os", "shutil", "tempfile", "pathlib"
+    ]
+  },
   "provides": {
     "modules": {
       "get-book": "modules.book:GET_BOOK",

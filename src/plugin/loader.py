@@ -14,6 +14,7 @@ from .manifest import PluginManifest, parse_manifest
 from .overlay import load_overlay
 from .registry import PluginRegistry
 from .root import PluginRoot
+from .sandbox import configure_sandbox
 from .trust import (ask_user, compute_hash, is_trusted, load_trusted,
                     make_trusted_entry, save_trusted)
 
@@ -96,6 +97,7 @@ def load_plugins(config: "AppConfig") -> PluginRegistry:
                     hash_, manifest.version)
                 trust_dirty = True
 
+            configure_sandbox(root, manifest, config)
             _register(manifest, root, registry)
             overlay_n = _merge_overlay(manifest.id, config.data_dir,
                                        registry)

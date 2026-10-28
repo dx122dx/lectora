@@ -103,6 +103,33 @@ def ask_user(name: str, manifest: PluginManifest,
         console.print("  声明    : （无）")
     for label, items in decls:
         console.print(f"  声明{label}: {', '.join(items)}")
+    if manifest.sandbox_allow:
+        console.print(
+            f"  沙箱豁免: [yellow]{', '.join(manifest.sandbox_allow)}[/yellow]")
+        risks = _risk_kinds(manifest.sandbox_allow)
+        if risks:
+            console.print(f"  豁免风险: [red]{', '.join(risks)}[/red]")
     console.print(f"  依赖状态: {deps}")
 
     return ask_confirm("信任并加载该插件？")
+
+
+#: 沙箱豁免的风险归类：只用于确认界面提示，不参与判定。
+_RISK = {
+    "socket": "网络", "urllib": "网络", "http": "网络", "ftplib": "网络",
+    "ssl": "网络", "requests": "网络", "aiohttp": "网络", "websockets": "网络",
+    "os": "文件系统 / 进程", "pathlib": "文件系统", "shutil": "文件系统",
+    "tempfile": "文件系统", "glob": "文件系统", "io": "文件系统",
+    "zipfile": "文件系统", "yaml": "文件系统（可读任意文件）",
+    "subprocess": "进程", "multiprocessing": "进程", "threading": "线程",
+    "ctypes": "底层接口", "sys": "运行时",
+}
+
+
+def _risk_kinds(allow: list[str]) -> list[str]:
+    kinds: list[str] = []
+    for name in allow:
+        kind = _RISK.get(name) or _RISK.get(name.split(".")[0])
+        if kind and kind not in kinds:
+            kinds.append(kind)
+    return kinds

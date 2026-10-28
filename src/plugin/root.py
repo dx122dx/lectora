@@ -77,6 +77,8 @@ class PluginRoot:
         self._zip_path: Optional[Path] = None
         self._inner: str = ""
         self._zroot: Optional[zipfile.Path] = None
+        #: 沙箱加载器（``src.sandbox.loader.PluginModuleLoader``）；None = 真实导入。
+        self._sandbox: Any = None
 
         if folder is not None:
             p = Path(folder).resolve()
@@ -161,11 +163,26 @@ class PluginRoot:
     # 模块 import
     # ------------------------------------------------------------------ #
 
+    def set_sandbox(self, loader: Any) -> None:
+        """装上沙箱加载器；``None`` 表示回到真实 import（用户关掉沙箱时）。"""
+        self._sandbox = loader
+
     def import_module(self, dotted: str) -> Any:
+        if self._sandbox is not None:
+            top = dotted.split(".", 1)[0]
+            with _isolated_module_namespace(self._entry(), top):
+                return self._sandbox.load(dotted)
         if self._folder is not None:
             return _import_from_folder(self._folder, dotted)
         assert self._zip_path is not None
         return _import_from_zip(self._zip_path, self._inner, dotted)
+
+    def _entry(self) -> str:
+        """插件在 ``sys.path`` / ``sys.modules`` 里的落点（回收模块用）。"""
+        if self._folder is not None:
+            return str(self._folder)
+        assert self._zip_path is not None
+        return str(self._zip_path) + (f"/{self._inner}" if self._inner else "")
 
 
 # --------------------------------------------------------------------------- #
