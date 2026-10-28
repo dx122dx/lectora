@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
+from ..core.config import AppConfig
 from ..core.console import get_logger
 from .deps import check_requirements
 from .kinds import KIND_SPECS
@@ -289,7 +290,7 @@ class PluginInfo:
         return self.manifest.priority if self.manifest else 100
 
 
-def discover_plugins(config) -> list[PluginInfo]:
+def discover_plugins(config: AppConfig) -> list[PluginInfo]:
     """只读发现插件：manifest 解析 + 依赖检查 + 信任状态。
 
     不 import 插件模块、不询问信任、不写 trusted.json。

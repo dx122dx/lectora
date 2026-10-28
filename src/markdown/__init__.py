@@ -65,7 +65,7 @@ def parse_safe(md_text: str) -> list[Block]:
                       extra={"hidden": False})]
 
 
-def render_docx(*args: Any, **kwargs: Any):
+def render_docx(*args: Any, **kwargs: Any) -> None:
     """docx 渲染入口（懒加载：只读网页路径不背 python-docx 的导入成本）。"""
     from .docx import render_docx as _impl
     return _impl(*args, **kwargs)

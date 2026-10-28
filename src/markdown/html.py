@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import html as _html
 import re
-from typing import Optional
+from typing import Callable, Iterator, Optional
 
 from ..core.text import xml_safe
 from .nodes import BK, IK, Block, Inline
@@ -71,8 +71,11 @@ def sanitize_html(raw: str, tags: frozenset[str] = HTML_WHITELIST) -> str:
 class _CallableLinks:
     """把裸函数 ``(href, text) -> (href, attrs)`` 适配成 ``LinkPolicy``。"""
 
-    def __init__(self, fn) -> None:
-        self._fn = fn
+    def __init__(
+            self,
+            fn: Callable[[str, str], tuple[str, dict[str, str]]],
+    ) -> None:
+        self._fn: Callable[[str, str], tuple[str, dict[str, str]]] = fn
 
     def rewrite(self, href: str, text: str = "") -> tuple[str, dict[str, str]]:
         return self._fn(href, text)
@@ -81,11 +84,11 @@ class _CallableLinks:
 class _Ctx:
     def __init__(self, images: ImageResolver, links: Optional[LinkPolicy],
                  tags: frozenset[str]) -> None:
-        self.images = images
+        self.images: ImageResolver = images
         if links is not None and not hasattr(links, "rewrite"):
             links = _CallableLinks(links) if callable(links) else None
-        self.links = links
-        self.tags = tags
+        self.links: Optional[LinkPolicy] = links
+        self.tags: frozenset[str] = tags
 
     # ---- 块 ---- #
     def blocks(self, blocks: list[Block]) -> str:
@@ -285,7 +288,7 @@ def _append_backlink(body: str, back: str) -> str:
     return f"<p>{back}</p>" if not body else f"{body}\n<p>{back}</p>"
 
 
-def _iter_blocks(blocks: list[Block]):
+def _iter_blocks(blocks: Optional[list[Block]]) -> Iterator[Block]:
     for b in blocks or ():
         yield b
         if b.items:

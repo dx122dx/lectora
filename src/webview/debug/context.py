@@ -10,7 +10,8 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
+from email.message import Message
+from typing import IO, Any, Optional
 
 from ...facade import Facade
 from ...security import TokenLike
@@ -24,7 +25,10 @@ class WebApiError(RuntimeError):
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """调试控制台只应访问本服务的固定前缀，3xx 一律当失败而不是跟过去。"""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+    def redirect_request(  # noqa: N802
+            self, req: urllib.request.Request, fp: IO[bytes], code: int,
+            msg: str, headers: Message, newurl: str,
+    ) -> Optional[urllib.request.Request]:
         return None
 
 
@@ -36,9 +40,10 @@ class WebApi:
     """
 
     def __init__(self, token: TokenLike, base_url: str) -> None:
-        self._token = token
-        self._base = base_url.rstrip("/")
-        self._opener = urllib.request.build_opener(_NoRedirect)
+        self._token: TokenLike = token
+        self._base: str = base_url.rstrip("/")
+        self._opener: urllib.request.OpenerDirector = \
+            urllib.request.build_opener(_NoRedirect)
 
     def get(self, path: str, **query: Any) -> Any:
         """GET 一个 ``/api/...`` 路径；``query`` 作为查询参数。"""
@@ -88,10 +93,10 @@ class DebugContext:
     """REPL 里可切换的一组能力（token 固定，命名空间由会话共享）。"""
 
     def __init__(self, name: str, token: TokenLike, base_url: str) -> None:
-        self.name = name
-        self.token = token
-        self.facade = Facade(token)
-        self.webapi = WebApi(token, base_url)
+        self.name: str = name
+        self.token: TokenLike = token
+        self.facade: Facade = Facade(token)
+        self.webapi: WebApi = WebApi(token, base_url)
 
     def summary(self) -> dict[str, str]:
         """给前端的状态摘要——**绝不回传 token 文本**。"""

@@ -221,37 +221,37 @@ class Task:
                  key: str, *, title: str = "", persistent: bool = False,
                  web: bool = False, render: bool = True,
                  owner: Any = None) -> None:
-        self._manager = manager
-        self.id = task_id
-        self.kind = kind
-        self.key = key
-        self.title = title
-        self.persistent = bool(persistent)
-        self.web = bool(web)
-        self.owner = owner                  # 创建者身份（派生 token 用）
-        self.state = TaskState.PENDING
-        self.phase = ""
-        self.done = 0
-        self.total = 0
-        self.current = ""
-        self.message = ""
+        self._manager: "TaskManager" = manager
+        self.id: str = task_id
+        self.kind: str = kind
+        self.key: str = key
+        self.title: str = title
+        self.persistent: bool = bool(persistent)
+        self.web: bool = bool(web)
+        self.owner: Any = owner             # 创建者身份（派生 token 用）
+        self.state: TaskState = TaskState.PENDING
+        self.phase: str = ""
+        self.done: int = 0
+        self.total: int = 0
+        self.current: str = ""
+        self.message: str = ""
         self.logs: list[str] = []
-        self.error = ""
+        self.error: str = ""
         self.files: dict[str, str] = {}
-        self.started_at = 0.0
-        self.finished_at = 0.0
-        self.started_wall = 0.0
-        self.finished_wall = 0.0
-        self.last_access_wall = 0.0
-        self.product_size = 0
-        self.last_progress_at = time.monotonic()
+        self.started_at: float = 0.0
+        self.finished_at: float = 0.0
+        self.started_wall: float = 0.0
+        self.finished_wall: float = 0.0
+        self.last_access_wall: float = 0.0
+        self.product_size: int = 0
+        self.last_progress_at: float = time.monotonic()
 
         self._thread: Optional[threading.Thread] = None
-        self._cancel = threading.Event()
+        self._cancel: threading.Event = threading.Event()
         self._owned_tokens: list[Any] = []
-        self._render_enabled = bool(render)
+        self._render_enabled: bool = bool(render)
         self._render: Optional[ProgressSink] = None
-        self._has_disk = False
+        self._has_disk: bool = False
 
     # ---- 视图 / 进度 ----
 
@@ -405,25 +405,27 @@ class TaskManager:
     def __init__(self, root: str | Path | None = None, *,
                  policy: Optional[TaskPolicy] = None,
                  render: bool = True) -> None:
-        self._root = Path(root).expanduser() if root is not None else None
-        self._render_default = bool(render)
+        self._root: Optional[Path] = (Path(root).expanduser()
+                                      if root is not None else None)
+        self._render_default: bool = bool(render)
         self._tasks: dict[tuple[str, str], Task] = {}
         self._finished_at: dict[tuple[str, str], float] = {}
-        self._lock = threading.RLock()
-        self._index_lock = threading.RLock()
-        self._last_sweep_wall = 0.0
+        self._lock: threading.RLock = threading.RLock()
+        self._index_lock: threading.RLock = threading.RLock()
+        self._last_sweep_wall: float = 0.0
         self._sweeper: Optional[threading.Thread] = None
-        self._stop_sweeper = threading.Event()
-        self._closing = False
+        self._stop_sweeper: threading.Event = threading.Event()
+        self._closing: bool = False
 
         if policy is None:
             from .core.session import maybe_current
             sess = maybe_current()
             config = sess.config if sess is not None else None
             policy = task_policy_from_config(config) or default_task_policy()
-        self.policy = policy
+        self.policy: TaskPolicy = policy
 
-        self._persist_enabled = root is not None or self._session_present()
+        self._persist_enabled: bool = (root is not None
+                                       or self._session_present())
         if self._persist_enabled:
             self._load_index()
         # 构造不清理：只读命令（tasks list/info）不能因为 new 一个 manager

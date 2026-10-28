@@ -130,10 +130,10 @@ class LibraryLinks:
 
     def __init__(self, vfs: Any, md_path: str = "", *,
                  wiki_base: str = "", wiki_path: str = "") -> None:
-        self._vfs = vfs
-        self._md_path = md_path
-        self._wiki_base = str(wiki_base or "").rstrip("/")
-        self._wiki_path = str(wiki_path or "")
+        self._vfs: Any = vfs
+        self._md_path: str = md_path
+        self._wiki_base: str = str(wiki_base or "").rstrip("/")
+        self._wiki_path: str = str(wiki_path or "")
 
     # ---- 对外 ---- #
     def rewrite(self, href: str, text: str = "") -> tuple[str, dict[str, str]]:

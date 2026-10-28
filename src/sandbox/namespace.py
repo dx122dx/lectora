@@ -153,7 +153,7 @@ class LivePrinter:
     """插件的 ``print``：直接写 stdout，不像调试控制台那样收集回显。"""
 
     def __init__(self) -> None:
-        self._printed = False
+        self._printed: bool = False
 
     def __call__(self, _getattr_: Any = None) -> "LivePrinter":
         # RestrictedPython 会把 _print_ 当工厂调一次（传入 _getattr_）。

@@ -72,7 +72,7 @@ class PluginRoot:
         if (folder is None) == (zip_path is None):
             raise ValueError("必须且只能指定 folder 或 zip_path 之一")
 
-        self.name = name
+        self.name: str = name
         self._folder: Optional[Path] = None
         self._zip_path: Optional[Path] = None
         self._inner: str = ""

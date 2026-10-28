@@ -19,7 +19,8 @@ from __future__ import annotations
 import importlib
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Iterable, Mapping, Protocol, runtime_checkable
+from typing import (Any, Iterable, Mapping, Optional, Protocol,
+                    runtime_checkable)
 
 from .namespace import ESCAPE_ATTRS, _SAFE_DUNDER
 
@@ -194,9 +195,9 @@ class SandboxImporter:
         allow_list = [str(name) for name in allow]
         for name in allow_list:
             _merge_allow(merged, name)
-        self.tree = freeze(merged)
-        self.allow = frozenset(allow_list)
-        self.loader = loader
+        self.tree: Mapping[str, Rule] = freeze(merged)
+        self.allow: frozenset[str] = frozenset(allow_list)
+        self.loader: Optional[ModuleLoader] = loader
 
     # -- __import__ 协议 ----------------------------------------------- #
 

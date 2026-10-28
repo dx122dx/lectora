@@ -124,7 +124,7 @@ class _Builder:
         return sum(1 for b in self._stack if b.kind == BK.LIST) + 1
 
     # ---- 主循环 ---- #
-    def build(self, tokens) -> list[Block]:
+    def build(self, tokens: list[Any]) -> list[Block]:
         cur_cell: Optional[list[Inline]] = None
         cur_row: Optional[list[list[Inline]]] = None
         in_head = False
@@ -262,7 +262,7 @@ def _start_of(attrs: Any) -> int:
 # 行内 token → 行内节点
 # --------------------------------------------------------------------------- #
 
-def _inline_nodes(children) -> list[Inline]:
+def _inline_nodes(children: list[Any]) -> list[Inline]:
     root: list[Inline] = []
     stack: list[list[Inline]] = [root]
 
@@ -360,7 +360,7 @@ def _rescue_emphasis(text: str) -> list[Inline]:
     return out
 
 
-def _href(raw) -> str:
+def _href(raw: Any) -> str:
     """把 markdown-it 归一化过的 href / src 还原成**可读原文**。
 
     markdown-it 会做 ``normalizeLink``（CJK 等非 ASCII 一律百分号编码）；而
@@ -380,7 +380,7 @@ def _href(raw) -> str:
         return s
 
 
-def _alt_text(children) -> str:
+def _alt_text(children: list[Any]) -> str:
     """图片 alt 的纯文本（markdown-it 把 alt 放在 image 的子节点里）。"""
     out: list[str] = []
     for c in children or ():

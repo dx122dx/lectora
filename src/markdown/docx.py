@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterator, Optional
 
 from ..core.text import xml_safe
 from .nodes import BK, IK, Block, Inline
@@ -119,7 +119,7 @@ def table_factory(doc: Any) -> Callable[..., Any]:
 
     body = doc.element.body
 
-    def add_table(rows: int, cols: int):
+    def add_table(rows: int, cols: int) -> Any:
         sect = body.find(qn("w:sectPr"))
         width = None
         if sect is not None:
@@ -150,13 +150,13 @@ class DocxRenderer:
                  table_factory: Callable[..., Any],
                  load_image: Optional[Callable[[str], Optional[bytes]]] = None,
                  style: Optional[DocxStyle] = None) -> None:
-        self.add_para = add_para
-        self.add_table = table_factory
-        self.load_image = load_image
-        self.style = style or DocxStyle()
+        self.add_para: Callable[[], Any] = add_para
+        self.add_table: Callable[[int, int], Any] = table_factory
+        self.load_image: Optional[Callable[[str], Optional[bytes]]] = load_image
+        self.style: DocxStyle = style or DocxStyle()
         self._links: Any = None
         # 一个渲染器 = 一份文档：链接关系的 rId 缓存跟着它的生命周期
-        self._rels = _HyperlinkRels()
+        self._rels: _HyperlinkRels = _HyperlinkRels()
 
     # ---- 对外 ---- #
     def render(self, blocks: list[Block], *, links: Any = None) -> None:
@@ -531,11 +531,11 @@ class DocxRenderer:
                 out.append(f"[{idx}]" if idx > 0 else "")
         return "".join(out)
 
-    def _pt(self, value: float):
+    def _pt(self, value: float) -> Any:
         from docx.shared import Pt
         return Pt(value)
 
-    def _cm(self, value: float):
+    def _cm(self, value: float) -> Any:
         from docx.shared import Cm
         return Cm(value)
 
@@ -615,15 +615,18 @@ def _add_hyperlink(para: Any, url: str, text: str, *, font: str,
     para._p.append(link)
 
 
-def _iter(blocks):
+def _iter(blocks: Optional[list[Block]]) -> Iterator[Block]:
     for b in blocks or ():
         yield b
         if b.items:
             yield from _iter(b.items)
 
 
-def render_docx(blocks: list[Block], *, add_para, table_factory,   # noqa: A002
-                load_image=None, style: Optional[DocxStyle] = None,
+def render_docx(blocks: list[Block], *,                         # noqa: A002
+                add_para: Callable[[], Any],
+                table_factory: Callable[[int, int], Any],
+                load_image: Optional[Callable[[str], Optional[bytes]]] = None,
+                style: Optional[DocxStyle] = None,
                 links: Any = None) -> None:
     """门面：渲染一串块到已就绪的 docx 文档（见 :class:`DocxRenderer`）。"""
     DocxRenderer(add_para=add_para, table_factory=table_factory,

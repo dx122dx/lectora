@@ -33,9 +33,9 @@ class _SourceLoader(importlib.abc.Loader):
     """
 
     def __init__(self, source: str, filename: str, is_package: bool) -> None:
-        self._source = source
-        self._filename = filename
-        self._is_package = is_package
+        self._source: str = source
+        self._filename: str = filename
+        self._is_package: bool = is_package
 
     def get_source(self, fullname: str) -> str:
         return self._source
@@ -57,9 +57,10 @@ class PluginModuleLoader:
                  tree: Mapping[str, Any] | None = None,
                  allow: Iterable[str] = (),
                  printer: Any = None) -> None:
-        self.root = root
-        self.importer = SandboxImporter(tree, allow=allow, loader=self)
-        self._printer_factory = printer
+        self.root: Any = root
+        self.importer: SandboxImporter = SandboxImporter(tree, allow=allow,
+                                                         loader=self)
+        self._printer_factory: Any = printer
         self._modules: dict[str, types.ModuleType] = {}
 
     # -- 对外 ---------------------------------------------------------- #

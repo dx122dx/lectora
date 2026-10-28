@@ -25,10 +25,11 @@ from typing import (TYPE_CHECKING, Any, Callable, Iterator, Optional,
 from ..core.config import AppConfig
 from ..core.console import get_logger
 from ..core.paths import is_hidden_name, norm_rel
-from ..core.types import Node
+from ..core.types import Node, PlaceholderRunner
 from ..markdown import (LibraryLinks, parse_safe, render_html,
                         render_with_notes, stream_image)
 from ..resource.asset import AssetStore
+from ..resource.uri import UriRegistry
 from ..resource.render import render_markdown
 from ..typecheck import FreeDict
 from .frontmatter import natural_key, norm_tags
@@ -196,7 +197,9 @@ class TitleIndexEntry(TypedDict):
 
 
 def md_to_html(md: str, store: Optional[AssetStore] = None,
-               ctx=None, md_path: str = "") -> str:
+               ctx: Optional["TokenLike"] = None,
+               md_path: str = "") -> str:
+    """``ctx`` 实为调用者身份（转手给 ``render_markdown`` 的 ``token``）。"""
     return render_markdown(md, store, ctx, md_path)
 
 
@@ -205,20 +208,21 @@ class Library:
 
     def __init__(self, config: AppConfig, *,
                  plugin_resolver: Optional[PluginResolver] = None,
-                 placeholder_runner=None,
-                 uri_registry=None) -> None:
+                 placeholder_runner: Optional[PlaceholderRunner] = None,
+                 uri_registry: Optional[UriRegistry] = None) -> None:
         self.vfs: VFS = VFS(config.snapshot.content)
         self.content_dir: Path = self.vfs.root
         self.assets_dir: Path = config.snapshot.assets
         # registry 由装配方传入：Library 不再靠全局 Session 反查自己的依赖
-        self.asset_store = AssetStore(self.assets_dir, registry=uri_registry)
-        self._plugin_resolver = plugin_resolver
+        self.asset_store: AssetStore = AssetStore(self.assets_dir,
+                                                  registry=uri_registry)
+        self._plugin_resolver: Optional[PluginResolver] = plugin_resolver
         if placeholder_runner is not None:
             self.vfs.set_runner(placeholder_runner)
 
-        self._chapter_cache: dict[str, tuple] = {}
+        self._chapter_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._title_index: Optional[dict[str, TitleIndexEntry]] = None
-        self._index_lock = threading.Lock()
+        self._index_lock: threading.Lock = threading.Lock()
         # 注意：Library **不持有 token**（身份是调用链级的，谁调用用谁的）。
         # 需要解析资源的方法（get_md 渲染图片 URI）都收 ``token`` 参数。
 

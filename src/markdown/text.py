@@ -16,6 +16,8 @@
 """
 from __future__ import annotations
 
+from typing import Iterator, Optional
+
 from .nodes import BK, IK, Block, Inline
 
 __all__ = ["render_text", "render_with_notes"]
@@ -156,7 +158,7 @@ def render_with_notes(blocks: list[Block]) -> str:
     return body + "\n".join(lines) + "\n"
 
 
-def _iter(blocks: list[Block]):
+def _iter(blocks: Optional[list[Block]]) -> Iterator[Block]:
     for b in blocks or ():
         yield b
         if b.items:

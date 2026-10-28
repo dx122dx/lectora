@@ -29,14 +29,14 @@ class FacadeError(Exception):
     """
 
     def __init__(self, response: Response) -> None:
-        self.response = response
+        self.response: Response = response
         info: dict[str, Any] = (
             response.data if isinstance(response.data, dict) else {})
-        self.code = str(info.get("code") or ERROR_CODE_INTERNAL)
-        self.message = str(info.get("message") or "")
-        self.origin = str(info.get("origin") or "")
+        self.code: str = str(info.get("code") or ERROR_CODE_INTERNAL)
+        self.message: str = str(info.get("message") or "")
+        self.origin: str = str(info.get("origin") or "")
         self.extra: dict[str, Any] = info.get("extra") or {}
-        self.uri = str(getattr(response.uri, "raw", "") or "")
+        self.uri: str = str(getattr(response.uri, "raw", "") or "")
         super().__init__(self._describe())
 
     def _describe(self) -> str:

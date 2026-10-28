@@ -94,11 +94,11 @@ class VFS:
 
     def __init__(self, root: str | Path, *,
                  runner: Optional[PlaceholderRunner] = None) -> None:
-        self._root = Path(root).resolve()
+        self._root: Path = Path(root).resolve()
         self._root.mkdir(parents=True, exist_ok=True)
-        self._runner = runner
+        self._runner: Optional[PlaceholderRunner] = runner
         self._list_cache: dict[str, tuple] = {}
-        self._ph_lock = threading.Lock()
+        self._ph_lock: threading.Lock = threading.Lock()
 
     # ------------------------------------------------------------------ #
     # 装配层辅助
