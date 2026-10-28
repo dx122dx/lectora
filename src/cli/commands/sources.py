@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import sys
-from typing import Optional, TypedDict
+from typing import Optional
 
 from ...core.config import (AppConfig, ConfigError, SourceInfo,
                             collect_sources)
@@ -16,21 +16,12 @@ from ...core.identifier import IdentifierError, resolve
 from ...core.session import Session
 from ...pipeline.overrides import (apply_source_rules, load_rules,
                                    match_names)
-from ...pipeline.source import (ensure_root_index, update_sources,
+from ...pipeline.source import (SourceSpec, ensure_root_index, update_sources,
                                 write_index_if_missing)
+from ...plugin.registry import PluginRegistry
 from .._errors import fail
 from .._exit import Exit
 from .._overrides import cli_rules
-
-
-class SourceDict(TypedDict, total=False):
-    """``sources`` 子命令喂给 ``update_sources`` 的源 dict（封闭键）。"""
-    name: str
-    _bare_name: str
-    description: str
-    path: str
-    pipeline: Optional[list]
-    parallel: Optional[bool]
 
 
 def _resolve_targets(sources: list[SourceInfo], wanted: list[str]
@@ -117,7 +108,8 @@ def _show_info(sources: list[SourceInfo]) -> None:
         toc_hint=lambda _name, i: f"main.py sources info {sources[i - 1].qualified_name}")
 
 
-def _load_sources(config: AppConfig, registry=None) -> list[SourceInfo]:
+def _load_sources(config: AppConfig,
+                  registry: Optional[PluginRegistry] = None) -> list[SourceInfo]:
     """读数据源：本地配置 + 插件贡献（只读文件，不建环境、不写盘）。"""
     try:
         return collect_sources(config.snapshot.sources, registry)
@@ -176,7 +168,7 @@ def _run_update(session: Session,
             todo, rules,
             all_names=[s.qualified_name for s in all_sources])
 
-    src_dicts = [
+    src_dicts: list[SourceSpec] = [
         {
             "id": s.qualified_name,
             "_bare_name": s.id,

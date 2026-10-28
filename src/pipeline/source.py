@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict
 
 from ..content.vfs import VFS
 from ..core import types as B
+from ..core.config.contracts import PipelineStepRaw
 from ..core.console import Progress, ProgressSink, default_sink, get_logger
 from ..core.http import default_http
 from ..core.log_scope import spawn, tag_scope
@@ -26,15 +27,21 @@ if TYPE_CHECKING:
 _log = get_logger("pipeline.source")
 
 
-class SourceSpec(TypedDict, total=False):
-    """单个数据源 dict 的已知键契约（来自 sources.json 的 SourceItem）。"""
-    name: str
+class SourceSpec(TypedDict):
+    """单个数据源 dict 的已知键（sources.json 项，加上运行期附加键）。
+
+    ``id`` 是 ``ns:bare`` 标识（``update_sources`` 结果表的键）；
+    ``_bare_name`` 是裸名（写卷索引的 ``source`` 字段）；其余均可省。
+    """
+    id: str
     namespace: NotRequired[str]
+    name: NotRequired[str]
+    _bare_name: NotRequired[str]
     description: NotRequired[str]
     path: NotRequired[str]
     method: NotRequired[dict[str, Any]]
-    pipeline: NotRequired[list]
-    parallel: NotRequired[bool]
+    pipeline: NotRequired[Optional[list[PipelineStepRaw]]]
+    parallel: NotRequired[Optional[bool]]
     default: NotRequired[bool]
 
 # 每源 token 的 TTL（秒）：源更新的常规时长 + 余量；过期只是兜底，
@@ -70,7 +77,12 @@ def source_permissions(ns: str, name: str) -> tuple[str, ...]:
     )
 
 
-def _split_qualified(source: dict[str, Any]) -> tuple[str, str]:
+def _source_key(source: SourceSpec) -> str:
+    """结果表的键：``id`` 优先，回落 ``name``（直调形态常省 ``id``）。"""
+    return str(source.get("id") or source.get("name") or "")
+
+
+def _split_qualified(source: SourceSpec) -> tuple[str, str]:
     """从 source dict 拆出 ``(ns, name)``。
 
     - 显式 ``namespace`` 字段优先；
@@ -94,7 +106,7 @@ def _split_qualified(source: dict[str, Any]) -> tuple[str, str]:
 # 单源
 # --------------------------------------------------------------------------- #
 
-def download_source(source: dict[str, Any],
+def download_source(source: SourceSpec,
                     vfs_or_dir: VFS | str | Path, *,
                     sink: Optional[ProgressSink] = None,
                     lock_dir: Optional[Path] = None,
@@ -195,7 +207,7 @@ def download_source(source: dict[str, Any],
 # 多源并发
 # --------------------------------------------------------------------------- #
 
-def _can_parallel(source: Any, *,
+def _can_parallel(source: SourceSpec, *,
                   registry: "PluginRegistry | None" = None) -> bool:
     if source.get("parallel") is False:
         return False
@@ -206,14 +218,14 @@ def _can_parallel(source: Any, *,
     return all(m.manifest.supports_parallel for m, _ in steps)
 
 
-def update_sources(sources: list[dict[str, Any]],
+def update_sources(sources: list[SourceSpec],
                    content_dir_or_vfs: VFS | str | Path, *,
                    jobs: int = 2,
                    lock_dir: Optional[Path] = None,
                    registry: "PluginRegistry | None" = None,
                    parent_token: "TokenLike | None" = None,
-                   ) -> dict[str, tuple[int, int, Optional[Exception]]]:
-    """逐源更新（可并行的并发跑），返回 ``{源名: (目录数, 章节数, 异常)}``。
+                   ) -> dict[str, tuple[int, int, Optional[Exception | str]]]:
+    """逐源更新（可并行的并发跑），返回 ``{源名: (目录数, 章节数, 原因)}``。
 
     每源一个 Task（key = 源 qualified name）：进度、子 token、取消点都归
     任务；``jobs`` 仍限制同时跑多少个（worker 池提交后等待任务）。
@@ -227,8 +239,8 @@ def update_sources(sources: list[dict[str, Any]],
     tasks: list[Any] = []
     tasks_lock = threading.Lock()
 
-    parallel: list[dict[str, Any]] = []
-    serial: list[dict[str, Any]] = []
+    parallel: list[SourceSpec] = []
+    serial: list[SourceSpec] = []
     for s in sources:
         (parallel if _can_parallel(s, registry=registry) else serial).append(s)
 
@@ -236,11 +248,13 @@ def update_sources(sources: list[dict[str, Any]],
               len(sources), len(parallel), len(serial), jobs)
     t0 = time.monotonic()
 
-    results: dict[str, tuple[int, int, Optional[Exception]]] = {}
+    results: dict[str, tuple[int, int, Optional[Exception | str]]] = {}
     lock = threading.Lock()
 
-    def _run_one(s: dict[str, Any]) -> tuple[int, int, Optional[Exception]]:
-        sid = str(s.get("id") or s.get("name") or "")
+    def _run_one(
+            s: SourceSpec,
+    ) -> tuple[int, int, Optional[Exception | str]]:
+        sid = _source_key(s)
         task = mgr.create("source", sid, title=f"更新 {sid}",
                           token=parent_token, render=True)
         box: dict[str, tuple[int, int]] = {}
@@ -265,7 +279,7 @@ def update_sources(sources: list[dict[str, Any]],
     try:
         if parallel:
             n = max(1, min(int(jobs), len(parallel)))
-            q: "queue.Queue[dict[str, Any]]" = queue.Queue()
+            q: "queue.Queue[SourceSpec]" = queue.Queue()
             for s in parallel:
                 q.put(s)
 
@@ -277,7 +291,7 @@ def update_sources(sources: list[dict[str, Any]],
                         return
                     res = _run_one(s)
                     with lock:
-                        results[s["id"]] = res
+                        results[_source_key(s)] = res
 
             # spawn：worker 继承调用方的日志作用域（各 worker 内再压入自己的
             # 源标签），线程之间互不影响。
@@ -287,7 +301,7 @@ def update_sources(sources: list[dict[str, Any]],
                     t.join(timeout=0.2)
 
         for s in serial:
-            results[s["id"]] = _run_one(s)
+            results[_source_key(s)] = _run_one(s)
     except KeyboardInterrupt:
         with tasks_lock:
             for t in list(tasks):
@@ -305,7 +319,7 @@ def update_sources(sources: list[dict[str, Any]],
 # 索引维护
 # --------------------------------------------------------------------------- #
 
-def write_index_if_missing(source: dict[str, Any],
+def write_index_if_missing(source: SourceSpec,
                            vfs_or_dir: VFS | str | Path) -> None:
     vfs = (vfs_or_dir if isinstance(vfs_or_dir, VFS)
            else VFS(vfs_or_dir))
@@ -337,7 +351,7 @@ def ensure_root_index(content_dir_or_vfs: VFS | str | Path) -> None:
 
 
 __all__ = [
-    "download_source", "update_sources",
+    "SourceSpec", "download_source", "update_sources",
     "write_index_if_missing", "ensure_root_index",
     "source_permissions",
 ]

@@ -112,12 +112,13 @@ class TestVirtualDir:
 
     def test_index_can_still_be_written_after_read(self, tmp_content: Path):
         """读过之后仍能补写索引；补完读到的就是真索引内容（兜底让位）。"""
-        from src.pipeline.source import write_index_if_missing
+        from src.pipeline.source import SourceSpec, write_index_if_missing
 
         vfs = self._bare_dir(tmp_content)
         assert vfs.read("Sudugu") is not None
-        write_index_if_missing({"name": "Sudugu", "path": "Sudugu",
-                                "description": "速读谷"}, vfs)
+        spec: SourceSpec = {"id": "Sudugu", "name": "Sudugu",
+                            "path": "Sudugu", "description": "速读谷"}
+        write_index_if_missing(spec, vfs)
         assert (tmp_content / "Sudugu" / "_index.md").is_file()
         ch = vfs.read("Sudugu")
         assert ch is not None and ch.title == "速读谷"

@@ -20,7 +20,7 @@ from typing import Any, Iterator
 import pytest
 
 from src.core.log_scope import install
-from src.pipeline.source import download_source, update_sources
+from src.pipeline.source import SourceSpec, download_source, update_sources
 
 
 @pytest.fixture
@@ -73,7 +73,7 @@ def fake_pipeline(monkeypatch):
     return SimpleNamespace(fail_names=fail_names, ran=ran)
 
 
-def _source(ns: str, name: str, path: str) -> dict[str, Any]:
+def _source(ns: str, name: str, path: str) -> SourceSpec:
     return {"id": name, "namespace": ns, "path": path,
             "pipeline": [{"module": "builtin:noop", "params": {}}]}
 
