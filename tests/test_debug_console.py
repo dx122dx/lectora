@@ -583,7 +583,7 @@ _PROXIED: dict[str, Any] = {
 }
 
 
-def _proxy_run(code: str) -> dict:
+def _proxy_run(code: str) -> Any:
     return repl.run(code, _ctx(), {}, {}, max_output=0, timeout=0,
                     proxied=_PROXIED)
 

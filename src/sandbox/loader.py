@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import importlib.abc
 import importlib.util
 import sys
 import types
@@ -24,7 +25,7 @@ from .namespace import build_namespace
 from .policy import SandboxSyntaxError, compile_module
 
 
-class _SourceLoader:
+class _SourceLoader(importlib.abc.Loader):
     """只提供给 importlib / linecache 的元信息，不参与真实导入。
 
     没有它，模块缺 ``__spec__.loader``，``linecache`` 每次取 traceback 都会

@@ -5,7 +5,7 @@ from __future__ import annotations
 import mimetypes
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Mapping, Optional
 from urllib.parse import unquote, urlparse
 
 from ...core.paths import is_contained
@@ -252,7 +252,7 @@ def _close(h: "ExportHandler") -> None:
     h._json({"ok": True})
 
 
-def _session_of(h: "ExportHandler", body: dict[str, Any],
+def _session_of(h: "ExportHandler", body: Mapping[str, Any],
                 token: TokenLike) -> Optional[DebugSession]:
     session_id = body.get("sessionId")
     if not isinstance(session_id, str) or not session_id:

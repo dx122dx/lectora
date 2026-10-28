@@ -420,7 +420,7 @@ class Library:
     def _iter_page(self, stream: SearchStream, q: str, offset: int,
                    limit: int) -> Iterator[SearchHit]:
         end = offset + limit if limit else None
-        dirs: dict[str, list[dict[str, str]]] = {}
+        dirs: dict[str, list[ChainLink]] = {}
         for i, (rel, info) in enumerate(self._iter_matches(q)):
             stream.count = i + 1
             if i < offset:
@@ -455,7 +455,7 @@ class Library:
 
     def _hit_to_dict(
             self, p: str, info: TitleIndexEntry,
-            dirs: Optional[dict[str, list[dict[str, str]]]] = None
+            dirs: Optional[dict[str, list[ChainLink]]] = None
     ) -> SearchHit:
         tags = info.get("tags") or []
         leaf = p.rsplit("/", 1)[-1] if "/" in p else p
@@ -466,7 +466,8 @@ class Library:
         if prefix is None:
             # 同一目录下的命中共享祖先链：整条链只解析一次（同目录几千条命中
             # 不必把根 _index.md 读几千遍），叶子用索引里已有的标题。
-            prefix = [{"name": x.get("name", ""), "title": x.get("title", "")}
+            prefix = [ChainLink(name=x.get("name", ""),
+                                title=x.get("title", ""))
                       for x in self.dir_chain(parent)]
             dirs[parent] = prefix
         return {
@@ -475,7 +476,7 @@ class Library:
             "path": p,
             "title": info["title"],
             "meta": {"tags": [t for t in tags if t]},
-            "chain": [*prefix, {"name": leaf, "title": info["title"]}],
+            "chain": [*prefix, ChainLink(name=leaf, title=info["title"])],
         }
 
     def search(self, q: str, offset: int = 0, limit: int = 100) -> dict:
@@ -485,7 +486,7 @@ class Library:
             return {"items": [], "total": 0}
         hits = list(self._iter_matches(q))
         end = offset + limit if limit else None
-        dirs: dict[str, list[dict[str, str]]] = {}
+        dirs: dict[str, list[ChainLink]] = {}
         return {
             "items": [self._hit_to_dict(rel, info, dirs)
                       for rel, info in hits[offset:end]],
