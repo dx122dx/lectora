@@ -202,7 +202,7 @@ def _book_bundle(*, book_id: str = "51", toc_len: int = 3,
         "title": "测试书", "author": "某某",
         "toc": _toc(toc_len),
         "parts": parts,
-    })
+    }, meta={"kind": "sudugu:book"})
 
 
 # 本源身份 / 授权：直接取 src 的唯一实现（避免测试复刻漂移）
@@ -651,7 +651,9 @@ class TestSplitTxt:
                          downloaded=[{"p": 1, "file": "part-0001.txt",
                                       "range": (1, 3)}],
                          missing=[], chapters_text={1: text})
-        bundle = _txt.SPLIT_TXT.run(Bundle(data=root), _ctx(tmp_path))
+        bundle = _txt.SPLIT_TXT.run(
+            Bundle(data=root, meta={"kind": "builtin:directories"}),
+            _ctx(tmp_path))
         chapters = bundle.data
         assert [c.rel for c in chapters] == ["0001", "0002", "0003", ""]
         assert [c.title for c in chapters] == [
@@ -703,7 +705,9 @@ class TestSplitTxt:
         }, ensure_ascii=False), encoding="utf-8")
         (root / "part-0001.txt").write_bytes(text)
         with pytest.raises(RuntimeError, match="对齐失败"):
-            _txt.SPLIT_TXT.run(Bundle(data=root), _ctx(tmp_path))
+            _txt.SPLIT_TXT.run(
+                Bundle(data=root, meta={"kind": "builtin:directories"}),
+                _ctx(tmp_path))
 
 
 class TestFillChapters:

@@ -32,6 +32,7 @@ from src.core.types import Bundle, Chapter
 from src.facade import FacadeError
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
+from src.pipeline.guards import only_bundle
 from src.resource.asset import decode_data_uri
 from src.resource.links import find_urls, is_headless, join_urls
 from src.typecheck import check_meta
@@ -228,8 +229,9 @@ def _qualified(ctx: ModuleContext) -> str:
     return f"{ns}:{name}"
 
 
-def _run_pick_content(bundle: Optional[Bundle], ctx: ModuleContext):
-    if bundle is None or not hasattr(bundle.data, "rglob"):
+@only_bundle(kind=B.BUILTIN_DIRECTORIES)
+def _run_pick_content(bundle: Bundle[Any], ctx: ModuleContext) -> Bundle:
+    if not hasattr(bundle.data, "rglob"):
         raise RuntimeError("pick-content 需要 directories bundle（data 为目录）")
 
     _write_image_bases(ctx)

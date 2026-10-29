@@ -43,6 +43,7 @@ from src.core.types import Bundle, Chapter
 from src.facade import FacadeError
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
+from src.pipeline.guards import only_bundle
 from src.typecheck import check_meta
 
 from .book import BOOK_KIND, parse_part_range
@@ -393,9 +394,9 @@ def build_index(book: dict) -> Chapter:
 # get-txt
 # --------------------------------------------------------------------------- #
 
-def _run_get_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
-    if bundle is None or not isinstance(bundle.data, dict):
-        raise RuntimeError("get-txt 需要 book bundle（data 为 dict）")
+@only_bundle(kind=BOOK_KIND, data=dict,
+             msg="get-txt 需要 book bundle（data 为 dict）")
+def _run_get_txt(bundle: Bundle[dict], ctx: ModuleContext) -> Bundle:
     book = bundle.data
     params = ctx.params
     base = str(book.get("base_url") or "").rstrip("/")
@@ -565,11 +566,10 @@ GET_TXT = Module(
 # split-txt
 # --------------------------------------------------------------------------- #
 
-def _run_split_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
-    if bundle is None or not hasattr(bundle.data, "is_dir"):
-        raise RuntimeError("split-txt 需要 directories bundle")
+@only_bundle(kind=B.BUILTIN_DIRECTORIES, msg="split-txt 需要 directories bundle")
+def _run_split_txt(bundle: Bundle[Any], ctx: ModuleContext) -> Bundle:
     root = bundle.data
-    if not root.is_dir():
+    if not hasattr(root, "is_dir") or not root.is_dir():
         raise RuntimeError("split-txt 需要 directories bundle（data 为目录）")
     meta_path = root / _META_NAME
     if not meta_path.is_file():

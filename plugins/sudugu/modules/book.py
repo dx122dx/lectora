@@ -30,6 +30,7 @@ from src.core.retry import RetryPolicy
 from src.core.types import Bundle
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
+from src.pipeline.guards import optional_bundle
 
 from .common import (BASE_URL, DEFAULT_JITTER, DEFAULT_MIN_INTERVAL,
                      DEFAULT_READ_TIMEOUT, SiteResolver, anchors, clean_text,
@@ -245,7 +246,8 @@ def resolve_book_id(value: Any, base_url: str = BASE_URL) -> str:
 # 模块
 # --------------------------------------------------------------------------- #
 
-def _run_get_book(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
+@optional_bundle()
+def _run_get_book(bundle: Bundle[Any] | None, ctx: ModuleContext) -> Bundle:
     params = ctx.params
     min_interval = float(params.get("min_interval") or DEFAULT_MIN_INTERVAL)
     jitter = float(params.get("jitter") or DEFAULT_JITTER)

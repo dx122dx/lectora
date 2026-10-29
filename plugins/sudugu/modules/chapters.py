@@ -12,16 +12,16 @@
 from __future__ import annotations
 
 import re
-from typing import Optional
 from urllib.parse import urljoin, urlsplit
 
 from src.core import types as B
 from src.core.console import stage
 from src.core.parallel import ParallelPolicy
 from src.core.retry import RetryPolicy
-from src.core.types import Bundle
+from src.core.types import Bundle, Chapter
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
+from src.pipeline.guards import only_bundle
 
 from .common import (DEFAULT_JITTER, DEFAULT_MIN_INTERVAL,
                      DEFAULT_READ_TIMEOUT, FetchError, SiteResolver, anchors,
@@ -129,10 +129,10 @@ def fetch_chapter_pages(url: str, *, resolver: SiteResolver, referer: str,
 # 模块
 # --------------------------------------------------------------------------- #
 
-def _run_fill_chapters(bundle: Optional[Bundle],
+@only_bundle(kind=B.BUILTIN_CHAPTERS, data=list,
+             msg="fill-chapters 需要 chapters bundle")
+def _run_fill_chapters(bundle: Bundle[list[Chapter]],
                        ctx: ModuleContext) -> Bundle:
-    if bundle is None or not isinstance(bundle.data, list):
-        raise RuntimeError("fill-chapters 需要 chapters bundle")
     chapters = bundle.data
     params = ctx.params
     toc = list(bundle.meta.get("toc") or [])

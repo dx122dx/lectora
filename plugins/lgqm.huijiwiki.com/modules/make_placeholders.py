@@ -16,6 +16,7 @@ from src.core.text import front_matter
 from src.core.types import Bundle, Chapter
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
+from src.pipeline.guards import only_bundle
 
 #: (记录键, 表头文案)；元组顺序即表格行顺序
 _FIELDS = (
@@ -76,10 +77,10 @@ def _render(rec: dict, rel: str, url: str) -> Chapter:
     return Chapter.from_raw(rel, front_matter(fm) + "\n" + "\n".join(lines))
 
 
-def _run_make_placeholders(bundle: Optional[Bundle],
+@only_bundle(kind=B.BUILTIN_PATHS, data=list,
+             msg="make-placeholders 需要 paths bundle")
+def _run_make_placeholders(bundle: Bundle[list[dict]],
                            ctx: ModuleContext) -> Bundle:
-    if bundle is None or not isinstance(bundle.data, list):
-        raise RuntimeError("make-placeholders 需要 paths bundle")
     pipeline = ctx.params.get("pipeline")
     if not isinstance(pipeline, list) or not pipeline:
         raise ValueError("make-placeholders 需要 pipeline 参数")
