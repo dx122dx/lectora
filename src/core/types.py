@@ -26,8 +26,10 @@ from __future__ import annotations
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import (Any, Callable, Iterator, NotRequired, Optional, Protocol,
-                    TypedDict)
+from typing import (Any, Callable, Generic, Iterator, NotRequired, Optional,
+                    Protocol, TypedDict, cast)
+
+from typing_extensions import TypeVar
 
 from .console import get_logger
 from .frontmatter import parse_front_matter, strip_front_matter
@@ -41,8 +43,13 @@ _log = get_logger("core.types")
 # Bundle
 # =========================================================================== #
 
+#: 载体载荷的类型参数。缺省 ``Any``：裸写 ``Bundle`` 等价 ``Bundle[Any]``，
+#: 既有注解无需改动。
+_DataT = TypeVar("_DataT", default=Any)
+
+
 @dataclass(slots=True)
-class Bundle:
+class Bundle(Generic[_DataT]):
     """pipeline 数据载体。
 
     ``data`` 承载载荷：
@@ -50,11 +57,15 @@ class Bundle:
         - ``paths`` / ``chapters`` / ``exportable``：list
         - ``update-request`` / ``done``：None
 
+    参数化（``Bundle[list[Chapter]]``）只做静态收窄：``slots=True`` 下不会写入
+    ``__orig_class__``，运行期拿不到类型参数，形状仍靠
+    :mod:`src.pipeline.guards` 的装饰器与业务判断。
+
     生命周期：``cleanup()`` 由 ``source.updater.run_steps`` 在"上一步产出被
     新 Bundle 取代"时调用（见 ``_dispose_prev``）。
     """
 
-    data: Any = None
+    data: _DataT = cast(_DataT, None)
     # 开放形态：见 :class:`BundleMeta`（已知键契约，未知键保留）
     meta: dict[str, Any] = field(default_factory=dict)
 
@@ -68,7 +79,7 @@ class Bundle:
             try:
                 data = real_path(data)
             except RuntimeError:                  # 对象已失效：无可清理
-                self.data = None
+                self.data = cast(_DataT, None)
                 return
         if isinstance(data, Path):
             try:
@@ -76,11 +87,11 @@ class Bundle:
                     shutil.rmtree(data, ignore_errors=True)
             except OSError:
                 pass
-            self.data = None
+            self.data = cast(_DataT, None)
 
 
 @dataclass(slots=True)
-class BundleGroup:
+class BundleGroup(Generic[_DataT]):
     """复合 Bundle：一组同 kind 的 Bundle，由模块产出、pipeline 按策略分派。
 
     用专门类型而不是 ``list[Bundle]``：``Bundle.data`` 本身往往就是 list
@@ -88,15 +99,15 @@ class BundleGroup:
     模块顺手返回的列表会被误当成一组分支。
     """
 
-    items: list[Bundle] = field(default_factory=list)
+    items: list[Bundle[_DataT]] = field(default_factory=list)
 
-    def __iter__(self) -> Iterator[Bundle]:
+    def __iter__(self) -> Iterator[Bundle[_DataT]]:
         return iter(self.items)
 
     def __len__(self) -> int:
         return len(self.items)
 
-    def __getitem__(self, index: int) -> Bundle:
+    def __getitem__(self, index: int) -> Bundle[_DataT]:
         return self.items[index]
 
     def cleanup(self) -> None:
