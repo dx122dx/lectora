@@ -3,17 +3,26 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
 
 from ..core import types as B
 from ..core.console import get_logger, stage
+from ..core.parallel import ParallelPolicy
 from ..core.paths import is_valid_filename
 from ..core.retry import RetryPolicy
-from ..core.types import Bundle, Chapter, ExportItem
+from ..core.types import Bundle, BundleGroup, Chapter, ExportItem
 from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
 
 _log = get_logger("builtins.done")
+
+
+def _bundles_of(bundle: Bundle | BundleGroup | None, err: str) -> list[Bundle]:
+    """入参归一：单 Bundle 或 BundleGroup；None / 其它形态按各自语义报错。"""
+    if isinstance(bundle, BundleGroup):
+        return list(bundle.items)
+    if isinstance(bundle, Bundle):
+        return [bundle]
+    raise RuntimeError(err)
 
 # =========================================================================== #
 # update_library
@@ -32,11 +41,13 @@ def _norm_volume_rel(rel: str) -> str:
     return rel
 
 
-def _run_update_library(bundle: Optional[Bundle],
+def _run_update_library(bundle: Bundle | BundleGroup | None,
                         ctx: ModuleContext) -> Bundle:
-    if bundle is None or not isinstance(bundle.data, list):
-        raise RuntimeError("update-library 需要 chapters bundle")
-    chapters: list[Chapter] = bundle.data
+    chapters: list[Chapter] = []
+    for b in _bundles_of(bundle, "update-library 需要 chapters bundle"):
+        if not isinstance(b.data, list):
+            raise RuntimeError("update-library 需要 chapters bundle")
+        chapters.extend(b.data)
     target_rel = ctx.work_dir.strip("/")
     total = len(chapters)
 
@@ -94,7 +105,8 @@ UPDATE_LIBRARY = Module(
         name="写入书架",
         io={B.BUILTIN_CHAPTERS: B.BUILTIN_DONE},
         description="把章节写入 VFS",
-        supports_parallel=True,
+        # 整个组一起写：逐元素各调一次会把 done 变成一组，终止契约要求单 Bundle。
+        parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),
     run=_run_update_library,
@@ -104,17 +116,20 @@ UPDATE_LIBRARY = Module(
 # export_files
 # =========================================================================== #
 
-def _run_export_files(bundle: Optional[Bundle],
+def _run_export_files(bundle: Bundle | BundleGroup | None,
                       ctx: ModuleContext) -> Bundle:
-    if bundle is None or not isinstance(bundle.data, list):
-        raise RuntimeError("export-files 需要 exportable bundle")
+    bundles = _bundles_of(bundle, "export-files 需要 exportable bundle")
     if ctx.out_dir is None:
         raise RuntimeError("export-files 需要 ctx.out_dir")
 
     out_dir = Path(ctx.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    items = bundle.data
+    items: list[ExportItem] = []
+    for b in bundles:
+        if not isinstance(b.data, list):
+            raise RuntimeError("export-files 需要 exportable bundle")
+        items.extend(b.data)
     total = len(items)
 
     # 不在这里报 phase="write" —— writer 内部会报 phase="render"。
@@ -150,7 +165,8 @@ EXPORT_FILES = Module(
         name="导出落盘",
         io={B.BUILTIN_EXPORTABLE: B.BUILTIN_DONE},
         description="把 exportable 落盘到 out_dir",
-        supports_parallel=True,
+        # 整个组一起落盘：产物名唯一性跨分支检查，files 汇总进单 Bundle。
+        parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),
     run=_run_export_files,

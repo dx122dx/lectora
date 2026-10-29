@@ -20,6 +20,7 @@ from typing import Any, Iterator
 import pytest
 
 from src.core.log_scope import install
+from src.core.parallel import ParallelPolicy
 from src.pipeline.source import SourceSpec, download_source, update_sources
 
 
@@ -58,11 +59,11 @@ def fake_pipeline(monkeypatch):
     ran: list[tuple[str, str]] = []
 
     def _build(_pipeline_def, *, registry=None):
-        # 带 manifest 才能通过 ``_can_parallel`` 的 supports_parallel 检查
+        # 带 manifest 才能通过 ``_can_parallel`` 的独占检查
         return [(SimpleNamespace(manifest=SimpleNamespace(
-            supports_parallel=True)), {})]
+            parallel=ParallelPolicy())), {})]
 
-    def _run(_steps, ctx, initial=None, *, cancel=None):
+    def _run(_steps, ctx, initial=None, *, cancel=None, jobs=0):
         ran.append((ctx.source_ns, ctx.source_name))
         if ctx.source_name in fail_names:
             raise RuntimeError("接口 404")

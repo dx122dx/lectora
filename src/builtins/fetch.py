@@ -20,6 +20,7 @@ from typing import Any, Optional, TypedDict
 from ..core import types as B
 from ..core.console import get_logger, stage
 from ..core.http import transport_errors
+from ..core.parallel import ParallelPolicy
 from ..core.pathjail import make_jail
 from ..core.retry import RetryPolicy, retry_call
 from ..core.text import resolve_url, strip_tags
@@ -453,7 +454,6 @@ GET_REPO = Module(
                 "retry":       {"type": "object"},
             },
         },
-        supports_parallel=True,
         retry=RetryPolicy(max_times=3, delay=2.0),
     ),
     run=_run_get_repo,
@@ -538,7 +538,7 @@ GET_WEB = Module(
                 "retry":   {"type": "object"},
             },
         },
-        supports_parallel=False,
+        parallel=ParallelPolicy(exclusive=True),
         retry=RetryPolicy(max_times=6, delay=2.0),
     ),
     run=_run_get_web,
@@ -657,7 +657,6 @@ SCRAP_WEB = Module(
                 "retry":   {"type": "object"},
             },
         },
-        supports_parallel=True,
         retry=RetryPolicy(max_times=3, delay=2.0),
     ),
     run=_run_scrap_web,

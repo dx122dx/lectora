@@ -220,6 +220,24 @@ config.snapshot.export.warm_images         # export.warm-images
   `get://contribution/all/info/module/<ns>/<id>` 给出 `user_params` /
   `params_schema`（`enum` = 闭合取值，`examples` = 建议值），导出面板按它显示选项。
 
+### 并行策略（复合 Bundle 怎么吃）
+
+一个模块可能拿到多个 Bundle（组）：前一步的 `run` 返回 `BundleGroup` 时，
+pipeline 按**本步模块声明的策略**分派。能力视图给出 `parallel_mode` /
+`parallel_workers` / `parallel_exclusive`：
+
+| 字段 | 缺省 | 说明 |
+|---|---|---|
+| `mode` | `serial` | `raw` = 整组原样交给模块自行处理；`serial` = 逐元素串行各调一次；`parallel` = 逐元素并行各调一次 |
+| `workers` | `4` | 组内并发上限；`0` = 不限（此时只受调用方 `-j` 约束；两者都给时取小） |
+| `exclusive` | `false` | 严格全局串行：该模块不与任何其它执行重叠（源级调度据此判定整条管线能否并发，且不允许 `parallel` 分派） |
+
+- `serial` / `parallel` 分派保原始顺序：分支返回单个 Bundle 顶替原位、返回
+  `None` 丢弃该分支、返回 `BundleGroup` 原地展开；分派后组为空即报错。
+- 步骤参数 `params.parallel` 可整块覆盖 `mode` / `workers` / `exclusive`
+  （与 `retry` 同一套覆盖语义）。
+- 管线必须以 `builtin:done` 结尾：结束时是组或 `None` 都算未终止，直接报错。
+
 内置 TXT 渲染只有一个模块：
 
 | 模块 | 输出 |

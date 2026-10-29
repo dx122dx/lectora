@@ -36,6 +36,7 @@ from urllib.parse import urlsplit
 
 from src.core import types as B
 from src.core.console import stage
+from src.core.parallel import ParallelPolicy
 from src.core.retry import RetryPolicy
 from src.core.text import front_matter
 from src.core.types import Bundle, Chapter
@@ -547,7 +548,7 @@ GET_TXT = Module(
             },
         },
         user_params=["html_fallback", "force"],
-        supports_parallel=False,
+        parallel=ParallelPolicy(mode="serial", exclusive=True),
         retry=RetryPolicy(max_times=3, delay=5.0),
         # 本模块经 ctx.reader.assets 做的事：读写本源缓存区（``{ns}`` /
         # ``{name}`` 由执行时的源信息替换；占位符 pipeline 按它派生最小权限 token）。
@@ -645,7 +646,7 @@ SPLIT_TXT = Module(
                 "retry": {"type": "object"},
             },
         },
-        supports_parallel=False,
+        parallel=ParallelPolicy(exclusive=True),
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),
     run=_run_split_txt,

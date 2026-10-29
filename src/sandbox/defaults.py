@@ -281,6 +281,7 @@ DEFAULT_MODULES: dict[str, Any] = {
         "core": {
             "types": "__safe__",
             "retry": "__safe__",
+            "parallel": "__safe__",
             "console": "__safe__",
             "text": "__safe__",
         },

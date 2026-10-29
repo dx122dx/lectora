@@ -25,6 +25,7 @@ import re
 from typing import Any, Optional
 from urllib.parse import urljoin, urlsplit
 
+from src.core.parallel import ParallelPolicy
 from src.core.retry import RetryPolicy
 from src.core.types import Bundle
 from src.module.context import ModuleContext
@@ -305,7 +306,7 @@ GET_BOOK = Module(
             },
         },
         user_params=["book_id", "base_url"],
-        supports_parallel=False,
+        parallel=ParallelPolicy(mode="serial", exclusive=True),
         retry=RetryPolicy(max_times=4, delay=3.0),
     ),
     run=_run_get_book,

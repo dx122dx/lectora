@@ -279,7 +279,7 @@ class TestPluginWiring:
         """四个模块都声明串行 —— 并发抓取是最容易被判成爬虫的。"""
         for mod in (_book.GET_BOOK, _txt.GET_TXT, _txt.SPLIT_TXT,
                     _chapters.FILL_CHAPTERS):
-            assert mod.manifest.supports_parallel is False
+            assert mod.manifest.parallel.exclusive is True
 
 
 # --------------------------------------------------------------------------- #
@@ -1587,13 +1587,20 @@ class TestRunStepsWithPluginModule:
                                     io=dict(src.manifest.io),
                                     namespace="sudugu"),
             run=src.run)
-        out = run_steps([(mod, {})], sdg_ctx,
-                        initial=_book_bundle(n_parts=1, toc_len=3))
-        try:
-            assert out is not None and isinstance(out.data, PathJail)
-            assert (real_path(out.data) / "meta.json").is_file()
-        finally:
-            if out is not None:
-                out.cleanup()
+        checks: dict = {}
+
+        def _finish(bundle, ctx):
+            # 下一步接手时上一步的临时目录会被回收，断言只能在这里做
+            data = bundle.data
+            checks["jail"] = isinstance(data, PathJail)
+            checks["meta"] = (isinstance(data, PathJail)
+                              and (real_path(data) / "meta.json").is_file())
+            return Bundle(meta={"kind": "builtin:done"})
+
+        finish = Module(
+            manifest=ModuleManifest(id="finish", io={}), run=_finish)
+        run_steps([(mod, {}), (finish, {})], sdg_ctx,
+                  initial=_book_bundle(n_parts=1, toc_len=3))
+        assert checks == {"jail": True, "meta": True}
 
 

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from src.core import types as B
+from src.core.parallel import ParallelPolicy
 from src.module.module import Module, ModuleManifest
 from src.module.pipeline import PipelineError, link_modules, parse_pipeline
 from src.pipeline.export import ensure_export_files
@@ -93,6 +94,55 @@ def test_link_kind_mismatch_raises():
     b = _mk("b", {B.BUILTIN_DIRECTORIES: B.BUILTIN_DONE})
     with pytest.raises(PipelineError):
         link_modules([a, b])
+
+
+# --------------------------------------------------------------------------- #
+# link_modules：分派策略的装配期校验
+# --------------------------------------------------------------------------- #
+
+def _par_mod(**manifest_kwargs) -> Module:
+    return Module(
+        manifest=ModuleManifest(
+            id="m", io={B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_DONE},
+            **manifest_kwargs),
+        run=lambda b, c: None,
+    )
+
+
+def test_link_accepts_parallel_declaration():
+    link_modules([_par_mod(parallel=ParallelPolicy(mode="parallel"))])
+
+
+def test_link_accepts_raw_and_serial_even_if_exclusive():
+    link_modules([_par_mod(parallel=ParallelPolicy(mode="raw",
+                                                   exclusive=True))])
+    link_modules([_par_mod(parallel=ParallelPolicy(mode="serial",
+                                                   exclusive=True))])
+
+
+def test_link_rejects_bad_parallel_mode():
+    with pytest.raises(PipelineError, match="parallel.mode"):
+        link_modules([_par_mod(parallel=ParallelPolicy(mode="self"))])
+
+
+def test_link_rejects_parallel_with_exclusive():
+    with pytest.raises(PipelineError, match="exclusive"):
+        link_modules([_par_mod(parallel=ParallelPolicy(mode="parallel",
+                                                       exclusive=True))])
+
+
+def test_link_rejects_negative_workers():
+    with pytest.raises(PipelineError, match="workers"):
+        link_modules([_par_mod(parallel=ParallelPolicy(workers=-1))])
+
+
+def test_module_view_exposes_parallel_policy():
+    view = _par_mod(parallel=ParallelPolicy(mode="raw", workers=2,
+                                            exclusive=True)) \
+        .manifest.view()
+    assert (view["parallel_mode"], view["parallel_workers"],
+            view["parallel_exclusive"]) == ("raw", 2, True)
+    assert "supports_parallel" not in view
 
 
 # --------------------------------------------------------------------------- #
@@ -191,6 +241,11 @@ class TestEnsureExportFiles:
         assert ensure_export_files([]) == ["builtin:export-files"]
 
 
+def _done() -> B.Bundle:
+    """pipeline 必须以 builtin:done 终止：假模块的末步返回它。"""
+    return B.Bundle(meta={"kind": B.BUILTIN_DONE})
+
+
 class TestPluginView:
     """插件模块只拿收窄视图；内置模块拿完整 ctx。"""
 
@@ -206,7 +261,7 @@ class TestPluginView:
             seen["out"] = hasattr(ctx, "out_dir")
             seen["params"] = dict(ctx.params)
             seen["reader"] = ctx.reader is not None
-            return None
+            return _done()
 
         run_steps([(_ns_mod("plug", ns="sudugu", run=run), {"a": 1})],
                   _steps_ctx(tmp_path))
@@ -220,7 +275,7 @@ class TestPluginView:
         def run(bundle, ctx):
             with pytest.raises(AttributeError, match="不提供"):
                 ctx.vfs = object()
-            return None
+            return _done()
 
         run_steps([(_ns_mod("plug", ns="x", run=run), {})],
                   _steps_ctx(tmp_path))
@@ -233,7 +288,7 @@ class TestPluginView:
             seen["vfs"] = hasattr(ctx, "vfs")
             seen["http"] = hasattr(ctx, "http")
             seen["lock"] = hasattr(ctx, "lock_dir")
-            return None
+            return _done()
 
         run_steps([(_ns_mod("b", run=run), {})], _steps_ctx(tmp_path))
         assert seen == {"vfs": True, "http": True, "lock": True}
@@ -258,7 +313,7 @@ class TestRunStepsProgress:
 
         def run(bundle, ctx):
             ctx.progress(Progress(phase="download", done=1, total=2))
-            return None
+            return _done()
 
         ctx = _steps_ctx(tmp_path)
         ctx.progress = rec
@@ -279,5 +334,5 @@ class TestRunStepsProgress:
         rec = _RecSink()
         ctx = _steps_ctx(tmp_path)
         ctx.progress = rec
-        run_steps([(_ns_mod("a"), {})], ctx)
+        run_steps([(_ns_mod("a", run=lambda b, c: _done()), {})], ctx)
         assert ctx.progress is rec

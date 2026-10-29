@@ -16,17 +16,17 @@ from typing import Optional
 from urllib.parse import urljoin, urlsplit
 
 from src.core import types as B
+from src.core.console import stage
+from src.core.parallel import ParallelPolicy
 from src.core.retry import RetryPolicy
 from src.core.types import Bundle
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
 
-from src.core.console import stage
-
 from .common import (DEFAULT_JITTER, DEFAULT_MIN_INTERVAL,
-                     DEFAULT_READ_TIMEOUT, FetchError, SiteResolver,
-                     anchors, clean_text, decode_bytes, div_by_class,
-                     div_region, strip_tags)
+                     DEFAULT_READ_TIMEOUT, FetchError, SiteResolver, anchors,
+                     clean_text, decode_bytes, div_by_class, div_region,
+                     strip_tags)
 from .txt import build_chapter
 
 _P_RE = re.compile(r"<p\b[^>]*>(.*?)</p>", re.DOTALL | re.IGNORECASE)
@@ -207,7 +207,7 @@ FILL_CHAPTERS = Module(
             },
         },
         user_params=["html_fallback"],
-        supports_parallel=False,
+        parallel=ParallelPolicy(mode="serial", exclusive=True),
         retry=RetryPolicy(max_times=3, delay=3.0),
     ),
     run=_run_fill_chapters,

@@ -21,8 +21,9 @@ pipeline 概念文件允许两种形态（写者用 ``write_pipeline_file``、
 from __future__ import annotations
 from ..core.session import Session
 
+import copy
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import (TYPE_CHECKING, Any, Callable, Iterable, NotRequired,
                     Optional, TypedDict, cast)
@@ -45,10 +46,13 @@ class PipelineFileRaw(TypedDict, total=False):
 from ..core.http import default_http
 from ..core.identifier import BUILTIN_NAMESPACE
 from ..core.log_scope import tag_scope
+from ..core.parallel import ParallelPolicy, pmap
+from ..core.parallel import resolve as parallel_resolve
 from ..core.pathjail import PathJail, make_jail
 from ..core.retry import RetryPolicy
 from ..core.retry import resolve as retry_resolve
-from ..core.types import Bundle, Chapter
+from ..core.types import Bundle, BundleGroup, Chapter
+from ..sentinels import UNSET
 from ..module.context import ModuleContext, PluginContext
 from ..module.module import Module
 from ..module.pipeline import link_modules, normalize_pipeline, parse_pipeline
@@ -81,37 +85,85 @@ def build_steps(pipeline_def: list[Any], *,
 # 执行
 # --------------------------------------------------------------------------- #
 
-def _dispose_prev(prev: Optional[Bundle], cur: Optional[Bundle]) -> None:
-    """pipeline 上一步产出的 Bundle 若携带临时目录，且已被新 Bundle 取代，
-    则清理掉。仅当 ``prev is not cur``（模块确实产出了新 Bundle）时。
+def _bundles(value: Any) -> list[Bundle]:
+    """取出值里的全部 Bundle；形状非法（裸 list / 其它类型）当场报错。
+
+    ``Bundle.data`` 本身就是 list（paths / chapters / placeholder-meta ……），
+    所以「组」只能靠 :class:`BundleGroup` 识别，裸 list 一律视为误传。
     """
-    if prev is None or prev is cur:
-        return
-    data = getattr(prev, "data", None)
-    if not isinstance(data, (Path, PathJail)):
+    if value is None:
+        return []
+    if isinstance(value, Bundle):
+        return [value]
+    if isinstance(value, BundleGroup):
+        items = list(value.items)
+        for i, item in enumerate(items):
+            if not isinstance(item, Bundle):
+                raise TypeError(
+                    f"BundleGroup 第 {i} 项不是 Bundle"
+                    f"（实际 {type(item).__name__}）")
+        return items
+    if isinstance(value, list):
+        raise TypeError(
+            "模块返回了裸 list：复合 Bundle 请用 BundleGroup(items=[...]) 包装")
+    raise TypeError(
+        f"pipeline 值必须是 Bundle / BundleGroup / None，"
+        f"实际 {type(value).__name__}")
+
+
+def _cleanup_items(bundles: list[Bundle]) -> None:
+    for b in bundles:
+        try:
+            b.cleanup()
+        except Exception as e:                  # noqa: BLE001 —— 回收尽力而为
+            _log.debug("cleanup 失败（忽略）: %s", e)
+
+
+def _cleanup(value: Any) -> None:
+    """回收值里各 Bundle 的临时目录（失败 / 中断时就地收尾）。"""
+    try:
+        _cleanup_items(_bundles(value))
+    except TypeError:
+        pass
+
+
+def _dispose_prev(prev: Any, cur: Any) -> None:
+    """上一步的产出若已被新值取代（不是同一个对象），回收其临时目录。"""
+    if prev is None:
         return
     try:
-        if data.is_dir():
-            _log.debug("dispose temp dir: %s", data)
-        prev.cleanup()
-    except Exception as e:
-        _log.debug("dispose 失败（忽略）: %s", e)
+        olds = _bundles(prev)
+        keep = {id(b) for b in _bundles(cur)}
+    except TypeError:
+        return
+    for b in olds:
+        if id(b) in keep:
+            continue
+        data = getattr(b, "data", None)
+        if not isinstance(data, (Path, PathJail)):
+            continue
+        try:
+            if data.is_dir():
+                _log.debug("dispose temp dir: %s", data)
+            b.cleanup()
+        except Exception as e:                  # noqa: BLE001 —— 回收尽力而为
+            _log.debug("dispose 失败（忽略）: %s", e)
 
 
-def _restrict_directories(bundle: Optional[Bundle]) -> Optional[Bundle]:
-    """插件步骤前把目录载荷换成受限对象。
+def _restrict_directories(value: Any) -> None:
+    """插件步骤前把目录载荷换成受限对象（组内逐个元素）。
 
-    就地替换：插件若原样传回同一 Bundle，``prev is cur`` 仍成立，目录不会被
-    误当作"已被取代"而回收。
+    就地替换：插件若原样传回同一 Bundle，对象同一性不变，目录不会被误当作
+    「已被取代」而回收。
     """
-    if bundle is None:
-        return None
-    if (bundle.meta or {}).get("kind") != B.BUILTIN_DIRECTORIES:
-        return bundle
-    data = bundle.data
-    if isinstance(data, (str, Path)):
-        bundle.data = make_jail(data)
-    return bundle
+    if value is None:
+        return
+    for b in _bundles(value):
+        if (b.meta or {}).get("kind") != B.BUILTIN_DIRECTORIES:
+            continue
+        data = b.data
+        if isinstance(data, (str, Path)):
+            b.data = make_jail(data)
 
 
 def _source_tag(ctx: ModuleContext) -> str:
@@ -127,26 +179,181 @@ def _source_tag(ctx: ModuleContext) -> str:
     return f"{ns}:{name}"
 
 
+def _result_bundles(module: Module, result: Any) -> list[Bundle]:
+    """单次调用的结果 → Bundle 列表（None = 该分支不产出）。"""
+    if result is None:
+        return []
+    if isinstance(result, Bundle):
+        return [result]
+    if isinstance(result, BundleGroup):
+        return _bundles(result)
+    hint = ("返回了裸 list：复合 Bundle 请用 BundleGroup(items=[...]) 包装"
+            if isinstance(result, list) else
+            f"返回值非法：{type(result).__name__}"
+            f"（应为 Bundle / BundleGroup / None）")
+    raise TypeError(f"{module.manifest.qualified_name} {hint}")
+
+
+def _accept_result(module: Module,
+                   result: Any) -> Bundle | BundleGroup | None:
+    """单值 / raw 整组调用的返回值：只校验形状，不拆组。"""
+    _result_bundles(module, result)
+    return cast(Bundle | BundleGroup | None, result)
+
+
+def _validate_output(module: Module, value: Any) -> None:
+    """按本步声明的输出 kind 逐元素校验（组内每个 Bundle 都要过）。"""
+    out_kind = module.manifest.output_kind()
+    if not out_kind:
+        return
+    for b in _bundles(value):
+        verrs = B.validate(b, out_kind)
+        if verrs:
+            raise ValueError(
+                f"{module.manifest.qualified_name} 输出 {out_kind} 校验失败: "
+                + "; ".join(verrs))
+
+
+def _kind_of(value: Any) -> Any:
+    if isinstance(value, BundleGroup):
+        return f"BundleGroup({len(value.items)})"
+    if isinstance(value, Bundle):
+        return (value.meta or {}).get("kind")
+    return None
+
+
+class _BranchSink:
+    """分支进度：同一子轨里用 ``current`` 标出这条进度来自哪个分支。"""
+
+    def __init__(self, sink: ProgressSink, label: str) -> None:
+        self.target: ProgressSink = getattr(sink, "target", sink)
+        self.depth: int = int(getattr(sink, "depth", 0) or 0)
+        self._label: str = str(label)
+
+    def __call__(self, p: Any) -> None:
+        if not isinstance(p, Progress):
+            self.target(p)
+            return
+        current = (f"{p.current} {self._label}".strip() if p.current
+                   else self._label)
+        self.target(replace(p, depth=self.depth + int(p.depth or 0),
+                            current=current))
+
+
+def _branch_ctx(ctx: ModuleContext, module: Module,
+                label: str) -> ModuleContext:
+    """分派分支的执行上下文：独立副本 + 标识分支的进度。
+
+    副本让惰性缓存（``reader`` / ``constants``）不跨线程共享；插件模块仍只
+    拿收窄视图。
+    """
+    sub = copy.copy(ctx)
+    sub._uri_cache = None
+    sub._constants_cache = UNSET
+    sub.progress = _BranchSink(ctx.progress, label)
+    if module.manifest.namespace == BUILTIN_NAMESPACE:
+        return sub
+    return cast(ModuleContext, PluginContext(sub))
+
+
+def _dispatch_group(module: Module, group: BundleGroup, ctx: ModuleContext,
+                    policy: ParallelPolicy, jobs: int) -> BundleGroup:
+    """组按策略展开：每个元素各调一次 ``run``，结果按原始顺序归位。"""
+    items = list(group.items)
+    out: list[Bundle] = []
+
+    if policy.is_parallel():
+        workers = policy.worker_cap(jobs) or len(items)
+        pairs = list(enumerate(items, 1))
+        results = pmap(
+            pairs,
+            lambda pair: module.run(
+                pair[1], _branch_ctx(ctx, module, f"#{pair[0]}")),
+            workers, name=f"{module.manifest.id}-branch")
+        try:
+            for res in results:
+                if isinstance(res, BaseException):
+                    continue
+                out.extend(_result_bundles(module, res))
+        except BaseException:
+            _cleanup_items(out)
+            raise
+        errors = [r for r in results if isinstance(r, BaseException)]
+        if errors:
+            _cleanup_items(out)
+            raise errors[0]
+    else:
+        for label, bundle in enumerate(items, 1):
+            try:
+                res = module.run(bundle, _branch_ctx(ctx, module, f"#{label}"))
+                out.extend(_result_bundles(module, res))
+            except BaseException:
+                _cleanup_items(out)
+                raise
+
+    if not out:
+        # 全部丢弃等于这段工作没有产出：静默返回空组会把「全失败」当成功。
+        raise ValueError(
+            f"{module.manifest.qualified_name} 分派后组为空：所有分支都没有产出")
+    return BundleGroup(items=out)
+
+
+def _run_step(module: Module, value: Bundle | BundleGroup | None,
+              ctx: ModuleContext, step_ctx: ModuleContext,
+              policy: ParallelPolicy, jobs: int
+              ) -> Bundle | BundleGroup | None:
+    """执行一步：单值直调；组按本步策略分派。"""
+    builtin = module.manifest.namespace == BUILTIN_NAMESPACE
+
+    if isinstance(value, BundleGroup):
+        if not builtin:
+            _restrict_directories(value)
+        if policy.is_raw():
+            return _accept_result(module, module.run(value, step_ctx))
+        return _dispatch_group(module, value, ctx, policy, jobs)
+
+    if not builtin:
+        _restrict_directories(value)
+    return _accept_result(module, module.run(value, step_ctx))
+
+
+def _check_terminated(value: Any) -> Bundle:
+    """pipeline 必须以 ``builtin:done`` 显式终止：组 / None / 其它 kind 都不算。"""
+    if isinstance(value, BundleGroup):
+        raise ValueError(
+            "pipeline 结束时仍是 BundleGroup：最后一步须自行汇总并返回 "
+            f"{B.BUILTIN_DONE}")
+    if not isinstance(value, Bundle):
+        raise ValueError(
+            f"pipeline 未以 {B.BUILTIN_DONE} 终止：末值为 {type(value).__name__}")
+    kind = (value.meta or {}).get("kind")
+    if kind != B.BUILTIN_DONE:
+        raise ValueError(
+            f"pipeline 未以 {B.BUILTIN_DONE} 终止：末值为 {kind!r}")
+    return value
+
+
 def run_steps(steps: list[tuple[Module, dict]], ctx: ModuleContext,
-              initial: Optional[Bundle] = None, *,
-              cancel: Optional[Callable[[], None]] = None
-              ) -> Optional[Bundle]:
+              initial: Bundle | BundleGroup | None = None, *,
+              cancel: Optional[Callable[[], None]] = None,
+              jobs: int = 0) -> Bundle:
     """顺序执行 pipeline；全程挂在该执行域的日志作用域里。
 
     因此模块内部（含内置与插件）的每条日志都带 ``[ns:name]`` 前缀 ——
     多源并行更新时不必靠时间猜日志出自哪个源。
 
     ``cancel``：每个步骤开始前的协作检查点（通常传 ``Task.check_cancel``）。
+    ``jobs``：组内并发的调用方上限（0 = 不限，只受模块策略约束）。
     """
     with tag_scope(_source_tag(ctx)):
-        return _run_steps(steps, ctx, initial=initial, cancel=cancel)
+        return _run_steps(steps, ctx, initial=initial, cancel=cancel, jobs=jobs)
 
 
 def _run_steps(steps: list[tuple[Module, dict]], ctx: ModuleContext,
-               initial: Optional[Bundle] = None, *,
-               cancel: Optional[Callable[[], None]] = None
-               ) -> Optional[Bundle]:
-    bundle: Optional[Bundle] = initial
+               initial: Bundle | BundleGroup | None = None, *,
+               cancel: Optional[Callable[[], None]] = None,
+               jobs: int = 0) -> Bundle:
+    value: Bundle | BundleGroup | None = initial
     n = len(steps)
 
     # 外层 = 步骤 i/N（主轨，最下）；各模块自己的进度经步骤 sink 落到上一层。
@@ -158,6 +365,14 @@ def _run_steps(steps: list[tuple[Module, dict]], ctx: ModuleContext,
             if errs:
                 raise ValueError(
                     f"{module.manifest.qualified_name}: " + "; ".join(errs))
+
+            policy = parallel_resolve(module.manifest.parallel,
+                                      params.get("parallel"))
+            if policy.is_parallel() and policy.exclusive:
+                # 步骤参数可以覆盖策略，装配期校验拦不到这种情况。
+                raise ValueError(
+                    f"{module.manifest.qualified_name}: "
+                    f"parallel.mode='parallel' 与 parallel.exclusive=True 矛盾")
 
             _log.debug("step %d/%d → %s params=%s",
                        i, n, module.manifest.qualified_name, params)
@@ -178,42 +393,26 @@ def _run_steps(steps: list[tuple[Module, dict]], ctx: ModuleContext,
             step_ctx = (ctx if module.manifest.namespace == BUILTIN_NAMESPACE
                         else cast(ModuleContext, PluginContext(ctx)))
 
-            prev = bundle
-            step_bundle = (bundle if module.manifest.namespace == BUILTIN_NAMESPACE
-                           else _restrict_directories(bundle))
+            prev = value
             try:
-                result = module.run(step_bundle, step_ctx)
-
-                if isinstance(result, list):
-                    raise NotImplementedError(
-                        "BundleGroup / DAG 尚未实现；"
-                        "run 应返回单个 Bundle 或 None")
-
-                bundle = result
-                _dispose_prev(prev, bundle)
-
-                out_kind = module.manifest.output_kind()
-                if out_kind and bundle is not None:
-                    verrs = B.validate(bundle, out_kind)
-                    if verrs:
-                        raise ValueError(
-                            f"{module.manifest.qualified_name} 输出 "
-                            f"{out_kind} 校验失败: " + "; ".join(verrs))
+                value = _run_step(module, value, ctx, step_ctx, policy, jobs)
+                _validate_output(module, value)
+                _dispose_prev(prev, value)
             except BaseException:
-                # 失败 / Ctrl-C：当前 bundle 的临时目录（mkdtemp）必须就地
-                # 回收，否则管线不会再有"下一位"来 dispose 它。
-                if isinstance(bundle, Bundle):
-                    bundle.cleanup()
+                # 失败 / Ctrl-C：值里的临时目录（mkdtemp）必须就地回收，
+                # 否则管线不会再有「下一位」来 dispose 它。
+                _cleanup(prev)
+                if value is not prev:
+                    _cleanup(value)
                 raise
             finally:
                 ctx.progress = saved_progress
                 step_sink(Progress(phase="done"))
 
             run.advance(1)
-            _log.debug("step %d/%d done → kind=%s",
-                       i, n, (bundle.meta.get("kind") if bundle else None))
+            _log.debug("step %d/%d done → kind=%s", i, n, _kind_of(value))
 
-    return bundle
+    return _check_terminated(value)
 
 
 # --------------------------------------------------------------------------- #

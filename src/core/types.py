@@ -26,7 +26,8 @@ from __future__ import annotations
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, NotRequired, Optional, Protocol, TypedDict
+from typing import (Any, Callable, Iterator, NotRequired, Optional, Protocol,
+                    TypedDict)
 
 from .console import get_logger
 from .frontmatter import parse_front_matter, strip_front_matter
@@ -40,7 +41,7 @@ _log = get_logger("core.types")
 # Bundle
 # =========================================================================== #
 
-@dataclass
+@dataclass(slots=True)
 class Bundle:
     """pipeline 数据载体。
 
@@ -78,7 +79,30 @@ class Bundle:
             self.data = None
 
 
-BundleGroup = list[Bundle]
+@dataclass(slots=True)
+class BundleGroup:
+    """复合 Bundle：一组同 kind 的 Bundle，由模块产出、pipeline 按策略分派。
+
+    用专门类型而不是 ``list[Bundle]``：``Bundle.data`` 本身往往就是 list
+    （paths / chapters / placeholder-meta ……），组需要可区分的身份，否则
+    模块顺手返回的列表会被误当成一组分支。
+    """
+
+    items: list[Bundle] = field(default_factory=list)
+
+    def __iter__(self) -> Iterator[Bundle]:
+        return iter(self.items)
+
+    def __len__(self) -> int:
+        return len(self.items)
+
+    def __getitem__(self, index: int) -> Bundle:
+        return self.items[index]
+
+    def cleanup(self) -> None:
+        """回收组内各 Bundle 的临时目录（幂等）。"""
+        for b in self.items:
+            b.cleanup()
 
 
 # =========================================================================== #
@@ -128,7 +152,7 @@ class BundleMeta(TypedDict, total=False):
 # Chapter（统一表示）
 # =========================================================================== #
 
-@dataclass
+@dataclass(slots=True)
 class Chapter:
     """章节。
 
@@ -200,7 +224,7 @@ class Chapter:
 # Node（VFS.list 的轻量返回）
 # =========================================================================== #
 
-@dataclass
+@dataclass(slots=True)
 class Node:
     """``VFS.list()`` 返回的子节点元信息摘要。"""
 
@@ -217,7 +241,7 @@ class Node:
 # ExportItem（延迟渲染）
 # =========================================================================== #
 
-@dataclass
+@dataclass(slots=True)
 class ExportItem:
     """一个待写产物。
 

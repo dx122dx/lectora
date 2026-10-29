@@ -2,7 +2,6 @@
 """源更新：单源执行、多源并发、索引维护。"""
 from __future__ import annotations
 
-import queue
 import threading
 import time
 from pathlib import Path
@@ -13,7 +12,8 @@ from ..core import types as B
 from ..core.config.contracts import PipelineStepRaw
 from ..core.console import Progress, ProgressSink, default_sink, get_logger
 from ..core.http import default_http
-from ..core.log_scope import spawn, tag_scope
+from ..core.log_scope import tag_scope
+from ..core.parallel import pmap
 from ..core.retry import RetryPolicy
 from ..core.session import Session
 from ..core.types import Bundle
@@ -113,6 +113,7 @@ def download_source(source: SourceSpec,
                     registry: "PluginRegistry | None" = None,
                     task: Any = None,
                     parent_token: "TokenLike | None" = None,
+                    jobs: int = 0,
                     ) -> tuple[int, int]:
     """执行单个源，返回 ``(目录数, 章节数)``。
 
@@ -123,6 +124,7 @@ def download_source(source: SourceSpec,
     ``task``：任务门面句柄。给了就由任务持有进度 / 子 token / 取消点
     （token 收尾由任务统一 revoke）；不给则退回"自带 sink + 就地派生
     token"的老路径（直调 / 单测）。
+    ``jobs``：组内并发的调用方上限（0 = 不限），透传给 ``run_steps``。
     """
     vfs = vfs_or_dir if isinstance(vfs_or_dir, VFS) else VFS(vfs_or_dir)
     # 已知键宽容校验（未知键放行；失败只记录、不改数据）
@@ -188,7 +190,7 @@ def download_source(source: SourceSpec,
         _log.info("开始更新 path=%r", target)
         t0 = time.monotonic()
         try:
-            run_steps(steps, ctx, initial=initial,
+            run_steps(steps, ctx, initial=initial, jobs=jobs,
                       cancel=task.check_cancel if task is not None else None)
         finally:
             if task is None:
@@ -213,7 +215,7 @@ def _can_parallel(source: SourceSpec, *,
         steps = build_steps(source.get("pipeline") or [], registry=registry)
     except Exception:
         return False
-    return all(m.manifest.supports_parallel for m, _ in steps)
+    return all(not m.manifest.parallel.exclusive for m, _ in steps)
 
 
 def update_sources(sources: list[SourceSpec],
@@ -226,7 +228,7 @@ def update_sources(sources: list[SourceSpec],
     """逐源更新（可并行的并发跑），返回 ``{源名: (目录数, 章节数, 原因)}``。
 
     每源一个 Task（key = 源 qualified name）：进度、子 token、取消点都归
-    任务；``jobs`` 仍限制同时跑多少个（worker 池提交后等待任务）。
+    任务；``jobs`` 限制同时跑多少个源，同时作为组内并发的上限透传下去。
     逐源失败不抛异常、不影响其它源；收尾汇总里点名失败源。
     """
     vfs = (content_dir_or_vfs if isinstance(content_dir_or_vfs, VFS)
@@ -260,7 +262,7 @@ def update_sources(sources: list[SourceSpec],
         def _fn(t: Any) -> None:
             box["n"] = download_source(
                 s, vfs, task=t, lock_dir=lock_dir, registry=registry,
-                parent_token=parent_token)
+                parent_token=parent_token, jobs=jobs)
 
         with tasks_lock:
             tasks.append(task)
@@ -277,26 +279,14 @@ def update_sources(sources: list[SourceSpec],
     try:
         if parallel:
             n = max(1, min(int(jobs), len(parallel)))
-            q: "queue.Queue[SourceSpec]" = queue.Queue()
-            for s in parallel:
-                q.put(s)
-
-            def worker() -> None:
-                while True:
-                    try:
-                        s = q.get_nowait()
-                    except queue.Empty:
-                        return
-                    res = _run_one(s)
-                    with lock:
-                        results[_source_key(s)] = res
-
-            # spawn：worker 继承调用方的日志作用域（各 worker 内再压入自己的
-            # 源标签），线程之间互不影响。
-            threads = [spawn(worker, name=f"lgqm-src-{i}") for i in range(n)]
-            for t in threads:
-                while t.is_alive():
-                    t.join(timeout=0.2)
+            outcomes = pmap(parallel, _run_one, n, name="lgqm-src")
+            with lock:
+                for s, res in zip(parallel, outcomes):
+                    # _run_one 自己已把业务失败折成 (0, 0, err)；这里只剩
+                    # 「任务都建不起来」之类的意外，同样按失败源记账。
+                    results[_source_key(s)] = (
+                        (0, 0, str(res)) if isinstance(res, BaseException)
+                        else res)
 
         for s in serial:
             results[_source_key(s)] = _run_one(s)

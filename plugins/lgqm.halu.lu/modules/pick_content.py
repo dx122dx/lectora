@@ -279,7 +279,6 @@ PICK_CONTENT = Module(
             },
         },
         user_params=[_PARAM_KEY],
-        supports_parallel=True,
         retry=RetryPolicy(max_times=1, delay=0.0),
         # 本插件经 ctx.reader.assets 做的事：写当前源的 constants.json；渲染期展开
         # 图片 base 列表。占位符 pipeline 若带上本步骤，就按这里派生最小

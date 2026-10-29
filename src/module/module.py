@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, NotRequired, Optional, TypedDict
+from typing import Any, Callable, TypedDict
 
 from ..core.identifier import Identifier
+from ..core.parallel import ParallelPolicy
 from ..core.retry import RetryPolicy
 from ..core.types import Bundle, BundleGroup
 from .context import ModuleContext
@@ -59,7 +60,9 @@ class ModuleView(TypedDict):
     io: dict[str, str]
     user_params: list[str]          # 用户可调参数（导出/更新选项的唯一权威）
     params_schema: dict[str, Any]
-    supports_parallel: bool
+    parallel_mode: str              # 复合 Bundle 的分派方式
+    parallel_workers: int           # 组内并发上限（0 = 不限）
+    parallel_exclusive: bool        # 严格全局串行（独占执行）
     uri_permissions: list[str]
 
 
@@ -82,7 +85,10 @@ class ModuleManifest:
     # 开放形态：见 :class:`ParamsSchema`（已知键契约，未知键保留）
     params_schema: dict[str, Any] = field(default_factory=dict)
     user_params: list[str] = field(default_factory=list)
-    supports_parallel: bool = True
+    # 复合 Bundle 怎么吃 + 并发约束：raw 整组自行处理，serial / parallel 由
+    # pipeline 逐元素展开；``exclusive`` 表示该模块不得与任何执行重叠。
+    # 不声明 = 逐元素串行、可并发。
+    parallel: ParallelPolicy = field(default_factory=ParallelPolicy)
     retry: RetryPolicy = field(default_factory=RetryPolicy)
     namespace: str = ""
     # 本模块运行所需的 URI 权限（``{"ns"}`` / ``{"name"}`` 占位在
@@ -108,7 +114,9 @@ class ModuleManifest:
             io=dict(self.io),
             user_params=list(self.user_params),
             params_schema=dict(self.params_schema),
-            supports_parallel=bool(self.supports_parallel),
+            parallel_mode=self.parallel.mode,
+            parallel_workers=self.parallel.workers,
+            parallel_exclusive=bool(self.parallel.exclusive),
             uri_permissions=list(self.uri_permissions),
         )
 
@@ -167,10 +175,11 @@ class ModuleManifest:
 @dataclass
 class Module:
     manifest: ModuleManifest
+    # 模块可能收到单个 Bundle、复合 Bundle（组）或 None，产出同样是三者之一。
     # 注解按完整 ctx 声明；插件模块实际收到的是收窄的 PluginContext 门面
     # （同一接口的子集，见 src/pipeline/steps.py::run_steps 与
     # src/module/context.py::PluginContext）。
-    run: Callable[[Optional[Bundle], ModuleContext],
+    run: Callable[[Bundle | BundleGroup | None, ModuleContext],
                   "Bundle | BundleGroup | None"]
 
 

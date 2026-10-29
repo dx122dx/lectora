@@ -63,6 +63,25 @@ def parse_pipeline(raw: list[Any]) -> list[tuple[str, dict]]:
     return out
 
 
+def check_parallel(module: Module, step: int) -> None:
+    """分派策略的装配期校验：取值非法、或与 ``exclusive`` 矛盾即报错。
+
+    声明了「按 parallel 分派」却同时要求严格全局串行，说明两处声明互相打架；
+    静默降级会让调用方以为并行真的生效，这里直接拒绝。
+    """
+    par = module.manifest.parallel
+    errs = par.errors()
+    if errs:
+        raise PipelineError(
+            f"第 {step} 个模块 {module.manifest.qualified_name!r}："
+            + "；".join(errs))
+    if par.is_parallel() and par.exclusive:
+        raise PipelineError(
+            f"第 {step} 个模块 {module.manifest.qualified_name!r} 声明 "
+            f"parallel.mode='parallel'，但 parallel.exclusive=True："
+            f"两者矛盾，请改成分派串行或取消独占")
+
+
 def link_modules(modules: list[Module]) -> None:
     """按 io 链校验模块顺序。
 
@@ -71,6 +90,9 @@ def link_modules(modules: list[Module]) -> None:
     """
     if not modules:
         raise PipelineError("pipeline 为空")
+
+    for i, m in enumerate(modules, 1):
+        check_parallel(m, i)
 
     prev = modules[0].manifest.input_kind()
     _log.debug("link_modules 起点 kind=%r，共 %d 步", prev, len(modules))
@@ -97,6 +119,6 @@ def link_modules(modules: list[Module]) -> None:
 
 
 __all__ = [
-    "PipelineError", "parse_pipeline", "link_modules",
+    "PipelineError", "parse_pipeline", "link_modules", "check_parallel",
     "normalize_pipeline",
 ]

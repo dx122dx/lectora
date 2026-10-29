@@ -127,7 +127,6 @@ MAKE_PLACEHOLDERS = Module(
                 "retry":    {"type": "object"},
             },
         },
-        supports_parallel=True,
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),
     run=_run_make_placeholders,

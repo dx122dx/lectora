@@ -208,10 +208,7 @@ def export(lib: Library, targets: list[dict], fmt_name: str,
     )
     final = run_steps(steps, ctx, initial=initial, cancel=cancel)
 
-    files: list[Path] = []
-    if final is not None and final.meta:
-        for p in final.meta.get("files", []):
-            files.append(Path(p))
+    files = [Path(p) for p in final.meta.get("files", [])]
 
     sink(Progress(phase="done",
                   message=f"已导出 {len(files)} 个文件"))

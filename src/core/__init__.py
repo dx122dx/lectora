@@ -21,6 +21,9 @@ from .http import HttpHelper, default_http
 from .identifier import BUILTIN_NAMESPACE, Identifier, IdentifierError
 from .identifier import resolve as resolve_identifier
 from .identifier import same_identifier
+from .parallel import ParallelPolicy
+from .parallel import from_dict as parallel_from_dict
+from .parallel import resolve as parallel_resolve
 from .retry import RetryPolicy
 from .retry import from_dict as retry_from_dict
 from .retry import resolve as retry_resolve
@@ -62,4 +65,6 @@ __all__ = [
     "rich_available",
     # retry
     "RetryPolicy", "retry_from_dict", "retry_resolve",
+    # parallel
+    "ParallelPolicy", "parallel_from_dict", "parallel_resolve",
 ]
