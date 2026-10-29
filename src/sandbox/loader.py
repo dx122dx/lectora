@@ -55,11 +55,9 @@ class PluginModuleLoader:
 
     def __init__(self, root: Any, *,
                  tree: Mapping[str, Any] | None = None,
-                 allow: Iterable[str] = (),
                  printer: Any = None) -> None:
         self.root: Any = root
-        self.importer: SandboxImporter = SandboxImporter(tree, allow=allow,
-                                                         loader=self)
+        self.importer: SandboxImporter = SandboxImporter(tree, loader=self)
         self._printer_factory: Any = printer
         self._modules: dict[str, types.ModuleType] = {}
 

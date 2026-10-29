@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import logging
 import sys
 import time
 import types
@@ -53,9 +54,10 @@ _chapters = _load("chapters")
 
 from src.content.vfs import VFS                      # noqa: E402
 from src.core.http import default_http               # noqa: E402
+from src.core.pathjail import PathJail, real_path    # noqa: E402
 from src.core.retry import RetryPolicy               # noqa: E402
 from src.core.types import Bundle                    # noqa: E402
-from src.module.context import ModuleContext         # noqa: E402
+from src.module.context import ModuleContext, PluginContext  # noqa: E402
 from src.module.module import Module                 # noqa: E402
 from src.pipeline.source import source_permissions   # noqa: E402
 from src.core.session import Session
@@ -172,7 +174,7 @@ def _txt_bytes(titles: list[str], bodies: dict[str, str]) -> bytes:
 def _ctx(tmp_path, **kw) -> ModuleContext:
     ctx = ModuleContext(vfs=VFS(tmp_path / "content"),
                         http=default_http(), params={},
-                        log=lambda _m: None,
+                        log=logging.getLogger("test.sudugu"),
                         retry=RetryPolicy(max_times=1, delay=0.0))
     for k, v in kw.items():
         setattr(ctx, k, v)
@@ -219,9 +221,11 @@ def sdg_ctx(tmp_path, app_env, root_token) -> ModuleContext:
         prefix=f"sources/{_QUALIFIED}", note="test:sudugu")
     return ModuleContext(
         vfs=VFS(tmp_path / "content"), http=default_http(), params={},
-        log=lambda _m: None, retry=RetryPolicy(max_times=1, delay=0.0),
+        log=logging.getLogger("test.sudugu"),
+        retry=RetryPolicy(max_times=1, delay=0.0),
         source_ns="sudugu", source_name="sudugu-51",
         access_token=tok,
+        temp_dir=tmp_path,
     )
 
 
@@ -881,7 +885,8 @@ class TestCachePrefix:
 class TestGetTxt:
     def _run(self, ctx, bundle, **params):
         ctx.params = params
-        return _txt.GET_TXT.run(bundle, ctx)
+        # 插件侧一律拿受限视图：temp_dir 等字段在这里换成安全对象。
+        return _txt.GET_TXT.run(bundle, PluginContext(ctx))
 
     def test_happy_writes_staging(self, tmp_path, monkeypatch, sdg_ctx):
         calls = []
@@ -895,7 +900,7 @@ class TestGetTxt:
         bundle = _book_bundle(n_parts=1, toc_len=3)
         out = self._run(sdg_ctx, bundle)
         handoff = out.data
-        assert isinstance(handoff, Path) and handoff.is_dir()
+        assert isinstance(handoff, PathJail) and handoff.is_dir()
         assert (handoff / "meta.json").is_file()
         assert (handoff / "part-0001.txt").is_file()
         meta = json.loads((handoff / "meta.json").read_text(encoding="utf-8"))
@@ -1058,7 +1063,7 @@ class TestGetTxt:
         out = self._run(sdg_ctx, bundle)
         handoff = out.data
         cache = _cache_dir(tmp_path)
-        assert handoff != cache
+        assert real_path(handoff) != cache
         assert handoff.is_dir() and cache.is_dir()
         # 缓存分包齐全（断点续传靠它）
         assert (cache / "part-0001.txt").is_file()
@@ -1181,6 +1186,25 @@ class _FakeReader:
         self.assets = _FakeAssets(owner)
 
 
+class _FakeLog:
+    """``ctx.log`` 的替身：按级别收到什么就记什么（级别本身不参与断言）。"""
+
+    def __init__(self, sink: list) -> None:
+        self._sink = sink
+
+    def debug(self, message: str) -> None:
+        self._sink.append(message)
+
+    def info(self, message: str) -> None:
+        self._sink.append(message)
+
+    def warning(self, message: str) -> None:
+        self._sink.append(message)
+
+    def error(self, message: str) -> None:
+        self._sink.append(message)
+
+
 class _FakeCtx:
     """脚本上下文替身：只记录 ``contribute`` / ``reader.assets``。
 
@@ -1193,9 +1217,11 @@ class _FakeCtx:
         self.settings = {"title_fetch": False, **(settings or {})}
         self.contrib: list = []
         self.sent: list = []
+        self.logs: list = []
         self._ok = ok
         self._data = {"removed": 3} if data is None else data
         self.reader = _FakeReader(self)
+        self.log = _FakeLog(self.logs)
 
     def contribute(self, kind, ident, data, *, description=""):
         self.contrib.append((kind, str(ident), dict(data)))
@@ -1401,11 +1427,11 @@ class TestClearCache:
         assert _clear_cache.run(ctx, ["51"]) == 1
         assert "没有可清空的缓存" in capsys.readouterr().out
 
-    def test_error_to_stderr(self, capsys):
+    def test_error_goes_to_log(self):
         ctx = _FakeCtx(ok=False, data={"code": "malformed",
                                        "message": "需要 recursive"})
         assert _clear_cache.run(ctx, ["51"]) == 1
-        assert "清缓存失败" in capsys.readouterr().err
+        assert any("清缓存失败" in m for m in ctx.logs)
 
 
 # --------------------------------------------------------------------------- #
@@ -1433,7 +1459,7 @@ class TestSiteResolver:
                                              sdg_ctx):
         """终点 origin 与起点不同 → 纠正生效域名 + 记日志 + 写回网址缓存。"""
         logs: list[str] = []
-        monkeypatch.setattr(sdg_ctx, "log", logs.append)
+        monkeypatch.setattr(sdg_ctx, "log", _FakeLog(logs))
 
         def _fake(url, **_kw):
             return b"<html/>", "https://new.example/51/"
@@ -1448,7 +1474,7 @@ class TestSiteResolver:
     def test_same_origin_is_quiet(self, tmp_path, monkeypatch, sdg_ctx):
         """起点即终点（无需纠正）→ 不产生纠正日志。"""
         logs: list[str] = []
-        monkeypatch.setattr(sdg_ctx, "log", logs.append)
+        monkeypatch.setattr(sdg_ctx, "log", _FakeLog(logs))
 
         def _fake(url, **_kw):
             return b"<html/>", url
@@ -1518,16 +1544,6 @@ class TestThrottle:
 
 
 class TestStreamToFile:
-    def test_stream_local_file(self, tmp_path):
-        src = tmp_path / "raw.bin"
-        payload = ("中文\n" * 5000).encode("utf-8")
-        src.write_bytes(payload)
-        dest = tmp_path / "out.bin"
-        got = _common.stream_to_file(
-            src.as_uri(), dest, policy=RetryPolicy(max_times=1, delay=0.0))
-        assert got == len(payload)
-        assert dest.read_bytes() == payload
-
     def test_stream_to_open_handle_truncates_first(self, tmp_path):
         """dest 是可写流（URI 句柄形态）：先清空再写，且不由 helper 关闭。"""
         src = tmp_path / "raw.bin"
@@ -1556,8 +1572,7 @@ class TestStreamToFile:
 class TestRunStepsWithPluginModule:
     def test_get_txt_runs_under_plugin_view(self, tmp_path, monkeypatch,
                                           sdg_ctx):
-        from pathlib import Path
-
+        from src.core.pathjail import PathJail, real_path
         from src.module.module import Module, ModuleManifest
         from src.pipeline.steps import run_steps
 
@@ -1575,8 +1590,8 @@ class TestRunStepsWithPluginModule:
         out = run_steps([(mod, {})], sdg_ctx,
                         initial=_book_bundle(n_parts=1, toc_len=3))
         try:
-            assert out is not None and isinstance(out.data, Path)
-            assert (out.data / "meta.json").is_file()
+            assert out is not None and isinstance(out.data, PathJail)
+            assert (real_path(out.data) / "meta.json").is_file()
         finally:
             if out is not None:
                 out.cleanup()

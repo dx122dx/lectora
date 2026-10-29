@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
 """``JsonFile``：绑定单个 JSON 文件的 dot-accessor。
 
-一个 ``JsonFile`` 只服务一个文件路径，把三件事绑在一个对象上：
+一个 ``JsonFile`` 只服务一个文件路径，把两件事绑在一个对象上：
 
-- ``path``        来自哪个文件（便于定位 / 打印）
 - dotty 风格访问  ``f["a.b.c"]`` / ``f["a.b.c"] = v`` / ``"a.b" in f`` / ``f.get(...)``
 - ``flush()``     原子写回（``write_json_atomic``）
+
+文件路径只留在 ``_path`` 里供 ``flush`` 用：该对象会交给插件，对外不暴露
+磁盘位置。
 
 它同时被两个入口返回：
 
@@ -94,10 +96,7 @@ class JsonFile:
         """底层 dict（live；改动反映到下一次 flush）。"""
         return self._dotty.to_dict()
 
-    @property
-    def path(self) -> Path:
-        return self._path
-
     def __repr__(self) -> str:
+        # 不打印磁盘路径：插件会拿到同一个对象，绝对路径属于宿主机密。
         keys = list(self._dotty.to_dict())
-        return f"JsonFile(path={str(self._path)!r}, keys={keys})"
+        return f"JsonFile(keys={keys})"

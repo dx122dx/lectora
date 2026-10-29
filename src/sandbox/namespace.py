@@ -41,10 +41,6 @@ ESCAPE_ATTRS = frozenset({
     "__reduce__", "__reduce_ex__", "__getstate__", "__setstate__",
     # 模块装载器
     "__loader__", "__spec__", "__import__", "__build_class__",
-    # 宿主对象的私有字段（PluginContext._ctx 后面挂着 vfs / http / out_dir）
-    "_ctx", "_token", "_access_token", "_security", "_session", "_config",
-    "_app", "_facade", "_vfs", "_http", "_lock_dir", "_out_dir",
-    "_registry", "_uri_cache", "_constants_cache",
     # 帧 / 生成器 / 协程 / traceback
     "f_back", "f_code", "f_globals", "f_locals", "f_builtins", "f_trace",
     "gi_frame", "gi_code", "gi_yieldfrom", "cr_frame", "cr_code",

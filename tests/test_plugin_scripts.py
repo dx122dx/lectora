@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -206,7 +207,7 @@ class TestScriptContext:
         assert ctx.plugin == "plug"
         assert ctx.name == "add-book"
         assert ctx.ident == Identifier("plug", "add-book")
-        assert callable(ctx.log)
+        assert isinstance(ctx.log, logging.Logger)
         assert ctx.settings == {"base_url": "u"}
         assert repr(ctx) == "ScriptContext(plug:add-book)"
 

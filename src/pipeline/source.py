@@ -144,9 +144,6 @@ def download_source(source: SourceSpec,
         else:
             sink_out = default_sink(f"源 {source.get('name', '?')}")
 
-        def _log_msg(msg: str) -> None:
-            sink_out(Progress(phase="info", message=msg))
-
         _log.debug("download_source path=%s steps=%d",
                    source.get("path"), len(steps))
 
@@ -176,10 +173,11 @@ def download_source(source: SourceSpec,
 
         ctx = ModuleContext(
             vfs=vfs, http=default_http(),
-            progress=sink_out, retry=RetryPolicy(), log=_log_msg,
+            progress=sink_out, retry=RetryPolicy(), log=_log,
             spec=dict(source), params={},
             work_dir=str(source.get("path") or "").strip("/"),
             lock_dir=lock_dir,
+            temp_dir=task.temp_dir() if task is not None else None,
             source_ns=ns,
             source_name=name,
             access_token=token,

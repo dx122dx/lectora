@@ -259,7 +259,7 @@ def _run_get_book(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
         resolver.adopt(start)
 
     book_id = resolve_book_id(params.get("book_id"), start or BASE_URL)
-    ctx.log(f"读取书籍页：{book_id}")
+    ctx.log.info(f"读取书籍页：{book_id}")
     page = decode_bytes(resolver.page(f"/{book_id}/")[0])
     base = (resolver.base or start or BASE_URL).rstrip("/")
     book_url = f"{base}/{book_id}/"
@@ -268,11 +268,11 @@ def _run_get_book(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
     toc = collect_toc(
         page, book_url,
         fetch_page=lambda u: decode_bytes(resolver.page_abs(u)[0]))
-    ctx.log(f"《{info['title']}》{len(toc)} 章")
+    ctx.log.info(f"《{info['title']}》{len(toc)} 章")
 
     parts = parse_txt_parts(
         decode_bytes(resolver.page(f"/{book_id}/txt.html")[0]), book_id)
-    ctx.log(f"TXT 分包 {len(parts)} 个")
+    ctx.log.info(f"TXT 分包 {len(parts)} 个")
 
     data: dict[str, Any] = {
         "base_url": base,

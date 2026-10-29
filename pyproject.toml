@@ -21,6 +21,7 @@ dependencies = [
     "typeguard>=4.6",
     "typing_extensions>=4.16",
     "RestrictedPython>=8.0",
+    "path-jail>=0.3.0",
 ]
 
 [project.optional-dependencies]

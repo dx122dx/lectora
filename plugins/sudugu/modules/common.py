@@ -20,12 +20,10 @@ import html as _html
 import json
 import random
 import re
-import socket
 import threading
 import time
 import urllib.error
 import urllib.request
-from pathlib import Path
 from typing import Any, Callable, Generator, Optional
 from urllib.parse import urlsplit
 
@@ -142,8 +140,8 @@ def _open_response(url: str, *, referer: Optional[str],
             raise FetchError(
                 f"HTTP {e.code} {url}（致命状态码，已放弃）") from e
         raise
-    except socket.timeout as e:
-        raise socket.timeout(f"读取超时（{read_timeout}s）{url}") from e
+    except TimeoutError as e:
+        raise TimeoutError(f"读取超时（{read_timeout}s）{url}") from e
 
 
 def _backoff(attempt: int, policy, exc: Optional[BaseException]) -> float:
@@ -212,21 +210,19 @@ def fetch_bytes(url: str, *, policy, referer: Optional[str] = None,
 
 @contextlib.contextmanager
 def _open_dest(dest: Any) -> Generator[Any, None, None]:
-    """打开下载目标：``Path`` → 自己开关（截断重开）；可写流 → 清空后交出。
+    """交出宿主给的**已打开**可写流：清空后写，且不由这里关闭。
 
-    可写流（如 ``open://assets/...?mode=wb`` 得到的 URI 句柄）**不关闭** ——
-    谁打开谁关闭；重试时先 ``seek(0) + truncate(0)``，避免半截内容被追加。
+    句柄来自宿主（如 ``open://assets/...?mode=wb``）；谁打开谁关闭。重试时先
+    ``seek(0) + truncate(0)``，避免半截内容被追加。
     """
-    if hasattr(dest, "write"):
-        try:
-            dest.seek(0)
-            dest.truncate(0)
-        except (OSError, ValueError):
-            pass
-        yield dest
-        return
-    with open(dest, "wb") as fh:
-        yield fh
+    if not hasattr(dest, "write"):
+        raise TypeError(f"dest 必须是已打开的可写流，得到 {type(dest).__name__}")
+    try:
+        dest.seek(0)
+        dest.truncate(0)
+    except (OSError, ValueError):
+        pass
+    yield dest
 
 
 def stream_to_file(url: str, dest: Any, *, policy,
@@ -239,9 +235,9 @@ def stream_to_file(url: str, dest: Any, *, policy,
                    ) -> int:
     """边下边写到 ``dest``，返回字节数。
 
-    ``dest`` 可以是本地 ``Path``，也可以是**已打开的可写二进制流**（例如
-    ``ctx.reader.assets.open("...", mode="wb")`` 得到的句柄）—— 后者
-    让缓存直接落进 assets，全程不碰本地中转文件。
+    ``dest`` 是**已打开的可写二进制流**（例如
+    ``ctx.reader.assets.open("...", mode="wb")`` 得到的句柄）：缓存直接落进
+    assets，全程不碰本地中转文件。
 
     关键点：``read_timeout`` 是**每次读**的超时，所以对限速数分钟的大包也
     成立；``policy`` 耗尽仍失败 → :class:`FetchError`（调用方负责清半成品）。
@@ -324,7 +320,7 @@ def save_known_urls(ctx: Any, urls: list[str]) -> None:
     try:
         ctx.reader.assets.write_bytes(_URLS_PATH, payload)
     except Exception as e:                       # noqa: BLE001（写失败不中断）
-        ctx.log(f"⚠ 网址缓存写入失败（忽略）：{e}")
+        ctx.log.info(f"⚠ 网址缓存写入失败（忽略）：{e}")
 
 
 class SiteResolver:
@@ -343,9 +339,10 @@ class SiteResolver:
                  min_interval: float = DEFAULT_MIN_INTERVAL,
                  jitter: float = DEFAULT_JITTER,
                  read_timeout: float = DEFAULT_READ_TIMEOUT) -> None:
-        self._ctx = ctx
+        # 属性名不能撞沙箱逃逸黑名单（_ctx / _config 在那里），故用公开名。
+        self.ctx = ctx
         settings = getattr(ctx, "settings", None) or {}
-        self._config = _origin_of(str(settings.get("base_url") or ""))
+        self.base_cfg = _origin_of(str(settings.get("base_url") or ""))
         self._urls = load_known_urls(ctx)
         self._base = ""
         self.min_interval = min_interval
@@ -369,7 +366,7 @@ class SiteResolver:
                 out.append(u)
 
         add(self._base)
-        add(self._config)
+        add(self.base_cfg)
         for u in self._urls:
             add(u)
         add(BASE_URL)
@@ -394,7 +391,7 @@ class SiteResolver:
             tried.append(url)
             try:
                 raw, final = fetch_page(
-                    url, policy=self._ctx.retry,
+                    url, policy=self.ctx.retry,
                     referer=referer or (origin + "/"),
                     min_interval=self.min_interval, jitter=self.jitter,
                     read_timeout=self.read_timeout)
@@ -425,7 +422,7 @@ class SiteResolver:
             tried.append(url)
             try:
                 got = stream_to_file(
-                    url, dest, policy=self._ctx.retry,
+                    url, dest, policy=self.ctx.retry,
                     referer=referer or (origin + "/"),
                     min_interval=self.min_interval, jitter=self.jitter,
                     read_timeout=self.read_timeout, on_bytes=on_bytes)
@@ -448,9 +445,9 @@ class SiteResolver:
         prev = self._base
         final = _origin_of(final_url) or _origin_of(origin) or origin
         if final != origin:
-            self._ctx.log(f"域名已纠正：{origin} → {final}")
+            self.ctx.log.info(f"域名已纠正：{origin} → {final}")
         elif prev and prev != final:
-            self._ctx.log(f"站点域名切换：{prev} → {final}")
+            self.ctx.log.info(f"站点域名切换：{prev} → {final}")
         self._base = final
         self._remember(final)
 
@@ -460,7 +457,7 @@ class SiteResolver:
             return
         self._urls = [origin] + [u for u in self._urls if u != origin]
         self._urls = self._urls[:_URLS_MAX]
-        save_known_urls(self._ctx, self._urls)
+        save_known_urls(self.ctx, self._urls)
 
 
 def _as_path(path: str) -> str:

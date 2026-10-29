@@ -8,8 +8,9 @@
 """
 from __future__ import annotations
 
-from typing import IO, Any, Optional
+from typing import Any, Optional
 
+from ..core.pathjail import SafeHandle
 from ..json_file import JsonFile
 from ..resource.asset import image_cache_name
 from .base import Domain
@@ -27,17 +28,20 @@ class AssetsDomain(Domain):
     # 读
     # ------------------------------------------------------------------ #
 
-    def get(self, path: str) -> IO[bytes]:
+    def get(self, path: str) -> SafeHandle:
         """以二进制句柄打开（文件类内容的统一形态；调用方负责关闭）。"""
-        return self._call(f"get://assets/{_rel(path)}")
+        rel = _rel(path)
+        return SafeHandle(self._call(f"get://assets/{rel}"), rel, "rb")
 
-    def read(self, path: str, *, encoding: str = "utf-8") -> IO[str]:
+    def read(self, path: str, *, encoding: str = "utf-8") -> SafeHandle:
         """以文本句柄打开（``read://``，强制 ``mode=r``）。"""
-        return self._call(f"read://assets/{_rel(path)}", encoding=encoding)
+        rel = _rel(path)
+        return SafeHandle(self._call(f"read://assets/{rel}", encoding=encoding),
+                          rel, "r")
 
     def open(self, path: str, *, mode: str = "rb",
              encoding: Optional[str] = None, buffering: Optional[int] = None,
-             newline: Optional[str] = None) -> IO[Any]:
+             newline: Optional[str] = None) -> SafeHandle:
         """打开（含写模式）：父目录不存在时自动创建。"""
         params: dict[str, Any] = {"mode": mode}
         if encoding is not None:
@@ -46,7 +50,8 @@ class AssetsDomain(Domain):
             params["buffering"] = buffering
         if newline is not None:
             params["newline"] = newline
-        return self._call(f"open://assets/{_rel(path)}", **params)
+        rel = _rel(path)
+        return SafeHandle(self._call(f"open://assets/{rel}", **params), rel, mode)
 
     def json(self, path: str) -> JsonFile:
         """dot-accessor 视图（文件不存在给空 ``{}``，写回靠 ``flush()``）。"""

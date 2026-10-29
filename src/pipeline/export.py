@@ -24,7 +24,8 @@ from ..content.library import Library
 from ..core import types as B
 from ..core.config import ConfigError, FormatItem
 from ..core.config.contracts import PipelineStepRaw
-from ..core.console import NullSink, Progress, ProgressSink, stage
+from ..core.console import (NullSink, Progress, ProgressSink, get_logger,
+                            stage)
 from ..core.identifier import same_identifier
 from ..core.http import default_http
 from ..core.retry import RetryPolicy
@@ -192,7 +193,7 @@ def export(lib: Library, targets: list[dict], fmt_name: str,
     ctx = ModuleContext(
         vfs=lib.vfs, http=default_http(),
         progress=sink, retry=RetryPolicy(),
-        log=lambda m: sink(Progress(phase="info", message=m)),
+        log=get_logger("pipeline.export"),
         spec={}, params={}, work_dir="",
         lock_dir=env.lock_dir,
         out_dir=out_dir, out_name=fname,

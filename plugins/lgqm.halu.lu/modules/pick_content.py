@@ -19,8 +19,7 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
-from typing import Callable, Optional, TypedDict
+from typing import Any, Callable, Optional, TypedDict
 from urllib.parse import quote
 
 import yaml
@@ -61,14 +60,14 @@ _CORE_KEYS = frozenset({
 # 工具
 # --------------------------------------------------------------------------- #
 
-def _read_text_safe(p: Path) -> str:
+def _read_text_safe(p: Any) -> str:
     try:
         return p.read_text(encoding="utf-8")
     except UnicodeDecodeError:
         return p.read_text(encoding="gb18030", errors="replace")
 
 
-def _default_title(p: Path) -> str:
+def _default_title(p: Any) -> str:
     if p.name == "_index.md":
         return p.parent.name or "根目录"
     return p.stem
@@ -230,8 +229,8 @@ def _qualified(ctx: ModuleContext) -> str:
 
 
 def _run_pick_content(bundle: Optional[Bundle], ctx: ModuleContext):
-    if bundle is None or not isinstance(bundle.data, Path):
-        raise RuntimeError("pick-content 需要 directories bundle（data 为 Path）")
+    if bundle is None or not hasattr(bundle.data, "rglob"):
+        raise RuntimeError("pick-content 需要 directories bundle（data 为目录）")
 
     _write_image_bases(ctx)
     qualified = _qualified(ctx)
@@ -250,7 +249,7 @@ def _run_pick_content(bundle: Optional[Bundle], ctx: ModuleContext):
             if not text.strip():
                 st.update(done=processed)
                 continue
-            rel = p.relative_to(root).as_posix()
+            rel = str(p)
             if rel.endswith("/_index.md"):
                 rel = rel[:-len("/_index.md")]
                 is_volume = True

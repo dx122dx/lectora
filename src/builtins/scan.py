@@ -66,7 +66,7 @@ def _fetch_page(url: str, ctx: ModuleContext, headers: dict[str, str],
 
     return retry_call(
         ctx.retry, fetch_once,
-        on_retry=lambda i, e, w: ctx.log(
+        on_retry=lambda i, e, w: ctx.log.info(
             f"⚠ 请求失败（{e}），{w:.1f}s 后重试…"))
 
 
@@ -193,7 +193,7 @@ def _run_scan_html(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
                                 str(item.get("key") or "")))
     if not header_keys and mode == "wikitable":
         raise ValueError("wikitable 模式需要 header_keys 参数")
-    ctx.log(f"拉取 {url}")
+    ctx.log.info(f"拉取 {url}")
     page = _fetch_page(url, ctx, headers, min_interval)
     if mode == "css":
         items = _parse_css(page,
@@ -205,7 +205,7 @@ def _run_scan_html(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
         raise RuntimeError("未提取到任何条目")
     for it in items:
         it.setdefault("wiki_base", wiki_base)
-    ctx.log(f"提取 {len(items)} 条链接")
+    ctx.log.info(f"提取 {len(items)} 条链接")
     return Bundle(data=items, meta={"kind": B.BUILTIN_PATHS,
                                     "wiki_base": wiki_base})
 

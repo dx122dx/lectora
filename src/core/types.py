@@ -10,7 +10,7 @@
 
     builtin:update-request   source pipeline 起点哨兵
     builtin:paths            URL / 路径列表
-    builtin:directories      受管临时目录（data: Path）
+    builtin:directories      受管临时目录（data: PathJail | Path）
     builtin:chapters         统一章节组（data: list[Chapter]）
     builtin:exportable       待写产物（data: list[ExportItem]）
     builtin:done             pipeline 终点哨兵
@@ -30,6 +30,7 @@ from typing import Any, Callable, NotRequired, Optional, Protocol, TypedDict
 from .console import get_logger
 from .frontmatter import parse_front_matter, strip_front_matter
 from .identifier import BUILTIN_NAMESPACE, Identifier, IdentifierError, resolve
+from .pathjail import PathJail, real_path
 
 _log = get_logger("core.types")
 
@@ -43,7 +44,7 @@ class Bundle:
     """pipeline 数据载体。
 
     ``data`` 承载载荷：
-        - ``directories`` kind：受管临时目录（``Path``）
+        - ``directories`` kind：受管临时目录（``PathJail``）
         - ``paths`` / ``chapters`` / ``exportable``：list
         - ``update-request`` / ``done``：None
 
@@ -60,10 +61,17 @@ class Bundle:
 
         幂等：重复调用安全；非目录 data（list / None 等）不动。
         """
-        if isinstance(self.data, Path):
+        data = self.data
+        if isinstance(data, PathJail):
             try:
-                if self.data.exists() and self.data.is_dir():
-                    shutil.rmtree(self.data, ignore_errors=True)
+                data = real_path(data)
+            except RuntimeError:                  # 对象已失效：无可清理
+                self.data = None
+                return
+        if isinstance(data, Path):
+            try:
+                if data.exists() and data.is_dir():
+                    shutil.rmtree(data, ignore_errors=True)
             except OSError:
                 pass
             self.data = None
@@ -370,10 +378,17 @@ def _v_paths(b: "Bundle") -> list[str]:
 
 def _v_directories(b: "Bundle") -> list[str]:
     errs: list[str] = []
-    if not isinstance(b.data, Path):
-        errs.append("directories 必须有 data（临时目录 Path）")
-    elif not b.data.is_dir():
-        errs.append(f"directories 的 data 不是目录: {b.data}")
+    data = b.data
+    if isinstance(data, PathJail):
+        if not data.is_dir():
+            errs.append("directories 的 data 不是目录")
+        return errs
+    if isinstance(data, (str, Path)):
+        # 插件与宿主都可能自建目录：管线边界统一包装成 PathJail 再下发。
+        if not Path(data).is_dir():
+            errs.append("directories 的 data 不是目录")
+        return errs
+    errs.append(f"directories 必须有 data（目录），实际 {type(data).__name__}")
     return errs
 
 
@@ -412,7 +427,7 @@ def _register_sentinels() -> None:
     ))
     register(BundleManifest(
         kind="directories",
-        description="受管临时目录（root: Path）",
+        description="受管临时目录（data: PathJail）",
         validate=_v_directories,
     ))
     register(BundleManifest(

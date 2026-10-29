@@ -30,6 +30,8 @@ from RestrictedPython.Guards import (full_write_guard, safe_globals,
                                      safer_getattr)
 from RestrictedPython.PrintCollector import PrintCollector
 
+from src.sentinels import MISSING
+
 from ...content.library import ChildrenStream, SearchStream
 from ...json_file import JsonFile
 from ...resource.uri import Response
@@ -54,8 +56,6 @@ _CLEAR_ASYNC_EXC = ctypes.PYFUNCTYPE(ctypes.c_int, ctypes.c_ulong,
 
 # 注入后等目标线程到达下一个字节码边界的时间（秒）。
 _INTERRUPT_GRACE = 0.5
-
-_MISSING = object()
 
 _INPLACE = {
     "+=": operator.iadd,
@@ -395,11 +395,11 @@ def _evaluate(mode: str, code: Any, store: dict[str, Any],
             value: Any = eval(code, store)  # noqa: S307 - 已过 RestrictedPython
         else:
             exec(code, store)  # noqa: S102 - 已过 RestrictedPython
-            value = _MISSING
+            value = MISSING
         stdout = _take_print(store)
         return _result(True, _clip(stdout, max_output),
                        _render(value, max_output), "",
-                       "" if value is _MISSING else _type_name(value))
+                       "" if value is MISSING else _type_name(value))
     except _ExecTimeout:
         return _result(False, _clip(_take_print(store), max_output), "",
                        f"执行超时（{timeout:g} 秒）")
@@ -483,7 +483,7 @@ def _format_exc(exc: BaseException) -> str:
 # --------------------------------------------------------------------------- #
 
 def _render(value: Any, max_output: int) -> str:
-    if value is _MISSING:
+    if value is MISSING:
         return ""
     shown = _display(value, 0)
     if isinstance(shown, str):

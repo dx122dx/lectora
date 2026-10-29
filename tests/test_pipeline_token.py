@@ -9,6 +9,7 @@ builtin:create-placeholder 在写盘时派生 token 的行为。
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import Optional
 
@@ -200,7 +201,7 @@ def _ctx(lock_dir: Path, token: Optional[TokenLike], **kw) -> ModuleContext:
     return ModuleContext(
         vfs=VFS(lock_dir.parent / "content"), http=default_http(),
         progress=NullSink(), retry=RetryPolicy(max_times=1, delay=0.0),
-        log=lambda _m: None, lock_dir=lock_dir,
+        log=logging.getLogger("test.pipeline"), lock_dir=lock_dir,
         source_ns="lgqm.halu.lu", source_name="lzjluzijie",
         access_token=token, **kw)
 

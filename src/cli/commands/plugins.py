@@ -22,6 +22,7 @@ import sys
 from typing import Any, Optional
 
 from rich.console import Console
+from rich.markup import escape
 
 from ...core.config import AppConfig, ConfigError
 from ...core.console import console, err_console, get_logger
@@ -29,9 +30,12 @@ from ...core.session import Session
 from ...pipeline.overrides import parse_scalar
 from ...plugin.kinds import summarize
 from ...plugin.loader import PluginInfo, _trusted_path, discover_plugins
+from ...plugin.manifest import PluginManifest
 from ...plugin.settings import (dot_get, dot_set, dot_unset,
                                 load_settings, save_settings, settings_path)
 from ...plugin.trust import load_trusted, make_trusted_entry, save_trusted
+from ...sandbox import BOUNDARY_NOTICE
+from ...sandbox.requires import merge_trees, render_tree
 from ...sentinels import MISSING
 from .._exit import Exit
 from .._render import emit, emit_sections, table
@@ -69,8 +73,31 @@ def _trust_key(info: PluginInfo) -> str:
     return info.manifest.id if info.manifest is not None else info.id
 
 
-def _display(info: PluginInfo, out: Optional[Console] = None) -> None:
-    """打印单个插件的详情（info 用）：名称做标题、标识单独一行。"""
+def _sandbox_lines(manifest: PluginManifest,
+                   proxied: Optional[dict[str, Any]]) -> list[str]:
+    """沙箱分组：申请树、与用户配置合并后的放宽项、能力边界说明。"""
+    requires = manifest.sandbox_requires
+    if not requires:
+        return ["[dim]沙箱    : （无申请，只用默认名单）[/dim]",
+                f"[dim]说明    : {BOUNDARY_NOTICE}[/dim]"]
+    tree = render_tree(requires)
+    out = [f"沙箱    : [yellow]{escape(tree[0])}[/yellow]"]
+    for line in tree[1:]:
+        out.append(f"          [yellow]{escape(line)}[/yellow]")
+    try:
+        _merged, notes = merge_trees(proxied or {}, requires)
+    except ValueError as e:
+        out.append(f"冲突    : [red]{escape(str(e))}[/red]")
+    else:
+        for note in notes:
+            out.append(f"变化    : [yellow]{escape(note)}[/yellow]")
+    out.append(f"[dim]说明    : {BOUNDARY_NOTICE}[/dim]")
+    return out
+
+
+def _display(info: PluginInfo, out: Optional[Console] = None,
+             proxied: Optional[dict[str, Any]] = None) -> None:
+    """打印单个插件的详情（info / trust 共用）：名称做标题、标识单独一行。"""
     c = out or console
     manifest = info.manifest
     head = f"[cyan]▸ {info.display_name}[/cyan]"
@@ -113,6 +140,8 @@ def _display(info: PluginInfo, out: Optional[Console] = None) -> None:
         c.print("  声明    : （无）")
     for label, items in decls:
         c.print(f"  声明{label}: {', '.join(items)}")
+    for line in _sandbox_lines(manifest, proxied):
+        c.print(f"  {line}")
 
 
 def _status(info: PluginInfo) -> str:
@@ -160,6 +189,7 @@ def _cmd_trust(config: AppConfig, targets: list[PluginInfo]) -> int:
     """信任指定插件：0 = 全部写入，6 = 部分，5 = 全部不可用。"""
     trusted_path = _trusted_path(config)
     table = load_trusted(trusted_path)
+    proxied = config.snapshot.sandbox.proxied
     changed = False
     bad = 0
     for info in targets:
@@ -171,6 +201,9 @@ def _cmd_trust(config: AppConfig, targets: list[PluginInfo]) -> int:
                 f"{info.parse_error or '解析/加载失败'}[/red]")
             bad += 1
             continue
+        # 写记录前先把插件信息（含沙箱申请与风险）完整摆出来：
+        # 这一步是用户的确认动作，不该只留一行"已信任"。
+        _display(info, proxied=proxied)
         table[_trust_key(info)] = make_trusted_entry(info.digest,
                                                      info.manifest.version)
         changed = True
@@ -358,14 +391,17 @@ def cmd_plugins(session: Session) -> None:
         emit(_list_table(targets))
         return
 
+    proxied = config.snapshot.sandbox.proxied
+
     if action == "info" and len(targets) == 1:
-        _display(targets[0])
+        _display(targets[0], proxied=proxied)
         return
 
     def _display_text(info: PluginInfo) -> str:
         buf = io.StringIO()
         _display(info, Console(file=buf, width=None, soft_wrap=False,
-                               force_terminal=False, color_system=None))
+                               force_terminal=False, color_system=None),
+                 proxied=proxied)
         return buf.getvalue()
 
     sections = [(f"{info.id} — {info.display_name}", _display_text(info))

@@ -74,7 +74,7 @@ class TestEscape:
     def test_import_of_hidden_module_rejected(self):
         with pytest.raises(ImportError) as exc:
             _run("import os")
-        assert "plugin.sandbox.proxied" in str(exc.value)
+        assert "sandbox.proxied" in str(exc.value)
 
     def test_import_from_hidden_name_rejected(self):
         tree = {"src": {"core": {"types": ["Bundle"]}}}
@@ -88,9 +88,15 @@ class TestModules:
         ns = _run("import math\nresult = math.sqrt(9)")
         assert ns["result"] == 3.0
 
-    def test_true_rule_allows_whole_module(self):
-        ns = _run("import re\nresult = re.compile('a').pattern", {"re": True})
+    def test_name_list_allows_stdlib(self):
+        ns = _run("import re\nresult = re.compile('a').pattern",
+                  {"re": ["compile"]})
         assert ns["result"] == "a"
+
+    def test_module_object_names_are_hidden(self):
+        """``calendar.sys`` 这类名字是模块对象，不能顺着名单梯子爬出去。"""
+        with pytest.raises(ImportError):
+            _run("import calendar\nresult = calendar.sys", {"calendar": ["sys"]})
 
     def test_safe_list_only(self):
         ns = _run("from typing import Any\nresult = Any", {"typing": ["Any"]})
@@ -106,7 +112,7 @@ class TestModules:
 
     def test_submodule_needs_rule(self):
         with pytest.raises(ImportError):
-            _run("import urllib.request", {"urllib": {"parse": True}})
+            _run("import urllib.request", {"urllib": {"parse": "__safe__"}})
 
     def test_relative_import_without_loader_rejected(self):
         with pytest.raises(ImportError):

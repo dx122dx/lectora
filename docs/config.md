@@ -112,8 +112,8 @@
 | `plugin.enabled` | bool | `true` | 是否加载插件 |
 | `plugin.trusted` | bool | `false` | 跳过信任询问 |
 | `plugin.strict` | bool | `false` | 加载失败是否终止 |
-| `plugin.sandbox.enabled` | bool | `true` | 插件代码在受限沙箱里执行（关掉即回到全权限导入） |
-| `plugin.sandbox.proxied` | json | 内置纯计算清单 | 沙箱可导入的模块树（插件可用 `plugin.json` 的 `sandbox.allow` 追加） |
+| `sandbox.enabled` | bool | `true` | 插件代码在受限沙箱里执行（关掉即回到全权限导入） |
+| `sandbox.proxied` | json | 内置纯计算清单 | 沙箱可导入的模块树；插件在 `sandbox.requires` 里申请的树按并集合并进来 |
 | `log.level` | str | `INFO` | 日志级别（支持分模块） |
 | `log.file` | path_opt | `null` | 额外写入日志文件 |
 | `log.stream` | str | `stdout` | 日志/进度条输出流（`stdout` / `stderr`） |
@@ -356,30 +356,32 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 解析**不加载插件代码**：`plugins list / info / check` 与后续的 `scripts list`
 都只看声明。
 
-## 插件沙箱（plugin.sandbox）
+## 插件沙箱（sandbox）
 
 插件内**全部 Python 代码**（`scripts`、`modules`、辅助模块）默认在沙箱里执行：
 源码先过 RestrictedPython 编译（属性读写改写为 `_getattr_` / `_write_`），执行时
-用受限内建，`import` 由 `plugin.sandbox.proxied` 的模块树决定。
+用受限内建，`import` 由 `sandbox.proxied` 的模块树决定。
 
-- `plugin.sandbox.enabled`（默认 `true`）是**用户**的开关；插件不能关，只能申请。
-- `plugin.sandbox.proxied` 的写法与 `server.debug.proxied` 同形，但语义是模块
+- `sandbox.enabled`（默认 `true`）是**用户**的开关；插件不能关，只能申请。
+- `sandbox.proxied` 的写法与 `server.debug.proxied` 同形，但语义是模块
   可达性：
 
   ```json
-  "plugin": {
-    "sandbox": {
-      "proxied": {
-        "math": true,
-        "urllib": {"parse": true},
-        "src": {"core": {"types": "__safe__"}}
-      }
+  "sandbox": {
+    "enabled": true,
+    "proxied": {
+      "math": ["sqrt", "pi"],
+      "urllib": {"parse": ["urlparse", "quote"]},
+      "src": {"core": {"types": "__safe__"}}
     }
   }
   ```
 
-  `true` = 整模块放行；对象 = 只放下列子模块；数组 = 逐个名字放行；
-  字符串（`"__safe__"`）= 读模块上同名列表。默认清单在
+  对象 = 只放下列子模块；数组 = 逐个名字放行；字符串（`"__safe__"`）= 读模块
+  自带的同名名字表（宿主 API 用）。标准库模块没有 `__safe__`，名字直接写数组。
+  **没有「整模块放行」这种写法**：模块命名空间里挂着它自己 `import` 进来的模块
+  （`calendar.sys`、`json.codecs`），整模块放行等于把内部依赖一起交出去；运行期
+  还会再把「值是模块对象」的名字过滤一遍。默认清单在
   `src/sandbox/defaults.py`（纯计算标准库 + 宿主 API 的安全子集）。
 
 - **宿主 API 用模块级 `__safe__` 声明，不用 `__all__`**：`src.core.config.__all__`
@@ -387,20 +389,36 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
   按 `__all__` 放行等于把文件系统一起交出去。`__safe__` 只列「本身不提供越权
   能力」的名字；新增导出时顺手维护它（`@src.sandbox.safe` 也可给单个对象打标）。
 - 插件需要名单外的模块（`socket`、`pathlib`、第三方 `yaml`…）时，在自己的
-  `plugin.json` 里声明：
+  `plugin.json` 里申请，写法与 `proxied` 同形：
 
   ```json
-  "sandbox": {"allow": ["socket", "urllib.request"]}
+  "sandbox": {"requires": {"socket": ["AF_INET", "create_connection"],
+                           "urllib": {"request": ["Request", "urlopen"]}}}
   ```
 
-  `allow` 只能**追加**，不能写 `enabled`；它参与内容指纹，改动会触发重新信任，
-  确认界面会列出申请的模块与风险类别（网络 / 文件系统 / 进程）。
+  `requires` 与 `proxied` 按**树并集**合并：子树递归、名字数组合并；两份来源
+  写法对不上（名称来源不同、子树 vs 名字数组）直接报错，不猜、不放宽。插件多
+  带来的名字会在信任确认里列为「名单变化」。插件只能申请，不能写 `enabled`。
+  `src.*` 只能申请默认名单里**已经存在**的节点，不能新增子树或名字——宿主 API
+  不是插件可以扩张的接口。`requires` 参与内容指纹，改动会触发重新信任。
+- **交互面下发的是受限对象，不是宿主机路径**：目录载荷（`builtin:directories`
+  的 `Bundle.data`）与 `ctx.temp_dir` 在插件侧一律是 `PathJail`——只能在授权根内
+  读写，`str` / `repr` 只给根内相对路径，不实现 `__fspath__`；真实路径存在模块级
+  注册表里（弱引用键控），对象自身没有承载它的槽位。assets 返回的句柄包成
+  `SafeHandle`（无 `.name`），`JsonFile` 不再暴露 `path`。宿主侧用
+  `src.core.pathjail.real_path()` 取回真实路径，内建模块产出目录时自行包成
+  `PathJail`；插件自建的目录可以在 `Bundle.data` 里传 `str` / `Path`，由管线边界
+  统一包装后再下发。越界由 `path-jail` 与解析后包含性校验两道把关。
+- **这不是安全边界**：沙箱收窄的是「能导入哪些模块、能拿到什么对象」，名单里的
+  模块本身是真实对象——放行 `os` / `sys` / `socket` 就等于把对应能力完整交出，
+  无法阻止恶意代码（详见 `docs/plugin_sandbox_audit.md`）。是否信任插件、是否
+  放宽名单，由用户自行判断。
 - 运行期硬拦截（与名单无关）：`__class__`、`__bases__`、`__subclasses__`、
   `__globals__`、`__builtins__`、`__code__`、`__dict__`、`gi_frame`、`f_globals`
   等能摸回真实命名空间的属性一律 `AttributeError`；`getattr` / `setattr` /
   `delattr` 同步包装。标准库模块本身仍是真实对象（不给标准库套受限编译），
   边界体现在「能不能拿到这个模块」与「拿到后能不能顺着对象图爬出去」。
-- 逃生阀：`-cplugin.sandbox.enabled=false` 回到旧的全权限导入；`plugin.strict`
+- 逃生阀：`-csandbox.enabled=false` 回到旧的全权限导入；`plugin.strict`
   决定沙箱拒绝是终止还是跳过该插件。
 
 ## 本地贡献覆盖层（contributions.json）
@@ -464,7 +482,7 @@ get://contribution/<static|dynamic>/<verb>/<kind>/<ns>/<bare>
   权限不够会直接报错并提示该声明的权限。
 
 「脚本能改什么」因此可以从它声明的权限里读出来，并随 token 一起吊销。这层是
-**授权收敛 + 可审计**；进程内隔离由上一节的 `plugin.sandbox` 负责。
+**授权收敛 + 可审计**；进程内隔离由上一节的 `sandbox` 负责。
 
 ## 插件配置（plugins config）
 

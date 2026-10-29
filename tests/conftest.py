@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import logging
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -56,7 +57,7 @@ def ctx(vfs: VFS, default_token: "TokenLike") -> ModuleContext:
         http=default_http(),
         progress=NullSink(),
         retry=RetryPolicy(max_times=1, delay=0.0),
-        log=lambda _m: None,
+        log=logging.getLogger("test.module"),
         spec={},
         params={},
         work_dir="",

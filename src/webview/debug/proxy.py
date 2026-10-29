@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """配置驱动的只读对象代理：把 ``src.<模块路径>`` 逐级展开成可点访问。
 
-名单来自 ``server.debug.proxied`` 的属性树。每个节点给出一份「可用名称」：
+名单来自 ``server.debug.proxied`` 的属性树，展开规则与插件沙箱共用
+:func:`src.sandbox.imports.freeze` 的 ``Rule``：
 
 - 对象：键是属性名，值是该名字的下一层规则；
 - 字符串：从该对象这个属性取名称数组（最常用 ``"__all__"``）；
@@ -14,21 +15,26 @@
 ``import`` 走同一份名单：``importer()`` 造出的 ``__import__`` 只从这棵树里取
 节点。``from X import Y`` 被 CPython 拆成 ``__import__(X, fromlist=('Y',))``
 加一次 C 层 ``getattr``，返回代理后那次 ``getattr`` 就落进
-``SrcProxy.__getattr__``，边界没有旁路。
+``Proxy.__getattr__``，边界没有旁路。
 """
 from __future__ import annotations
 
 import importlib
 from typing import Any, Callable, Mapping
 
+from ...sandbox.imports import Rule, freeze
+
 # 代理根：既是注入到命名空间的名字，也是配置树的第一个键。
 ROOT = "src"
 
+#: 空名单：什么都不许点（配置里没有 ``src`` 段时的默认）。
+_EMPTY = Rule(names=frozenset())
 
-def build(proxied: Mapping[str, Any] | None) -> Proxy:
+
+def build(proxied: Mapping[str, Any] | None) -> "Proxy":
     """按配置建根代理；没配 ``src`` 段时得到一个什么都不许点的空代理。"""
-    tree: Any = proxied if isinstance(proxied, Mapping) else {}
-    return Proxy((ROOT,), tree.get(ROOT, []))
+    tree = freeze(proxied if isinstance(proxied, Mapping) else {})
+    return Proxy((ROOT,), tree.get(ROOT, _EMPTY))
 
 
 def importer(proxied: Mapping[str, Any] | None) -> Callable[..., Any]:
@@ -39,7 +45,7 @@ def importer(proxied: Mapping[str, Any] | None) -> Callable[..., Any]:
     返回 ``X`` 的代理，CPython 的 ``IMPORT_FROM`` 对代理做 ``getattr``，取什么
     名字同样由名单决定。
     """
-    tree: Mapping[str, Any] = proxied if isinstance(proxied, Mapping) else {}
+    tree = freeze(proxied if isinstance(proxied, Mapping) else {})
     roots = "、".join(sorted(tree)) or "（无）"
 
     def proxied_import(name: str, globals: Any = None, locals: Any = None,
@@ -91,7 +97,7 @@ class Proxy:
     __slots__ = ("path", "rule", "_kids")
 
     def __init__(self, path: tuple[str, ...] = (ROOT,),
-                 rule: Any = ()) -> None:
+                 rule: Rule = _EMPTY) -> None:
         object.__setattr__(self, "path", tuple(path))
         object.__setattr__(self, "rule", rule)
         object.__setattr__(self, "_kids", None)
@@ -150,16 +156,16 @@ class Proxy:
 
     def _expand(self) -> dict[str, Any]:
         rule = self.rule
-        if isinstance(rule, Mapping):
-            return dict(rule)
-        if isinstance(rule, list):
-            return dict.fromkeys(rule)
-        if isinstance(rule, str):
+        if rule.children is not None:
+            return dict(rule.children)
+        if rule.names is not None:
+            return dict.fromkeys(rule.names)
+        if rule.source is not None:
             target = _resolve(self.path)
-            names = getattr(target, rule, None)
+            names = getattr(target, rule.source, None)
             if not isinstance(names, (list, tuple)):
                 raise ProxiedNameError(
-                    f"{self._qualified} 没有 {rule}（名称来源必须是名称数组）")
+                    f"{self._qualified} 没有 {rule.source}（名称来源必须是名称数组）")
             return dict.fromkeys(n for n in names if isinstance(n, str))
         raise ProxiedNameError(f"{self._qualified} 的配置无效：{rule!r}")
 

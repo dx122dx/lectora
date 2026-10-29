@@ -12,13 +12,14 @@
    资源），**不**静默给全权；
 3. **fail-closed 上下文**：:class:`ScriptContext` 只暴露下面列出的能力，其余
    属性访问即 ``AttributeError``（与 ``module/context.py::PluginContext`` 同一
-   套路）。进程内隔离由 ``plugin.sandbox`` 负责：插件代码默认受限编译，``import``
-   只认 ``plugin.sandbox.proxied`` 名单。
+   套路）。进程内隔离由 ``sandbox`` 负责：插件代码默认受限编译，``import``
+   只认 ``sandbox.proxied`` 名单。
 """
 from __future__ import annotations
 from ..core.session import Session
 
 import json
+import logging
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Optional
@@ -84,12 +85,12 @@ class ScriptContext:
 
     def __init__(self, *, reader: "Facade", ident: Identifier,
                  settings: Optional[dict] = None,
-                 log: Optional[Callable[[str], None]] = None,
+                 log: Optional[logging.Logger] = None,
                  progress: Optional[Callable] = None) -> None:
         self._reader = reader
         self._ident = ident
         self._settings = dict(settings or {})
-        self._log = log or get_logger(f"plugin.script.{ident.namespace}").info
+        self._log = log or get_logger(f"plugin.script.{ident.namespace}")
         self._progress = progress
 
     # ------------------------------------------------------------------ #
@@ -117,8 +118,8 @@ class ScriptContext:
         return self._ident.name
 
     @property
-    def log(self) -> Callable[[str], None]:
-        """写一条信息级日志（``ctx.log("...")``）。"""
+    def log(self) -> logging.Logger:
+        """本脚本的 logger（``ctx.log.info(...)`` / ``ctx.log.error(...)``）。"""
         return self._log
 
     def progress(self, message: str = "", *, done: int = 0,
@@ -129,7 +130,7 @@ class ScriptContext:
         """
         if self._progress is None:
             if message:
-                self._log(message)
+                self._log.info(message)
             return
         if total or done:
             self._progress(Progress(phase="progress", done=done,

@@ -25,16 +25,12 @@
 
 所有缓存读写都经 ``ctx.reader.assets``（用本插件自己的 token）：插件不拼 assets
 路径、不写 content/，也没有指向任意目录的 ``cache_dir`` 逃生口。``split-txt``
-消费的是 get-txt 交出的**临时目录**（硬链接到缓存文件），管线 dispose 它不影响
-缓存。
+消费的是 get-txt 在任务临时目录下开出的子目录（流式拷自缓存），管线 dispose 它
+不影响缓存。
 """
 from __future__ import annotations
 
 import json
-import os
-import shutil
-import tempfile
-from pathlib import Path
 from typing import Any, Optional, TypedDict
 from urllib.parse import urlsplit
 
@@ -141,8 +137,7 @@ def _probe(ctx: ModuleContext, uri: str) -> Optional[int]:
     """
     try:
         with ctx.reader.assets.get(uri) as f:
-            f.seek(0, os.SEEK_END)
-            size = f.tell()
+            size = f.size
     except (FacadeError, OSError, ValueError):
         return None
     return size if size > 0 else None
@@ -167,24 +162,17 @@ def _write_text(ctx: ModuleContext, uri: str, text: str) -> None:
         raise RuntimeError(f"缓存不可写（{uri}）：{e.message}") from e
 
 
-def _handoff(ctx: ModuleContext, uri: str, dest: Path) -> None:
-    """把缓存文件交接进临时目录：优先硬链接（同盘零拷贝），失败退回拷贝。
+def _handoff(ctx: ModuleContext, uri: str, dest: Any) -> None:
+    """把缓存文件流式写进临时目录里的同名文件。
 
-    源路径取自句柄的 ``f.name``（归一绝对路径；插件不拼 assets 布局）。
+    ``dest`` 是宿主下发的受限路径：只有根内读写，拿不到缓存区的真实位置。
     """
     try:
         handle = ctx.reader.assets.get(uri)
     except FacadeError as e:
         raise RuntimeError(f"缓存读取失败（{uri}）：{e.message}") from e
     with handle as f:
-        src = Path(f.name)
-        try:
-            os.link(src, dest)
-            return
-        except OSError:
-            pass
-        with open(dest, "wb") as out:
-            shutil.copyfileobj(f, out)
+        dest.save_stream(f)
 
 
 # --------------------------------------------------------------------------- #
@@ -332,8 +320,6 @@ def build_chapter(rel: str, title: str, author: str, body: str) -> Chapter:
 # 注意用 $ 语法（urls.json$urls）而非 @：@ 默认只读 constants.json，
 # 会把 urls.json 当目录去读 urls.json/constants.json。
 _SUDUGU_NS = "sudugu"
-_URL_BASES_TMPL = (
-    "url-bases://assets/local/plugins/{ns}/urls.json$urls?path={rel}")
 
 
 def _cover_to_asset_uri(cover: str) -> str:
@@ -350,7 +336,9 @@ def _cover_to_asset_uri(cover: str) -> str:
     cover = cover.lstrip("/")
     if not cover:
         return ""
-    return _URL_BASES_TMPL.format(ns=_SUDUGU_NS, rel=cover)
+    # 用 f-string 拼：沙箱禁掉 str.format（字段名能顺着对象图读属性）。
+    return (f"url-bases://assets/local/plugins/{_SUDUGU_NS}"
+            f"/urls.json$urls?path={cover}")
 
 
 def build_index(book: dict) -> Chapter:
@@ -460,11 +448,11 @@ def _run_get_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
             if size is not None:
                 rec = prev.get(int(part.get("p") or i))
                 if rec is None:
-                    ctx.log(f"  分包 {i} 缓存缺少凭据，重下")
+                    ctx.log.info(f"  分包 {i} 缓存缺少凭据，重下")
                 elif rec.get("identity") != identity:
-                    ctx.log(f"  分包 {i} 分包定义已变化，重下")
+                    ctx.log.info(f"  分包 {i} 分包定义已变化，重下")
                 elif int(rec.get("bytes") or -1) != size:
-                    ctx.log(f"  分包 {i} 缓存大小与记录不符，重下")
+                    ctx.log.info(f"  分包 {i} 缓存大小与记录不符，重下")
                 else:
                     item = dict(part)
                     item["file"] = fname
@@ -472,11 +460,11 @@ def _run_get_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
                     item["identity"] = identity
                     downloaded.append(item)
                     bar.advance(1, current=label)
-                    ctx.log(f"  分包 {i} 已缓存，跳过"
+                    ctx.log.info(f"  分包 {i} 已缓存，跳过"
                             f"（{size / 1048576:.1f} MB）")
                     continue
 
-            ctx.log(f"下载分包 {i}/{total}：{label}")
+            ctx.log.info(f"下载分包 {i}/{total}：{label}")
             # 失败分支要么 continue 要么 raise → 走到下面时 got 必已赋值；
             # 显式初始化只为让类型检查器也证得出这一点。
             got = 0
@@ -497,7 +485,7 @@ def _run_get_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
                 if not html_fallback:
                     raise
                 missing.append(part)
-                ctx.log(f"⚠ 分包 {i} 下载失败，稍后用单页回退：{e}")
+                ctx.log.info(f"⚠ 分包 {i} 下载失败，稍后用单页回退：{e}")
                 continue
             except BaseException:        # 含 KeyboardInterrupt：半成品一律作废
                 _truncate(ctx, uri)
@@ -508,7 +496,7 @@ def _run_get_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
             item["identity"] = identity
             downloaded.append(item)
             bar.advance(1, current=label)
-            ctx.log(f"  分包 {i} 完成（{got / 1048576:.1f} MB）")
+            ctx.log.info(f"  分包 {i} 完成（{got / 1048576:.1f} MB）")
 
     if not downloaded:
         raise RuntimeError("没有任何分包下载成功，放弃")
@@ -525,9 +513,13 @@ def _run_get_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
                 json.dumps(meta, ensure_ascii=False))
 
     # 缓存不能当 Bundle.data 返回：管线会在下一步成功后 dispose 掉它，
-    # 断点续传就废了。这里交出一个临时目录（硬链接到缓存文件，零拷贝、同盘
-    # inode 共享），供 split-txt 读取；管线 dispose 的是临时目录，缓存毫发无损。
-    handoff = Path(tempfile.mkdtemp(prefix="sdg_txt_"))
+    # 断点续传就废了。这里在任务临时目录下开一个子目录交接，供 split-txt
+    # 读取；管线 dispose 的是子目录，缓存与任务临时目录都不受影响。
+    temp_root = ctx.temp_dir
+    if temp_root is None:
+        raise RuntimeError("get-txt 缺少任务临时目录")
+    handoff = temp_root / f"txt-{book_id or 'book'}"
+    handoff.mkdir(parents=True, exist_ok=True)
     for fn in [_META_NAME] + [d["file"] for d in downloaded]:
         _handoff(ctx, f"{cache}/{fn}", handoff / fn)
 
@@ -573,9 +565,11 @@ GET_TXT = Module(
 # --------------------------------------------------------------------------- #
 
 def _run_split_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
-    if bundle is None or not isinstance(bundle.data, Path):
-        raise RuntimeError("split-txt 需要 directories bundle（data 为 Path）")
-    root: Path = bundle.data
+    if bundle is None or not hasattr(bundle.data, "is_dir"):
+        raise RuntimeError("split-txt 需要 directories bundle")
+    root = bundle.data
+    if not root.is_dir():
+        raise RuntimeError("split-txt 需要 directories bundle（data 为目录）")
     meta_path = root / _META_NAME
     if not meta_path.is_file():
         raise RuntimeError(f"split-txt 缺少 {_META_NAME}")
@@ -625,8 +619,8 @@ def _run_split_txt(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
     chapters.append(build_index(book))
 
     if missing:
-        ctx.log(f"⚠ {len(missing)} 章缺正文，稍后用单页回退补齐")
-    ctx.log(f"切出 {len(chapters)} 章")
+        ctx.log.info(f"⚠ {len(missing)} 章缺正文，稍后用单页回退补齐")
+    ctx.log.info(f"切出 {len(chapters)} 章")
 
     return Bundle(data=chapters,
                   meta={"kind": B.BUILTIN_CHAPTERS,

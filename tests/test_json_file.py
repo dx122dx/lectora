@@ -14,7 +14,6 @@ class TestLoad:
         p = tmp_path / "constants.json"
         f = JsonFile.from_file(p)
         assert f.data == {}
-        assert f.path == p
 
     def test_loads_existing(self, tmp_path):
         p = tmp_path / "constants.json"

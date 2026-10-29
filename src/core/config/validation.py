@@ -116,99 +116,22 @@ def type_mode_value(value: Any) -> Any:
     return value
 
 
-def proxied_tree_value(value: Any) -> Any:
-    """校验 ``server.debug.proxied`` 的属性树。
-
-    每个节点的值只能是：对象（子节点规则）、字符串（从该对象这个属性取名称
-    数组，常用 ``__all__``）、字符串数组（直接列名）。空对象不接受——它既不是
-    子树也不是名单，只会让人以为「到这里为止」，而终点的表达方式是把名字写进
-    上一层的名单。
-    """
-    if not isinstance(value, dict):
-        raise ConfigAdaptFallback(
-            f"必须是对象，得到 {type(value).__name__}")
-    for name, rule in value.items():
-        _check_proxied_node(str(name), rule)
-    return value
-
-
 def module_tree_value(value: Any) -> Any:
-    """校验 ``plugin.sandbox.proxied`` 的模块树。
+    """校验模块树（``sandbox.proxied`` / ``server.debug.proxied``）。
 
-    与 :func:`proxied_tree_value` 的区别是多了 ``true``（整模块放行）：
-    ``math`` / ``re`` 这类纯计算模块没有 ``__all__``，逐名列举没有意义。
+    判定委托给运行期的 :func:`src.sandbox.imports.freeze`：配置期与加载期
+    必须对「什么样的树是合法的」给出同一个答案，否则坏配置要到 import 时才炸。
     """
-    if not isinstance(value, dict):
-        raise ConfigAdaptFallback(
-            f"必须是对象，得到 {type(value).__name__}")
-    for name, rule in value.items():
-        if not isinstance(name, str) or not name.isidentifier():
-            raise ConfigAdaptFallback(f"{name!r} 不是合法的模块名")
-        _check_module_rule(str(name), rule)
+    from ...sandbox.imports import freeze
+
+    try:
+        freeze(value)
+    except ValueError as e:
+        raise ConfigAdaptFallback(str(e)) from e
     return value
-
-
-def _check_module_rule(where: str, rule: Any) -> None:
-    if rule is True:
-        return
-    if isinstance(rule, dict):
-        if not rule:
-            raise ConfigAdaptFallback(
-                f"{where} 不能是空对象：写 true 表示整模块放行，"
-                f"或列出子模块 / 属性名")
-        for name, sub in rule.items():
-            if not isinstance(name, str) or not name.isidentifier():
-                raise ConfigAdaptFallback(f"{where} 下的 {name!r} 不是合法名字")
-            _check_module_rule(f"{where}.{name}", sub)
-        return
-    if isinstance(rule, str):
-        if not rule.isidentifier():
-            raise ConfigAdaptFallback(
-                f"{where} 的名称来源必须是属性名，得到 {rule!r}")
-        return
-    if isinstance(rule, list):
-        if not rule:
-            raise ConfigAdaptFallback(f"{where} 不能是空数组")
-        for item in rule:
-            if not isinstance(item, str) or not item.isidentifier():
-                raise ConfigAdaptFallback(f"{where} 里的 {item!r} 不是合法名字")
-        return
-    raise ConfigAdaptFallback(
-        f"{where} 必须是 true / 对象 / 属性名字符串 / 名字数组，"
-        f"得到 {type(rule).__name__}")
-
-
-def _check_proxied_node(where: str, rule: Any) -> None:
-    if isinstance(rule, dict):
-        if not rule:
-            raise ConfigAdaptFallback(
-                f"{where} 不能是空对象：请列出属性名，"
-                f"或用字符串 / 数组给出名称来源")
-        for name, sub in rule.items():
-            if not isinstance(name, str) or not name.isidentifier():
-                raise ConfigAdaptFallback(f"{where} 下的 {name!r} 不是属性名")
-            _check_proxied_node(f"{where}.{name}", sub)
-        return
-    if isinstance(rule, str):
-        if not rule.isidentifier():
-            raise ConfigAdaptFallback(
-                f"{where} 的名称来源必须是不含点号的属性名，得到 {rule!r}")
-        return
-    if isinstance(rule, list):
-        if not rule:
-            raise ConfigAdaptFallback(f"{where} 不能是空数组")
-        for item in rule:
-            if not isinstance(item, str) or not item.isidentifier():
-                raise ConfigAdaptFallback(
-                    f"{where} 里的 {item!r} 不是属性名")
-        return
-    raise ConfigAdaptFallback(
-        f"{where} 必须是对象 / 字符串 / 字符串数组，"
-        f"得到 {type(rule).__name__}")
 
 
 __all__ = [
     "AUTH_GROUP_TYPES", "ASKING_CODE_MAX_LEN", "DEFAULT_AUTH_GROUPS",
-    "module_tree_value", "normalize_auth_groups", "proxied_tree_value",
-    "type_mode_value",
+    "module_tree_value", "normalize_auth_groups", "type_mode_value",
 ]

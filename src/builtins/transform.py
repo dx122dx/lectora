@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Optional
 
 from ..core import types as B
 from ..core.console import get_logger, stage
+from ..core.pathjail import real_path
 from ..core.retry import RetryPolicy
 from ..core.text import front_matter, resolve_url, short_digest, strip_tags
 from ..core.types import Bundle, Chapter
@@ -243,9 +244,11 @@ def _ph_index_body(intro: str, sections: list[tuple[str, str]]) -> str:
 
 
 def _run_process_html(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
-    if bundle is None or not isinstance(bundle.data, Path):
-        raise RuntimeError("process-html 需要 directories bundle（data 为 Path）")
-    root = bundle.data
+    if bundle is None:
+        raise RuntimeError("process-html 需要 directories bundle")
+    root = real_path(bundle.data)
+    if not root.is_dir():
+        raise RuntimeError("process-html 需要 directories bundle（data 为目录）")
     split_on = str(ctx.params.get("split_on") or "").lower()
     min_sections = max(1, int(ctx.params.get("min_sections") or 3))
     pages = sorted(root.rglob("page.html"))

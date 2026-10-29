@@ -9,13 +9,15 @@
 from __future__ import annotations
 from ..core.session import Session, SessionError
 
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from ..content.vfs import VFS
-from ..core.console import NullSink, ProgressSink
+from ..core.console import NullSink, ProgressSink, get_logger
 from ..core.http import HttpHelper
+from ..core.pathjail import make_jail
 from ..core.retry import RetryPolicy
 from ..json_file import JsonFile
 from ..sentinels import UNSET
@@ -38,7 +40,8 @@ class ModuleContext:
     http: HttpHelper
     progress: ProgressSink = field(default_factory=NullSink)
     retry: RetryPolicy = field(default_factory=RetryPolicy)
-    log: Callable[[str], None] = print
+    # 模块自己的 logger：``ctx.log.info(...)`` / ``ctx.log.warning(...)``。
+    log: logging.Logger = field(default_factory=lambda: get_logger("module"))
 
     # spec：模块执行规格（插件自定义结构，自由形态）
     spec: dict[str, Any] = field(default_factory=dict)
@@ -46,6 +49,8 @@ class ModuleContext:
     params: dict[str, Any] = field(default_factory=dict)
     work_dir: str = ""
     lock_dir: Optional[Path] = None
+    # 任务私有临时目录（随任务结束删除）；插件侧以受限路径对象下发。
+    temp_dir: Optional[Path] = None
 
     source_ns: str = ""
     source_name: str = ""
@@ -118,8 +123,8 @@ class PluginContext:
     模块访问资源一律经 ``ctx.reader``（公开 API + 自己的 token）。这样
     "插件只经公开 API 访问资源"从约定变成执行层面的边界。
 
-    这层是**防误用**（收窄可见面）；进程内隔离由 ``plugin.sandbox`` 负责：
-    插件代码默认受限编译，``import`` 只认 ``plugin.sandbox.proxied`` 名单，
+    这层是**防误用**（收窄可见面）；进程内隔离由 ``sandbox`` 负责：
+    插件代码默认受限编译，``import`` 只认 ``sandbox.proxied`` 名单，
     下划线字段另有 ``__getattribute__`` 与运行期黑名单兜底。
     """
 
@@ -129,7 +134,7 @@ class PluginContext:
     _ALLOWED = frozenset({
         "reader", "constants", "save_image",
         "progress", "retry", "log",
-        "spec", "params", "work_dir",
+        "spec", "params", "work_dir", "temp_dir",
         "source_ns", "source_name", "settings",
     })
 
@@ -151,7 +156,11 @@ class PluginContext:
             raise AttributeError(
                 f"插件上下文不提供 {name!r}：模块请经 ctx.reader 访问资源"
                 f"（core 层对象只对内置模块开放）")
-        return getattr(object.__getattribute__(self, "_ctx"), name)
+        inner = object.__getattribute__(self, "_ctx")
+        if name == "temp_dir":
+            path = getattr(inner, "temp_dir", None)
+            return make_jail(path) if path is not None else None
+        return getattr(inner, name)
 
     def __setattr__(self, name: str, value: Any) -> None:
         if name not in PluginContext._ALLOWED:
@@ -161,7 +170,10 @@ class PluginContext:
         setattr(object.__getattribute__(self, "_ctx"), name, value)
 
     def __repr__(self) -> str:
-        return f"PluginContext({object.__getattribute__(self, '_ctx')!r})"
+        # 不拼内层 repr：那里带着 token 等身份对象，进日志等于泄露。
+        inner = object.__getattribute__(self, "_ctx")
+        ns = inner.source_ns or "builtin"
+        return f"PluginContext({ns}:{inner.source_name or '?'})"
 
 
 __all__ = ["ModuleContext", "PluginContext"]

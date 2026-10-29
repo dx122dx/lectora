@@ -89,8 +89,8 @@ class PluginManifest:
     declarations: list[ContributionDecl] = field(default_factory=list)
     #: 可配置键的建议值（可选声明；``plugins config set`` 用它做提示，不硬校验）。
     user_params: list[str] = field(default_factory=list)
-    #: 申请额外导入的模块（只能追加，沙箱开关不由插件决定）。
-    sandbox_allow: list[str] = field(default_factory=list)
+    #: 申请导入的模块树（与用户配置并集合并；开关不由插件决定）。
+    sandbox_requires: dict[str, Any] = field(default_factory=dict)
 
     def declarations_of(self, kind: str) -> list[ContributionDecl]:
         """该 kind 的声明（保持声明顺序）。"""
@@ -189,8 +189,8 @@ def parse_manifest(root: PluginRoot) -> PluginManifest:
     # ---- user_params（插件配置提示，留在顶层） ---- #
     user_params = _str_list(raw.get("user_params"), "user_params")
 
-    # ---- sandbox.allow（只追加；开关归用户） ---- #
-    sandbox_allow = _sandbox_allow(raw.get("sandbox"))
+    # ---- sandbox.requires（与用户配置合并；开关归用户） ---- #
+    sandbox_requires = _sandbox_requires(raw.get("sandbox"))
 
     # ---- enabled / priority ---- #
     _enabled_raw = raw.get("enabled", True)
@@ -215,38 +215,47 @@ def parse_manifest(root: PluginRoot) -> PluginManifest:
         priority=priority,
         declarations=declarations,
         user_params=user_params,
-        sandbox_allow=sandbox_allow,
+        sandbox_requires=sandbox_requires,
     )
 
 
-def _sandbox_allow(raw: Any) -> list[str]:
-    """解析 ``plugin.json`` 的 ``sandbox.allow``；只允许追加导入。
+def _sandbox_requires(raw: Any) -> dict[str, Any]:
+    """解析 ``plugin.json`` 的 ``sandbox.requires`` 模块树。
+
+    写法与 ``sandbox.proxied`` 同形（子模块对象 / 名称来源字符串 /
+    名字数组；没有整模块放行），校验与运行期共用
+    :func:`src.sandbox.imports.freeze`，不再维护第二套判定。``src.*`` 另有
+    结构锁：插件只能申请默认名单里已有的节点。
 
     插件不能自己写 ``enabled`` —— 关不关沙箱是用户的事，让插件能关就等于
     给了一个自我提权的开关。
     """
+    from ..sandbox.imports import freeze
+    from ..sandbox.requires import check_src_lock
+
     if raw is None:
-        return []
+        return {}
     if not isinstance(raw, dict):
         raise ConfigError("plugin.json 的 sandbox 必须是对象")
-    unknown = sorted(set(raw) - {"allow"})
+    if "allow" in raw:
+        raise ConfigError(
+            "plugin.json 的 sandbox.allow 已移除：请改写成 sandbox.requires "
+            "模块树（写法与 sandbox.proxied 相同，见 docs/config.md）")
+    unknown = sorted(set(raw) - {"requires"})
     if unknown:
         raise ConfigError(
-            f"plugin.json 的 sandbox 只支持 allow，不支持 "
+            f"plugin.json 的 sandbox 只支持 requires，不支持 "
             f"{'、'.join(repr(k) for k in unknown)}（沙箱开关由用户的 "
-            f"plugin.sandbox.enabled 决定）")
-    allow = raw.get("allow", [])
-    if not isinstance(allow, list):
-        raise ConfigError("plugin.json 的 sandbox.allow 必须是模块名数组")
-    out: list[str] = []
-    for item in allow:
-        if (not isinstance(item, str)
-                or not all(part.isidentifier() for part in item.split("."))):
-            raise ConfigError(
-                f"plugin.json 的 sandbox.allow 里 {item!r} 不是合法模块名")
-        if item not in out:
-            out.append(item)
-    return out
+            f"sandbox.enabled 决定）")
+    requires = raw.get("requires", {})
+    if not isinstance(requires, dict):
+        raise ConfigError("plugin.json 的 sandbox.requires 必须是对象")
+    try:
+        freeze(requires)
+        check_src_lock(requires)
+    except ValueError as e:
+        raise ConfigError(f"plugin.json 的 sandbox.requires 非法：{e}") from e
+    return requires
 
 
 # --------------------------------------------------------------------------- #

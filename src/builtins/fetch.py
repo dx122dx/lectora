@@ -20,6 +20,7 @@ from typing import Optional, TypedDict
 from ..core import types as B
 from ..core.console import get_logger, stage
 from ..core.http import transport_errors
+from ..core.pathjail import make_jail
 from ..core.retry import RetryPolicy, retry_call
 from ..core.text import resolve_url, strip_tags
 from ..core.types import Bundle
@@ -80,7 +81,7 @@ def _download_single(url: str, dest: Path, ctx: ModuleContext) -> None:
         retry_on=transport_errors(),
         # 半成品一律清掉（Ctrl-C 也走 on_error：retry_call 对非重试异常同样回调）
         on_error=lambda e: _unlink(dest),
-        on_retry=lambda i, e, w: ctx.log(
+        on_retry=lambda i, e, w: ctx.log.info(
             f"⚠ 下载中断（{e}），{w:.1f}s 后重试…"),
     )
 
@@ -116,14 +117,14 @@ def _try_multipart(url: str, dest: Path, label: str, workers: int,
     size, supports = ctx.http.probe_range(url, timeout=15)
     if size < _MIN_PART or not supports:
         return False
-    ctx.log(f"分块下载（{label}{workers} 线程，{size / 1048576:.1f} MB）")
+    ctx.log.info(f"分块下载（{label}{workers} 线程，{size / 1048576:.1f} MB）")
     try:
         _multipart(url, dest, size, workers, ctx)
         return True
     except KeyboardInterrupt:
         raise
     except Exception as ex:
-        ctx.log(f"分块失败（{ex}），回退单线程")
+        ctx.log.info(f"分块失败（{ex}），回退单线程")
         _unlink(dest)
         return False
 
@@ -236,7 +237,7 @@ def _cleanup_parts(parts: list[Path], part_dir: Path) -> None:
 
 def _extract(tarball: Path, target: Path, content_subdir: str,
              ctx: ModuleContext) -> int:
-    ctx.log(f"解压 {content_subdir}/ …")
+    ctx.log.info(f"解压 {content_subdir}/ …")
     n_md = 0
     target.mkdir(parents=True, exist_ok=True)
     root = target.resolve()
@@ -297,7 +298,7 @@ def _fetch_tree(repo: str, branch: str, ctx: ModuleContext) -> list[TreeEntry]:
     text = retry_call(
         ctx.retry,
         lambda: ctx.http.get_text(url, timeout=60, headers=headers),
-        on_retry=lambda i, e, w: ctx.log(
+        on_retry=lambda i, e, w: ctx.log.info(
             f"⚠ tree API 失败（{e}），{w:.1f}s 后重试…"),
     )
     data = json.loads(text)
@@ -325,7 +326,7 @@ def _fetch_api(params: dict, content_subdir: str, target: Path,
             branch = branch or m.group(2)
     if not repo or not branch:
         raise ValueError("strategy=api 需要 repo / branch 参数")
-    ctx.log(f"查询 {repo}@{branch} 目录树 …")
+    ctx.log.info(f"查询 {repo}@{branch} 目录树 …")
     tree = _fetch_tree(repo, branch, ctx)
     prefix = content_subdir.rstrip("/") + "/"
     # queue.Queue：多线程按序取任务，不必自己拿锁（list.pop(0) 还是 O(n²)）
@@ -337,7 +338,7 @@ def _fetch_api(params: dict, content_subdir: str, target: Path,
     if blobs.empty():
         raise RuntimeError(f"未找到 {content_subdir}/ 内容")
     total = blobs.qsize()
-    ctx.log(f"命中 {total} 个文件")
+    ctx.log.info(f"命中 {total} 个文件")
     base = f"https://raw.githubusercontent.com/{repo}/{branch}/"
     lock = threading.Lock()
     done = [0]
@@ -394,7 +395,7 @@ def _fetch_api(params: dict, content_subdir: str, target: Path,
     if errors and len(errors) == total:
         raise RuntimeError(f"全部失败：{errors[0]}")
     if errors:
-        ctx.log(f"⚠ {len(errors)} 个失败（已忽略）")
+        ctx.log.info(f"⚠ {len(errors)} 个失败（已忽略）")
     _log.debug(
         "_fetch_api 完成 repo=%s branch=%s dir=%s 命中=%d 成功=%d 失败=%d",
         repo, branch, content_subdir, total, done[0], len(errors))
@@ -421,7 +422,7 @@ def _run_get_repo(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
                     mirror_url, tarball, "镜像，", workers, ctx)):
                 if not _try_multipart(
                         archive_url, tarball, "", workers, ctx):
-                    ctx.log("单线程下载…")
+                    ctx.log.info("单线程下载…")
                     _download_single(archive_url, tarball, ctx)
             n_md = _extract(tarball, target, content_subdir, ctx)
             _unlink(tarball)
@@ -430,8 +431,8 @@ def _run_get_repo(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
         # 必须一并回收。
         shutil.rmtree(tmp, ignore_errors=True)
         raise
-    return Bundle(data=target, meta={"kind": B.BUILTIN_DIRECTORIES,
-                                     "n_md": n_md})
+    return Bundle(data=make_jail(target), meta={"kind": B.BUILTIN_DIRECTORIES,
+                                               "n_md": n_md})
 
 
 GET_REPO = Module(
@@ -503,7 +504,7 @@ def _run_get_web(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
 
     html = retry_call(
         ctx.retry, fetch_once,
-        on_retry=lambda i, e, w: ctx.log(
+        on_retry=lambda i, e, w: ctx.log.info(
             f"⚠ 抓取失败（{e}），{w:.1f}s 后重试…"))
 
     tmp = Path(tempfile.mkdtemp(prefix="lgqm_get_web_"))
@@ -519,11 +520,11 @@ def _run_get_web(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
     except Exception:
         shutil.rmtree(tmp, ignore_errors=True)
         raise
-    ctx.log(f"已抓取 {len(html)} 字节" + (f"，title={title!r}" if title else ""))
+    ctx.log.info(f"已抓取 {len(html)} 字节" + (f"，title={title!r}" if title else ""))
     _log.debug("get-web url=%s size=%d title=%r", url, len(html), title)
-    return Bundle(data=tmp, meta={"kind": B.BUILTIN_DIRECTORIES,
-                                  "n_html": 1, "url": url,
-                                  "title": title})
+    return Bundle(data=make_jail(tmp), meta={"kind": B.BUILTIN_DIRECTORIES,
+                                            "n_html": 1, "url": url,
+                                            "title": title})
 
 
 GET_WEB = Module(
@@ -635,12 +636,13 @@ def _run_scrap_web(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
         stop_tick.set()
         pt.join(timeout=5)
     if errors:
-        ctx.log(f"⚠ {len(errors)} 个链接抓取失败")
-    ctx.log(f"已抓取 {done[0]}/{total}")
+        ctx.log.info(f"⚠ {len(errors)} 个链接抓取失败")
+    ctx.log.info(f"已抓取 {done[0]}/{total}")
     _log.debug("scrap-web 完成 total=%d done=%d errors=%d",
                total, done[0], len(errors))
-    return Bundle(data=tmp, meta={"kind": B.BUILTIN_DIRECTORIES,
-                                  "n_html": done[0], "errors": errors})
+    return Bundle(data=make_jail(tmp), meta={"kind": B.BUILTIN_DIRECTORIES,
+                                            "n_html": done[0],
+                                            "errors": errors})
 
 
 SCRAP_WEB = Module(

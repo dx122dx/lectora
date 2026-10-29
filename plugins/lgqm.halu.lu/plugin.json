@@ -6,7 +6,9 @@
   "description": "临高启明公开图书馆数据源（lzjluzijie / SC）",
   "author": "billy65536",
   "sandbox": {
-    "allow": ["yaml", "pathlib"]
+    "requires": {
+      "yaml": ["safe_load", "YAMLError"]
+    }
   },
   "provides": {
     "modules": {

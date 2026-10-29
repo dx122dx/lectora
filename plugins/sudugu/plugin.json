@@ -13,10 +13,13 @@
     "base_url"
   ],
   "sandbox": {
-    "allow": [
-      "sys", "socket", "threading", "urllib.request", "urllib.error",
-      "os", "shutil", "tempfile", "pathlib"
-    ]
+    "requires": {
+      "threading": ["Lock"],
+      "urllib": {
+        "request": ["Request", "urlopen"],
+        "error": ["HTTPError"]
+      }
+    }
   },
   "provides": {
     "modules": {

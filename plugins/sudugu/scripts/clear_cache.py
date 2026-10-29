@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 import argparse
-import sys
 from typing import Any
 
 from src.facade import FacadeError, FacadeNotFound
@@ -39,7 +38,7 @@ def run(ctx: Any, argv: list) -> int:
         print(f"没有可清空的缓存：{rel}")
         return 1
     except FacadeError as e:
-        print(f"✗ 清缓存失败：{e.message}", file=sys.stderr)
+        ctx.log.error(f"✗ 清缓存失败：{e.message}")
         return 1
     print(f"已清空中转缓存：{rel}（{int(info.get('removed') or 0)} 个条目）")
     return 0

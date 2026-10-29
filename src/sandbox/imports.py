@@ -3,13 +3,13 @@
 
 名单是一棵树，形态与 ``server.debug.proxied`` 一致，但语义是「模块可达性」：
 
-- ``true``           整个模块放行（``math`` / ``re`` 这类纯计算模块没有
-                     ``__all__``，也不值得逐名列举）；
 - 对象               只放行下列子模块 / 属性；
-- 字符串             读模块上同名属性的名字数组，**``"__safe__"`` 是推荐写法**
-                     （``"__all__"`` 仍兼容，但 ``__all__`` 常混着 I/O 函数，
-                     默认清单不用它）；
+- 字符串             读模块上同名属性的名字数组（宿主模块的 ``__safe__``）；
 - 字符串数组         逐个名字放行。
+
+没有「整模块放行」：模块命名空间里的子模块（``calendar.sys``、``json.codecs``）
+是插件逃逸的现成梯子，所以名字必须逐个落地。求值出的名字里凡是值是模块对象
+的，运行期再过滤一次。
 
 任何一段不在名单里就抛 ``ImportError`` 并列出本层可用项，不给「静默返回
 None」的机会。
@@ -17,6 +17,7 @@ None」的机会。
 from __future__ import annotations
 
 import importlib
+import types
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import (Any, Iterable, Mapping, Optional, Protocol,
@@ -40,7 +41,6 @@ def _deny(name: str) -> AttributeError:
 class Rule:
     """一条模块树规则。"""
 
-    allow_all: bool = False
     children: Mapping[str, "Rule"] | None = None
     names: frozenset[str] | None = None
     source: str | None = None      # 字符串规则：模块上的属性名（__safe__ / __all__）
@@ -51,25 +51,33 @@ class Rule:
 
 
 def freeze(tree: Mapping[str, Any] | None) -> Mapping[str, Rule]:
-    """把配置树冻结成 ``{模块名: Rule}``；非法值直接抛 ``ValueError``。"""
+    """把配置树冻结成 ``{模块名: Rule}``；非法值直接抛 ``ValueError``。
+
+    这是模块树的**唯一**校验入口：配置字段与 ``plugin.json`` 的解析都走它，
+    免得同一个语义（对象 / 名称来源 / 名字数组）被实现两遍、口径跑偏。
+    """
     if tree is None:
         return MappingProxyType({})
     if not isinstance(tree, Mapping):
         raise ValueError(f"模块名单必须是对象，得到 {type(tree).__name__}")
+    for key in tree:
+        if not isinstance(key, str) or not key.isidentifier():
+            raise ValueError(f"{key!r} 不是合法的模块名")
     return MappingProxyType(
         {str(key): _freeze_rule(value, str(key)) for key, value in tree.items()})
 
 
 def _freeze_rule(value: Any, where: str) -> Rule:
-    if value is True:
-        return Rule(allow_all=True)
     if isinstance(value, Mapping):
         if not value:
             raise ValueError(
-                f"{where} 不能是空对象：请写 true 表示整模块放行，"
-                f"或列出子模块 / 属性名")
-        children = {str(k): _freeze_rule(v, f"{where}.{k}")
-                    for k, v in value.items()}
+                f"{where} 不能是空对象：请列出子模块 / 属性名")
+        children: dict[str, Rule] = {}
+        for k, v in value.items():
+            name = str(k)
+            if not name.isidentifier():
+                raise ValueError(f"{where}.{name} 不是合法的属性名")
+            children[name] = _freeze_rule(v, f"{where}.{name}")
         return Rule(children=MappingProxyType(children))
     if isinstance(value, str):
         if not value.isidentifier():
@@ -82,7 +90,7 @@ def _freeze_rule(value: Any, where: str) -> Rule:
         names = frozenset(_check_name(item, where) for item in value)
         return Rule(names=names)
     raise ValueError(
-        f"{where} 必须是 true / 对象 / 属性名字符串 / 名字数组，"
+        f"{where} 必须是对象 / 属性名字符串 / 名字数组，"
         f"得到 {type(value).__name__}")
 
 
@@ -94,21 +102,33 @@ def _check_name(name: Any, where: str) -> str:
     return name
 
 
+def _module_attr(module: Any, name: str) -> Any:
+    """读模块 ``__dict__`` 里的名字，绕开模块级 ``__getattr__`` 的副作用。"""
+    return getattr(module, "__dict__", {}).get(name)
+
+
 def _names_for(rule: Rule, module: Any, where: str) -> frozenset[str]:
-    """把 ``source`` 规则在模块上求值成名字集合。"""
+    """把 ``source`` 规则求值成名字集合。
+
+    两种来源都要过一遍「值是模块对象的名字不要」：``calendar.sys`` /
+    ``json.codecs`` 就是这么进来的。
+    """
     if rule.names is not None:
-        return rule.names
+        return frozenset(
+            name for name in rule.names
+            if not isinstance(_module_attr(module, name), types.ModuleType))
     if rule.source is None:
         # 纯子模块节点：本层只放 children，没有直接属性。
         return frozenset()
     values = getattr(module, rule.source, None)
-    if not isinstance(values, (list, tuple)):
+    if not isinstance(values, (list, tuple, frozenset)):
         raise ImportError(
             f"{where} 声明了名称来源 {rule.source!r}，但模块上没有这个列表；"
             f"请在模块里写 __safe__ = [...]")
     return frozenset(
         name for name in values
-        if isinstance(name, str) and name not in _DENY)
+        if isinstance(name, str) and name not in _DENY
+        and not isinstance(_module_attr(module, name), types.ModuleType))
 
 
 class ModuleView:
@@ -141,12 +161,15 @@ class ModuleView:
         names = object.__getattribute__(self, "_names")
 
         if name in names:
-            return getattr(module, name)
+            value = getattr(module, name)
+            if isinstance(value, types.ModuleType):
+                # 名单里写了模块名也不给：``calendar.sys`` 就是这一步的梯子。
+                raise ImportError(
+                    f"{path}.{name} 是模块对象，不在可放行范围内")
+            return value
         children = rule.children or {}
         if name in children:
             child_rule = children[name]
-            if child_rule.allow_all:
-                return importlib.import_module(f"{path}.{name}")
             sub = getattr(module, name, None)
             if sub is None and loader is not None:
                 sub = loader.load(f"{path}.{name}")
@@ -189,14 +212,8 @@ class SandboxImporter:
     """可调用对象，充当受限命名空间里的 ``__import__``。"""
 
     def __init__(self, tree: Mapping[str, Any] | None, *,
-                 allow: Iterable[str] = (),
                  loader: ModuleLoader | None = None) -> None:
-        merged: dict[str, Any] = dict(tree or {})
-        allow_list = [str(name) for name in allow]
-        for name in allow_list:
-            _merge_allow(merged, name)
-        self.tree: Mapping[str, Rule] = freeze(merged)
-        self.allow: frozenset[str] = frozenset(allow_list)
+        self.tree: Mapping[str, Rule] = freeze(tree)
         self.loader: Optional[ModuleLoader] = loader
 
     # -- __import__ 协议 ----------------------------------------------- #
@@ -223,10 +240,6 @@ class SandboxImporter:
         node: Rule = rule
         path = root
         for depth, part in enumerate(parts[1:], start=2):
-            if node.allow_all:
-                path = f"{path}.{part}"
-                module = importlib.import_module(path)
-                continue
             children = node.children or {}
             if part not in children:
                 if node.is_leaf:
@@ -236,25 +249,15 @@ class SandboxImporter:
                 raise ImportError(self._missing(f"{path}.{part}"))
             node = children[part]
             path = f"{path}.{part}"
-            if node.allow_all:
-                module = importlib.import_module(path)
-            elif part in (node.children or {}):
-                sub = getattr(module, part, None)
-                module = sub if sub is not None else importlib.import_module(path)
-            else:
-                sub = getattr(module, part, None)
-                module = sub if sub is not None else importlib.import_module(path)
+            sub = getattr(module, part, None)
+            module = sub if sub is not None else importlib.import_module(path)
 
-        if node.allow_all:
-            return importlib.import_module(path)
         if fromlist:
             return ModuleView(path, module, node, loader=self.loader)
         # import a.b 只绑定根名：返回根视图（与 CPython 语义一致）。
         if path == root:
             return ModuleView(root, module, node, loader=self.loader)
         root_node = self.tree[root]
-        if root_node.allow_all:
-            return importlib.import_module(root)
         return ModuleView(root, importlib.import_module(root), root_node,
                           loader=self.loader)
 
@@ -287,23 +290,9 @@ class SandboxImporter:
 
     def _missing(self, dotted: str) -> str:
         roots = "、".join(sorted(self.tree)) or "（无）"
-        return (f"{dotted} 不在 plugin.sandbox.proxied 名单里；"
+        return (f"{dotted} 不在 sandbox.proxied 名单里；"
                 f"可导入的根：{roots}。"
-                f"插件可在 plugin.json 的 sandbox.allow 里声明额外模块。")
-
-
-def _merge_allow(tree: dict[str, Any], dotted: str) -> None:
-    """把 ``sandbox.allow`` 的模块名合并成 ``true`` 规则。"""
-    parts = dotted.split(".")
-    node: dict[str, Any] = tree
-    for part in parts[:-1]:
-        current = node.get(part)
-        if current is True:
-            return
-        if not isinstance(current, dict):
-            node[part] = current = {}
-        node = current
-    node[parts[-1]] = True
+                f"插件可在 plugin.json 的 sandbox.requires 里申请额外模块。")
 
 
 __all__ = ["ModuleLoader", "ModuleView", "Rule", "SandboxImporter", "freeze"]

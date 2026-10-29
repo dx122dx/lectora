@@ -13,6 +13,7 @@ class ConfigSnapshot:
     overrides: Path
     plugins: Path
     plugin: PluginNode
+    sandbox: SandboxNode
     log: LogNode
     server: ServerNode
     export: ExportNode
@@ -24,10 +25,9 @@ class PluginNode:
     enabled: bool
     trusted: bool
     strict: bool
-    sandbox: PluginSandboxNode
 
 
-class PluginSandboxNode:
+class SandboxNode:
     enabled: bool
     proxied: dict[str, Any]
 

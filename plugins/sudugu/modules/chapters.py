@@ -159,7 +159,7 @@ def _run_fill_chapters(bundle: Optional[Bundle],
     if base:
         resolver.adopt(base)
 
-    ctx.log(f"{len(missing)} 章改用单页 HTML 回退")
+    ctx.log.info(f"{len(missing)} 章改用单页 HTML 回退")
     filled = 0
     with stage(ctx.progress, "补齐缺失章节", total=len(missing)) as st:
         for k, idx in enumerate(missing, 1):
@@ -182,7 +182,7 @@ def _run_fill_chapters(bundle: Optional[Bundle],
             filled += 1
             st.update(done=k, current=title)
 
-    ctx.log(f"已补齐 {filled} 章")
+    ctx.log.info(f"已补齐 {filled} 章")
     meta = dict(bundle.meta)
     meta["kind"] = B.BUILTIN_CHAPTERS
     meta["missing"] = []

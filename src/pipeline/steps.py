@@ -45,6 +45,7 @@ class PipelineFileRaw(TypedDict, total=False):
 from ..core.http import default_http
 from ..core.identifier import BUILTIN_NAMESPACE
 from ..core.log_scope import tag_scope
+from ..core.pathjail import PathJail, make_jail
 from ..core.retry import RetryPolicy
 from ..core.retry import resolve as retry_resolve
 from ..core.types import Bundle, Chapter
@@ -87,7 +88,7 @@ def _dispose_prev(prev: Optional[Bundle], cur: Optional[Bundle]) -> None:
     if prev is None or prev is cur:
         return
     data = getattr(prev, "data", None)
-    if not isinstance(data, Path):
+    if not isinstance(data, (Path, PathJail)):
         return
     try:
         if data.is_dir():
@@ -95,6 +96,22 @@ def _dispose_prev(prev: Optional[Bundle], cur: Optional[Bundle]) -> None:
         prev.cleanup()
     except Exception as e:
         _log.debug("dispose 失败（忽略）: %s", e)
+
+
+def _restrict_directories(bundle: Optional[Bundle]) -> Optional[Bundle]:
+    """插件步骤前把目录载荷换成受限对象。
+
+    就地替换：插件若原样传回同一 Bundle，``prev is cur`` 仍成立，目录不会被
+    误当作"已被取代"而回收。
+    """
+    if bundle is None:
+        return None
+    if (bundle.meta or {}).get("kind") != B.BUILTIN_DIRECTORIES:
+        return bundle
+    data = bundle.data
+    if isinstance(data, (str, Path)):
+        bundle.data = make_jail(data)
+    return bundle
 
 
 def _source_tag(ctx: ModuleContext) -> str:
@@ -162,8 +179,10 @@ def _run_steps(steps: list[tuple[Module, dict]], ctx: ModuleContext,
                         else cast(ModuleContext, PluginContext(ctx)))
 
             prev = bundle
+            step_bundle = (bundle if module.manifest.namespace == BUILTIN_NAMESPACE
+                           else _restrict_directories(bundle))
             try:
-                result = module.run(bundle, step_ctx)
+                result = module.run(step_bundle, step_ctx)
 
                 if isinstance(result, list):
                     raise NotImplementedError(
@@ -371,7 +390,8 @@ def run_subpipeline(pipeline_def: list[Any], work_dir: str,
                     lock_dir: Optional[Path] = None,
                     registry: "PluginRegistry | None" = None,
                     token: Optional[TokenLike] = None,
-                    cancel: Optional[Callable[[], None]] = None) -> None:
+                    cancel: Optional[Callable[[], None]] = None,
+                    temp_dir: Optional[Path] = None) -> None:
     if not isinstance(pipeline_def, list) or not pipeline_def:
         raise ValueError("pipeline_def 必须是非空数组")
     steps = build_steps(pipeline_def, registry=registry)
@@ -381,17 +401,15 @@ def run_subpipeline(pipeline_def: list[Any], work_dir: str,
     if sink is None:
         sink = default_sink(f"加载 {work_dir}")
 
-    def _log_msg(msg: str) -> None:
-        sink(Progress(phase="info", message=msg))
-
     # token 是**这条 pipeline 自己的凭证**：写方在概念文件里派生好存进来
     # （见 derive_pipeline_token）—— 延迟执行时签发者已不在场。
     ctx = ModuleContext(
         vfs=vfs, http=default_http(),
-        progress=sink, retry=RetryPolicy(), log=_log_msg,
+        progress=sink, retry=RetryPolicy(), log=_log,
         spec={}, params={},
         work_dir=work_dir,
         lock_dir=lock_dir,
+        temp_dir=temp_dir,
         access_token=token,
     )
     initial = Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST})

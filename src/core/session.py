@@ -468,6 +468,7 @@ def _placeholder_runner(chapter: "Chapter", work_dir: str, *,
             registry=ctx.plugin_registry,
             token=pf.token,
             cancel=t.check_cancel,
+            temp_dir=t.temp_dir(),
         )
 
     sess.tasks.submit(task, _run)

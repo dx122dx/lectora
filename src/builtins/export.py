@@ -189,7 +189,7 @@ def _warm_report(ctx: Optional["ModuleContext"], lib: "Library",
     delta = after_failed - before_failed
     if ctx is None:
         return
-    ctx.log(f"图片缓存：新增提交 {n_submitted} 张，失败 {delta}")
+    ctx.log.info(f"图片缓存：新增提交 {n_submitted} 张，失败 {delta}")
 
 
 def _wait_chapter(lib: "Library", body: str, rel: str,

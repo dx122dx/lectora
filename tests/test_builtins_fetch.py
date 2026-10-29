@@ -14,12 +14,29 @@ from src.builtins import fetch as F
 from src.builtins.fetch import _extract
 
 
+class _FakeLog:
+    """``ctx.log`` 的替身：各测试 ctx 把 ``msgs`` 攒起来断言文案。"""
+
+    def __init__(self, ctx) -> None:
+        self._ctx = ctx
+
+    def debug(self, msg: str) -> None:
+        self._ctx.msgs.append(msg)
+
+    def info(self, msg: str) -> None:
+        self._ctx.msgs.append(msg)
+
+    def warning(self, msg: str) -> None:
+        self._ctx.msgs.append(msg)
+
+    def error(self, msg: str) -> None:
+        self._ctx.msgs.append(msg)
+
+
 class _Ctx:
     def __init__(self) -> None:
         self.msgs: list[str] = []
-
-    def log(self, msg: str) -> None:
-        self.msgs.append(msg)
+        self.log = _FakeLog(self)
 
 
 def _add(tf: tarfile.TarFile, name: str, data: bytes = b"",
@@ -92,9 +109,7 @@ class _ApiCtx:
         self.http = self._Http(payloads)
         self.msgs: list[str] = []
         self.progresses: list = []
-
-    def log(self, msg: str) -> None:
-        self.msgs.append(msg)
+        self.log = _FakeLog(self)
 
     def progress(self, p) -> None:
         self.progresses.append(p)
@@ -164,9 +179,7 @@ class _HttpCtx:
         self.retry = retry or RetryPolicy(max_times=1, delay=0.0)
         self.msgs: list[str] = []
         self.frames: list = []
-
-    def log(self, msg: str) -> None:
-        self.msgs.append(msg)
+        self.log = _FakeLog(self)
 
     def progress(self, p) -> None:
         self.frames.append(p)

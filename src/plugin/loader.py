@@ -53,9 +53,8 @@ def load_plugins(config: "AppConfig") -> PluginRegistry:
         _log.debug("plugin dir 不存在: %s", plugins_dir)
         return registry
 
-    sandbox = getattr(config.snapshot.plugin, "sandbox", None)
-    if sandbox is not None and not bool(getattr(sandbox, "enabled", True)):
-        _log.warning("插件沙箱已关闭（plugin.sandbox.enabled=false）："
+    if not bool(config.snapshot.sandbox.enabled):
+        _log.warning("插件沙箱已关闭（sandbox.enabled=false）："
                      "插件代码以全权限运行")
 
     trusted_path = _trusted_path(config)
@@ -95,7 +94,8 @@ def load_plugins(config: "AppConfig") -> PluginRegistry:
             if not config.snapshot.plugin.trusted \
                     and not is_trusted(manifest.id, hash_, trusted):
                 if not ask_user(manifest.id, manifest, root,
-                                not deps_missing, hash_=hash_):
+                                not deps_missing, hash_=hash_,
+                                proxied=config.snapshot.sandbox.proxied):
                     _warn(f"插件 {manifest.id} 未信任，跳过")
                     registry.status[manifest.id] = "untrusted"
                     continue
