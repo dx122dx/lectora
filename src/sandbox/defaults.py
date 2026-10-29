@@ -291,6 +291,9 @@ DEFAULT_MODULES: dict[str, Any] = {
             "uri": "__safe__",
         },
         "typecheck": "__safe__",
+        "pipeline": {
+            "guards": "__safe__",
+        },
     },
 }
 

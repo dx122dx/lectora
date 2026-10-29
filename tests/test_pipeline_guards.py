@@ -1,0 +1,277 @@
+# -*- coding: utf-8 -*-
+"""pipeline 入参守卫：六个装饰器的准入矩阵、kind / data 校验与可见性。"""
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from src.core import types as B
+from src.core.types import Bundle, BundleGroup, Chapter
+from src.module.module import Module, ModuleManifest
+from src.pipeline.guards import (only_bundle, only_bundle_group,
+                                 only_bundle_or_group, optional_bundle,
+                                 optional_bundle_group,
+                                 optional_bundle_or_group)
+
+
+def _chapter(tag: str) -> Chapter:
+    return Chapter.from_raw(tag, f"---\ntitle: {tag}\n---\n\ntext {tag}")
+
+
+def _single(*tags: str) -> Bundle[list[Chapter]]:
+    """chapters 单值载体：data 是 list[Chapter]。"""
+    return Bundle(data=[_chapter(t) for t in tags],
+                  meta={"kind": B.BUILTIN_CHAPTERS})
+
+
+def _group(*tags: str) -> BundleGroup[list[Chapter]]:
+    return BundleGroup(items=[_single(t) for t in tags])
+
+
+def _carrier(kind: str):
+    if kind == "none":
+        return None
+    if kind == "single":
+        return _single("a")
+    return _group("a", "b")
+
+
+def _body(bundle, ctx):
+    return bundle
+
+
+# =========================================================================== #
+# 泛型载体
+# =========================================================================== #
+
+class TestGenerics:
+    def test_default_data_is_none(self):
+        assert Bundle().data is None
+        assert Bundle().meta == {}
+
+    def test_group_exposes_items(self):
+        group = _group("a", "b")
+        assert [b.data[0].rel for b in group] == [b.data[0].rel for b in group.items]
+        assert len(group) == 2
+        assert group[1] is group.items[1]
+
+    def test_cleanup_removes_directory_and_clears_data(self, tmp_path):
+        work = tmp_path / "staging"
+        work.mkdir()
+        bundle = Bundle(data=work)
+        bundle.cleanup()
+        assert not work.exists()
+        assert bundle.data is None
+
+    def test_cleanup_leaves_non_directory_payload(self):
+        data = [1, 2]
+        bundle = Bundle(data=data)
+        bundle.cleanup()
+        assert bundle.data == [1, 2]
+
+    def test_group_cleanup_delegates_to_items(self, tmp_path):
+        work = tmp_path / "staging"
+        work.mkdir()
+        group = BundleGroup(items=[Bundle(data=work), Bundle(data=None)])
+        group.cleanup()
+        assert not work.exists()
+        assert [b.data for b in group.items] == [None, None]
+
+
+# =========================================================================== #
+# 准入矩阵：None / 单值 / 组 × 六个装饰器
+# =========================================================================== #
+
+@pytest.mark.parametrize("deco, carrier, ok", [
+    pytest.param(only_bundle, "none", False, id="only_bundle-none"),
+    pytest.param(only_bundle, "single", True, id="only_bundle-single"),
+    pytest.param(only_bundle, "group", False, id="only_bundle-group"),
+    pytest.param(only_bundle_group, "none", False, id="only_group-none"),
+    pytest.param(only_bundle_group, "single", False, id="only_group-single"),
+    pytest.param(only_bundle_group, "group", True, id="only_group-group"),
+    pytest.param(only_bundle_or_group, "none", False, id="only_any-none"),
+    pytest.param(only_bundle_or_group, "single", True, id="only_any-single"),
+    pytest.param(only_bundle_or_group, "group", True, id="only_any-group"),
+    pytest.param(optional_bundle, "none", True, id="optional-none"),
+    pytest.param(optional_bundle, "single", True, id="optional-single"),
+    pytest.param(optional_bundle, "group", False, id="optional-group"),
+    pytest.param(optional_bundle_group, "none", True, id="optional_group-none"),
+    pytest.param(optional_bundle_group, "single", False, id="optional_group-single"),
+    pytest.param(optional_bundle_group, "group", True, id="optional_group-group"),
+    pytest.param(optional_bundle_or_group, "none", True, id="optional_any-none"),
+    pytest.param(optional_bundle_or_group, "single", True, id="optional_any-single"),
+    pytest.param(optional_bundle_or_group, "group", True, id="optional_any-group"),
+])
+def test_admission_matrix(deco, carrier, ok):
+    run = deco()(_body)
+    value = _carrier(carrier)
+    if ok:
+        assert run(value, None) is value
+    else:
+        with pytest.raises(RuntimeError):
+            run(value, None)
+
+
+class TestErrorText:
+    """报错文案：默认派生、msg 原样、组内定位。"""
+
+    def test_none_is_named(self):
+        with pytest.raises(RuntimeError, match="实际收到 None"):
+            only_bundle()(_body)(None, None)
+
+    def test_group_into_single_step_is_named(self):
+        with pytest.raises(RuntimeError, match="实际收到 BundleGroup"):
+            only_bundle()(_body)(_group("a"), None)
+
+    def test_single_into_group_step_is_named(self):
+        with pytest.raises(RuntimeError, match="实际收到单个 Bundle"):
+            only_bundle_group()(_body)(_single("a"), None)
+
+    def test_label_derived_from_function_name(self):
+        def _run_fill_chapters(bundle, ctx):
+            return bundle
+
+        with pytest.raises(RuntimeError) as exc:
+            only_bundle(kind=B.BUILTIN_CHAPTERS)(_run_fill_chapters)(None, None)
+        assert str(exc.value).startswith("fill-chapters 需要 chapters bundle")
+
+    def test_msg_replaces_generated_text(self):
+        def _boom(bundle, ctx):
+            return bundle
+
+        with pytest.raises(RuntimeError) as exc:
+            only_bundle(kind=B.BUILTIN_CHAPTERS, msg="自定义文案")(_boom)(None, None)
+        assert str(exc.value) == "自定义文案"
+
+    def test_group_reports_item_index(self):
+        bad = BundleGroup(items=[_single("a"),
+                                 Bundle(data=[], meta={"kind": B.BUILTIN_DONE})])
+        with pytest.raises(RuntimeError, match="第 2 项"):
+            only_bundle_group(kind=B.BUILTIN_CHAPTERS)(_body)(bad, None)
+
+    def test_group_rejects_non_bundle_item(self):
+        with pytest.raises(RuntimeError, match="不是 Bundle"):
+            only_bundle_group()(_body)(BundleGroup(items=["oops"]), None)
+
+
+# =========================================================================== #
+# kind / 载荷校验
+# =========================================================================== #
+
+class TestKindAndPayload:
+    def test_kind_mismatch_shows_actual(self):
+        bundle = Bundle(data=[], meta={"kind": B.BUILTIN_DONE})
+        with pytest.raises(RuntimeError, match="实际 kind=builtin:done"):
+            only_bundle(kind=B.BUILTIN_CHAPTERS)(_body)(bundle, None)
+
+    def test_missing_kind_shows_placeholder(self):
+        with pytest.raises(RuntimeError, match=r"实际 kind=\(无\)"):
+            only_bundle(kind=B.BUILTIN_CHAPTERS)(_body)(Bundle(data=[]), None)
+
+    def test_payload_mismatch_shows_actual(self):
+        with pytest.raises(RuntimeError, match="实际 data 是 dict"):
+            only_bundle(data=list)(_body)(Bundle(data={}), None)
+
+    def test_parameterized_generic_checks_origin_only(self):
+        run = only_bundle(data=list[Chapter])(_body)
+        assert run(Bundle(data=[]), None).data == []
+        with pytest.raises(RuntimeError, match="实际 data 是 tuple"):
+            run(Bundle(data=()), None)
+
+    def test_class_tuple_spec(self):
+        run = only_bundle(data=(list, dict))(_body)
+        assert run(Bundle(data={}), None).data == {}
+        assert run(Bundle(data=[]), None).data == []
+        with pytest.raises(RuntimeError):
+            run(Bundle(data="x"), None)
+
+    def test_union_spec(self):
+        run = only_bundle(data=Path | str)(_body)
+        assert run(Bundle(data=Path("x")), None).data == Path("x")
+        assert run(Bundle(data="x"), None).data == "x"
+        with pytest.raises(RuntimeError):
+            run(Bundle(data=1), None)
+
+    def test_group_or_single_validates_each_item(self):
+        bad = BundleGroup(items=[Bundle(data=[], meta={"kind": B.BUILTIN_DONE})])
+        with pytest.raises(RuntimeError, match="第 1 项"):
+            only_bundle_or_group(kind=B.BUILTIN_CHAPTERS)(_body)(bad, None)
+
+    def test_spec_given_twice_rejected(self):
+        with pytest.raises(TypeError, match="只能给一处"):
+            only_bundle(list, data=list)
+
+    def test_unsupported_spec_rejected(self):
+        with pytest.raises(TypeError, match="只接受类"):
+            only_bundle(data=1)(_body)
+
+
+# =========================================================================== #
+# 装配
+# =========================================================================== #
+
+class TestWiring:
+    def test_wraps_preserves_name_and_doc(self):
+        @only_bundle()
+        def _run_probe(bundle, ctx):
+            """probe doc."""
+            return bundle
+
+        assert _run_probe.__name__ == "_run_probe"
+        assert _run_probe.__doc__ == "probe doc."
+
+    def test_module_accepts_wrapped_run(self):
+        @only_bundle(kind=B.BUILTIN_CHAPTERS, data=list)
+        def _run_probe(bundle, ctx):
+            return bundle
+
+        mod = Module(manifest=ModuleManifest(id="probe", io={}), run=_run_probe)
+        assert mod.run(_single("a"), None).data[0].rel == "a"
+
+
+# =========================================================================== #
+# 沙箱与惰性导入
+# =========================================================================== #
+
+def _sandbox_run(source: str) -> dict:
+    from src.sandbox import SandboxImporter, build_namespace, compile_module
+    from src.sandbox.defaults import default_modules
+
+    importer = SandboxImporter(default_modules())
+    namespace = build_namespace(importer)
+    namespace["__name__"] = "probe"
+    namespace["__package__"] = ""
+    exec(compile_module(source, "<test>"), namespace)
+    return namespace
+
+
+class TestSandboxVisible:
+    def test_guards_names_importable(self):
+        ns = _sandbox_run("from src.pipeline.guards import only_bundle, Bundle\n"
+                          "result = (only_bundle, Bundle)")
+        assert ns["result"] == (only_bundle, Bundle)
+
+    def test_internal_helpers_hidden(self):
+        with pytest.raises(ImportError):
+            _sandbox_run("from src.pipeline.guards import _guard\nresult = _guard")
+
+
+class TestLazyExport:
+    def test_importing_guards_skips_export_stack(self):
+        root = Path(__file__).resolve().parents[1]
+        code = ("import sys, src.pipeline.guards\n"
+                "print(','.join(m for m in ('weasyprint', 'docx', 'ebooklib')\n"
+                "               if m in sys.modules))")
+        out = subprocess.run([sys.executable, "-c", code], cwd=root,
+                             capture_output=True, text=True, check=True)
+        assert out.stdout.strip() == ""
+
+    def test_lazy_names_still_resolve(self):
+        import src.pipeline as pipeline
+
+        assert callable(pipeline.run_steps)
+        assert pipeline.guards is sys.modules["src.pipeline.guards"]
+        assert {"run_steps", "guards", "export"} <= set(dir(pipeline))
