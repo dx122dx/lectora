@@ -13,7 +13,6 @@ class ConfigSnapshot:
     overrides: Path
     plugins: Path
     plugin: PluginNode
-    sandbox: SandboxNode
     log: LogNode
     server: ServerNode
     export: ExportNode
@@ -27,11 +26,6 @@ class PluginNode:
     strict: bool
 
 
-class SandboxNode:
-    enabled: bool
-    proxied: dict[str, Any]
-
-
 class LogNode:
     level: str
     file: Optional[Path]
@@ -42,7 +36,6 @@ class ServerNode:
     host: str
     port: int
     auth: ServerAuthNode
-    debug: ServerDebugNode
 
 
 class ServerAuthNode:
@@ -56,15 +49,6 @@ class ServerAuthNode:
 class ServerAuthAskingCodeNode:
     length: int
     shown_in_console: bool
-
-
-class ServerDebugNode:
-    enabled: bool
-    session_ttl: int
-    max_sessions: int
-    max_output: int
-    exec_timeout: float
-    proxied: dict[str, Any]
 
 
 class ExportNode:

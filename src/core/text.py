@@ -97,8 +97,3 @@ def resolve_url(link: str, base: str = "") -> str:
 
 __all__ = ["front_matter", "resolve_url", "short_digest", "strip_tags",
            "validate_encoding", "xml_safe"]
-
-#: 沙箱可见：纯字符串处理。``resolve_url`` 会把相对链接接到基址上，结果可能
-#: 被拿去请求资源，插件要用就自己拼（或显式声明 urllib.parse）。
-__safe__ = ["front_matter", "short_digest", "strip_tags",
-            "validate_encoding", "xml_safe"]

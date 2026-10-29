@@ -12,15 +12,6 @@
     "title_fetch",
     "base_url"
   ],
-  "sandbox": {
-    "requires": {
-      "threading": ["Lock"],
-      "urllib": {
-        "request": ["Request", "urlopen"],
-        "error": ["HTTPError"]
-      }
-    }
-  },
   "provides": {
     "modules": {
       "get-book": "modules.book:GET_BOOK",

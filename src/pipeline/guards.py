@@ -22,7 +22,7 @@
 
 - ``kind``：比对 ``bundle.meta["kind"]``；组则逐项比对。
 - ``data``：载荷形态，接受类、类元组、参数化泛型（``list[Chapter]``）或联合
-  （``PathJail | Path``）。参数化泛型只取 origin 做**一次** ``isinstance`` ——
+  （``Path | str``）。参数化泛型只取 origin 做**一次** ``isinstance`` ——
   章节列表可达上千项，逐元素扫描没有收益；元素级正确性由业务自己判断。
 - ``msg``：沿用模块原有报错文案；不给则按函数名派生标签自动生成。
 
@@ -384,8 +384,7 @@ def optional_as_group(first: Any = None, /, *, kind: str | None = None,
     return _guard("optional_as_group", first, kind=kind, data=data, msg=msg)
 
 
-#: 沙箱可见：只放装饰器与两个载体类，不放规格解析等内部辅助。
-__all__ = __safe__ = [
+__all__ = [
     "Bundle", "BundleGroup",
     "only_bundle", "only_bundle_group", "only_bundle_or_group", "only_as_group",
     "optional_bundle", "optional_bundle_group", "optional_bundle_or_group",

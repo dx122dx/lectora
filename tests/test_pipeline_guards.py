@@ -14,10 +14,9 @@ from src.core.parallel import ParallelPolicy
 from src.core.types import Bundle, BundleGroup, Chapter
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
-from src.pipeline.guards import (only_as_group, only_bundle,
-                                 only_bundle_group, only_bundle_or_group,
-                                 optional_as_group, optional_bundle,
-                                 optional_bundle_group,
+from src.pipeline.guards import (only_as_group, only_bundle, only_bundle_group,
+                                 only_bundle_or_group, optional_as_group,
+                                 optional_bundle, optional_bundle_group,
                                  optional_bundle_or_group)
 
 # 守卫只读 bundle，不碰 ctx；这里给出占位以满足签名，避免为测试造 VFS / HttpHelper。
@@ -300,29 +299,6 @@ class TestWiring:
 # =========================================================================== #
 # 沙箱与惰性导入
 # =========================================================================== #
-
-def _sandbox_run(source: str) -> dict:
-    from src.sandbox import SandboxImporter, build_namespace, compile_module
-    from src.sandbox.defaults import default_modules
-
-    importer = SandboxImporter(default_modules())
-    namespace = build_namespace(importer)
-    namespace["__name__"] = "probe"
-    namespace["__package__"] = ""
-    exec(compile_module(source, "<test>"), namespace)
-    return namespace
-
-
-class TestSandboxVisible:
-    def test_guards_names_importable(self):
-        ns = _sandbox_run(
-            "from src.pipeline.guards import only_as_group, Bundle\n"
-            "result = (only_as_group, Bundle)")
-        assert ns["result"] == (only_as_group, Bundle)
-
-    def test_internal_helpers_hidden(self):
-        with pytest.raises(ImportError):
-            _sandbox_run("from src.pipeline.guards import _guard\nresult = _guard")
 
 
 class TestLazyExport:

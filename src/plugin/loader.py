@@ -15,7 +15,6 @@ from .manifest import PluginManifest, parse_manifest
 from .overlay import load_overlay
 from .registry import PluginRegistry
 from .root import PluginRoot
-from .sandbox import configure_sandbox
 from .trust import (ask_user, compute_hash, is_trusted, load_trusted,
                     make_trusted_entry, save_trusted)
 
@@ -52,10 +51,6 @@ def load_plugins(config: "AppConfig") -> PluginRegistry:
     if not plugins_dir.is_dir():
         _log.debug("plugin dir 不存在: %s", plugins_dir)
         return registry
-
-    if not bool(config.snapshot.sandbox.enabled):
-        _log.warning("插件沙箱已关闭（sandbox.enabled=false）："
-                     "插件代码以全权限运行")
 
     trusted_path = _trusted_path(config)
     trusted = load_trusted(trusted_path)
@@ -94,8 +89,7 @@ def load_plugins(config: "AppConfig") -> PluginRegistry:
             if not config.snapshot.plugin.trusted \
                     and not is_trusted(manifest.id, hash_, trusted):
                 if not ask_user(manifest.id, manifest, root,
-                                not deps_missing, hash_=hash_,
-                                proxied=config.snapshot.sandbox.proxied):
+                                not deps_missing, hash_=hash_):
                     _warn(f"插件 {manifest.id} 未信任，跳过")
                     registry.status[manifest.id] = "untrusted"
                     continue
@@ -103,7 +97,6 @@ def load_plugins(config: "AppConfig") -> PluginRegistry:
                     hash_, manifest.version)
                 trust_dirty = True
 
-            configure_sandbox(root, manifest, config)
             _register(manifest, root, registry)
             overlay_n = _merge_overlay(manifest.id, config.data_dir,
                                        registry)

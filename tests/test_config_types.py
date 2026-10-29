@@ -10,7 +10,6 @@ import pytest
 from src.core.config.adapters import (BOOL, FLOAT, INT, JSON, PATH, PATH_LIST,
                                       PATH_OPT, STR, FloatType, IntType)
 from src.core.config.errors import ConfigAdaptFallback
-from src.core.config.validation import module_tree_value
 from src.sentinels import UNSET
 
 
@@ -164,30 +163,3 @@ class TestCliForm:
     def test_list(self):
         assert PATH_LIST.from_cli("a;b") == "a;b"
 
-
-class TestProxiedTree:
-    """``server.debug.proxied`` 的形态校验：节点只能是子树 / 名称来源 / 名单。"""
-
-    def test_accepts_tree(self):
-        tree = {"src": {"resource": {"uri": "__all__"},
-                        "cli": ["main"]}}
-        assert module_tree_value(tree) is tree
-
-    def test_empty_top_level_is_allowed(self):
-        # 默认值就是空对象：src 没有任何可用名字。
-        assert module_tree_value({}) == {}
-
-    @pytest.mark.parametrize("rule", [{}, [], "", 1, None, True])
-    def test_rejects_bad_rule(self, rule):
-        with pytest.raises(ConfigAdaptFallback):
-            module_tree_value({"src": {"nope": rule}})
-
-    def test_rejects_non_object_top(self):
-        with pytest.raises(ConfigAdaptFallback, match="必须是对象"):
-            module_tree_value([{"src": ["main"]}])
-
-    def test_rejects_non_identifier(self):
-        with pytest.raises(ConfigAdaptFallback):
-            module_tree_value({"src": {"not a name": ["main"]}})
-        with pytest.raises(ConfigAdaptFallback):
-            module_tree_value({"src": {"webview": ["not a name"]}})

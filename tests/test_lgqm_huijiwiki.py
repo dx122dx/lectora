@@ -14,10 +14,10 @@ from pathlib import Path
 import pytest
 
 from src.content.vfs import VFS
+from src.core import types as B
 from src.core.console import NullSink
 from src.core.http import default_http
 from src.core.retry import RetryPolicy
-from src.core import types as B
 from src.core.types import Bundle, BundleGroup
 from src.module.context import ModuleContext
 
@@ -58,25 +58,6 @@ def _run(tmp_path: Path, recs: list, pipeline=None,
     out = _mp.MAKE_PLACEHOLDERS.run(group, _ctx(tmp_path, pipeline))
     assert isinstance(out, BundleGroup)
     return out
-
-
-def test_module_loads_inside_sandbox():
-    """真实插件目录 + 沙箱：模块用到的宿主 API 必须都在默认白名单里。"""
-    from src.plugin.root import PluginRoot
-    from src.sandbox.defaults import default_modules
-    from src.sandbox.loader import PluginModuleLoader
-    from src.sandbox.requires import merge_trees
-
-    plugin_dir = _PLUGIN_MOD_PATH.parent.parent
-    manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
-    requires = (manifest.get("sandbox") or {}).get("requires") or {}
-    tree, _notes = merge_trees(default_modules(), requires)
-
-    root = PluginRoot(plugin_dir.name, folder=plugin_dir)
-    root.set_sandbox(PluginModuleLoader(root, tree=tree))
-    mod = root.import_module("modules.make_placeholders")
-
-    assert mod.MAKE_PLACEHOLDERS.manifest.id == "make-placeholders"
 
 
 class TestShape:

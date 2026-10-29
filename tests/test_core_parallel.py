@@ -134,12 +134,3 @@ class TestPmap:
 
         assert pmap(list(range(6)), fn, workers=2) == list(range(6))
         assert 2 <= state["peak"] <= 2
-
-
-def test_policy_is_sandbox_visible():
-    """插件模块要像构造 RetryPolicy 一样构造策略：名字必须在沙箱名单里。"""
-    from src.core import parallel as mod
-    from src.sandbox.defaults import DEFAULT_MODULES
-
-    assert "ParallelPolicy" in mod.__safe__
-    assert DEFAULT_MODULES["src"]["core"]["parallel"] == "__safe__"

@@ -48,7 +48,6 @@ from ..core.identifier import BUILTIN_NAMESPACE
 from ..core.log_scope import tag_scope
 from ..core.parallel import ParallelPolicy, pmap
 from ..core.parallel import resolve as parallel_resolve
-from ..core.pathjail import PathJail, make_jail
 from ..core.retry import RetryPolicy
 from ..core.retry import resolve as retry_resolve
 from ..core.types import Bundle, BundleGroup, Chapter
@@ -140,7 +139,7 @@ def _dispose_prev(prev: Any, cur: Any) -> None:
         if id(b) in keep:
             continue
         data = getattr(b, "data", None)
-        if not isinstance(data, (Path, PathJail)):
+        if not isinstance(data, Path):
             continue
         try:
             if data.is_dir():
@@ -148,22 +147,6 @@ def _dispose_prev(prev: Any, cur: Any) -> None:
             b.cleanup()
         except Exception as e:                  # noqa: BLE001 —— 回收尽力而为
             _log.debug("dispose 失败（忽略）: %s", e)
-
-
-def _restrict_directories(value: Any) -> None:
-    """插件步骤前把目录载荷换成受限对象（组内逐个元素）。
-
-    就地替换：插件若原样传回同一 Bundle，对象同一性不变，目录不会被误当作
-    「已被取代」而回收。
-    """
-    if value is None:
-        return
-    for b in _bundles(value):
-        if (b.meta or {}).get("kind") != B.BUILTIN_DIRECTORY:
-            continue
-        data = b.data
-        if isinstance(data, (str, Path)):
-            b.data = make_jail(data)
 
 
 def _source_tag(ctx: ModuleContext) -> str:
@@ -307,17 +290,11 @@ def _run_step(module: Module, value: Bundle | BundleGroup | None,
               policy: ParallelPolicy, jobs: int
               ) -> Bundle | BundleGroup | None:
     """执行一步：单值直调；组按本步策略分派。"""
-    builtin = module.manifest.namespace == BUILTIN_NAMESPACE
-
     if isinstance(value, BundleGroup):
-        if not builtin:
-            _restrict_directories(value)
         if policy.is_raw():
             return _accept_result(module, module.run(value, step_ctx))
         return _dispatch_group(module, value, ctx, policy, jobs)
 
-    if not builtin:
-        _restrict_directories(value)
     return _accept_result(module, module.run(value, step_ctx))
 
 

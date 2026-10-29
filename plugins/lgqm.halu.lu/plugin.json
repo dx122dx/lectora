@@ -5,11 +5,6 @@
   "api_version": 2,
   "description": "临高启明公开图书馆数据源（lzjluzijie / SC）",
   "author": "billy65536",
-  "sandbox": {
-    "requires": {
-      "yaml": ["safe_load", "YAMLError"]
-    }
-  },
   "provides": {
     "modules": {
       "pick-content": "modules.pick_content:PICK_CONTENT"

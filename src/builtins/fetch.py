@@ -21,7 +21,6 @@ from ..core import types as B
 from ..core.console import get_logger, stage
 from ..core.http import transport_errors
 from ..core.parallel import ParallelPolicy
-from ..core.pathjail import make_jail
 from ..core.retry import RetryPolicy, retry_call
 from ..core.text import resolve_url, strip_tags
 from ..core.types import Bundle, BundleGroup
@@ -434,7 +433,7 @@ def _run_get_repo(group: BundleGroup[Any] | None,
         # 必须一并回收。
         shutil.rmtree(tmp, ignore_errors=True)
         raise
-    return Bundle(data=make_jail(target),
+    return Bundle(data=target,
                   meta={"kind": B.BUILTIN_DIRECTORY, "n_md": n_md})
 
 
@@ -524,7 +523,7 @@ def _run_get_web(group: BundleGroup[Any] | None,
     title = _html_title(html)
     ctx.log.info(f"已抓取 {len(html)} 字节" + (f"，title={title!r}" if title else ""))
     _log.debug("get-web url=%s size=%d title=%r", url, len(html), title)
-    return Bundle(data=make_jail(tmp),
+    return Bundle(data=tmp,
                   meta={"kind": B.BUILTIN_DIRECTORY, "n_html": 1,
                         "pages": {"": {"url": url, "title": title}}})
 
@@ -644,7 +643,7 @@ def _run_scrap_web(group: BundleGroup[Any],
     ctx.log.info(f"已抓取 {done[0]}/{total}")
     _log.debug("scrap-web 完成 total=%d done=%d errors=%d",
                total, done[0], len(errors))
-    return Bundle(data=make_jail(tmp),
+    return Bundle(data=tmp,
                   meta={"kind": B.BUILTIN_DIRECTORY,
                         "n_html": done[0], "errors": errors,
                         "pages": pages})

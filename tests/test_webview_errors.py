@@ -242,42 +242,44 @@ class TestIndexPageFallback:
 
 
 class TestHandlerFallback:
-    def test_do_get_exception_returns_500(self):
+    def test_do_get_exception_returns_500(self, monkeypatch):
         replies: list[tuple[dict, int]] = []
 
         class _H(S.ExportHandler):
             def __init__(self):
                 self.path = "/api/boom"
 
-            def _do_get(self):
-                raise RuntimeError("boom")
-
             def _err(self, msg, code=400):
                 replies.append(({"error": msg}, code))
 
+        def _boom(_h):
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(S, "dispatch_get", _boom)
         _H().do_GET()
         assert replies and replies[0][1] == 500
 
-    def test_do_post_exception_returns_500(self):
+    def test_do_post_exception_returns_500(self, monkeypatch):
         replies: list[tuple[dict, int]] = []
 
         class _H(S.ExportHandler):
             def __init__(self):
                 self.path = "/api/export"
 
-            def _do_post(self):
-                raise RuntimeError("boom")
-
             def _err(self, msg, code=400):
                 replies.append(({"error": msg}, code))
 
+        def _boom(_h):
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(S, "dispatch_post", _boom)
         _H().do_POST()
         assert replies and replies[0][1] == 500
 
     @pytest.mark.parametrize("exc", [
         BrokenPipeError, ConnectionResetError, ConnectionAbortedError,
     ])
-    def test_client_disconnect_is_quiet(self, exc):
+    def test_client_disconnect_is_quiet(self, exc, monkeypatch):
         """客户端中途断开：不再穿出（旧行为会打 ERROR 堆栈），也不再发 500。
 
         典型触发：刷新页面 / 关标签 / 取消图片加载时的
@@ -289,12 +291,13 @@ class TestHandlerFallback:
             def __init__(self):
                 self.path = "/"
 
-            def _do_get(self):
-                raise exc("client gone")
-
             def _err(self, msg, code=400):
                 replies.append(({"error": msg}, code))
 
+        def _boom(_h):
+            raise exc("client gone")
+
+        monkeypatch.setattr(S, "dispatch_get", _boom)
         _H().do_GET()          # 不得抛出
         assert replies == []   # 也不得再写响应（socket 已废）
 

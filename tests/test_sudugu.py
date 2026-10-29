@@ -52,19 +52,17 @@ _book = _load("book")
 _txt = _load("txt")
 _chapters = _load("chapters")
 
-from src.content.vfs import VFS                      # noqa: E402
-from src.core.http import default_http               # noqa: E402
-from src.core.pathjail import PathJail, real_path    # noqa: E402
-from src.core.retry import RetryPolicy               # noqa: E402
-from src.core import types as B                      # noqa: E402
-from src.core.types import Bundle, BundleGroup       # noqa: E402
-from src.module.context import ModuleContext, PluginContext  # noqa: E402
-from src.module.module import Module                 # noqa: E402
-from src.pipeline.source import source_permissions   # noqa: E402
+from src.content.vfs import VFS  # noqa: E402
+from src.core import types as B  # noqa: E402
+from src.core.http import default_http  # noqa: E402
+from src.core.retry import RetryPolicy  # noqa: E402
 from src.core.session import Session
+from src.core.types import Bundle, BundleGroup  # noqa: E402
 from src.facade import FacadeError
+from src.module.context import ModuleContext, PluginContext  # noqa: E402
+from src.module.module import Module  # noqa: E402
+from src.pipeline.source import source_permissions  # noqa: E402
 from src.resource.uri import Response
-
 
 # --------------------------------------------------------------------------- #
 # 夹具：结构与真实站点一致，内容是杜撰的
@@ -892,7 +890,7 @@ class TestCachePrefix:
 class TestGetTxt:
     def _run(self, ctx, bundle, **params):
         ctx.params = params
-        # 插件侧一律拿受限视图：temp_dir 等字段在这里换成安全对象。
+        # 插件侧经 PluginContext 收窄可见面（非下划线能力才可达）。
         return _txt.GET_TXT.run(bundle, PluginContext(ctx))
 
     def test_happy_writes_staging(self, tmp_path, monkeypatch, sdg_ctx):
@@ -907,7 +905,7 @@ class TestGetTxt:
         bundle = _book_bundle(n_parts=1, toc_len=3)
         out = self._run(sdg_ctx, bundle)
         handoff = out.data
-        assert isinstance(handoff, PathJail) and handoff.is_dir()
+        assert isinstance(handoff, Path) and handoff.is_dir()
         assert (handoff / "meta.json").is_file()
         assert (handoff / "part-0001.txt").is_file()
         meta = json.loads((handoff / "meta.json").read_text(encoding="utf-8"))
@@ -1070,7 +1068,7 @@ class TestGetTxt:
         out = self._run(sdg_ctx, bundle)
         handoff = out.data
         cache = _cache_dir(tmp_path)
-        assert real_path(handoff) != cache
+        assert handoff != cache
         assert handoff.is_dir() and cache.is_dir()
         # 缓存分包齐全（断点续传靠它）
         assert (cache / "part-0001.txt").is_file()
@@ -1580,7 +1578,6 @@ class TestRunStepsWithPluginModule:
     def test_get_txt_runs_under_plugin_view(self, tmp_path, monkeypatch,
                                           sdg_ctx):
         from src.core.parallel import ParallelPolicy
-        from src.core.pathjail import PathJail, real_path
         from src.module.module import Module, ModuleManifest
         from src.pipeline.steps import run_steps
 
@@ -1601,9 +1598,9 @@ class TestRunStepsWithPluginModule:
         def _finish(bundle, ctx):
             # 下一步接手时上一步的临时目录会被回收，断言只能在这里做
             data = bundle.data
-            checks["jail"] = isinstance(data, PathJail)
-            checks["meta"] = (isinstance(data, PathJail)
-                              and (real_path(data) / "meta.json").is_file())
+            checks["directory"] = isinstance(data, Path)
+            checks["meta"] = (isinstance(data, Path)
+                              and (data / "meta.json").is_file())
             return Bundle(meta={"kind": "builtin:done"})
 
         finish = Module(
@@ -1612,6 +1609,6 @@ class TestRunStepsWithPluginModule:
             run=_finish)
         run_steps([(mod, {}), (finish, {})], sdg_ctx,
                   initial=_book_bundle(n_parts=1, toc_len=3))
-        assert checks == {"jail": True, "meta": True}
+        assert checks == {"directory": True, "meta": True}
 
 

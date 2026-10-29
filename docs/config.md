@@ -112,8 +112,6 @@
 | `plugin.enabled` | bool | `true` | 是否加载插件 |
 | `plugin.trusted` | bool | `false` | 跳过信任询问 |
 | `plugin.strict` | bool | `false` | 加载失败是否终止 |
-| `sandbox.enabled` | bool | `true` | 插件代码在受限沙箱里执行（关掉即回到全权限导入） |
-| `sandbox.proxied` | json | 内置纯计算清单 | 沙箱可导入的模块树；插件在 `sandbox.requires` 里申请的树按并集合并进来 |
 | `log.level` | str | `INFO` | 日志级别（支持分模块） |
 | `log.file` | path_opt | `null` | 额外写入日志文件 |
 | `log.stream` | str | `stdout` | 日志/进度条输出流（`stdout` / `stderr`） |
@@ -125,12 +123,6 @@
 | `server.auth.groups` | json | 内置 5 组 | 网页可申请的权限组（配置后**整体覆盖**内置默认） |
 | `server.auth.asking-code.length` | int | `6` | 授权人工核对码位数：`0` = 不使用（退回 y/N），正数 = N 位数字；**负数非法**，上限 `64`（超出即拒绝：位数要人工手敲，且前端会按位数分配内存） |
 | `server.auth.asking-code.shown-in-console` | bool | `true` | 是否把核对码打印到服务端控制台（浏览器窗口**始终**显示） |
-| `server.debug.enabled` | bool | `false` | 启用 `/debug` 调试控制台（浏览器内执行受限 Python）；关闭时整棵 `/debug` 一律 404 |
-| `server.debug.session-ttl` | int | `1800` | 调试会话空闲回收秒数；`0` = 不回收 |
-| `server.debug.max-sessions` | int | `8` | 同时保留的调试会话上限；超限淘汰最久未用者 |
-| `server.debug.max-output` | int | `20000` | 单次执行回显的字符上限；`0` = 不截断 |
-| `server.debug.exec-timeout` | float | `10` | 单条命令的执行超时（秒）；`0` = 不限制 |
-| `server.debug.proxied` | json | `{}` | `src` 代理的可达名单（属性树：值是子树，或名称来源属性名（如 `__all__`），或名称数组） |
 | `export.warm-images` | bool | `true` | 导出时预热图片 |
 | `tasks.dir` | path | `tasks` | 任务工作/产物根目录（`temp/` 与 `product/` 两区） |
 | `tasks.task-ttl` | float | `1800` | 无产物结束态任务在内存表保留秒数；`0` = 不自动回收 |
@@ -374,71 +366,6 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 解析**不加载插件代码**：`plugins list / info / check` 与后续的 `scripts list`
 都只看声明。
 
-## 插件沙箱（sandbox）
-
-插件内**全部 Python 代码**（`scripts`、`modules`、辅助模块）默认在沙箱里执行：
-源码先过 RestrictedPython 编译（属性读写改写为 `_getattr_` / `_write_`），执行时
-用受限内建，`import` 由 `sandbox.proxied` 的模块树决定。
-
-- `sandbox.enabled`（默认 `true`）是**用户**的开关；插件不能关，只能申请。
-- `sandbox.proxied` 的写法与 `server.debug.proxied` 同形，但语义是模块
-  可达性：
-
-  ```json
-  "sandbox": {
-    "enabled": true,
-    "proxied": {
-      "math": ["sqrt", "pi"],
-      "urllib": {"parse": ["urlparse", "quote"]},
-      "src": {"core": {"types": "__safe__"}}
-    }
-  }
-  ```
-
-  对象 = 只放下列子模块；数组 = 逐个名字放行；字符串（`"__safe__"`）= 读模块
-  自带的同名名字表（宿主 API 用）。标准库模块没有 `__safe__`，名字直接写数组。
-  **没有「整模块放行」这种写法**：模块命名空间里挂着它自己 `import` 进来的模块
-  （`calendar.sys`、`json.codecs`），整模块放行等于把内部依赖一起交出去；运行期
-  还会再把「值是模块对象」的名字过滤一遍。默认清单在
-  `src/sandbox/defaults.py`（纯计算标准库 + 宿主 API 的安全子集）。
-
-- **宿主 API 用模块级 `__safe__` 声明，不用 `__all__`**：`src.core.config.__all__`
-  里混着 `read_json` / `write_json_atomic`（任意路径读写）、`AppConfig`（读配置），
-  按 `__all__` 放行等于把文件系统一起交出去。`__safe__` 只列「本身不提供越权
-  能力」的名字；新增导出时顺手维护它（`@src.sandbox.safe` 也可给单个对象打标）。
-- 插件需要名单外的模块（`socket`、`pathlib`、第三方 `yaml`…）时，在自己的
-  `plugin.json` 里申请，写法与 `proxied` 同形：
-
-  ```json
-  "sandbox": {"requires": {"socket": ["AF_INET", "create_connection"],
-                           "urllib": {"request": ["Request", "urlopen"]}}}
-  ```
-
-  `requires` 与 `proxied` 按**树并集**合并：子树递归、名字数组合并；两份来源
-  写法对不上（名称来源不同、子树 vs 名字数组）直接报错，不猜、不放宽。插件多
-  带来的名字会在信任确认里列为「名单变化」。插件只能申请，不能写 `enabled`。
-  `src.*` 只能申请默认名单里**已经存在**的节点，不能新增子树或名字——宿主 API
-  不是插件可以扩张的接口。`requires` 参与内容指纹，改动会触发重新信任。
-- **交互面下发的是受限对象，不是宿主机路径**：目录载荷（`builtin:directories`
-  的 `Bundle.data`）与 `ctx.temp_dir` 在插件侧一律是 `PathJail`——只能在授权根内
-  读写，`str` / `repr` 只给根内相对路径，不实现 `__fspath__`；真实路径存在模块级
-  注册表里（弱引用键控），对象自身没有承载它的槽位。assets 返回的句柄包成
-  `SafeHandle`（无 `.name`），`JsonFile` 不再暴露 `path`。宿主侧用
-  `src.core.pathjail.real_path()` 取回真实路径，内建模块产出目录时自行包成
-  `PathJail`；插件自建的目录可以在 `Bundle.data` 里传 `str` / `Path`，由管线边界
-  统一包装后再下发。越界由 `path-jail` 与解析后包含性校验两道把关。
-- **这不是安全边界**：沙箱收窄的是「能导入哪些模块、能拿到什么对象」，名单里的
-  模块本身是真实对象——放行 `os` / `sys` / `socket` 就等于把对应能力完整交出，
-  无法阻止恶意代码（详见 `docs/plugin_sandbox_audit.md`）。是否信任插件、是否
-  放宽名单，由用户自行判断。
-- 运行期硬拦截（与名单无关）：`__class__`、`__bases__`、`__subclasses__`、
-  `__globals__`、`__builtins__`、`__code__`、`__dict__`、`gi_frame`、`f_globals`
-  等能摸回真实命名空间的属性一律 `AttributeError`；`getattr` / `setattr` /
-  `delattr` 同步包装。标准库模块本身仍是真实对象（不给标准库套受限编译），
-  边界体现在「能不能拿到这个模块」与「拿到后能不能顺着对象图爬出去」。
-- 逃生阀：`-csandbox.enabled=false` 回到旧的全权限导入；`plugin.strict`
-  决定沙箱拒绝是终止还是跳过该插件。
-
 ## 本地贡献覆盖层（contributions.json）
 
 脚本 / 用户追加的**数据型**贡献写在
@@ -500,7 +427,7 @@ get://contribution/<static|dynamic>/<verb>/<kind>/<ns>/<bare>
   权限不够会直接报错并提示该声明的权限。
 
 「脚本能改什么」因此可以从它声明的权限里读出来，并随 token 一起吊销。这层是
-**授权收敛 + 可审计**；进程内隔离由上一节的 `sandbox` 负责。
+**授权收敛 + 可审计**。
 
 ## 插件配置（plugins config）
 
@@ -652,77 +579,6 @@ CLI 的贡献 / token / 任务管理见 [`cli.md`](cli.md)。
 - `shown-in-console`：是否把核对码打印到服务端控制台。浏览器窗口**始终**
   显示核对码；关掉控制台打印意味着你必须看着浏览器窗口把号码敲进终端。
 
-## 调试控制台（server.debug）
-
-`/debug` 是独立页面（不进主 SPA），在浏览器里对**当前进程**执行受限 Python：
-
-```json
-"server": {
-  "debug": {
-    "enabled": true,
-    "session-ttl": 1800,
-    "max-sessions": 8,
-    "max-output": 20000
-  }
-}
-```
-
-- 默认关闭；关闭时 `/debug` 与普通未知路径一样 404，不暴露端点存在性。开启后启动
-  横幅打 WARNING，会话创建记 INFO，每条命令执行记 `webview.debug` 的 DEBUG
-  （用 `-clog.level=webview.debug=DEBUG` 单独放大）。
-- 只接受持有**有效浏览器 token** 的调用者。会话由服务端签发 `sessionId` 并绑定创建
-  者的 token 摘要（续期不换串，摘要稳定）；换一个 token 携带同一 `sessionId` 一律按
-  「会话不存在」处理，不泄露它是否被占用。
-- 会话只活在进程内存里，重启即清空；空闲超过 `session-ttl` 秒回收，超过
-  `max-sessions` 时淘汰最久未用者（连同其明文 token）。
-- REPL 用 RestrictedPython，命名空间只有 `facade` / `webapi` / `ctx` /
-  `get_ctx` / `help` / `src`，没有 `import` 与 `open`；`webapi` 以当前上下文的
-  token 打本机 `/api/*`。`src` 只能走到 `server.debug.proxied` 里列出的节点。
-- 可在页面上用明文 token 注册额外上下文，再用 `get_ctx("名称")` 取用（取用不改变
-  当前上下文，`ctx` / `facade` / `webapi` 仍指向会话当前上下文）；token 只存服务端，
-  响应与日志都不回显。
-- `help()` 无参列出当前上下文、会话变量、注入对象与可用内建；`help(对象)` 给出
-  类型、签名、完整文档，以及沙箱内可访问的成员——按类 / 方法 / 属性 / 可调用
-  对象分组，下划线开头的一律不可用。
-- 表达式的结果上方标出类型：模块 / 类 / 函数报自身标识（`<module 'src.core.app_context'>`、
-  `<class 'src.resource.uri.Response'>`、`<function run>`），其余用类型限定名——
-  内置类型用短名（`int`），其余带模块前缀（`src.resource.uri.ParsedURI`）；
-  `help(对象)` 的类型行与属性列表用同一格式。
-- `exec-timeout` 秒内没执行完就返回超时错误，不再继续等。超时点向执行线程注入
-  中断异常，纯 Python 的循环（哪怕自己关了 `sys.settrace`）会被真正打断、线程随之
-  结束；卡在 C 调用（大数组运算、系统调用）里的代码没有字节码可打断，命令会在后台
-  跑完（daemon 线程，进程退出即消失）。`0` = 不限制。
-- `proxied` 决定 `src` 能翻到哪些内部对象：每个节点给出一份「可用名字」，名字
-  出现在名单里就解析成真实对象（模块 / 类 / 函数）。
-
-  ```json
-  "debug": {
-    "enabled": true,
-    "proxied": {
-      "src": {
-        "resource": {"uri": "__all__"},
-        "webview": {"debug": {"repl": ["run", "new_globals"]}}
-      }
-    }
-  }
-  ```
-
-  值有三种写法：**对象** = 继续下钻（键是属性名，值递归）；**字符串** = 从该对象
-  的这个属性取名称数组（`"__all__"` 最常用）；**字符串数组** = 直接列名。上面这
-  例子能点到 `src.resource.uri.Response`（`uri.__all__` 导出的名字）和
-  `src.webview.debug.repl.run`。名字不在名单里直接报错并列出本层可用项；空对象
-  不是合法节点。代理只读，赋值会报错；`repr`、类型行与 `help` 的类型/签名/文档
-  都取真实对象并加 `(Proxied)` 前缀（`repr` 如 `(Proxied) <module 'src.resource'
-  from '…'>`，类型如 `(Proxied) <module 'src.resource'>`）；成员列表与属性访问
-  只认配置给出的名字。默认空名单：不配置就一个节点都点不开。
-- `import` 走同一份名单，配置里的顶层键就是可导入的根：`import src.webview.debug`
-  拿到的仍是 `src` 代理（之后的 `src.webview.debug` 逐层过名单），
-  `from src.resource.uri import Response` 也只是对代理取一次受控属性。根不在表里
-  （如未配置 `os` 时的 `import os`）直接报错并列出可导入的根；点名到终点后再往下
-  （`uri` 已是终点时的 `import src.resource.uri.Response`）同样拒绝。要放开别的
-  模块，把它加进 `proxied`，例如 `"re": ["compile", "match"]`。
-- 暴露面靠默认关闭、本机访问、会话绑定、回显上限（`max-output`）、执行超时与
-  代理名单（`proxied`）共同压缩。
 
 ## 类型安全模式（type.mode / type.strict）
 

@@ -116,22 +116,8 @@ def type_mode_value(value: Any) -> Any:
     return value
 
 
-def module_tree_value(value: Any) -> Any:
-    """校验模块树（``sandbox.proxied`` / ``server.debug.proxied``）。
-
-    判定委托给运行期的 :func:`src.sandbox.imports.freeze`：配置期与加载期
-    必须对「什么样的树是合法的」给出同一个答案，否则坏配置要到 import 时才炸。
-    """
-    from ...sandbox.imports import freeze
-
-    try:
-        freeze(value)
-    except ValueError as e:
-        raise ConfigAdaptFallback(str(e)) from e
-    return value
-
 
 __all__ = [
     "AUTH_GROUP_TYPES", "ASKING_CODE_MAX_LEN", "DEFAULT_AUTH_GROUPS",
-    "module_tree_value", "normalize_auth_groups", "type_mode_value",
+    "normalize_auth_groups", "type_mode_value",
 ]

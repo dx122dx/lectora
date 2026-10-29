@@ -26,11 +26,3 @@ __all__ = [
     "FacadeNotFound", "FacadeMalformed", "FacadeUnsupported",
     "FacadeInternal", "FacadeBusy",
 ]
-
-#: 沙箱可见：只给异常类。``Facade`` 本身不下发——插件拿到的实例由
-#: ``ctx.reader`` 注入，不需要自己构造门面。
-__safe__ = [
-    "FacadeError", "FacadeUnauthenticated", "FacadeUnauthorized",
-    "FacadeNotFound", "FacadeMalformed", "FacadeUnsupported",
-    "FacadeInternal", "FacadeBusy",
-]

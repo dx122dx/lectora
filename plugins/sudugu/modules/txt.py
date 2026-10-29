@@ -31,6 +31,8 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 from typing import Any, Optional, TypedDict
 from urllib.parse import urlsplit
 
@@ -139,7 +141,7 @@ def _probe(ctx: ModuleContext, uri: str) -> Optional[int]:
     """
     try:
         with ctx.reader.assets.get(uri) as f:
-            size = f.size
+            size = f.seek(0, os.SEEK_END)
     except (FacadeError, OSError, ValueError):
         return None
     return size if size > 0 else None
@@ -165,16 +167,13 @@ def _write_text(ctx: ModuleContext, uri: str, text: str) -> None:
 
 
 def _handoff(ctx: ModuleContext, uri: str, dest: Any) -> None:
-    """把缓存文件流式写进临时目录里的同名文件。
-
-    ``dest`` 是宿主下发的受限路径：只有根内读写，拿不到缓存区的真实位置。
-    """
+    """把缓存文件流式写进临时目录里的同名文件。"""
     try:
         handle = ctx.reader.assets.get(uri)
     except FacadeError as e:
         raise RuntimeError(f"缓存读取失败（{uri}）：{e.message}") from e
-    with handle as f:
-        dest.save_stream(f)
+    with handle as f, open(dest, "wb") as out:
+        shutil.copyfileobj(f, out)
 
 
 # --------------------------------------------------------------------------- #

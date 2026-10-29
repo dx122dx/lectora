@@ -7,10 +7,8 @@ import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping, NotRequired, TypedDict
+from typing import NotRequired, TypedDict
 
-from ..sandbox import BOUNDARY_NOTICE
-from ..sandbox.requires import merge_trees, render_tree
 from .kinds import summarize
 from .manifest import PluginManifest
 from .root import PluginRoot
@@ -77,13 +75,11 @@ def make_trusted_entry(hash_: str, version: str) -> dict:
 
 def ask_user(name: str, manifest: PluginManifest,
              root: PluginRoot, deps_ok: bool,
-             hash_: str = "",
-             proxied: Mapping[str, Any] | None = None) -> bool:
+             hash_: str = "") -> bool:
     """交互询问。非交互 stdin → 返回 False（fail-closed）。
 
-    ``proxied`` 是用户配置里的模块树：信任前把「插件申请了什么」「与用户
-    配置合并后放宽了哪几处」一起摆出来——并集合并会把用户收窄过的节点
-    重新打开，不说清楚就等于替用户做了决定。
+    信任即放行：插件代码随后以宿主进程权限运行，因此把来源、指纹、
+    声明与依赖状态一次性摆出来，由用户决定是否加载。
     """
     from ..core.console import ask_confirm, console, err_console
 
@@ -111,27 +107,6 @@ def ask_user(name: str, manifest: PluginManifest,
         console.print("  声明    : （无）")
     for label, items in decls:
         console.print(f"  声明{label}: {', '.join(items)}")
-    _print_sandbox(console, manifest, proxied)
     console.print(f"  依赖状态: {deps}")
 
     return ask_confirm("信任并加载该插件？")
-
-
-def _print_sandbox(c: Any, manifest: PluginManifest,
-                   proxied: Mapping[str, Any] | None) -> None:
-    requires = manifest.sandbox_requires
-    if not requires:
-        c.print("  沙箱申请: （无，只用默认名单）")
-    else:
-        lines = render_tree(requires)
-        c.print(f"  沙箱申请: [yellow]{lines[0]}[/yellow]")
-        for line in lines[1:]:
-            c.print(f"            [yellow]{line}[/yellow]")
-        try:
-            _merged, notes = merge_trees(proxied or {}, requires)
-        except ValueError as e:
-            c.print(f"  名单冲突: [red]{e}[/red]")
-        else:
-            for note in notes:
-                c.print(f"  名单变化: [yellow]{note}[/yellow]")
-    c.print(f"  沙箱说明: [dim]{BOUNDARY_NOTICE}[/dim]")

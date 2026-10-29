@@ -16,12 +16,10 @@ from dataclasses import dataclass
 from typing import Any, Callable, Iterator, Optional
 
 from ...sentinels import MISSING
-from .adapters import (BOOL, JSON, PATH, PATH_LIST, PATH_OPT, STR,
-                       ConfigType, FloatType, IntType)
-from ...sandbox.defaults import default_modules
+from .adapters import (BOOL, JSON, PATH, PATH_LIST, PATH_OPT, STR, ConfigType,
+                       FloatType, IntType)
 from .validation import (ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS,
-                         module_tree_value, normalize_auth_groups,
-                         type_mode_value)
+                         normalize_auth_groups, type_mode_value)
 
 # =========================================================================== #
 # Field
@@ -70,21 +68,6 @@ FIELDS: dict[str, Any] = {
                                      "（用于 CI / 可信环境）"),
         "strict": Field(BOOL, False,
                         description="插件加载失败是否终止"),
-    },
-
-    # -------- 沙箱 -------- #
-    "sandbox": {
-        "enabled": Field(
-            BOOL, True,
-            description="插件代码在受限沙箱里执行（关掉即回到"
-                        "全权限导入，只建议在完全可信的环境里这么做）"),
-        "proxied": Field(
-            JSON, default_modules(),
-            description="沙箱可导入的模块树：对象 = 只放下列子模块；"
-                        "名称数组 / 属性名字符串（如 __safe__）= 逐名放行，"
-                        "没有整模块放行。插件在 plugin.json 的 "
-                        "sandbox.requires 里申请的同形树按并集合并",
-            validator=module_tree_value),
     },
 
     # -------- 日志 -------- #
@@ -141,35 +124,7 @@ FIELDS: dict[str, Any] = {
                     description="是否把核对码打印到服务端控制台"
                                 "（浏览器窗口始终显示核对码）"),
             },
-        },
-        # 调试控制台：浏览器里执行受限 Python；默认关闭，避免任何已登录
-        # 会话都能触达「执行代码」这条高权路径。
-        "debug": {
-            "enabled": Field(
-                BOOL, False,
-                description="启用 /debug 调试控制台：可在浏览器执行受限 "
-                            "Python；仅建议本机调试时临时打开"),
-            "session-ttl": Field(
-                IntType(min=0), 1800,
-                description="调试会话空闲回收时长（秒）：0 = 不回收；"
-                            "回收即丢弃会话命名空间与明文 token"),
-            "max-sessions": Field(
-                IntType(min=1), 8,
-                description="同时保留的调试会话上限；超限淘汰最久未用者"),
-            "max-output": Field(
-                IntType(min=0), 20000,
-                description="单次执行回显的字符上限；0 = 不截断"),
-            "exec-timeout": Field(
-                FloatType(min=0), 10.0,
-                description="单条命令的执行超时（秒）：超时后不再等待并报错，"
-                            "命令可能仍在后台运行；0 = 不限制"),
-            "proxied": Field(
-                JSON, {},
-                description="src 代理的可达名单（与 sandbox.proxied 同形的"
-                            "属性树：子树 / 名称来源属性名 / 名称数组；"
-                            "未列入的属性一律报错）",
-                validator=module_tree_value),
-        },
+        }
     },
 
     # -------- 导出 -------- #

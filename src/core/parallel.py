@@ -12,9 +12,6 @@ from typing import Any, Callable, Literal, Sequence, TypeAlias, TypeVar
 
 from .log_scope import spawn
 
-#: 沙箱可见：只有策略对象；``pmap`` 会起线程并读调用方上下文，插件用不上。
-__safe__ = ["ParallelPolicy"]
-
 _ParallelPolicyMode: TypeAlias = Literal["raw", "serial", "parallel"]
 
 #: 复合 Bundle 的分派方式：``raw`` 整组交给模块，其余两种逐元素各调一次。

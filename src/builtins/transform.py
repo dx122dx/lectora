@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Optional
 from ..core import types as B
 from ..core.console import get_logger, stage
 from ..core.parallel import ParallelPolicy
-from ..core.pathjail import PathJail, real_path
 from ..core.retry import RetryPolicy
 from ..core.text import front_matter, short_digest, strip_tags
 from ..core.types import Bundle, BundleGroup, Chapter
@@ -250,13 +249,13 @@ def _ph_index_body(intro: str, sections: list[tuple[str, str]]) -> str:
 
 
 @only_as_group(kind=B.BUILTIN_DIRECTORY)
-def _run_process_html(group: BundleGroup[PathJail | Path],
+def _run_process_html(group: BundleGroup[Path],
                       ctx: ModuleContext) -> BundleGroup:
     split_on = str(ctx.params.get("split_on") or "").lower()
     min_sections = max(1, int(ctx.params.get("min_sections") or 3))
     per_root: list[tuple[Bundle, Path, list[Path]]] = []
     for item in group.items:
-        root = real_path(item.data)
+        root = item.data
         if not root.is_dir():
             raise RuntimeError("process-html 需要 directory 组（data 为目录）")
         per_root.append((item, root, sorted(root.rglob("page.html"))))

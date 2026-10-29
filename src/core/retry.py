@@ -10,10 +10,6 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional, TypeVar
 
-#: 沙箱可见：只有策略对象；``retry_call`` / ``resolve`` 会 sleep 并读全局配置，
-#: 插件用不上。
-__safe__ = ["RetryPolicy"]
-
 
 @dataclass
 class RetryPolicy:

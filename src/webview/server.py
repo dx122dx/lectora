@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Web 浏览与导出服务器。
 
-HTTP 层只用标准库；``/debug`` 调试控制台按需额外依赖 RestrictedPython。
+HTTP 层只用标准库。
 """
 from __future__ import annotations
 
@@ -270,30 +270,10 @@ class ExportHandler(BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001
             _log.debug("兜底响应发送失败（客户端可能已断开）: %s", e)
 
-    def _is_debug_path(self) -> bool:
-        """``/debug`` 子树单独分派：不往 ``routes.py`` 里加表项，
-        关闭时与普通未知路径一样 404。"""
-        path = unquote(urlparse(self.path).path)
-        return path == "/debug" or path.startswith("/debug/")
-
-    def _do_get(self) -> None:
-        if self._is_debug_path():
-            from .debug import handle
-            handle(self, "GET")
-            return
-        dispatch_get(self)
-
-    def _do_post(self) -> None:
-        if self._is_debug_path():
-            from .debug import handle
-            handle(self, "POST")
-            return
-        dispatch_post(self)
-
     def do_GET(self) -> None:  # noqa: N802
         # 异常不得穿出 BaseHTTPRequestHandler（否则空响应 + 断连）
         try:
-            self._do_get()
+            dispatch_get(self)
         except _CLIENT_GONE as e:
             _log.debug("客户端断开 path=%s: %s", self.path, e)
         except Exception as e:  # noqa: BLE001
@@ -322,7 +302,7 @@ class ExportHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         try:
-            self._do_post()
+            dispatch_post(self)
         except _CLIENT_GONE as e:
             _log.debug("客户端断开 path=%s: %s", self.path, e)
         except Exception as e:  # noqa: BLE001
@@ -379,12 +359,6 @@ def serve(library: Library, tasks_dir: str | Path, host: str = "127.0.0.1",
     from ..core.console import console
     console.print(f"\n  [green]本地阅读器已启动[/green]: {url}"
                   f"  [dim]（Ctrl+C 停止）[/dim]\n")
-    from .debug import debug_enabled
-    from .debug import log as _debug_log
-    if debug_enabled():
-        _debug_log.warning(
-            "调试控制台已启用：%s/debug —— 可在浏览器执行受限 Python，"
-            "仅限本机调试，用完请关闭 server.debug.enabled", url)
     if open_browser:
         import threading as _th
         _th.Timer(0.8, lambda: _open_url(url)).start()

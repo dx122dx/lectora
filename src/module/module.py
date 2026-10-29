@@ -186,6 +186,3 @@ class Module:
 
 
 __all__ = ["Module", "ModuleManifest", "ParamsSchema", "ParamProperty"]
-
-#: 沙箱可见：插件模块的基类、声明与参数模式，都是纯数据结构。
-__safe__ = ["Module", "ModuleManifest", "ParamsSchema", "ParamProperty"]

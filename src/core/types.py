@@ -10,7 +10,7 @@
 
     builtin:update-request   source pipeline 起点哨兵
     builtin:path             单条 URL / 路径记录（data: dict | str）
-    builtin:directory        受管临时目录（data: PathJail | Path）
+    builtin:directory        受管临时目录（data: Path）
     builtin:chapter          单章（data: Chapter）
     builtin:placeholder-meta 单条占位符输入（data: {pipeline, param, chapter}）
     builtin:exportable       单个待写产物（data: ExportItem）
@@ -34,7 +34,6 @@ from typing_extensions import TypeVar
 from .console import get_logger
 from .frontmatter import parse_front_matter, strip_front_matter
 from .identifier import BUILTIN_NAMESPACE, Identifier, IdentifierError, resolve
-from .pathjail import PathJail, real_path
 
 _log = get_logger("core.types")
 
@@ -53,7 +52,7 @@ class Bundle(Generic[_DataT]):
     """pipeline 数据载体，永远只承载**一个**实体。
 
     ``data`` 承载载荷：
-        - ``directory`` kind：受管临时目录（``PathJail``）
+        - ``directory`` kind：受管临时目录（``Path``）
         - ``path`` / ``chapter`` / ``placeholder-meta`` / ``exportable``：单条
         - ``update-request`` / ``done``：None
 
@@ -78,12 +77,6 @@ class Bundle(Generic[_DataT]):
         幂等：重复调用安全；非目录 data（list / None 等）不动。
         """
         data = self.data
-        if isinstance(data, PathJail):
-            try:
-                data = real_path(data)
-            except RuntimeError:                  # 对象已失效：无可清理
-                self.data = cast(_DataT, None)
-                return
         if isinstance(data, Path):
             try:
                 if data.exists() and data.is_dir():
@@ -428,12 +421,7 @@ def _v_path(b: "Bundle") -> list[str]:
 def _v_directory(b: "Bundle") -> list[str]:
     errs: list[str] = []
     data = b.data
-    if isinstance(data, PathJail):
-        if not data.is_dir():
-            errs.append("directory 的 data 不是目录")
-        return errs
     if isinstance(data, (str, Path)):
-        # 插件与宿主都可能自建目录：管线边界统一包装成 PathJail 再下发。
         if not Path(data).is_dir():
             errs.append("directory 的 data 不是目录")
         return errs
@@ -498,7 +486,7 @@ def _register_sentinels() -> None:
     ))
     register(BundleManifest(
         kind="directory",
-        description="受管临时目录（data: PathJail）",
+        description="受管临时目录（data: Path）",
         validate=_v_directory,
     ))
     register(BundleManifest(
@@ -535,16 +523,6 @@ __all__ = [
     "BundleManifest",
     "register", "get", "validate", "describe", "all_manifests",
     "clear_plugins",
-    "BUILTIN_UPDATE_REQUEST", "BUILTIN_PATH", "BUILTIN_DIRECTORY",
-    "BUILTIN_CHAPTER", "BUILTIN_PLACEHOLDER_META", "BUILTIN_EXPORTABLE",
-    "BUILTIN_DONE", "SYSTEM_KINDS",
-]
-
-#: 沙箱可见：只有数据契约与内置 kind 常量。``register`` / ``clear_plugins``
-#: 这类会改全局注册表，插件模块不该碰。
-__safe__ = [
-    "Bundle", "BundleGroup", "BundleMeta", "ExportTarget",
-    "Chapter", "Node", "ExportItem", "PlaceholderRunner", "BundleManifest",
     "BUILTIN_UPDATE_REQUEST", "BUILTIN_PATH", "BUILTIN_DIRECTORY",
     "BUILTIN_CHAPTER", "BUILTIN_PLACEHOLDER_META", "BUILTIN_EXPORTABLE",
     "BUILTIN_DONE", "SYSTEM_KINDS",
