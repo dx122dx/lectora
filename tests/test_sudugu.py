@@ -56,7 +56,8 @@ from src.content.vfs import VFS                      # noqa: E402
 from src.core.http import default_http               # noqa: E402
 from src.core.pathjail import PathJail, real_path    # noqa: E402
 from src.core.retry import RetryPolicy               # noqa: E402
-from src.core.types import Bundle                    # noqa: E402
+from src.core import types as B                      # noqa: E402
+from src.core.types import Bundle, BundleGroup       # noqa: E402
 from src.module.context import ModuleContext, PluginContext  # noqa: E402
 from src.module.module import Module                 # noqa: E402
 from src.pipeline.source import source_permissions   # noqa: E402
@@ -641,6 +642,21 @@ def _make_tmp(tmp_path, *, toc, parts, downloaded, missing, all_known=True,
     return root
 
 
+def _dir_group(root) -> BundleGroup:
+    """交接目录组：一个 handoff 目录一个 Bundle。"""
+    return BundleGroup(
+        items=[Bundle(data=root, meta={"kind": B.BUILTIN_DIRECTORY})],
+        meta={"kind": B.BUILTIN_DIRECTORY})
+
+
+def _chapter_group(*chapters, **meta) -> BundleGroup:
+    """章节组：批级注记（toc / missing / 书信息）落在组 meta 上。"""
+    return BundleGroup(
+        items=[Bundle(data=ch, meta={"kind": B.BUILTIN_CHAPTER})
+               for ch in chapters],
+        meta={"kind": B.BUILTIN_CHAPTER, **meta})
+
+
 class TestSplitTxt:
     def test_happy_path(self, tmp_path):
         toc = _toc(3)
@@ -651,15 +667,13 @@ class TestSplitTxt:
                          downloaded=[{"p": 1, "file": "part-0001.txt",
                                       "range": (1, 3)}],
                          missing=[], chapters_text={1: text})
-        bundle = _txt.SPLIT_TXT.run(
-            Bundle(data=root, meta={"kind": "builtin:directories"}),
-            _ctx(tmp_path))
-        chapters = bundle.data
+        out = _txt.SPLIT_TXT.run(_dir_group(root), _ctx(tmp_path))
+        chapters = [b.data for b in out.items]
         assert [c.rel for c in chapters] == ["0001", "0002", "0003", ""]
         assert [c.title for c in chapters] == [
             "第一章", "第二章", "第三章", "测试书"]
         assert "甲一" in chapters[0].body and "甲二" in chapters[0].body
-        assert bundle.meta["missing"] == []
+        assert out.meta["missing"] == []
         assert chapters[0].author == "某某"
         # 末尾是书目根卷：front matter 只留 type/title，展示内容写在 --- 下方 body
         idx = chapters[-1]
@@ -705,17 +719,16 @@ class TestSplitTxt:
         }, ensure_ascii=False), encoding="utf-8")
         (root / "part-0001.txt").write_bytes(text)
         with pytest.raises(RuntimeError, match="对齐失败"):
-            _txt.SPLIT_TXT.run(
-                Bundle(data=root, meta={"kind": "builtin:directories"}),
-                _ctx(tmp_path))
+            _txt.SPLIT_TXT.run(_dir_group(root), _ctx(tmp_path))
 
 
 class TestFillChapters:
     def test_no_missing_is_noop(self, tmp_path):
         ch = _txt.build_chapter("0001", "第一章", "某某", "甲一")
-        bundle = Bundle(data=[ch], meta={"kind": "builtin:chapters"})
-        got = _chapters.FILL_CHAPTERS.run(bundle, _ctx(tmp_path))
-        assert got.data is bundle.data
+        group = _chapter_group(ch)
+        got = _chapters.FILL_CHAPTERS.run(group, _ctx(tmp_path))
+        assert got.items == group.items
+        assert got.items[0] is group.items[0]      # 不复制项
 
     def test_keeps_volume_index(self, tmp_path, monkeypatch):
         """书目根卷（空 rel 的 volume）不是缺正文章节，应原样保留。"""
@@ -733,28 +746,27 @@ class TestFillChapters:
                                 "title": "测试书", "author": "某某",
                                 "intro": "简介"})
         ch = _txt.build_chapter("0001", "第一章", "某某", "")
-        bundle = Bundle(data=[ch, vol],
-                        meta={"kind": "builtin:chapters", "toc": _toc(1),
-                              "missing": [0], "base_url": "https://www.sudugu",
-                              "book_url": "https://www.sudugu/51/",
-                              "author": "某某"})
-        got = _chapters.FILL_CHAPTERS.run(bundle, _ctx(tmp_path))
-        assert [c.rel for c in got.data] == ["0001", ""]
-        assert got.data[-1].is_volume is True
-        assert got.data[-1].author == "某某"
-        assert "## 简介" in got.data[-1].body
-        assert "简介" in got.data[-1].body
-        assert "网页第一页第一段。" in got.data[0].body
+        group = _chapter_group(
+            ch, vol, toc=_toc(1), missing=[0],
+            base_url="https://www.sudugu",
+            book_url="https://www.sudugu/51/", author="某某")
+        got = _chapters.FILL_CHAPTERS.run(group, _ctx(tmp_path))
+        assert [b.data.rel for b in got.items] == ["0001", ""]
+        index = got.items[-1].data
+        assert index.is_volume is True
+        assert index.author == "某某"
+        assert "## 简介" in index.body
+        assert "简介" in index.body
+        assert "网页第一页第一段。" in got.items[0].data.body
 
     def test_missing_and_html_fallback_off_raises(self, tmp_path):
         ch = _txt.build_chapter("0001", "第一章", "某某", "")
-        bundle = Bundle(data=[ch], meta={"kind": "builtin:chapters",
-                                         "toc": _toc(1), "missing": [0],
-                                         "base_url": "https://x",
-                                         "book_url": "", "author": "某某"})
+        group = _chapter_group(ch, toc=_toc(1), missing=[0],
+                               base_url="https://x", book_url="",
+                               author="某某")
         ctx = _ctx(tmp_path, params={"html_fallback": False})
         with pytest.raises(RuntimeError, match="html_fallback=false"):
-            _chapters.FILL_CHAPTERS.run(bundle, ctx)
+            _chapters.FILL_CHAPTERS.run(group, ctx)
 
     def test_fills_from_html_pages(self, tmp_path, monkeypatch):
         """第 3 章缺正文 → 抓两页 HTML 合并成一章。"""
@@ -774,18 +786,15 @@ class TestFillChapters:
             "utf-8"))
 
         toc = _toc(3)
-        data = [_txt.build_chapter("0001", "第一章", "某某", "甲一"),
-                _txt.build_chapter("0002", "第二章", "某某", "乙一"),
-                _txt.build_chapter("0003", "第三章", "某某", "")]
-        bundle = Bundle(data=data,
-                        meta={"kind": "builtin:chapters", "toc": toc,
-                              "missing": [2],
-                              "base_url": "https://www.sudugu",
-                              "book_url": "https://www.sudugu/51/",
-                              "author": "某某"})
-        got = _chapters.FILL_CHAPTERS.run(bundle, _ctx(tmp_path))
+        group = _chapter_group(
+            _txt.build_chapter("0001", "第一章", "某某", "甲一"),
+            _txt.build_chapter("0002", "第二章", "某某", "乙一"),
+            _txt.build_chapter("0003", "第三章", "某某", ""),
+            toc=toc, missing=[2], base_url="https://www.sudugu",
+            book_url="https://www.sudugu/51/", author="某某")
+        got = _chapters.FILL_CHAPTERS.run(group, _ctx(tmp_path))
         assert got.meta["missing"] == []
-        chapter = got.data[2]
+        chapter = got.items[2].data
         assert "网页第一页第一段。" in chapter.body
         assert "网页第二页第一段。" in chapter.body
         assert seen[0].endswith("/51/92.html")
@@ -811,18 +820,15 @@ class TestFillChapters:
             "utf-8"))
 
         toc = _toc(3)
-        data = [_txt.build_chapter("0001", "第一章", "某某", "甲一"),
-                _txt.build_chapter("0002", "第二章", "某某", "乙一"),
-                _txt.build_chapter("0003", "第三章", "某某", "")]
-        bundle = Bundle(data=data,
-                        meta={"kind": "builtin:chapters", "toc": toc,
-                              "missing": [2],
-                              "base_url": "https://www.sudugu",
-                              "book_url": "https://www.sudugu/51/",
-                              "author": "某某"})
-        got = _chapters.FILL_CHAPTERS.run(bundle, _ctx(tmp_path))
+        group = _chapter_group(
+            _txt.build_chapter("0001", "第一章", "某某", "甲一"),
+            _txt.build_chapter("0002", "第二章", "某某", "乙一"),
+            _txt.build_chapter("0003", "第三章", "某某", ""),
+            toc=toc, missing=[2], base_url="https://www.sudugu",
+            book_url="https://www.sudugu/51/", author="某某")
+        got = _chapters.FILL_CHAPTERS.run(group, _ctx(tmp_path))
         assert got.meta["missing"] == []
-        body = got.data[2].body
+        body = got.items[2].data.body
         assert "网页第一页第一段。" in body
         assert "网页第二页第一段。" in body
         assert "网页第三页第一段。" in body
@@ -846,17 +852,14 @@ class TestFillChapters:
             "utf-8"))
 
         toc = _toc(3)
-        data = [_txt.build_chapter("0001", "第一章", "某某", "甲一"),
-                _txt.build_chapter("0002", "第二章", "某某", "乙一"),
-                _txt.build_chapter("0003", "第三章", "某某", "")]
-        bundle = Bundle(data=data,
-                        meta={"kind": "builtin:chapters", "toc": toc,
-                              "missing": [2],
-                              "base_url": "https://www.sudugu",
-                              "book_url": "https://www.sudugu/51/",
-                              "author": "某某"})
-        got = _chapters.FILL_CHAPTERS.run(bundle, _ctx(tmp_path))
-        body = got.data[2].body
+        group = _chapter_group(
+            _txt.build_chapter("0001", "第一章", "某某", "甲一"),
+            _txt.build_chapter("0002", "第二章", "某某", "乙一"),
+            _txt.build_chapter("0003", "第三章", "某某", ""),
+            toc=toc, missing=[2], base_url="https://www.sudugu",
+            book_url="https://www.sudugu/51/", author="某某")
+        got = _chapters.FILL_CHAPTERS.run(group, _ctx(tmp_path))
+        body = got.items[2].data.body
         assert "网页第一页第一段。" in body
         assert "网页第二页第一段。" not in body   # 中间页没抓到
 
@@ -1576,6 +1579,7 @@ class TestStreamToFile:
 class TestRunStepsWithPluginModule:
     def test_get_txt_runs_under_plugin_view(self, tmp_path, monkeypatch,
                                           sdg_ctx):
+        from src.core.parallel import ParallelPolicy
         from src.core.pathjail import PathJail, real_path
         from src.module.module import Module, ModuleManifest
         from src.pipeline.steps import run_steps
@@ -1589,7 +1593,8 @@ class TestRunStepsWithPluginModule:
         mod = Module(
             manifest=ModuleManifest(id=src.manifest.id,
                                     io=dict(src.manifest.io),
-                                    namespace="sudugu"),
+                                    namespace="sudugu",
+                                    parallel=src.manifest.parallel),
             run=src.run)
         checks: dict = {}
 
@@ -1602,7 +1607,9 @@ class TestRunStepsWithPluginModule:
             return Bundle(meta={"kind": "builtin:done"})
 
         finish = Module(
-            manifest=ModuleManifest(id="finish", io={}), run=_finish)
+            manifest=ModuleManifest(id="finish", io={},
+                                    parallel=ParallelPolicy(mode="raw")),
+            run=_finish)
         run_steps([(mod, {}), (finish, {})], sdg_ctx,
                   initial=_book_bundle(n_parts=1, toc_len=3))
         assert checks == {"jail": True, "meta": True}

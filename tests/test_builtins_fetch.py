@@ -65,7 +65,8 @@ def test_extract_normal_tree(tmp_path: Path):
         ("repo/content/a.md", "正文".encode("utf-8"), False),
     ])
     target = tmp_path / "out"
-    assert _extract(tarball, target, "content", _Ctx()) == 1
+    # _extract 只用到 ctx 的 log 面，替身够用
+    assert _extract(tarball, target, "content", _Ctx()) == 1  # type: ignore[arg-type]
     assert (target / "a.md").is_file()
 
 
@@ -78,7 +79,7 @@ def test_extract_rejects_traversal_member(tmp_path: Path):
         ("repo/content/..\\..\\evil2.md", b"evil", False),
     ])
     target = tmp_path / "out"
-    n = _extract(tarball, target, "content", _Ctx())
+    n = _extract(tarball, target, "content", _Ctx())  # type: ignore[arg-type]
     assert n == 1
     assert (target / "ok.md").is_file()
     assert not (tmp_path / "evil.md").exists()
@@ -131,7 +132,7 @@ def test_fetch_api_downloads_matching_blobs(monkeypatch, tmp_path: Path):
     ctx = _ApiCtx({"a.md": b"A", "b.md": b"B"})
     target = tmp_path / "out"
     n = F._fetch_api({"repo": "x/y", "branch": "main"}, "content", target,
-                     2, ctx)
+                     2, ctx)  # type: ignore[arg-type]
     assert n == 2
     assert (target / "a.md").read_bytes() == b"A"
     assert (target / "sub" / "b.md").read_bytes() == b"B"
@@ -143,7 +144,7 @@ def test_fetch_api_partial_failure_ignored(monkeypatch, tmp_path: Path):
     _patch_tree(monkeypatch, _tree("content/a.md", "content/bad.md"))
     ctx = _ApiCtx({"a.md": b"A"})
     n = F._fetch_api({"repo": "x/y", "branch": "main"}, "content",
-                     tmp_path / "out", 2, ctx)
+                     tmp_path / "out", 2, ctx)  # type: ignore[arg-type]
     assert n == 1
     assert any("失败" in m for m in ctx.msgs)
 
@@ -152,14 +153,14 @@ def test_fetch_api_all_failed_raises(monkeypatch, tmp_path: Path):
     _patch_tree(monkeypatch, _tree("content/a.md"))
     with pytest.raises(RuntimeError, match="全部失败"):
         F._fetch_api({"repo": "x/y", "branch": "main"}, "content",
-                     tmp_path / "out", 1, _ApiCtx({}))
+                     tmp_path / "out", 1, _ApiCtx({}))  # type: ignore[arg-type]
 
 
 def test_fetch_api_no_match_raises(monkeypatch, tmp_path: Path):
     _patch_tree(monkeypatch, _tree("other/c.md"))
     with pytest.raises(RuntimeError, match="未找到"):
         F._fetch_api({"repo": "x/y", "branch": "main"}, "content",
-                     tmp_path / "out", 1, _ApiCtx({}))
+                     tmp_path / "out", 1, _ApiCtx({}))  # type: ignore[arg-type]
 
 
 # --------------------------------------------------------------------------- #
@@ -220,7 +221,7 @@ def file_server():
 def test_download_once_streams_to_disk(file_server, tmp_path: Path):
     dest = tmp_path / "out.bin"
     ctx = _HttpCtx()
-    F._download_once(f"{file_server}/file", dest, ctx)
+    F._download_once(f"{file_server}/file", dest, ctx)  # type: ignore[arg-type]
     assert dest.read_bytes() == BODY
     assert ctx.frames[-1].bytes_done == len(BODY)
     assert ctx.frames[-1].bytes_total == len(BODY)
@@ -231,6 +232,6 @@ def test_download_single_retries_http_error(file_server, tmp_path: Path):
     from src.core.retry import RetryPolicy
     dest = tmp_path / "out.bin"
     ctx = _HttpCtx(retry=RetryPolicy(max_times=3, delay=0.0))
-    F._download_single(f"{file_server}/flaky", dest, ctx)
+    F._download_single(f"{file_server}/flaky", dest, ctx)  # type: ignore[arg-type]
     assert dest.read_bytes() == BODY
     assert any("重试" in m for m in ctx.msgs)

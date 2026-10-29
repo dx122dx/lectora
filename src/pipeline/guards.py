@@ -2,19 +2,21 @@
 """pipeline 步骤入参守卫：形状 / kind / 载荷的声明、校验与静态收窄。
 
 ``Module.run`` 的入参是 ``Bundle | BundleGroup | None``：上一步可能给出单值、
-一组分支或空（首步）。各模块手写同一段判断既重复又容易漏，六个装饰器把这层
+一组分支或空（首步）。各模块手写同一段判断既重复又容易漏，八个装饰器把这层
 搬到函数签名上：
 
-===============================  =========  ==========  ==============
-装饰器                            收到 None  收到 Bundle  收到 BundleGroup
-===============================  =========  ==========  ==============
-:func:`only_bundle`              报错       通过         报错
-:func:`only_bundle_group`        报错       报错         通过（逐项校验）
-:func:`only_bundle_or_group`     报错       通过         通过（逐项校验）
-:func:`optional_bundle`          透传 None  通过         报错
-:func:`optional_bundle_group`    透传 None  报错         通过（逐项校验）
-:func:`optional_bundle_or_group` 透传 None  通过         通过（逐项校验）
-===============================  =========  ==========  ==============
+===============================  =========  =============  ==============
+装饰器                            收到 None  收到 Bundle    收到 BundleGroup
+===============================  =========  =============  ==============
+:func:`only_bundle`              报错       通过           报错
+:func:`only_bundle_group`        报错       报错           通过（逐项校验）
+:func:`only_bundle_or_group`     报错       通过           通过（逐项校验）
+:func:`only_as_group`            报错       包成 1 元素组  原样
+:func:`optional_bundle`          透传 None  通过           报错
+:func:`optional_bundle_group`    透传 None  报错           通过（逐项校验）
+:func:`optional_bundle_or_group` 透传 None  通过           通过（逐项校验）
+:func:`optional_as_group`        透传 None  包成 1 元素组  原样
+===============================  =========  =============  ==============
 
 参数：
 
@@ -23,6 +25,10 @@
   （``PathJail | Path``）。参数化泛型只取 origin 做**一次** ``isinstance`` ——
   章节列表可达上千项，逐元素扫描没有收益；元素级正确性由业务自己判断。
 - ``msg``：沿用模块原有报错文案；不给则按函数名派生标签自动生成。
+
+``as_group`` 那两档是「统一收组」的语法糖：单值 Bundle 被包成只含这一项的
+:class:`BundleGroup`，组原样放行，被装饰函数只需写 ``group.items``。包装不
+复制内部 Bundle，对象同一性不变（临时目录回收按 item 判身份）。
 
 校验失败抛 ``RuntimeError``，与各模块原有口径一致。包装器签名固定为
 ``(bundle, ctx)``，可直接赋给 :attr:`src.module.module.Module.run`；被装饰函数
@@ -38,8 +44,9 @@ from typing import (TYPE_CHECKING, Any, Callable, TypeVar, Union, get_args,
 from ..core.types import Bundle, BundleGroup
 
 __all__ = [
-    "only_bundle", "only_bundle_group", "only_bundle_or_group",
+    "only_bundle", "only_bundle_group", "only_bundle_or_group", "only_as_group",
     "optional_bundle", "optional_bundle_group", "optional_bundle_or_group",
+    "optional_as_group",
 ]
 
 _R = TypeVar("_R")
@@ -59,19 +66,26 @@ _MODES: dict[str, tuple[bool, bool]] = {
     "only_bundle": (True, False),
     "only_bundle_group": (False, True),
     "only_bundle_or_group": (True, True),
+    "only_as_group": (True, True),
     "optional_bundle": (True, False),
     "optional_bundle_group": (False, True),
     "optional_bundle_or_group": (True, True),
+    "optional_as_group": (True, True),
 }
+
+#: 收单值后要包装成单元素组的模式。
+_AS_GROUP = frozenset({"only_as_group", "optional_as_group"})
 
 #: 期望形态的兜底描述（未给 ``kind`` / ``data`` 时）。
 _DEFAULT_NEED = {
     "only_bundle": "Bundle",
     "only_bundle_group": "BundleGroup",
     "only_bundle_or_group": "Bundle 或 BundleGroup",
+    "only_as_group": "BundleGroup（单值会自动包装）",
     "optional_bundle": "Bundle",
     "optional_bundle_group": "BundleGroup",
     "optional_bundle_or_group": "Bundle 或 BundleGroup",
+    "optional_as_group": "BundleGroup 或 None（单值会自动包装）",
 }
 
 
@@ -176,7 +190,7 @@ def _admit(mode: str, label: str, expected: str, kind: str | None,
            classes: tuple[type, ...], msg: str | None,
            bundle: Bundle[Any] | BundleGroup[Any] | None
            ) -> Bundle[Any] | BundleGroup[Any] | None:
-    """按模式放行或报错，返回原载体。"""
+    """按模式放行或报错；``as_group`` 档把单值包装成单元素组。"""
     allow_single, allow_group = _MODES[mode]
     if bundle is None:
         if mode.startswith("optional_"):
@@ -197,6 +211,8 @@ def _admit(mode: str, label: str, expected: str, kind: str | None,
             msg or f"{label} 需要 {expected}，实际收到单个 Bundle："
                    f"请让上一步按分支产出 BundleGroup")
     _check_one(label, expected, kind, classes, msg, bundle)
+    if mode in _AS_GROUP:
+        return BundleGroup(items=[bundle])
     return bundle
 
 
@@ -220,7 +236,7 @@ def _decorate(mode: str, fn: Callable[..., Any], *, kind: str | None,
 
 def _guard(mode: str, first: Any = None, *, kind: str | None = None,
            data: Any = None, msg: str | None = None) -> Any:
-    """六个装饰器的共同实现：区分「直接装饰」与「先传规格」。"""
+    """八个装饰器的共同实现：区分「直接装饰」与「先传规格」。"""
     if first is not None and data is not None:
         raise TypeError("载荷规格只能给一处：位置参数或 data=")
     if first is not None and not _is_spec(first):
@@ -234,7 +250,7 @@ def _guard(mode: str, first: Any = None, *, kind: str | None = None,
 
 
 # =========================================================================== #
-# 六个装饰器
+# 六个形状装饰器
 # =========================================================================== #
 
 @overload
@@ -332,9 +348,46 @@ def optional_bundle_or_group(first: Any = None, /, *, kind: str | None = None,
                   msg=msg)
 
 
+# =========================================================================== #
+# 自动包组：单值 Bundle 包装成单元素 BundleGroup
+# =========================================================================== #
+
+@overload
+def only_as_group(
+    fn: Callable[[BundleGroup[Any], ModuleContext], _R], /,
+) -> _Wrapped[_R]: ...
+@overload
+def only_as_group(
+    spec: _Spec = ..., /, *, kind: str | None = ..., data: Any = ...,
+    msg: str | None = ...,
+) -> Callable[[Callable[[BundleGroup[Any], ModuleContext], _R]], _Wrapped[_R]]: ...
+def only_as_group(first: Any = None, /, *, kind: str | None = None,
+                  data: Any = None, msg: str | None = None) -> Any:
+    """必为组：单值自动包成一元素组，组原样；None 报错。"""
+    return _guard("only_as_group", first, kind=kind, data=data, msg=msg)
+
+
+@overload
+def optional_as_group(
+    fn: Callable[[BundleGroup[Any] | None, ModuleContext], _R], /,
+) -> _Wrapped[_R]: ...
+@overload
+def optional_as_group(
+    spec: _Spec = ..., /, *, kind: str | None = ..., data: Any = ...,
+    msg: str | None = ...,
+) -> Callable[
+    [Callable[[BundleGroup[Any] | None, ModuleContext], _R]],
+    _Wrapped[_R]]: ...
+def optional_as_group(first: Any = None, /, *, kind: str | None = None,
+                      data: Any = None, msg: str | None = None) -> Any:
+    """组或 None：单值自动包成一元素组，None 原样透传。"""
+    return _guard("optional_as_group", first, kind=kind, data=data, msg=msg)
+
+
 #: 沙箱可见：只放装饰器与两个载体类，不放规格解析等内部辅助。
 __all__ = __safe__ = [
     "Bundle", "BundleGroup",
-    "only_bundle", "only_bundle_group", "only_bundle_or_group",
+    "only_bundle", "only_bundle_group", "only_bundle_or_group", "only_as_group",
     "optional_bundle", "optional_bundle_group", "optional_bundle_or_group",
+    "optional_as_group",
 ]

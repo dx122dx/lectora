@@ -39,11 +39,11 @@ from src.core.console import stage
 from src.core.parallel import ParallelPolicy
 from src.core.retry import RetryPolicy
 from src.core.text import front_matter
-from src.core.types import Bundle, Chapter
+from src.core.types import Bundle, BundleGroup, Chapter
 from src.facade import FacadeError
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
-from src.pipeline.guards import only_bundle
+from src.pipeline.guards import only_as_group, only_bundle
 from src.typecheck import check_meta
 
 from .book import BOOK_KIND, parse_part_range
@@ -526,7 +526,7 @@ def _run_get_txt(bundle: Bundle[dict], ctx: ModuleContext) -> Bundle:
         _handoff(ctx, f"{cache}/{fn}", handoff / fn)
 
     return Bundle(data=handoff,
-                  meta={"kind": B.BUILTIN_DIRECTORIES,
+                  meta={"kind": B.BUILTIN_DIRECTORY,
                         "n_parts": len(downloaded),
                         "n_missing": len(missing),
                         "cache": cache})
@@ -536,7 +536,7 @@ GET_TXT = Module(
     manifest=ModuleManifest(
         id="get-txt",
         name="抓整本 TXT",
-        io={BOOK_KIND: B.BUILTIN_DIRECTORIES},
+        io={BOOK_KIND: B.BUILTIN_DIRECTORY},
         description="逐包流式下载整本 TXT 到模块私有缓存区（assets 区，经 URI；串行 + 节流，支持缺包复用）",
         params_schema={
             "properties": {
@@ -549,7 +549,7 @@ GET_TXT = Module(
             },
         },
         user_params=["html_fallback", "force"],
-        parallel=ParallelPolicy(mode="serial", exclusive=True),
+        parallel=ParallelPolicy(mode="raw", exclusive=True),
         retry=RetryPolicy(max_times=3, delay=5.0),
         # 本模块经 ctx.reader.assets 做的事：读写本源缓存区（``{ns}`` /
         # ``{name}`` 由执行时的源信息替换；占位符 pipeline 按它派生最小权限 token）。
@@ -566,11 +566,18 @@ GET_TXT = Module(
 # split-txt
 # --------------------------------------------------------------------------- #
 
-@only_bundle(kind=B.BUILTIN_DIRECTORIES, msg="split-txt 需要 directories bundle")
-def _run_split_txt(bundle: Bundle[Any], ctx: ModuleContext) -> Bundle:
-    root = bundle.data
+@only_as_group(kind=B.BUILTIN_DIRECTORY,
+               msg="split-txt 需要 directory 组（每项一个交接目录）")
+def _run_split_txt(group: BundleGroup[Any],
+                   ctx: ModuleContext) -> BundleGroup[Any]:
+    # 章节序号与书目目录一一对应（missing 索引要回查 toc），多本合并会让索引
+    # 指向另一本书的章节，因此本步骤只接受单本。
+    if len(group.items) != 1:
+        raise RuntimeError(
+            f"split-txt 只接受单个交接目录，收到 {len(group.items)} 个")
+    root = group.items[0].data
     if not hasattr(root, "is_dir") or not root.is_dir():
-        raise RuntimeError("split-txt 需要 directories bundle（data 为目录）")
+        raise RuntimeError("split-txt 需要 data 为目录")
     meta_path = root / _META_NAME
     if not meta_path.is_file():
         raise RuntimeError(f"split-txt 缺少 {_META_NAME}")
@@ -623,30 +630,32 @@ def _run_split_txt(bundle: Bundle[Any], ctx: ModuleContext) -> Bundle:
         ctx.log.info(f"⚠ {len(missing)} 章缺正文，稍后用单页回退补齐")
     ctx.log.info(f"切出 {len(chapters)} 章")
 
-    return Bundle(data=chapters,
-                  meta={"kind": B.BUILTIN_CHAPTERS,
-                        "n_md": len(toc),
-                        "toc": [{"title": t, "url": x.get("url") or ""}
-                                for t, x in zip(titles, toc)],
-                        "missing": missing,
-                        "base_url": str(book.get("base_url") or ""),
-                        "book_url": str(book.get("book_url") or ""),
-                        "author": author,
-                        "title": str(book.get("title") or "")})
+    return BundleGroup(
+        items=[Bundle(data=ch, meta={"kind": B.BUILTIN_CHAPTER})
+               for ch in chapters],
+        meta={"kind": B.BUILTIN_CHAPTER,
+              "n_md": len(toc),
+              "toc": [{"title": t, "url": x.get("url") or ""}
+                      for t, x in zip(titles, toc)],
+              "missing": missing,
+              "base_url": str(book.get("base_url") or ""),
+              "book_url": str(book.get("book_url") or ""),
+              "author": author,
+              "title": str(book.get("title") or "")})
 
 
 SPLIT_TXT = Module(
     manifest=ModuleManifest(
         id="split-txt",
         name="切分章节",
-        io={B.BUILTIN_DIRECTORIES: B.BUILTIN_CHAPTERS},
+        io={B.BUILTIN_DIRECTORY: B.BUILTIN_CHAPTER},
         description="按书籍页目录切分 TXT 为章节（错位即中止）",
         params_schema={
             "properties": {
                 "retry": {"type": "object"},
             },
         },
-        parallel=ParallelPolicy(exclusive=True),
+        parallel=ParallelPolicy(mode="raw", exclusive=True),
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),
     run=_run_split_txt,

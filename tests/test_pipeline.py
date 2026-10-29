@@ -55,19 +55,20 @@ def test_parse_non_list_raises():
 
 def _mk(name: str, io: dict) -> Module:
     return Module(
-        manifest=ModuleManifest(id=name, io=io),
+        manifest=ModuleManifest(
+            id=name, io=io, parallel=ParallelPolicy(mode="raw")),
         run=lambda b, c: None,
     )
 
 
 def test_link_ok():
-    a = _mk("a", {B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_PATHS})
-    b = _mk("b", {B.BUILTIN_PATHS: B.BUILTIN_DONE})
+    a = _mk("a", {B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_PATH})
+    b = _mk("b", {B.BUILTIN_PATH: B.BUILTIN_DONE})
     link_modules([a, b])   # 不抛异常即通过
 
 
-def test_link_chapters_start_ok():
-    a = _mk("a", {B.BUILTIN_CHAPTERS: B.BUILTIN_EXPORTABLE})
+def test_link_chapter_start_ok():
+    a = _mk("a", {B.BUILTIN_CHAPTER: B.BUILTIN_EXPORTABLE})
     b = _mk("b", {B.BUILTIN_EXPORTABLE: B.BUILTIN_DONE})
     link_modules([a, b])
 
@@ -78,20 +79,20 @@ def test_link_empty_raises():
 
 
 def test_link_wrong_start_raises():
-    a = _mk("a", {B.BUILTIN_PATHS: B.BUILTIN_DONE})
+    a = _mk("a", {B.BUILTIN_PATH: B.BUILTIN_DONE})
     with pytest.raises(PipelineError):
         link_modules([a])
 
 
 def test_link_wrong_end_raises():
-    a = _mk("a", {B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_PATHS})
+    a = _mk("a", {B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_PATH})
     with pytest.raises(PipelineError):
         link_modules([a])
 
 
 def test_link_kind_mismatch_raises():
-    a = _mk("a", {B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_PATHS})
-    b = _mk("b", {B.BUILTIN_DIRECTORIES: B.BUILTIN_DONE})
+    a = _mk("a", {B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_PATH})
+    b = _mk("b", {B.BUILTIN_DIRECTORY: B.BUILTIN_DONE})
     with pytest.raises(PipelineError):
         link_modules([a, b])
 
@@ -101,6 +102,7 @@ def test_link_kind_mismatch_raises():
 # --------------------------------------------------------------------------- #
 
 def _par_mod(**manifest_kwargs) -> Module:
+    manifest_kwargs.setdefault("parallel", ParallelPolicy(mode="raw"))
     return Module(
         manifest=ModuleManifest(
             id="m", io={B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_DONE},
@@ -122,7 +124,7 @@ def test_link_accepts_raw_and_serial_even_if_exclusive():
 
 def test_link_rejects_bad_parallel_mode():
     with pytest.raises(PipelineError, match="parallel.mode"):
-        link_modules([_par_mod(parallel=ParallelPolicy(mode="self"))])
+        link_modules([_par_mod(parallel=ParallelPolicy(mode="self"))])  # type: ignore[arg-type]
 
 
 def test_link_rejects_parallel_with_exclusive():
@@ -133,7 +135,8 @@ def test_link_rejects_parallel_with_exclusive():
 
 def test_link_rejects_negative_workers():
     with pytest.raises(PipelineError, match="workers"):
-        link_modules([_par_mod(parallel=ParallelPolicy(workers=-1))])
+        link_modules([_par_mod(parallel=ParallelPolicy(mode="raw",
+                                                       workers=-1))])
 
 
 def test_module_view_exposes_parallel_policy():
@@ -157,8 +160,10 @@ def _steps_ctx(tmp_path):
 
 
 def _ns_mod(name: str, *, ns: str = B.BUILTIN_NAMESPACE, run=None) -> Module:
-    return Module(manifest=ModuleManifest(id=name, io={}, namespace=ns),
-                  run=run or (lambda b, c: None))
+    return Module(
+        manifest=ModuleManifest(id=name, io={}, namespace=ns,
+                                parallel=ParallelPolicy(mode="raw")),
+        run=run or (lambda b, c: None))
 
 
 def _mkdtemp_work(prefix: str = "lgqm_steps_") -> Path:

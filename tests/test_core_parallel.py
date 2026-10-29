@@ -10,7 +10,7 @@ from src.core.parallel import MODES, ParallelPolicy, from_dict, pmap, resolve
 
 class TestParallelPolicy:
     def test_defaults(self):
-        p = ParallelPolicy()
+        p = ParallelPolicy(mode="serial")
         assert (p.mode, p.workers, p.exclusive) == ("serial", 4, False)
         assert p.errors() == []
 
@@ -26,21 +26,21 @@ class TestParallelPolicy:
         assert ParallelPolicy(mode="parallel").is_parallel()
 
     def test_worker_cap_takes_lower_layer(self):
-        assert ParallelPolicy(workers=4).worker_cap(2) == 2
-        assert ParallelPolicy(workers=2).worker_cap(8) == 2
+        assert ParallelPolicy(mode="serial", workers=4).worker_cap(2) == 2
+        assert ParallelPolicy(mode="serial", workers=2).worker_cap(8) == 2
 
     def test_worker_cap_zero_means_unlimited(self):
-        assert ParallelPolicy(workers=0).worker_cap(3) == 3
-        assert ParallelPolicy(workers=5).worker_cap(0) == 5
-        assert ParallelPolicy(workers=0).worker_cap(0) == 0
-        assert ParallelPolicy(workers=-1).worker_cap(-2) == 0
+        assert ParallelPolicy(mode="serial", workers=0).worker_cap(3) == 3
+        assert ParallelPolicy(mode="serial", workers=5).worker_cap(0) == 5
+        assert ParallelPolicy(mode="serial", workers=0).worker_cap(0) == 0
+        assert ParallelPolicy(mode="serial", workers=-1).worker_cap(-2) == 0
 
     def test_errors_flags_bad_mode(self):
-        assert ParallelPolicy(mode="self").errors()
+        assert ParallelPolicy(mode="self").errors()  # type: ignore[arg-type]
 
     def test_errors_flags_bad_workers(self):
-        assert ParallelPolicy(workers=-1).errors()
-        assert ParallelPolicy(workers="x").errors()  # type: ignore[arg-type]
+        assert ParallelPolicy(mode="serial", workers=-1).errors()
+        assert ParallelPolicy(mode="serial", workers="x").errors()  # type: ignore[arg-type]
 
 
 class TestFromDict:
@@ -48,14 +48,18 @@ class TestFromDict:
         assert from_dict({"mode": "parallel", "workers": 2}) \
             == ParallelPolicy(mode="parallel", workers=2)
 
-    def test_missing_keys_use_defaults(self):
-        assert from_dict({}) == ParallelPolicy()
+    def test_missing_mode_is_invalid(self):
+        """mode 必填：缺它就不构成一条合法覆盖，调用方回落到模块声明。"""
+        for bad in ({}, {"workers": 3}, {"exclusive": True}):
+            assert from_dict(bad) is None
 
     def test_numeric_string_workers(self):
-        assert from_dict({"workers": "3"}) == ParallelPolicy(workers=3)
+        assert from_dict({"mode": "serial", "workers": "3"}) \
+            == ParallelPolicy(mode="serial", workers=3)
 
     def test_exclusive_parsed(self):
-        assert from_dict({"exclusive": True}) == ParallelPolicy(exclusive=True)
+        assert from_dict({"mode": "raw", "exclusive": True}) \
+            == ParallelPolicy(mode="raw", exclusive=True)
 
     def test_invalid_returns_none(self):
         for bad in (None, "x", [], {"mode": "nope"}, {"workers": -1},

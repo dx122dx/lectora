@@ -10,9 +10,9 @@ import pytest
 
 from src.cli._overrides import _override_type, cli_rules
 from src.core.config import (ALL_FIELDS, ASKING_CODE_MAX_LEN, FIELD_BY_PATH,
-                             AppConfig, FormatConfigError, SourceConfigError,
-                             find_format, load_formats, normalize_formats,
-                             source_from_item, split_key)
+                             AppConfig, FormatConfigError, FormatItem,
+                             SourceConfigError, find_format, load_formats,
+                             normalize_formats, source_from_item, split_key)
 from src.pipeline.overrides import apply_format_rules
 
 # --------------------------------------------------------------------------- #
@@ -449,7 +449,7 @@ class TestFormatNaming:
     def test_pipeline_normalized(self, tmp_path: Path):
         fmts = load_formats([_write_formats(
             tmp_path, [{"id": "t", "pipeline": ["export-files"]}])])
-        assert fmts[0]["pipeline"] == [{"module": "export-files",
+        assert _fmt_steps(fmts[0]) == [{"module": "export-files",
                                         "params": {}}]
 
     def test_normalize_uses_given_namespace(self):
@@ -501,6 +501,11 @@ class TestSourceNaming:
             source_from_item({"id": "a!b"})
 
 
+def _fmt_steps(fmt: FormatItem) -> list[dict]:
+    """格式的管线步骤：``pipeline`` 可空、步骤可为裸模块名 → 只留 dict。"""
+    return [s for s in (fmt.get("pipeline") or []) if isinstance(s, dict)]
+
+
 class TestOverrideNaming:
     """``-f`` 与 ``--override NAME$…`` 两处写同一个名字：按标识比较。"""
 
@@ -510,29 +515,29 @@ class TestOverrideNaming:
         return cli_rules([_override_type(spec)], "export")
 
     def test_module_ref_bare_in_pipeline(self):
-        fmt = {"id": "builtin:docx", "pipeline": [
+        fmt: FormatItem = {"id": "builtin:docx", "pipeline": [
             {"module": "docx-render", "params": {}},
             {"module": "builtin:export-files", "params": {}}]}
         out = apply_format_rules(
             fmt, self._rules("builtin:docx@docx-render$size_pt=10"),
             all_names=("builtin:docx",))
-        assert out["pipeline"][0]["params"]["size_pt"] == 10
-        assert fmt["pipeline"][0]["params"] == {}       # 不就地改
+        assert _fmt_steps(out)[0]["params"]["size_pt"] == 10
+        assert _fmt_steps(fmt)[0]["params"] == {}       # 不就地改
 
     def test_module_ref_qualified_in_pipeline(self):
-        fmt = {"id": "builtin:docx", "pipeline": [
+        fmt: FormatItem = {"id": "builtin:docx", "pipeline": [
             {"module": "builtin:docx-render", "params": {}}]}
         out = apply_format_rules(
             fmt, self._rules("builtin:docx@builtin:docx-render$size_pt=10"),
             all_names=("builtin:docx",))
-        assert out["pipeline"][0]["params"]["size_pt"] == 10
+        assert _fmt_steps(out)[0]["params"]["size_pt"] == 10
 
     def test_group_key_bare_hits_qualified_format(self):
-        fmt = {"id": "builtin:txt", "pipeline": [
+        fmt: FormatItem = {"id": "builtin:txt", "pipeline": [
             {"module": "builtin:txt-render", "params": {"encoding": "utf-8"}}]}
         out = apply_format_rules(fmt, self._rules("txt$encoding=gbk"),
                                  all_names=("builtin:txt",))
-        assert out["pipeline"][0]["params"]["encoding"] == "gbk"
+        assert _fmt_steps(out)[0]["params"]["encoding"] == "gbk"
 
 
 class TestTasksConfig:

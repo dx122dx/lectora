@@ -61,7 +61,7 @@ def fake_pipeline(monkeypatch):
     def _build(_pipeline_def, *, registry=None):
         # 带 manifest 才能通过 ``_can_parallel`` 的独占检查
         return [(SimpleNamespace(manifest=SimpleNamespace(
-            parallel=ParallelPolicy())), {})]
+            parallel=ParallelPolicy(mode="raw"))), {})]
 
     def _run(_steps, ctx, initial=None, *, cancel=None, jobs=0):
         ran.append((ctx.source_ns, ctx.source_name))

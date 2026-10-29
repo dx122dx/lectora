@@ -25,12 +25,13 @@ from typing import TYPE_CHECKING, Any, Callable, Optional, TypedDict
 
 from ..core import types as B
 from ..core.console import Stage, get_logger, stage
+from ..core.parallel import ParallelPolicy
 from ..core.retry import RetryPolicy
 from ..core.session import Session
 from ..core.text import short_digest, validate_encoding, xml_safe
-from ..core.types import Bundle, Chapter, ExportItem
+from ..core.types import Bundle, BundleGroup, Chapter, ExportItem
 from ..module.module import Module, ModuleManifest
-from ..pipeline.guards import only_bundle
+from ..pipeline.guards import only_as_group
 
 if TYPE_CHECKING:  # 仅类型：避免运行期循环导入
     from ..content.library import Library
@@ -232,16 +233,16 @@ def _txt_body(lib: "Library", groups: list[dict], opts: dict,
     return "\n".join(parts).strip("\n") + "\n"
 
 
-@only_bundle(kind=B.BUILTIN_CHAPTERS, data=list,
-             msg="txt-render 需要 chapters bundle")
-def _run_txt_render(bundle: Bundle[list[Chapter]],
-                    ctx: "ModuleContext") -> Bundle:
+@only_as_group(kind=B.BUILTIN_CHAPTER, data=Chapter,
+               msg="txt-render 需要 chapter bundle")
+def _run_txt_render(group: BundleGroup[Any],
+                    ctx: "ModuleContext") -> Bundle[ExportItem]:
     """TXT 渲染：编码校验 / 分卷分组 / 延迟写盘。"""
-    chapters: list[Chapter] = bundle.data
+    chapters: list[Chapter] = [b.data for b in group.items]
     # 编码是开放取值（examples 只是建议）：先校验"是不是存在的 codec"，
     # 不必等到写盘那一刻才报错。
     enc = validate_encoding(ctx.params.get("encoding") or "utf-8")
-    targets = (bundle.meta or {}).get("targets") or []
+    targets = (group.meta or {}).get("targets") or []
     groups = _group_by_volume(_lib(), chapters, targets)
     total = sum(len(g["chapters"]) for g in groups)
     # body 在 with 块内赋值，静态检查器不算「必赋值」→ 先给初值。
@@ -253,7 +254,7 @@ def _run_txt_render(bundle: Bundle[list[Chapter]],
     def write(target: Path) -> None:
         target.write_text(body, encoding=enc)
 
-    return Bundle(data=[ExportItem(filename=fname, write=write)],
+    return Bundle(data=ExportItem(filename=fname, write=write),
                   meta={"kind": B.BUILTIN_EXPORTABLE})
 
 
@@ -269,10 +270,11 @@ TXT_RENDER = Module(
     manifest=ModuleManifest(
         id="txt-render",
         name="纯文本渲染",
-        io={B.BUILTIN_CHAPTERS: B.BUILTIN_EXPORTABLE},
+        io={B.BUILTIN_CHAPTER: B.BUILTIN_EXPORTABLE},
         description="渲染为 .txt 内容（延迟写盘）",
         user_params=["encoding"],
         params_schema=_TXT_SCHEMA,
+        parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),
     run=_run_txt_render,
@@ -517,12 +519,12 @@ def _write_docx(lib: "Library", groups: list[dict], opts: dict, target: Path,
             _warm_report(ctx, lib, before_failed, n_submitted)
 
 
-@only_bundle(kind=B.BUILTIN_CHAPTERS, data=list,
-             msg="docx-render 需要 chapters bundle")
-def _run_docx_render(bundle: Bundle[list[Chapter]],
-                     ctx: "ModuleContext") -> Bundle:
-    chapters: list[Chapter] = bundle.data
-    targets = (bundle.meta or {}).get("targets") or []
+@only_as_group(kind=B.BUILTIN_CHAPTER, data=Chapter,
+               msg="docx-render 需要 chapter bundle")
+def _run_docx_render(group: BundleGroup[Any],
+                     ctx: "ModuleContext") -> Bundle[ExportItem]:
+    chapters: list[Chapter] = [b.data for b in group.items]
+    targets = (group.meta or {}).get("targets") or []
     groups = _group_by_volume(_lib(), chapters, targets)
     opts = dict(ctx.params)
     fname = f"{ctx.out_name}.docx"
@@ -532,7 +534,7 @@ def _run_docx_render(bundle: Bundle[list[Chapter]],
         with stage(ctx.progress, "渲染 DOCX", total=total) as st:
             _write_docx(_lib(), groups, opts, target, ctx=ctx, st=st)
 
-    return Bundle(data=[ExportItem(filename=fname, write=write)],
+    return Bundle(data=ExportItem(filename=fname, write=write),
                   meta={"kind": B.BUILTIN_EXPORTABLE})
 
 
@@ -540,7 +542,7 @@ DOCX_RENDER = Module(
     manifest=ModuleManifest(
         id="docx-render",
         name="Word 渲染",
-        io={B.BUILTIN_CHAPTERS: B.BUILTIN_EXPORTABLE},
+        io={B.BUILTIN_CHAPTER: B.BUILTIN_EXPORTABLE},
         description="渲染 .docx（延迟写盘）",
         user_params=["font", "size_pt", "line_height", "columns",
                      "page_size", "margin_top_cm", "margin_bottom_cm",
@@ -563,6 +565,7 @@ DOCX_RENDER = Module(
             "page_numbers": {"type": "boolean", "default": True},
             "warm_images": {"type": "boolean", "default": True}
         }},
+        parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),
     run=_run_docx_render,
@@ -821,12 +824,12 @@ def _write_pdf_inner(lib: "Library", groups: list[dict], opts: dict,
             _warm_report(ctx, lib, before_failed, n_submitted)
 
 
-@only_bundle(kind=B.BUILTIN_CHAPTERS, data=list,
-             msg="pdf-render 需要 chapters bundle")
-def _run_pdf_render(bundle: Bundle[list[Chapter]],
-                    ctx: "ModuleContext") -> Bundle:
-    chapters: list[Chapter] = bundle.data
-    targets = (bundle.meta or {}).get("targets") or []
+@only_as_group(kind=B.BUILTIN_CHAPTER, data=Chapter,
+               msg="pdf-render 需要 chapter bundle")
+def _run_pdf_render(group: BundleGroup[Any],
+                    ctx: "ModuleContext") -> Bundle[ExportItem]:
+    chapters: list[Chapter] = [b.data for b in group.items]
+    targets = (group.meta or {}).get("targets") or []
     groups = _group_by_volume(_lib(), chapters, targets)
     opts = dict(ctx.params)
     fname = f"{ctx.out_name}.pdf"
@@ -836,7 +839,7 @@ def _run_pdf_render(bundle: Bundle[list[Chapter]],
         with stage(ctx.progress, "渲染 PDF", total=total) as st:
             _write_pdf(_lib(), groups, opts, target, ctx=ctx, st=st)
 
-    return Bundle(data=[ExportItem(filename=fname, write=write)],
+    return Bundle(data=ExportItem(filename=fname, write=write),
                   meta={"kind": B.BUILTIN_EXPORTABLE})
 
 
@@ -844,7 +847,7 @@ PDF_RENDER = Module(
     manifest=ModuleManifest(
         id="pdf-render",
         name="PDF 渲染",
-        io={B.BUILTIN_CHAPTERS: B.BUILTIN_EXPORTABLE},
+        io={B.BUILTIN_CHAPTER: B.BUILTIN_EXPORTABLE},
         description="渲染 .pdf（延迟写盘）",
         user_params=["font", "size_pt", "line_height", "page_size",
                      "margin_top_cm", "margin_bottom_cm",
@@ -866,6 +869,7 @@ PDF_RENDER = Module(
             "page_numbers": {"type": "boolean", "default": True},
             "warm_images": {"type": "boolean", "default": True},
         }},
+        parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),
     run=_run_pdf_render,
@@ -1025,12 +1029,12 @@ def _write_epub(lib: "Library", groups: list[dict], opts: dict, target: Path,
             _warm_report(ctx, lib, before_failed, n_submitted)
 
 
-@only_bundle(kind=B.BUILTIN_CHAPTERS, data=list,
-             msg="epub-render 需要 chapters bundle")
-def _run_epub_render(bundle: Bundle[list[Chapter]],
-                     ctx: "ModuleContext") -> Bundle:
-    chapters: list[Chapter] = bundle.data
-    targets = (bundle.meta or {}).get("targets") or []
+@only_as_group(kind=B.BUILTIN_CHAPTER, data=Chapter,
+               msg="epub-render 需要 chapter bundle")
+def _run_epub_render(group: BundleGroup[Any],
+                     ctx: "ModuleContext") -> Bundle[ExportItem]:
+    chapters: list[Chapter] = [b.data for b in group.items]
+    targets = (group.meta or {}).get("targets") or []
     groups = _group_by_volume(_lib(), chapters, targets)
     opts = dict(ctx.params)
     fname = f"{ctx.out_name}.epub"
@@ -1040,7 +1044,7 @@ def _run_epub_render(bundle: Bundle[list[Chapter]],
         with stage(ctx.progress, "渲染 EPUB", total=total) as st:
             _write_epub(_lib(), groups, opts, target, ctx=ctx, st=st)
 
-    return Bundle(data=[ExportItem(filename=fname, write=write)],
+    return Bundle(data=ExportItem(filename=fname, write=write),
                   meta={"kind": B.BUILTIN_EXPORTABLE})
 
 
@@ -1048,12 +1052,13 @@ EPUB_RENDER = Module(
     manifest=ModuleManifest(
         id="epub-render",
         name="EPUB 渲染",
-        io={B.BUILTIN_CHAPTERS: B.BUILTIN_EXPORTABLE},
+        io={B.BUILTIN_CHAPTER: B.BUILTIN_EXPORTABLE},
         description="渲染 .epub（延迟写盘）",
         user_params=["warm_images"],
         params_schema={"properties": {
             "warm_images": {"type": "boolean", "default": True},
         }},
+        parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),
     run=_run_epub_render,

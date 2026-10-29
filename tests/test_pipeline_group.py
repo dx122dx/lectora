@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -25,10 +26,11 @@ def _ctx(tmp_path: Path) -> ModuleContext:
 def _mod(name: str, run, *, ns: str = B.BUILTIN_NAMESPACE,
          io: dict | None = None,
          policy: ParallelPolicy | None = None) -> Module:
-    kwargs: dict = {"id": name, "io": io or {}, "namespace": ns}
-    if policy is not None:
-        kwargs["parallel"] = policy
-    return Module(manifest=ModuleManifest(**kwargs), run=run)
+    return Module(
+        manifest=ModuleManifest(
+            id=name, io=io or {}, namespace=ns,
+            parallel=policy or ParallelPolicy(mode="serial")),
+        run=run)
 
 
 def _done() -> B.Bundle:
@@ -37,11 +39,12 @@ def _done() -> B.Bundle:
 
 def _chapter_bundle(tag: str) -> B.Bundle:
     ch = B.Chapter.from_raw(tag, f"---\ntitle: {tag}\n---\n\ntext {tag}")
-    return B.Bundle(data=[ch], meta={"kind": B.BUILTIN_CHAPTERS})
+    return B.Bundle(data=ch, meta={"kind": B.BUILTIN_CHAPTER})
 
 
 def _group(*tags: str) -> B.BundleGroup:
-    return B.BundleGroup(items=[_chapter_bundle(t) for t in tags])
+    return B.BundleGroup(items=[_chapter_bundle(t) for t in tags],
+                         meta={"kind": B.BUILTIN_CHAPTER})
 
 
 def _sink() -> Module:
@@ -53,7 +56,7 @@ def _sink() -> Module:
 def _temp_bundle(prefix: str) -> tuple[B.Bundle, Path]:
     work = Path(tempfile.mkdtemp(prefix=prefix))
     (work / "x.md").write_text("x", encoding="utf-8")
-    return B.Bundle(data=work, meta={"kind": B.BUILTIN_DIRECTORIES}), work
+    return B.Bundle(data=work, meta={"kind": B.BUILTIN_DIRECTORY}), work
 
 
 class TestSerialDispatch:
@@ -61,7 +64,7 @@ class TestSerialDispatch:
         seen: list = []
 
         def run(bundle, ctx):
-            seen.append(bundle.data[0].rel)
+            seen.append(bundle.data.rel)
             return bundle
 
         steps = [(_mod("produce", lambda b, c: _group("b", "a", "c")), {}),
@@ -76,17 +79,18 @@ class TestSerialDispatch:
         got: list = []
 
         def run(bundle, ctx):
-            tag = bundle.data[0].rel
+            tag = bundle.data.rel
             if tag == "drop":
                 return None
             if tag == "expand":
                 return B.BundleGroup(items=[_chapter_bundle("x"),
-                                            _chapter_bundle("y")])
+                                            _chapter_bundle("y")],
+                                     meta={"kind": B.BUILTIN_CHAPTER})
             return bundle
 
         def sink(bundle, ctx):
             assert isinstance(bundle, B.BundleGroup)
-            got.extend(b.data[0].rel for b in bundle.items)
+            got.extend(b.data.rel for b in bundle.items)
             return _done()
 
         run_steps([(_mod("produce", lambda b, c: _group("a", "drop", "expand",
@@ -144,11 +148,12 @@ class TestRawDispatch:
 
         assert len(seen) == 1
         assert isinstance(seen[0], B.BundleGroup)
-        assert [b.data[0].rel for b in seen[0].items] == ["a", "b"]
+        assert [b.data.rel for b in seen[0].items] == ["a", "b"]
 
     def test_raw_may_return_group_again(self, tmp_path):
         def shrink(bundle, ctx):
-            return B.BundleGroup(items=list(bundle.items)[:1])
+            return B.BundleGroup(items=list(bundle.items)[:1],
+                                 meta={"kind": B.BUILTIN_CHAPTER})
 
         run_steps([(_mod("produce", lambda b, c: _group("a", "b")), {}),
                    (_mod("one", shrink, policy=ParallelPolicy(mode="raw")), {}),
@@ -162,12 +167,12 @@ class TestParallelDispatch:
         got: list = []
 
         def run(bundle, ctx):
-            tag = bundle.data[0].rel
+            tag = bundle.data.rel
             time.sleep(0.02 * (3 - int(tag)))
             return bundle
 
         def sink(bundle, ctx):
-            got.extend(b.data[0].rel for b in bundle.items)
+            got.extend(b.data.rel for b in bundle.items)
             return _done()
 
         run_steps([(_mod("produce", lambda b, c: _group("1", "2", "3")), {}),
@@ -224,7 +229,8 @@ class TestShapeValidation:
     def test_group_item_must_be_bundle(self, tmp_path):
         with pytest.raises(TypeError, match="不是 Bundle"):
             run_steps([(_mod("produce",
-                             lambda b, c: B.BundleGroup(items=[object()])), {}),
+                             lambda b, c: B.BundleGroup(
+                                 items=[object()])), {}),  # type: ignore[list-item]
                        (_sink(), {})],
                       _ctx(tmp_path),
                       initial=B.Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST}))
@@ -239,13 +245,13 @@ class TestShapeValidation:
 
     def test_output_kind_validated_per_element(self, tmp_path):
         def bad(bundle, ctx):
-            # chapters 的 data 必须是 list；分支产出坏的也要当场报错
-            return B.Bundle(data="oops", meta={"kind": B.BUILTIN_CHAPTERS})
+            # chapter 的 data 必须是单个 Chapter；分支产出坏的也要当场报错
+            return B.Bundle(data="oops", meta={"kind": B.BUILTIN_CHAPTER})
 
         with pytest.raises(ValueError, match="校验失败"):
             run_steps([(_mod("produce", lambda b, c: _group("a")), {}),
                        (_mod("each", bad,
-                             io={B.BUILTIN_CHAPTERS: B.BUILTIN_CHAPTERS}), {}),
+                             io={B.BUILTIN_CHAPTER: B.BUILTIN_CHAPTER}), {}),
                        (_sink(), {})],
                       _ctx(tmp_path),
                       initial=B.Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST}))
@@ -349,16 +355,13 @@ class TestBuiltinSinks:
     def test_export_files_aggregates_group(self, tmp_path):
         from src.module.registry import get_module
 
-        def item(name: str) -> B.ExportItem:
-            return B.ExportItem(name, lambda p: Path(p).write_text("x"))
-
         def produce(bundle, ctx):
             return B.BundleGroup(items=[
-                B.Bundle(data=[item("a.txt")],
+                B.Bundle(data=_item("a.txt"),
                          meta={"kind": B.BUILTIN_EXPORTABLE}),
-                B.Bundle(data=[item("b.txt")],
+                B.Bundle(data=_item("b.txt"),
                          meta={"kind": B.BUILTIN_EXPORTABLE}),
-            ])
+            ], meta={"kind": B.BUILTIN_EXPORTABLE})
 
         ctx = _ctx(tmp_path)
         ctx.out_dir = tmp_path / "out"
@@ -373,11 +376,11 @@ class TestBuiltinSinks:
         from src.module.registry import get_module
 
         def produce(bundle, ctx):
-            same = B.ExportItem("same.txt", lambda p: Path(p).write_text("x"))
+            same = _item("same.txt")
             return B.BundleGroup(items=[
-                B.Bundle(data=[same], meta={"kind": B.BUILTIN_EXPORTABLE}),
-                B.Bundle(data=[same], meta={"kind": B.BUILTIN_EXPORTABLE}),
-            ])
+                B.Bundle(data=same, meta={"kind": B.BUILTIN_EXPORTABLE}),
+                B.Bundle(data=same, meta={"kind": B.BUILTIN_EXPORTABLE}),
+            ], meta={"kind": B.BUILTIN_EXPORTABLE})
 
         ctx = _ctx(tmp_path)
         ctx.out_dir = tmp_path / "out"
@@ -388,20 +391,30 @@ class TestBuiltinSinks:
                       initial=B.Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST}))
 
 
+def _item(name: str) -> B.ExportItem:
+    def write(path: Path) -> None:
+        Path(path).write_text("x", encoding="utf-8")
+
+    return B.ExportItem(name, write)
+
+
 class TestSourceScheduling:
     """源级并发判定读策略的 exclusive。"""
+
+    def _source(self) -> Any:
+        return {"id": "s", "pipeline": []}
 
     def test_exclusive_blocks_source_parallelism(self, monkeypatch):
         import src.pipeline.source as src_mod
 
         monkeypatch.setattr(src_mod, "build_steps", lambda d, registry=None: [
             (_mod("m", lambda b, c: None,
-                  policy=ParallelPolicy(exclusive=True)), {})])
-        assert src_mod._can_parallel({"pipeline": []}) is False
+                  policy=ParallelPolicy(mode="serial", exclusive=True)), {})])
+        assert src_mod._can_parallel(self._source()) is False
 
     def test_default_policy_allows_source_parallelism(self, monkeypatch):
         import src.pipeline.source as src_mod
 
         monkeypatch.setattr(src_mod, "build_steps", lambda d, registry=None: [
             (_mod("m", lambda b, c: None), {})])
-        assert src_mod._can_parallel({"pipeline": []}) is True
+        assert src_mod._can_parallel(self._source()) is True

@@ -13,7 +13,7 @@ from typing import Any, cast
 import pytest
 
 from src.core.pathjail import PathJail, SafeHandle, make_jail, real_path
-from src.core.types import BUILTIN_DIRECTORIES, Bundle, validate
+from src.core.types import BUILTIN_DIRECTORY, Bundle, validate
 from src.json_file import JsonFile
 from src.module.context import ModuleContext, PluginContext
 
@@ -70,9 +70,9 @@ class TestPathJail:
 
     def test_dotdot_and_absolute_rejected(self, jail: PathJail):
         with pytest.raises(PermissionError):
-            jail / ".."
+            _ = jail / ".."
         with pytest.raises(PermissionError):
-            jail / "/etc/passwd"
+            _ = jail / "/etc/passwd"
 
     def test_symlink_escape_rejected(self, jail: PathJail, tmp_path: Path):
         outside = tmp_path.parent / "outside.txt"
@@ -147,15 +147,15 @@ class TestSurfaces:
         assert PluginContext(_ctx()).temp_dir is None
 
 
-class TestDirectoriesContract:
+class TestDirectoryContract:
     def test_pathjail_accepted(self, jail: PathJail):
-        b = Bundle(data=jail, meta={"kind": BUILTIN_DIRECTORIES})
-        assert validate(b, BUILTIN_DIRECTORIES) == []
+        b = Bundle(data=jail, meta={"kind": BUILTIN_DIRECTORY})
+        assert validate(b, BUILTIN_DIRECTORY) == []
 
     def test_raw_path_accepted_for_boundary_wrap(self, jail: PathJail):
-        b = Bundle(data=real_path(jail), meta={"kind": BUILTIN_DIRECTORIES})
-        assert validate(b, BUILTIN_DIRECTORIES) == []
+        b = Bundle(data=real_path(jail), meta={"kind": BUILTIN_DIRECTORY})
+        assert validate(b, BUILTIN_DIRECTORY) == []
 
     def test_missing_data_rejected(self):
-        b = Bundle(data=None, meta={"kind": BUILTIN_DIRECTORIES})
-        assert validate(b, BUILTIN_DIRECTORIES)
+        b = Bundle(data=None, meta={"kind": BUILTIN_DIRECTORY})
+        assert validate(b, BUILTIN_DIRECTORY)

@@ -17,7 +17,8 @@ from src.content.vfs import VFS
 from src.core.console import NullSink
 from src.core.http import default_http
 from src.core.retry import RetryPolicy
-from src.core.types import Bundle
+from src.core import types as B
+from src.core.types import Bundle, BundleGroup
 from src.module.context import ModuleContext
 
 _PLUGIN_MOD_PATH = (
@@ -49,10 +50,13 @@ def _ctx(tmp_path: Path, pipeline=None) -> ModuleContext:
     )
 
 
-def _run(tmp_path: Path, recs: list, pipeline=None) -> Bundle:
-    bundle = Bundle(data=recs, meta={"kind": "builtin:paths"})
-    out = _mp.MAKE_PLACEHOLDERS.run(bundle, _ctx(tmp_path, pipeline))
-    assert isinstance(out, Bundle)
+def _run(tmp_path: Path, recs: list, pipeline=None,
+         wiki_base: str = "") -> BundleGroup:
+    group = BundleGroup(
+        items=[Bundle(data=r, meta={"kind": B.BUILTIN_PATH}) for r in recs],
+        meta={"kind": B.BUILTIN_PATH, "wiki_base": wiki_base})
+    out = _mp.MAKE_PLACEHOLDERS.run(group, _ctx(tmp_path, pipeline))
+    assert isinstance(out, BundleGroup)
     return out
 
 
@@ -77,14 +81,14 @@ def test_module_loads_inside_sandbox():
 
 class TestShape:
     def test_item_keys(self, tmp_path):
-        out = _run(tmp_path, [{"seq": "1", "title": "甲", "link": "/wiki/甲",
-                               "wiki_base": "https://x.test"}])
+        out = _run(tmp_path, [{"seq": "1", "title": "甲", "link": "/wiki/甲"}],
+                   wiki_base="https://x.test")
         assert out.meta["kind"] == "builtin:placeholder-meta"
-        assert set(out.data[0]) == {"pipeline", "param", "chapter"}
+        assert set(out.items[0].data) == {"pipeline", "param", "chapter"}
 
     def test_pipeline_passed_through(self, tmp_path):
         out = _run(tmp_path, [{"seq": "1", "title": "甲"}])
-        assert out.data[0]["pipeline"] == _PIPELINE
+        assert out.items[0].data["pipeline"] == _PIPELINE
 
     def test_missing_pipeline_raises(self, tmp_path):
         with pytest.raises(ValueError):
@@ -96,7 +100,7 @@ class TestRender:
         out = _run(tmp_path, [{"seq": "7", "title": "甲", "author": "某人",
                                "status": "转正", "promoted": "转正",
                                "award": "奖"}])
-        ch = out.data[0]["chapter"]
+        ch = out.items[0].data["chapter"]
         assert ch.rel == "0007"
         assert ch.meta["title"] == "甲"
         assert ch.meta["author"] == "某人"
@@ -106,7 +110,7 @@ class TestRender:
     def test_table_rows(self, tmp_path):
         out = _run(tmp_path, [{"seq": "1", "title": "甲", "author": "某人",
                                "words": "177.2", "award": "奖"}])
-        body = out.data[0]["chapter"].body
+        body = out.items[0].data["chapter"].body
         assert "| 作者 | 某人 |" in body
         assert "| 字数(千字) | 177.2 |" in body
         assert "| 获得奖项 | 奖 |" in body
@@ -115,23 +119,23 @@ class TestRender:
     def test_stem_dedup(self, tmp_path):
         recs = [{"seq": "1", "title": "A"}, {"seq": "1", "title": "B"}]
         out = _run(tmp_path, recs)
-        assert [i["chapter"].rel for i in out.data] == ["0001", "0001_2"]
+        assert [b.data["chapter"].rel for b in out.items] == ["0001", "0001_2"]
 
     def test_non_numeric_seq_falls_back_to_index(self, tmp_path):
         out = _run(tmp_path, [{"title": "A"}, {"title": "B"}])
-        assert [i["chapter"].rel for i in out.data] == ["0001", "0002"]
+        assert [b.data["chapter"].rel for b in out.items] == ["0001", "0002"]
 
 
 class TestLink:
     def test_relative_link_made_absolute(self, tmp_path):
-        out = _run(tmp_path, [{"seq": "1", "title": "甲", "link": "/wiki/甲",
-                               "wiki_base": "https://x.test"}])
-        item = out.data[0]
+        out = _run(tmp_path, [{"seq": "1", "title": "甲", "link": "/wiki/甲"}],
+                   wiki_base="https://x.test")
+        item = out.items[0].data
         assert item["param"] == {0: {"url": "https://x.test/wiki/甲"}}
         assert "原文链接：<https://x.test/wiki/甲>" in item["chapter"].body
 
     def test_no_link_keeps_param_empty(self, tmp_path):
         out = _run(tmp_path, [{"seq": "1", "title": "甲"}])
-        item = out.data[0]
+        item = out.items[0].data
         assert item["param"] == {}
         assert "原文链接" not in item["chapter"].body

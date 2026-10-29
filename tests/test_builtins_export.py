@@ -90,11 +90,11 @@ class TestTxtRenderEncoding:
 
     def test_bad_encoding_fails_before_render(self):
         from src.builtins.export import _run_txt_render
-        from src.core.types import Bundle
+        from src.core.types import Bundle, BundleGroup
         ctx: Any = SimpleNamespace(params={"encoding": "nope-8"}, out_name="x")
         with pytest.raises(ValueError, match="未知编码"):
-            _run_txt_render(
-                Bundle(data=[], meta={"kind": "builtin:chapters"}), ctx)
+            _run_txt_render(BundleGroup(items=[],
+                                        meta={"kind": "builtin:chapter"}), ctx)
 
 
 class TestPdfFontResolution:

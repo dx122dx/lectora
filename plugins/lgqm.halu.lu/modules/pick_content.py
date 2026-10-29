@@ -26,13 +26,14 @@ import yaml
 
 from src.core import types as B
 from src.core.console import stage
+from src.core.parallel import ParallelPolicy
 from src.core.retry import RetryPolicy
 from src.core.text import front_matter
-from src.core.types import Bundle, Chapter
+from src.core.types import Bundle, BundleGroup, Chapter
 from src.facade import FacadeError
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
-from src.pipeline.guards import only_bundle
+from src.pipeline.guards import only_as_group
 from src.resource.asset import decode_data_uri
 from src.resource.links import find_urls, is_headless, join_urls
 from src.typecheck import check_meta
@@ -229,18 +230,19 @@ def _qualified(ctx: ModuleContext) -> str:
     return f"{ns}:{name}"
 
 
-@only_bundle(kind=B.BUILTIN_DIRECTORIES)
-def _run_pick_content(bundle: Bundle[Any], ctx: ModuleContext) -> Bundle:
-    if not hasattr(bundle.data, "rglob"):
-        raise RuntimeError("pick-content 需要 directories bundle（data 为目录）")
-
+@only_as_group(kind=B.BUILTIN_DIRECTORY)
+def _run_pick_content(group: BundleGroup[Any],
+                      ctx: ModuleContext) -> BundleGroup[Any]:
     _write_image_bases(ctx)
     qualified = _qualified(ctx)
     # 落盘 data URI 走 URI（用本插件自己的 token），不直接碰 assets 目录
     saver = ctx.save_image
 
-    root = bundle.data
-    all_md = [p for p in sorted(root.rglob("*.md"))]
+    roots = [b.data for b in group.items]
+    for root in roots:
+        if not hasattr(root, "rglob"):
+            raise RuntimeError("pick-content 需要 directory bundle（data 为目录）")
+    all_md = [p for root in roots for p in sorted(root.rglob("*.md"))]
     total = len(all_md)
     chapters: list[Chapter] = []
 
@@ -264,15 +266,17 @@ def _run_pick_content(bundle: Bundle[Any], ctx: ModuleContext) -> Bundle:
             chapters.append(Chapter.from_raw(rel, text, is_volume=is_volume))
             st.update(done=processed, current=rel)
 
-    return Bundle(data=chapters, meta={"kind": B.BUILTIN_CHAPTERS,
-                                       "n_md": len(chapters)})
+    return BundleGroup(
+        items=[Bundle(data=ch, meta={"kind": B.BUILTIN_CHAPTER})
+               for ch in chapters],
+        meta={"kind": B.BUILTIN_CHAPTER, "n_md": len(chapters)})
 
 
 PICK_CONTENT = Module(
     manifest=ModuleManifest(
         id="pick-content",
     name="抓取正文",
-        io={B.BUILTIN_DIRECTORIES: B.BUILTIN_CHAPTERS},
+        io={B.BUILTIN_DIRECTORY: B.BUILTIN_CHAPTER},
         description="从目录里挑出 halu 格式文章，规范化；写 image_bases + 改写图片链接",
         params_schema={
             "properties": {
@@ -281,6 +285,7 @@ PICK_CONTENT = Module(
             },
         },
         user_params=[_PARAM_KEY],
+        parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=1, delay=0.0),
         # 本插件经 ctx.reader.assets 做的事：写当前源的 constants.json；渲染期展开
         # 图片 base 列表。占位符 pipeline 若带上本步骤，就按这里派生最小

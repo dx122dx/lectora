@@ -9,7 +9,7 @@
 图片预热的进度由 **ImageCache 自己**管理（task 名 ``image-cache``），
 不经过本模块。
 
-bundle.meta 中会携带 ``targets``，供 writer 判断"是否作为 dir 导出"，
+章节组的 ``meta`` 中会携带 ``targets``，供 writer 判断"是否作为 dir 导出"，
 从而决定是否输出卷标题 / 卷前言。
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ from ..core.console import (NullSink, Progress, ProgressSink, get_logger,
 from ..core.identifier import same_identifier
 from ..core.http import default_http
 from ..core.retry import RetryPolicy
-from ..core.types import Bundle, Chapter
+from ..core.types import Bundle, BundleGroup, Chapter
 from ..module.context import ModuleContext
 from ..module.registry import get_module
 from .naming import (auto_name, chain_label, safe_name,  # noqa: F401
@@ -202,9 +202,10 @@ def export(lib: Library, targets: list[dict], fmt_name: str,
         access_token=token,
     )
 
-    initial = Bundle(
-        data=chapters,
-        meta={"kind": B.BUILTIN_CHAPTERS, "targets": list(targets)},
+    initial = BundleGroup(
+        items=[Bundle(data=ch, meta={"kind": B.BUILTIN_CHAPTER})
+               for ch in chapters],
+        meta={"kind": B.BUILTIN_CHAPTER, "targets": list(targets)},
     )
     final = run_steps(steps, ctx, initial=initial, cancel=cancel)
 

@@ -15,6 +15,7 @@ import pytest
 
 from src.core.config import SourceInfo
 from src.core.identifier import Identifier, IdentifierError
+from src.core.parallel import ParallelPolicy
 from src.module.module import Module, ModuleManifest
 from src.module.registry import get_module
 from src.plugin.contribution import (KIND_FORMAT, KIND_MODULE, KIND_SCRIPT,
@@ -26,7 +27,8 @@ from src.plugin.registry import PluginRegistry
 
 def _module(name: str, *, description: str = "") -> Module:
     return Module(
-        manifest=ModuleManifest(id=name, io={}, description=description),
+        manifest=ModuleManifest(id=name, io={}, description=description,
+                                parallel=ParallelPolicy(mode="raw")),
         run=lambda bundle, ctx: None,
     )
 

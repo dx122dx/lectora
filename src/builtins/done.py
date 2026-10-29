@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TypeVar
+from typing import Any
 
 from ..core import types as B
 from ..core.console import get_logger, stage
@@ -13,21 +13,9 @@ from ..core.retry import RetryPolicy
 from ..core.types import Bundle, BundleGroup, Chapter, ExportItem
 from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
-from ..pipeline.guards import optional_bundle_or_group
+from ..pipeline.guards import only_as_group
 
 _log = get_logger("builtins.done")
-
-_DataT = TypeVar("_DataT")
-
-
-def _bundles_of(bundle: Bundle[_DataT] | BundleGroup[_DataT] | None,
-                err: str) -> list[Bundle[_DataT]]:
-    """入参归一：单 Bundle 或 BundleGroup；None / 其它形态按各自语义报错。"""
-    if isinstance(bundle, BundleGroup):
-        return list(bundle.items)
-    if isinstance(bundle, Bundle):
-        return [bundle]
-    raise RuntimeError(err)
 
 # =========================================================================== #
 # update_library
@@ -46,14 +34,13 @@ def _norm_volume_rel(rel: str) -> str:
     return rel
 
 
-@optional_bundle_or_group(data=list, msg="update-library 需要 chapters bundle")
+@only_as_group(kind=B.BUILTIN_CHAPTER, data=Chapter,
+               msg="update-library 需要 chapter bundle")
 def _run_update_library(
-    bundle: Bundle[list[Chapter]] | BundleGroup[list[Chapter]] | None,
+    group: BundleGroup[Any],
     ctx: ModuleContext,
 ) -> Bundle:
-    chapters: list[Chapter] = []
-    for b in _bundles_of(bundle, "update-library 需要 chapters bundle"):
-        chapters.extend(b.data)
+    chapters: list[Chapter] = [b.data for b in group.items]
     target_rel = ctx.work_dir.strip("/")
     total = len(chapters)
 
@@ -109,7 +96,7 @@ UPDATE_LIBRARY = Module(
     manifest=ModuleManifest(
         id="update-library",
         name="写入书架",
-        io={B.BUILTIN_CHAPTERS: B.BUILTIN_DONE},
+        io={B.BUILTIN_CHAPTER: B.BUILTIN_DONE},
         description="把章节写入 VFS",
         # 整个组一起写：逐元素各调一次会把 done 变成一组，终止契约要求单 Bundle。
         parallel=ParallelPolicy(mode="raw"),
@@ -122,21 +109,19 @@ UPDATE_LIBRARY = Module(
 # export_files
 # =========================================================================== #
 
-@optional_bundle_or_group(data=list, msg="export-files 需要 exportable bundle")
+@only_as_group(kind=B.BUILTIN_EXPORTABLE, data=ExportItem,
+               msg="export-files 需要 exportable bundle")
 def _run_export_files(
-    bundle: Bundle[list[ExportItem]] | BundleGroup[list[ExportItem]] | None,
+    group: BundleGroup[Any],
     ctx: ModuleContext,
 ) -> Bundle:
-    bundles = _bundles_of(bundle, "export-files 需要 exportable bundle")
     if ctx.out_dir is None:
         raise RuntimeError("export-files 需要 ctx.out_dir")
 
     out_dir = Path(ctx.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    items: list[ExportItem] = []
-    for b in bundles:
-        items.extend(b.data)
+    items: list[ExportItem] = [b.data for b in group.items]
     total = len(items)
 
     # 不在这里报 phase="write" —— writer 内部会报 phase="render"。

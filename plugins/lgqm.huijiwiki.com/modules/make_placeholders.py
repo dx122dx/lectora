@@ -11,12 +11,13 @@ from urllib.parse import urljoin
 
 from src.core import types as B
 from src.core.console import stage
+from src.core.parallel import ParallelPolicy
 from src.core.retry import RetryPolicy
 from src.core.text import front_matter
-from src.core.types import Bundle, Chapter
+from src.core.types import Bundle, BundleGroup, Chapter
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
-from src.pipeline.guards import only_bundle
+from src.pipeline.guards import only_as_group
 
 #: (记录键, 表头文案)；元组顺序即表格行顺序
 _FIELDS = (
@@ -77,15 +78,16 @@ def _render(rec: dict, rel: str, url: str) -> Chapter:
     return Chapter.from_raw(rel, front_matter(fm) + "\n" + "\n".join(lines))
 
 
-@only_bundle(kind=B.BUILTIN_PATHS, data=list,
-             msg="make-placeholders 需要 paths bundle")
-def _run_make_placeholders(bundle: Bundle[list[dict]],
-                           ctx: ModuleContext) -> Bundle:
+@only_as_group(kind=B.BUILTIN_PATH,
+               msg="make-placeholders 需要 path 组（每项一条链接记录）")
+def _run_make_placeholders(group: BundleGroup[Any],
+                           ctx: ModuleContext) -> BundleGroup[Any]:
     pipeline = ctx.params.get("pipeline")
     if not isinstance(pipeline, list) or not pipeline:
         raise ValueError("make-placeholders 需要 pipeline 参数")
 
-    items: list = bundle.data
+    items: list = [b.data for b in group.items]
+    wiki_base = str(group.meta.get("wiki_base") or "")
     out: list[dict[str, Any]] = []
     used: set[str] = set()
 
@@ -102,8 +104,7 @@ def _run_make_placeholders(bundle: Bundle[list[dict]],
                 rel = f"{base}_{n}"
             used.add(rel)
 
-            url = _absolute(str(rec.get("link") or ""),
-                            str(rec.get("wiki_base") or ""))
+            url = _absolute(str(rec.get("link") or ""), wiki_base)
             out.append({
                 "pipeline": pipeline,
                 "param": {0: {"url": url}} if url else {},
@@ -111,15 +112,17 @@ def _run_make_placeholders(bundle: Bundle[list[dict]],
             })
             st.update(done=idx, current=rel)
 
-    return Bundle(data=out, meta={"kind": B.BUILTIN_PLACEHOLDER_META,
-                                  "n_md": len(out)})
+    return BundleGroup(
+        items=[Bundle(data=rec, meta={"kind": B.BUILTIN_PLACEHOLDER_META})
+               for rec in out],
+        meta={"kind": B.BUILTIN_PLACEHOLDER_META, "n_md": len(out)})
 
 
 MAKE_PLACEHOLDERS = Module(
     manifest=ModuleManifest(
         id="make-placeholders",
         name="建占位符条目",
-        io={B.BUILTIN_PATHS: B.BUILTIN_PLACEHOLDER_META},
+        io={B.BUILTIN_PATH: B.BUILTIN_PLACEHOLDER_META},
         description="把列表页条目渲染成占位符章节（表格、标签、原文链接）",
         params_schema={
             "required": ["pipeline"],
@@ -128,6 +131,7 @@ MAKE_PLACEHOLDERS = Module(
                 "retry":    {"type": "object"},
             },
         },
+        parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),
     run=_run_make_placeholders,

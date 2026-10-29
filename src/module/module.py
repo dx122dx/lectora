@@ -79,16 +79,16 @@ class ModuleManifest:
     #: 标识的裸名部分（``id`` 的本地部分，见 :attr:`identifier`）。
     id: str
     io: dict[str, str]
+    # 组怎么吃 + 并发约束：raw 整组自行处理，serial / parallel 由 pipeline
+    # 逐元素展开；``exclusive`` 表示该模块不得与任何执行重叠。
+    # 必须显式声明：分派意图不能靠缺省静默决定。
+    parallel: ParallelPolicy
     #: **供人读取**的名字（可省；展示层缺省回落 id）。
     name: str = ""
     description: str = ""
     # 开放形态：见 :class:`ParamsSchema`（已知键契约，未知键保留）
     params_schema: dict[str, Any] = field(default_factory=dict)
     user_params: list[str] = field(default_factory=list)
-    # 复合 Bundle 怎么吃 + 并发约束：raw 整组自行处理，serial / parallel 由
-    # pipeline 逐元素展开；``exclusive`` 表示该模块不得与任何执行重叠。
-    # 不声明 = 逐元素串行、可并发。
-    parallel: ParallelPolicy = field(default_factory=ParallelPolicy)
     retry: RetryPolicy = field(default_factory=RetryPolicy)
     namespace: str = ""
     # 本模块运行所需的 URI 权限（``{"ns"}`` / ``{"name"}`` 占位在
@@ -172,15 +172,17 @@ class ModuleManifest:
         return errs
 
 
+#: 模块的入参 / 产出：单个 Bundle、复合 Bundle（组）或 None。
+Payload = Bundle[Any] | BundleGroup[Any] | None
+
+
 @dataclass
 class Module:
     manifest: ModuleManifest
-    # 模块可能收到单个 Bundle、复合 Bundle（组）或 None，产出同样是三者之一。
     # 注解按完整 ctx 声明；插件模块实际收到的是收窄的 PluginContext 门面
     # （同一接口的子集，见 src/pipeline/steps.py::run_steps 与
     # src/module/context.py::PluginContext）。
-    run: Callable[[Bundle | BundleGroup | None, ModuleContext],
-                  "Bundle | BundleGroup | None"]
+    run: Callable[[Payload, ModuleContext], Payload]
 
 
 __all__ = ["Module", "ModuleManifest", "ParamsSchema", "ParamProperty"]

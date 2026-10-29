@@ -30,6 +30,7 @@ from src.cli._reserved import extract_reserved
 from src.cli.commands.scripts import _script_argv, cmd_scripts
 from src.core.config import AppConfig, ConfigError
 from src.core.identifier import Identifier
+from src.core.parallel import ParallelPolicy
 from src.core.session import Session, session_scope
 from src.module.module import ModuleManifest
 from src.module.permissions import resolve_placeholders
@@ -88,11 +89,13 @@ class TestResolvePlaceholders:
 
     def test_module_manifest_delegates(self):
         """模块侧的行为逐条不变。"""
-        m = ModuleManifest(id="mod", io={}, uri_permissions=(
-            "get://assets/sources/{ns}:{name}/**",
-            "get://assets/sources/{ns}:{name}/missing-{oops}/**",
-            "get://content/**",
-        ))
+        m = ModuleManifest(id="mod", io={},
+                           parallel=ParallelPolicy(mode="raw"),
+                           uri_permissions=(
+                               "get://assets/sources/{ns}:{name}/**",
+                               "get://assets/sources/{ns}:{name}/missing-{oops}/**",
+                               "get://content/**",
+                           ))
         assert m.resolve_uri_permissions("plug", "book") == (
             "get://assets/sources/plug:book/**",
             "get://content/**",

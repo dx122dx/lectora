@@ -88,8 +88,8 @@ def build_steps(pipeline_def: list[Any], *,
 def _bundles(value: Any) -> list[Bundle]:
     """取出值里的全部 Bundle；形状非法（裸 list / 其它类型）当场报错。
 
-    ``Bundle.data`` 本身就是 list（paths / chapters / placeholder-meta ……），
-    所以「组」只能靠 :class:`BundleGroup` 识别，裸 list 一律视为误传。
+    ``Bundle.data`` 只装一个实体，复数一律用 :class:`BundleGroup` 表达；
+    裸 list 既不是单值也不是组，一律视为误传。
     """
     if value is None:
         return []
@@ -159,7 +159,7 @@ def _restrict_directories(value: Any) -> None:
     if value is None:
         return
     for b in _bundles(value):
-        if (b.meta or {}).get("kind") != B.BUILTIN_DIRECTORIES:
+        if (b.meta or {}).get("kind") != B.BUILTIN_DIRECTORY:
             continue
         data = b.data
         if isinstance(data, (str, Path)):
@@ -215,8 +215,12 @@ def _validate_output(module: Module, value: Any) -> None:
 
 
 def _kind_of(value: Any) -> Any:
+    """日志用的形状描述：组给出元素数与 kind，单值取自己的 kind。"""
     if isinstance(value, BundleGroup):
-        return f"BundleGroup({len(value.items)})"
+        kind = (value.meta or {}).get("kind")
+        if not kind and value.items:
+            kind = (value.items[0].meta or {}).get("kind")
+        return f"BundleGroup({len(value.items)}, {kind or '无 kind'})"
     if isinstance(value, Bundle):
         return (value.meta or {}).get("kind")
     return None

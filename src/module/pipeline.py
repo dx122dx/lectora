@@ -96,10 +96,10 @@ def link_modules(modules: list[Module]) -> None:
 
     prev = modules[0].manifest.input_kind()
     _log.debug("link_modules 起点 kind=%r，共 %d 步", prev, len(modules))
-    if prev not in (B.BUILTIN_UPDATE_REQUEST, B.BUILTIN_CHAPTERS):
+    if prev not in (B.BUILTIN_UPDATE_REQUEST, B.BUILTIN_CHAPTER):
         raise PipelineError(
             f"pipeline 起点非法：{prev!r}"
-            f"（须为 {B.BUILTIN_UPDATE_REQUEST} 或 {B.BUILTIN_CHAPTERS}）")
+            f"（须为 {B.BUILTIN_UPDATE_REQUEST} 或 {B.BUILTIN_CHAPTER}）")
 
     for i, m in enumerate(modules):
         if not m.manifest.accepts(prev):

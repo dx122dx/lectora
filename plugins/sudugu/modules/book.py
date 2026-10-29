@@ -308,7 +308,7 @@ GET_BOOK = Module(
             },
         },
         user_params=["book_id", "base_url"],
-        parallel=ParallelPolicy(mode="serial", exclusive=True),
+        parallel=ParallelPolicy(mode="raw", exclusive=True),
         retry=RetryPolicy(max_times=4, delay=3.0),
     ),
     run=_run_get_book,

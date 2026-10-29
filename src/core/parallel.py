@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import queue
 from dataclasses import dataclass
-from typing import Any, Callable, Sequence, TypeVar
+from typing import Any, Callable, Literal, Sequence, TypeAlias, TypeVar
 
 from .log_scope import spawn
 
 #: 沙箱可见：只有策略对象；``pmap`` 会起线程并读调用方上下文，插件用不上。
 __safe__ = ["ParallelPolicy"]
+
+_ParallelPolicyMode: TypeAlias = Literal["raw", "serial", "parallel"]
 
 #: 复合 Bundle 的分派方式：``raw`` 整组交给模块，其余两种逐元素各调一次。
 MODES = ("raw", "serial", "parallel")
@@ -26,15 +28,16 @@ _R = TypeVar("_R")
 class ParallelPolicy:
     """并行策略。
 
-    - ``mode``：复合 Bundle 的分派方式（见 :data:`MODES`）。单值输入时它不
-      生效——只有上游产出组时才需要选择怎么吃。
+    - ``mode``：复合 Bundle 的分派方式（见 :data:`MODES`）。**必填**，没有
+      默认值：分派意图必须由模块显式声明，不能靠缺省静默决定。单值输入时它
+      不生效——只有上游产出组时才需要选择怎么吃。
     - ``workers``：组内并发上限。``0`` 表示不限，此时只受调用方 ``jobs`` 约束。
     - ``exclusive``：严格全局串行——该模块执行期间不允许与任何其它执行重叠
       （含别的源 / 别的 pipeline）。源级调度据此决定能不能并发跑整条管线，
       组内也不允许按 ``parallel`` 分派。
     """
 
-    mode: str = "serial"
+    mode: _ParallelPolicyMode
     workers: int = 4
     exclusive: bool = False
 
@@ -78,10 +81,10 @@ def _positive(value: Any) -> int:
 
 
 def from_dict(data: Any) -> "ParallelPolicy | None":
-    """从 dict 解析；无效返回 None。"""
+    """从 dict 解析；无效（含缺 ``mode``）返回 None。"""
     if not isinstance(data, dict):
         return None
-    mode = data.get("mode", "serial")
+    mode = data.get("mode")
     if not isinstance(mode, str) or mode not in MODES:
         return None
     try:

@@ -15,10 +15,12 @@ from typing import Optional
 
 from src.builtins.transform import CREATE_PLACEHOLDER
 from src.content.vfs import VFS
+from src.core import types as B
 from src.core.console import NullSink
 from src.core.http import default_http
+from src.core.parallel import ParallelPolicy
 from src.core.retry import RetryPolicy
-from src.core.types import Bundle, Chapter
+from src.core.types import Bundle, BundleGroup, Chapter
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
 from src.pipeline.steps import (derive_pipeline_token, load_pipeline_def,
@@ -155,8 +157,9 @@ def test_required_uri_permissions_templates_ns_name():
     m = Module(
         manifest=ModuleManifest(
             id="m", io={},
+            parallel=ParallelPolicy(mode="raw"),
             uri_permissions=("json://assets/sources/{ns}:{name}/constants.json",
-                          "get://assets/**")),
+                             "get://assets/**")),
         run=lambda b, c: None,
     )
     assert required_uri_permissions([(m, {})], "lgqm.halu.lu", "lzjluzijie") == (
@@ -206,6 +209,14 @@ def _ctx(lock_dir: Path, token: Optional[TokenLike], **kw) -> ModuleContext:
         access_token=token, **kw)
 
 
+def _meta_group(*elems: dict) -> BundleGroup[dict]:
+    """placeholder-meta 组：每项一条描述，kind 落在项上。"""
+    return BundleGroup(
+        items=[Bundle(data=e, meta={"kind": B.BUILTIN_PLACEHOLDER_META})
+               for e in elems],
+        meta={"kind": B.BUILTIN_PLACEHOLDER_META})
+
+
 def _run_create(items: list[dict], ctx: ModuleContext,
                 pipeline: Optional[list] = None) -> list:
     """paths 记录 → placeholder-meta 元素（每条自带 pipeline 与 param）。"""
@@ -214,16 +225,20 @@ def _run_create(items: list[dict], ctx: ModuleContext,
         "param": {0: {"url": rec.get("link") or ""}},
         "chapter": Chapter.from_raw(f"{i:04d}", "---\ntitle: x\n---\n"),
     } for i, rec in enumerate(items, 1)]
-    bundle = Bundle(data=elems, meta={"kind": "builtin:placeholder-meta"})
-    out = CREATE_PLACEHOLDER.run(bundle, ctx)
-    assert isinstance(out, Bundle)          # create-placeholder 固定产出 Bundle
-    return out.data
+    group = BundleGroup(
+        items=[Bundle(data=e, meta={"kind": B.BUILTIN_PLACEHOLDER_META})
+               for e in elems],
+        meta={"kind": B.BUILTIN_PLACEHOLDER_META})
+    out = CREATE_PLACEHOLDER.run(group, ctx)
+    assert isinstance(out, BundleGroup)     # create-placeholder 固定产出章节组
+    return [b.data for b in out.items]
 
 
 def _patch_module(monkeypatch, uri_permissions: tuple[str, ...]) -> None:
     from src.pipeline import steps as st
 
     m = Module(manifest=ModuleManifest(id="fake", io={},
+                                       parallel=ParallelPolicy(mode="raw"),
                                        uri_permissions=uri_permissions),
                run=lambda b, c: None)
     monkeypatch.setattr(st, "build_steps",
@@ -324,12 +339,12 @@ def test_create_placeholder_keeps_param_as_is(tmp_path: Path, monkeypatch):
     ctx = _ctx(data_dir / "lock", None)
     param = {"get-web": {"url": "https://example.com/x"}}
 
-    out = CREATE_PLACEHOLDER.run(Bundle(
-        data=[{"pipeline": _SUB, "param": param,
-               "chapter": Chapter.from_raw("0001", "---\ntitle: x\n---\n")}],
-        meta={"kind": "builtin:placeholder-meta"}), ctx)
+    out = CREATE_PLACEHOLDER.run(_meta_group(
+        {"pipeline": _SUB, "param": param,
+         "chapter": Chapter.from_raw("0001", "---\ntitle: x\n---\n")}), ctx)
 
-    assert out.data[0].meta["pipeline_params"] == param
+    assert isinstance(out, BundleGroup)
+    assert out.items[0].data.meta["pipeline_params"] == param
 
 
 def test_create_placeholder_omits_empty_param(tmp_path: Path, monkeypatch):
@@ -338,9 +353,9 @@ def test_create_placeholder_omits_empty_param(tmp_path: Path, monkeypatch):
     data_dir = tmp_path / "data"
     ctx = _ctx(data_dir / "lock", None)
 
-    out = CREATE_PLACEHOLDER.run(Bundle(
-        data=[{"pipeline": _SUB, "param": {},
-               "chapter": Chapter.from_raw("0001", "---\ntitle: x\n---\n")}],
-        meta={"kind": "builtin:placeholder-meta"}), ctx)
+    out = CREATE_PLACEHOLDER.run(_meta_group(
+        {"pipeline": _SUB, "param": {},
+         "chapter": Chapter.from_raw("0001", "---\ntitle: x\n---\n")}), ctx)
 
-    assert "pipeline_params" not in out.data[0].meta
+    assert isinstance(out, BundleGroup)
+    assert "pipeline_params" not in out.items[0].data.meta

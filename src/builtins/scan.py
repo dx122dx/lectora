@@ -8,12 +8,13 @@ import urllib.parse
 from typing import Any, Optional, TypedDict
 
 from ..core import types as B
+from ..core.parallel import ParallelPolicy
 from ..core.retry import RetryPolicy, retry_call
 from ..core.text import strip_tags
-from ..core.types import Bundle
+from ..core.types import Bundle, BundleGroup
 from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
-from ..pipeline.guards import optional_bundle
+from ..pipeline.guards import optional_as_group
 
 
 class WikiCell(TypedDict, total=False):
@@ -172,9 +173,9 @@ def _parse_css(page: str, row_selector: str,
     return out
 
 
-@optional_bundle()
-def _run_scan_html(bundle: Bundle[Any] | None,
-                   ctx: ModuleContext) -> Bundle:
+@optional_as_group()
+def _run_scan_html(group: BundleGroup[Any] | None,
+                   ctx: ModuleContext) -> BundleGroup:
     params = ctx.params
     url = str(params.get("url") or "")
     if not url:
@@ -206,18 +207,18 @@ def _run_scan_html(bundle: Bundle[Any] | None,
         items = _parse_wikitable(page, header_keys)
     if not items:
         raise RuntimeError("未提取到任何条目")
-    for it in items:
-        it.setdefault("wiki_base", wiki_base)
     ctx.log.info(f"提取 {len(items)} 条链接")
-    return Bundle(data=items, meta={"kind": B.BUILTIN_PATHS,
-                                    "wiki_base": wiki_base})
+    return BundleGroup(
+        items=[Bundle(data=it, meta={"kind": B.BUILTIN_PATH}) for it in items],
+        meta={"kind": B.BUILTIN_PATH, "wiki_base": wiki_base},
+    )
 
 
 SCAN_HTML = Module(
     manifest=ModuleManifest(
         id="scan-html",
         name="扫描列表页",
-        io={B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_PATHS},
+        io={B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_PATH},
         description="抓取列表页，提取链接与元数据",
         params_schema={
             "required": ["url"],
@@ -233,6 +234,7 @@ SCAN_HTML = Module(
                 "retry":        {"type": "object"},
             },
         },
+        parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=4, delay=2.0),
     ),
     run=_run_scan_html,

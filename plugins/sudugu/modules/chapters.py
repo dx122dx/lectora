@@ -12,16 +12,17 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 from src.core import types as B
 from src.core.console import stage
 from src.core.parallel import ParallelPolicy
 from src.core.retry import RetryPolicy
-from src.core.types import Bundle, Chapter
+from src.core.types import Bundle, BundleGroup, Chapter
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
-from src.pipeline.guards import only_bundle
+from src.pipeline.guards import only_as_group
 
 from .common import (DEFAULT_JITTER, DEFAULT_MIN_INTERVAL,
                      DEFAULT_READ_TIMEOUT, FetchError, SiteResolver, anchors,
@@ -129,22 +130,22 @@ def fetch_chapter_pages(url: str, *, resolver: SiteResolver, referer: str,
 # 模块
 # --------------------------------------------------------------------------- #
 
-@only_bundle(kind=B.BUILTIN_CHAPTERS, data=list,
-             msg="fill-chapters 需要 chapters bundle")
-def _run_fill_chapters(bundle: Bundle[list[Chapter]],
-                       ctx: ModuleContext) -> Bundle:
-    chapters = bundle.data
+@only_as_group(kind=B.BUILTIN_CHAPTER, data=Chapter,
+               msg="fill-chapters 需要 chapter bundle")
+def _run_fill_chapters(group: BundleGroup[Any],
+                       ctx: ModuleContext) -> BundleGroup[Any]:
+    chapters: list[Chapter] = [b.data for b in group.items]
     params = ctx.params
-    toc = list(bundle.meta.get("toc") or [])
-    base = str(bundle.meta.get("base_url") or "").rstrip("/")
-    book_url = str(bundle.meta.get("book_url") or "")
-    author = str(bundle.meta.get("author") or "")
+    toc = list(group.meta.get("toc") or [])
+    base = str(group.meta.get("base_url") or "").rstrip("/")
+    book_url = str(group.meta.get("book_url") or "")
+    author = str(group.meta.get("author") or "")
 
     missing: list[int] = [
         i for i, ch in enumerate(chapters)
         if not ch.is_volume and not (ch.body or "").strip()]
     if not missing:
-        return bundle
+        return group
 
     if not bool(params.get("html_fallback", True)):
         raise RuntimeError(
@@ -179,22 +180,23 @@ def _run_fill_chapters(bundle: Bundle[list[Chapter]],
             body = "\n\n".join(p for page in pages for p in page)
             chapters[idx] = build_chapter(
                 chapters[idx].rel, title, author, body)
+            group.items[idx].data = chapters[idx]
             filled += 1
             st.update(done=k, current=title)
 
     ctx.log.info(f"已补齐 {filled} 章")
-    meta = dict(bundle.meta)
-    meta["kind"] = B.BUILTIN_CHAPTERS
+    meta = dict(group.meta)
+    meta["kind"] = B.BUILTIN_CHAPTER
     meta["missing"] = []
     meta["filled"] = filled
-    return Bundle(data=chapters, meta=meta)
+    return BundleGroup(items=group.items, meta=meta)
 
 
 FILL_CHAPTERS = Module(
     manifest=ModuleManifest(
         id="fill-chapters",
         name="补齐章节",
-        io={B.BUILTIN_CHAPTERS: B.BUILTIN_CHAPTERS},
+        io={B.BUILTIN_CHAPTER: B.BUILTIN_CHAPTER},
         description="对缺正文的章节回退单页 HTML（自动跟随分页）",
         params_schema={
             "properties": {
@@ -207,7 +209,7 @@ FILL_CHAPTERS = Module(
             },
         },
         user_params=["html_fallback"],
-        parallel=ParallelPolicy(mode="serial", exclusive=True),
+        parallel=ParallelPolicy(mode="raw", exclusive=True),
         retry=RetryPolicy(max_times=3, delay=3.0),
     ),
     run=_run_fill_chapters,

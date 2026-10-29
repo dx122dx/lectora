@@ -18,6 +18,7 @@ from src.core.http import default_http
 from src.core.log_scope import (current_tag, current_tags, install, spawn,
                                 tag_scope)
 from src.core.log_scope import _TagFilter  # noqa: PLC2701  （白盒：验证去重）
+from src.core.parallel import ParallelPolicy
 from src.core.types import Bundle
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
@@ -195,6 +196,7 @@ def _probe_module(seen: list[str]) -> Module:
         manifest=ModuleManifest(
             id="probe",
             io={B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_DONE},
+            parallel=ParallelPolicy(mode="raw"),
         ),
         run=_run,
     )

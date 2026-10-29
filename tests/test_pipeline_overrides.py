@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from src.core.config import ConfigError, SourceInfo
+from src.core.config import ConfigError, FormatItem, SourceInfo
 from src.pipeline.overrides import (OverrideError, Selector,
                                     apply_format_rules, apply_pipeline_rules,
                                     apply_source_rules, load_rules, match_names,
@@ -342,6 +342,11 @@ def _steps(src: SourceInfo) -> list:
     return src.pipeline or []
 
 
+def _fmt_steps(fmt: FormatItem) -> list[dict]:
+    """格式的管线步骤：``pipeline`` 可空、步骤可为裸模块名 → 只留 dict。"""
+    return [s for s in (fmt.get("pipeline") or []) if isinstance(s, dict)]
+
+
 def test_apply_source_rules_point_assign():
     src = _source("sc", _pipeline_steps(), namespace="lgqm.halu.lu")
     rules = [parse_rule(
@@ -395,14 +400,15 @@ def test_apply_source_rules_keeps_other_fields():
 
 
 def test_apply_format_rules_only_current():
-    fmt = {"id": "builtin:docx",
-           "pipeline": [{"module": "builtin:docx-render", "params": {}}]}
+    fmt: FormatItem = {"id": "builtin:docx",
+                       "pipeline": [{"module": "builtin:docx-render",
+                                     "params": {}}]}
     rules = [parse_rule("export/builtin:docx@builtin:docx-render$size_pt=10"),
              parse_rule("export/builtin:epub@builtin:epub-render$x=1")]
     out = apply_format_rules(fmt, rules,
                              all_names=("builtin:docx", "builtin:epub"))
-    assert out["pipeline"][0]["params"] == {"size_pt": 10}
-    assert fmt["pipeline"][0]["params"] == {}
+    assert _fmt_steps(out)[0]["params"] == {"size_pt": 10}
+    assert _fmt_steps(fmt)[0]["params"] == {}
 
 
 # --------------------------------------------------------------------------- #

@@ -9,11 +9,11 @@
 **Bundle kind 注册表**：
 
     builtin:update-request   source pipeline 起点哨兵
-    builtin:paths            URL / 路径列表
-    builtin:directories      受管临时目录（data: PathJail | Path）
-    builtin:chapters         统一章节组（data: list[Chapter]）
-    builtin:placeholder-meta 占位符输入（data: list[{pipeline, param, chapter}]）
-    builtin:exportable       待写产物（data: list[ExportItem]）
+    builtin:path             单条 URL / 路径记录（data: dict | str）
+    builtin:directory        受管临时目录（data: PathJail | Path）
+    builtin:chapter          单章（data: Chapter）
+    builtin:placeholder-meta 单条占位符输入（data: {pipeline, param, chapter}）
+    builtin:exportable       单个待写产物（data: ExportItem）
     builtin:done             pipeline 终点哨兵
 
 约定：
@@ -50,14 +50,17 @@ _DataT = TypeVar("_DataT", default=Any)
 
 @dataclass(slots=True)
 class Bundle(Generic[_DataT]):
-    """pipeline 数据载体。
+    """pipeline 数据载体，永远只承载**一个**实体。
 
     ``data`` 承载载荷：
-        - ``directories`` kind：受管临时目录（``PathJail``）
-        - ``paths`` / ``chapters`` / ``exportable``：list
+        - ``directory`` kind：受管临时目录（``PathJail``）
+        - ``path`` / ``chapter`` / ``placeholder-meta`` / ``exportable``：单条
         - ``update-request`` / ``done``：None
 
-    参数化（``Bundle[list[Chapter]]``）只做静态收窄：``slots=True`` 下不会写入
+    需要表达多个元素时用 :class:`BundleGroup`（每项一个 ``Bundle``），
+    ``data`` 不再允许是 list。
+
+    参数化（``Bundle[Chapter]``）只做静态收窄：``slots=True`` 下不会写入
     ``__orig_class__``，运行期拿不到类型参数，形状仍靠
     :mod:`src.pipeline.guards` 的装饰器与业务判断。
 
@@ -92,14 +95,18 @@ class Bundle(Generic[_DataT]):
 
 @dataclass(slots=True)
 class BundleGroup(Generic[_DataT]):
-    """复合 Bundle：一组同 kind 的 Bundle，由模块产出、pipeline 按策略分派。
+    """复数载体：一组同 kind 的 Bundle，每项承载一个实体。
 
-    用专门类型而不是 ``list[Bundle]``：``Bundle.data`` 本身往往就是 list
-    （paths / chapters / placeholder-meta ……），组需要可区分的身份，否则
-    模块顺手返回的列表会被误当成一组分支。
+    用专门类型而不是 ``list[Bundle]``：模块顺手返回的列表不应被误当成
+    一组分支。组是唯一的复数形态——``Bundle.data`` 不再容纳 list。
+
+    ``meta`` 承载**批级**注记（导出 ``targets``、完整目录、计数）；只属于
+    某一项的注记留在该项 ``Bundle.meta``。
     """
 
     items: list[Bundle[_DataT]] = field(default_factory=list)
+    # 开放形态：见 :class:`BundleMeta`（已知键契约，未知键保留）
+    meta: dict[str, Any] = field(default_factory=dict)
 
     def __iter__(self) -> Iterator[Bundle[_DataT]]:
         return iter(self.items)
@@ -279,16 +286,16 @@ class PlaceholderRunner(Protocol):
 # =========================================================================== #
 
 BUILTIN_UPDATE_REQUEST = "builtin:update-request"
-BUILTIN_PATHS          = "builtin:paths"
-BUILTIN_DIRECTORIES    = "builtin:directories"
-BUILTIN_CHAPTERS       = "builtin:chapters"
+BUILTIN_PATH           = "builtin:path"
+BUILTIN_DIRECTORY      = "builtin:directory"
+BUILTIN_CHAPTER        = "builtin:chapter"
 BUILTIN_PLACEHOLDER_META = "builtin:placeholder-meta"
 BUILTIN_EXPORTABLE     = "builtin:exportable"
 BUILTIN_DONE           = "builtin:done"
 
 SYSTEM_KINDS = (
-    BUILTIN_UPDATE_REQUEST, BUILTIN_PATHS, BUILTIN_DIRECTORIES,
-    BUILTIN_CHAPTERS, BUILTIN_PLACEHOLDER_META, BUILTIN_EXPORTABLE,
+    BUILTIN_UPDATE_REQUEST, BUILTIN_PATH, BUILTIN_DIRECTORY,
+    BUILTIN_CHAPTER, BUILTIN_PLACEHOLDER_META, BUILTIN_EXPORTABLE,
     BUILTIN_DONE,
 )
 
@@ -410,66 +417,64 @@ def _v_update_request(b: "Bundle") -> list[str]:
     return errs
 
 
-def _v_paths(b: "Bundle") -> list[str]:
+def _v_path(b: "Bundle") -> list[str]:
     errs: list[str] = []
-    if not isinstance(b.data, list):
-        errs.append(f"paths 的 data 必须是 list，实际 {type(b.data).__name__}")
+    if not isinstance(b.data, (dict, str)):
+        errs.append(
+            f"path 的 data 必须是 dict 或 str，实际 {type(b.data).__name__}")
     return errs
 
 
-def _v_directories(b: "Bundle") -> list[str]:
+def _v_directory(b: "Bundle") -> list[str]:
     errs: list[str] = []
     data = b.data
     if isinstance(data, PathJail):
         if not data.is_dir():
-            errs.append("directories 的 data 不是目录")
+            errs.append("directory 的 data 不是目录")
         return errs
     if isinstance(data, (str, Path)):
         # 插件与宿主都可能自建目录：管线边界统一包装成 PathJail 再下发。
         if not Path(data).is_dir():
-            errs.append("directories 的 data 不是目录")
+            errs.append("directory 的 data 不是目录")
         return errs
-    errs.append(f"directories 必须有 data（目录），实际 {type(data).__name__}")
+    errs.append(f"directory 必须有 data（目录），实际 {type(data).__name__}")
     return errs
 
 
-def _v_chapters(b: "Bundle") -> list[str]:
+def _v_chapter(b: "Bundle") -> list[str]:
     errs: list[str] = []
-    if not isinstance(b.data, list):
-        errs.append(f"chapters 的 data 必须是 list，实际 {type(b.data).__name__}")
+    if not isinstance(b.data, Chapter):
+        errs.append(f"chapter 的 data 必须是 Chapter，实际 {type(b.data).__name__}")
     return errs
 
 
 def _v_placeholder_meta(b: "Bundle") -> list[str]:
-    """逐条校验 ``{pipeline, param, chapter}``：三键缺一不可，形状不对即报错。
+    """校验单条 ``{pipeline, param, chapter}``：三键缺一不可，形状不对即报错。
 
     只在产出侧跑（``run_steps`` 按上一步的 ``output_kind`` 校验），消费侧
     仍要自己再过一遍 —— 手工构造的 bundle 不经过这里。
     """
     errs: list[str] = []
-    if not isinstance(b.data, list):
-        return [f"placeholder-meta 的 data 必须是 list，"
-                f"实际 {type(b.data).__name__}"]
-    for i, item in enumerate(b.data):
-        if not isinstance(item, dict):
-            errs.append(f"第 {i} 项不是 dict")
-            continue
-        pipeline = item.get("pipeline")
-        if not isinstance(pipeline, list) or not pipeline:
-            errs.append(f"第 {i} 项的 pipeline 必须是非空 list")
-        if not isinstance(item.get("chapter"), Chapter):
-            errs.append(f"第 {i} 项的 chapter 必须是 Chapter")
-        param = item.get("param")
-        if param is not None and not isinstance(param, dict):
-            errs.append(f"第 {i} 项的 param 必须是 dict")
+    item = b.data
+    if not isinstance(item, dict):
+        return [f"placeholder-meta 的 data 必须是 dict，"
+                f"实际 {type(item).__name__}"]
+    pipeline = item.get("pipeline")
+    if not isinstance(pipeline, list) or not pipeline:
+        errs.append("pipeline 必须是非空 list")
+    if not isinstance(item.get("chapter"), Chapter):
+        errs.append("chapter 必须是 Chapter")
+    param = item.get("param")
+    if param is not None and not isinstance(param, dict):
+        errs.append("param 必须是 dict")
     return errs
 
 
 def _v_exportable(b: "Bundle") -> list[str]:
     errs: list[str] = []
-    if not isinstance(b.data, list):
+    if not isinstance(b.data, ExportItem):
         errs.append(
-            f"exportable 的 data 必须是 list，实际 {type(b.data).__name__}")
+            f"exportable 的 data 必须是 ExportItem，实际 {type(b.data).__name__}")
     return errs
 
 
@@ -487,28 +492,28 @@ def _register_sentinels() -> None:
         validate=_v_update_request,
     ))
     register(BundleManifest(
-        kind="paths",
-        description="URL / 路径列表（data: list）",
-        validate=_v_paths,
+        kind="path",
+        description="单条 URL / 路径记录（data: dict | str）",
+        validate=_v_path,
     ))
     register(BundleManifest(
-        kind="directories",
+        kind="directory",
         description="受管临时目录（data: PathJail）",
-        validate=_v_directories,
+        validate=_v_directory,
     ))
     register(BundleManifest(
-        kind="chapters",
-        description="章节组（data: list[Chapter]）",
-        validate=_v_chapters,
+        kind="chapter",
+        description="单章（data: Chapter）",
+        validate=_v_chapter,
     ))
     register(BundleManifest(
         kind="placeholder-meta",
-        description="占位符输入（data: list[{pipeline, param, chapter}]）",
+        description="单条占位符输入（data: {pipeline, param, chapter}）",
         validate=_v_placeholder_meta,
     ))
     register(BundleManifest(
         kind="exportable",
-        description="待写产物（data: list[ExportItem]）",
+        description="单个待写产物（data: ExportItem）",
         validate=_v_exportable,
     ))
     register(BundleManifest(
@@ -530,8 +535,8 @@ __all__ = [
     "BundleManifest",
     "register", "get", "validate", "describe", "all_manifests",
     "clear_plugins",
-    "BUILTIN_UPDATE_REQUEST", "BUILTIN_PATHS", "BUILTIN_DIRECTORIES",
-    "BUILTIN_CHAPTERS", "BUILTIN_PLACEHOLDER_META", "BUILTIN_EXPORTABLE",
+    "BUILTIN_UPDATE_REQUEST", "BUILTIN_PATH", "BUILTIN_DIRECTORY",
+    "BUILTIN_CHAPTER", "BUILTIN_PLACEHOLDER_META", "BUILTIN_EXPORTABLE",
     "BUILTIN_DONE", "SYSTEM_KINDS",
 ]
 
@@ -540,7 +545,7 @@ __all__ = [
 __safe__ = [
     "Bundle", "BundleGroup", "BundleMeta", "ExportTarget",
     "Chapter", "Node", "ExportItem", "PlaceholderRunner", "BundleManifest",
-    "BUILTIN_UPDATE_REQUEST", "BUILTIN_PATHS", "BUILTIN_DIRECTORIES",
-    "BUILTIN_CHAPTERS", "BUILTIN_PLACEHOLDER_META", "BUILTIN_EXPORTABLE",
+    "BUILTIN_UPDATE_REQUEST", "BUILTIN_PATH", "BUILTIN_DIRECTORY",
+    "BUILTIN_CHAPTER", "BUILTIN_PLACEHOLDER_META", "BUILTIN_EXPORTABLE",
     "BUILTIN_DONE", "SYSTEM_KINDS",
 ]

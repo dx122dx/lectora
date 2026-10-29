@@ -24,10 +24,10 @@ from ..core.parallel import ParallelPolicy
 from ..core.pathjail import make_jail
 from ..core.retry import RetryPolicy, retry_call
 from ..core.text import resolve_url, strip_tags
-from ..core.types import Bundle
+from ..core.types import Bundle, BundleGroup
 from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
-from ..pipeline.guards import only_bundle, optional_bundle
+from ..pipeline.guards import only_as_group, optional_as_group
 from ..typecheck import is_meta
 
 _log = get_logger("builtins.fetch")
@@ -403,8 +403,9 @@ def _fetch_api(params: dict, content_subdir: str, target: Path,
     return done[0]
 
 
-@optional_bundle()
-def _run_get_repo(bundle: Bundle[Any] | None, ctx: ModuleContext) -> Bundle:
+@optional_as_group()
+def _run_get_repo(group: BundleGroup[Any] | None,
+                  ctx: ModuleContext) -> Bundle:
     params = ctx.params
     archive_url = str(params.get("archive_url") or "")
     if not archive_url:
@@ -433,15 +434,15 @@ def _run_get_repo(bundle: Bundle[Any] | None, ctx: ModuleContext) -> Bundle:
         # 必须一并回收。
         shutil.rmtree(tmp, ignore_errors=True)
         raise
-    return Bundle(data=make_jail(target), meta={"kind": B.BUILTIN_DIRECTORIES,
-                                               "n_md": n_md})
+    return Bundle(data=make_jail(target),
+                  meta={"kind": B.BUILTIN_DIRECTORY, "n_md": n_md})
 
 
 GET_REPO = Module(
     manifest=ModuleManifest(
         id="get-repo",
         name="下载仓库",
-        io={B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_DIRECTORIES},
+        io={B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_DIRECTORY},
         description="下载 GitHub 仓库 content_dir/ 到临时目录",
         params_schema={
             "required": ["archive_url"],
@@ -456,6 +457,7 @@ GET_REPO = Module(
                 "retry":       {"type": "object"},
             },
         },
+        parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=3, delay=2.0),
     ),
     run=_run_get_repo,
@@ -486,8 +488,9 @@ def _html_title(html: str) -> str:
     return t
 
 
-@optional_bundle()
-def _run_get_web(bundle: Bundle[Any] | None, ctx: ModuleContext) -> Bundle:
+@optional_as_group()
+def _run_get_web(group: BundleGroup[Any] | None,
+                 ctx: ModuleContext) -> Bundle:
     url = str(ctx.params.get("url") or "")
     if not url:
         raise ValueError("get-web 需要 params.url")
@@ -522,7 +525,7 @@ def _run_get_web(bundle: Bundle[Any] | None, ctx: ModuleContext) -> Bundle:
     ctx.log.info(f"已抓取 {len(html)} 字节" + (f"，title={title!r}" if title else ""))
     _log.debug("get-web url=%s size=%d title=%r", url, len(html), title)
     return Bundle(data=make_jail(tmp),
-                  meta={"kind": B.BUILTIN_DIRECTORIES, "n_html": 1,
+                  meta={"kind": B.BUILTIN_DIRECTORY, "n_html": 1,
                         "pages": {"": {"url": url, "title": title}}})
 
 
@@ -530,7 +533,7 @@ GET_WEB = Module(
     manifest=ModuleManifest(
         id="get-web",
         name="抓取单页",
-        io={B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_DIRECTORIES},
+        io={B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_DIRECTORY},
         description="抓取 params.url 指定的单页内容",
         params_schema={
             "required": ["url"],
@@ -541,7 +544,7 @@ GET_WEB = Module(
                 "retry":   {"type": "object"},
             },
         },
-        parallel=ParallelPolicy(exclusive=True),
+        parallel=ParallelPolicy(mode="raw", exclusive=True),
         retry=RetryPolicy(max_times=6, delay=2.0),
     ),
     run=_run_get_web,
@@ -557,11 +560,11 @@ def _scrap_meta(rec: dict) -> dict[str, Any]:
     return {k: v for k, v in rec.items() if isinstance(v, (str, int, float))}
 
 
-@only_bundle(kind=B.BUILTIN_PATHS, data=list,
-             msg="scrap-web 需要 paths bundle（data 是 list）")
-def _run_scrap_web(bundle: Bundle[list[dict]],
+@only_as_group(kind=B.BUILTIN_PATH, data=dict | str,
+               msg="scrap-web 需要 path 组（每项 data 是 dict 或 str）")
+def _run_scrap_web(group: BundleGroup[Any],
                    ctx: ModuleContext) -> Bundle:
-    items: list[dict] = bundle.data
+    items: list[Any] = [b.data for b in group.items]
     params = ctx.params
     workers = max(1, min(int(params.get("workers") or 4), 16))
     delay = max(0.0, float(params.get("delay") or 0.0))
@@ -641,17 +644,17 @@ def _run_scrap_web(bundle: Bundle[list[dict]],
     ctx.log.info(f"已抓取 {done[0]}/{total}")
     _log.debug("scrap-web 完成 total=%d done=%d errors=%d",
                total, done[0], len(errors))
-    return Bundle(data=make_jail(tmp), meta={"kind": B.BUILTIN_DIRECTORIES,
-                                            "n_html": done[0],
-                                            "errors": errors,
-                                            "pages": pages})
+    return Bundle(data=make_jail(tmp),
+                  meta={"kind": B.BUILTIN_DIRECTORY,
+                        "n_html": done[0], "errors": errors,
+                        "pages": pages})
 
 
 SCRAP_WEB = Module(
     manifest=ModuleManifest(
         id="scrap-web",
         name="批量抓取",
-        io={B.BUILTIN_PATHS: B.BUILTIN_DIRECTORIES},
+        io={B.BUILTIN_PATH: B.BUILTIN_DIRECTORY},
         description="并发抓取 links 列表，产出目录",
         params_schema={
             "properties": {
@@ -661,6 +664,7 @@ SCRAP_WEB = Module(
                 "retry":   {"type": "object"},
             },
         },
+        parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=3, delay=2.0),
     ),
     run=_run_scrap_web,

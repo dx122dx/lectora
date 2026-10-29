@@ -14,7 +14,8 @@ from typing import cast
 import pytest
 
 from src.builtins.transform import PROCESS_HTML
-from src.core.types import Bundle
+from src.core import types as B
+from src.core.types import Bundle, BundleGroup, Chapter
 from src.module.context import ModuleContext
 
 # 含 3 个 h2，正好达到默认 min_sections=3
@@ -41,12 +42,13 @@ _HTML_ONE_SECTION = """
 """
 
 
-def _run(root: Path, ctx: ModuleContext) -> Bundle:
-    """跑 process-html，断言返回单个 Bundle 并 cast。"""
+def _run(root: Path, ctx: ModuleContext) -> list[Chapter]:
+    """跑 process-html，断言返回章节组并取出章节列表。"""
     out = PROCESS_HTML.run(
-        Bundle(data=root, meta={"kind": "builtin:directories"}), ctx)
-    assert isinstance(out, Bundle), f"应返回 Bundle，实际 {type(out).__name__}"
-    return cast(Bundle, out)
+        Bundle(data=root, meta={"kind": B.BUILTIN_DIRECTORY}), ctx)
+    assert isinstance(out, BundleGroup), \
+        f"应返回 BundleGroup，实际 {type(out).__name__}"
+    return [cast(Chapter, b.data) for b in out.items]
 
 
 def _setup_single(tmp_content: Path, html: str) -> Path:
@@ -74,13 +76,13 @@ def test_h2_split_single_page_volume_rel_empty(tmp_content, ctx):
     root = _setup_single(tmp_content, _HTML_SPLITTABLE)
     ctx.params = {"split_on": "h2", "min_sections": 3}
     out = _run(root, ctx)
-    rels = {c.rel for c in out.data}
+    rels = {c.rel for c in out}
 
     assert "" in rels
     assert "0001/_index" not in rels
     assert "_index" not in rels
 
-    vol = next(c for c in out.data if c.rel == "")
+    vol = next(c for c in out if c.rel == "")
     assert vol.is_volume
 
 
@@ -89,7 +91,7 @@ def test_h2_split_single_page_chapters(tmp_content, ctx):
     ctx.params = {"split_on": "h2", "min_sections": 3}
     out = _run(root, ctx)
 
-    chs = [c for c in out.data if not c.is_volume]
+    chs = [c for c in out if not c.is_volume]
     assert len(chs) >= 3
     for ch in chs:
         assert ch.raw.startswith("---")
@@ -105,14 +107,14 @@ def test_h2_split_multi_page_volume_rel_is_dir(tmp_content, ctx):
     root = _setup_multi(tmp_content, _HTML_SPLITTABLE, 2)
     ctx.params = {"split_on": "h2", "min_sections": 3}
     out = _run(root, ctx)
-    rels = {c.rel for c in out.data}
+    rels = {c.rel for c in out}
 
     assert "0001" in rels
     assert "0002" in rels
     assert "0001/_index" not in rels
     assert "0002/_index" not in rels
 
-    vols = {c.rel for c in out.data if c.is_volume}
+    vols = {c.rel for c in out if c.is_volume}
     assert vols == {"0001", "0002"}
 
 
@@ -120,7 +122,7 @@ def test_h2_split_multi_page_chapters_under_page(tmp_content, ctx):
     root = _setup_multi(tmp_content, _HTML_SPLITTABLE, 2)
     ctx.params = {"split_on": "h2", "min_sections": 3}
     out = _run(root, ctx)
-    rels = {c.rel for c in out.data}
+    rels = {c.rel for c in out}
 
     for page in ("0001", "0002"):
         for j in ("0001", "0002", "0003"):
@@ -135,8 +137,8 @@ def test_h2_below_threshold_single_chapter(tmp_content, ctx):
     root = _setup_single(tmp_content, _HTML_ONE_SECTION)
     ctx.params = {"split_on": "h2", "min_sections": 3}
     out = _run(root, ctx)
-    assert len(out.data) == 1
-    ch = out.data[0]
+    assert len(out) == 1
+    ch = out[0]
     assert ch.rel == ""
     assert not ch.is_volume
     assert ch.title
@@ -146,9 +148,9 @@ def test_no_split_param_single_chapter(tmp_content, ctx):
     root = _setup_single(tmp_content, _HTML_SPLITTABLE)
     ctx.params = {}
     out = _run(root, ctx)
-    assert len(out.data) == 1
-    assert out.data[0].rel == ""
-    assert not out.data[0].is_volume
+    assert len(out) == 1
+    assert out[0].rel == ""
+    assert not out[0].is_volume
 
 
 # --------------------------------------------------------------------------- #

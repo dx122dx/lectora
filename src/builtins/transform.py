@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """内置 source：transform 类（process-html / create-placeholder）。
 
-统一输出 ``builtin:chapters``（data: list[Chapter]）。
+统一输出 ``builtin:chapter`` 组（每项一个 Chapter）。
 
 placeholder pipeline 文件位置：``data/lock/pipeline-{hash}.json``。
 """
@@ -14,13 +14,14 @@ from typing import TYPE_CHECKING, Optional
 
 from ..core import types as B
 from ..core.console import get_logger, stage
+from ..core.parallel import ParallelPolicy
 from ..core.pathjail import PathJail, real_path
 from ..core.retry import RetryPolicy
 from ..core.text import front_matter, short_digest, strip_tags
-from ..core.types import Bundle, Chapter
+from ..core.types import Bundle, BundleGroup, Chapter
 from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
-from ..pipeline.guards import only_bundle
+from ..pipeline.guards import only_as_group
 from ..security import TokenLike
 
 if TYPE_CHECKING:
@@ -200,13 +201,13 @@ def _ph_split_h2(md: str) -> tuple[str, list[tuple[str, str]]]:
     return "\n".join(intro_lines).strip(), sections
 
 
-def _page_meta(bundle: Bundle, root: Path, page: Path) -> dict:
+def _page_meta(item: Bundle, root: Path, page: Path) -> dict:
     """取当前页的抓取元数据：键是页目录相对根目录的路径（单页为 ``""``）。
 
-    抓取与转换之间只隔几步模块调用，元数据随 ``Bundle.meta`` 传递即可，
-    落盘中转只会多一处需要清理的状态。
+    抓取与转换之间只隔几步模块调用，元数据挂在该目录的 ``Bundle.meta`` 上
+    随数据流转即可，落盘中转只会多一处需要清理的状态。
     """
-    pages = bundle.meta.get("pages") if bundle.meta else None
+    pages = item.meta.get("pages") if item.meta else None
     if not isinstance(pages, dict):
         return {}
     try:
@@ -248,68 +249,77 @@ def _ph_index_body(intro: str, sections: list[tuple[str, str]]) -> str:
     return "\n".join(lines) + "\n"
 
 
-@only_bundle(kind=B.BUILTIN_DIRECTORIES)
-def _run_process_html(bundle: Bundle[PathJail | Path],
-                      ctx: ModuleContext) -> Bundle:
-    root = real_path(bundle.data)
-    if not root.is_dir():
-        raise RuntimeError("process-html 需要 directories bundle（data 为目录）")
+@only_as_group(kind=B.BUILTIN_DIRECTORY)
+def _run_process_html(group: BundleGroup[PathJail | Path],
+                      ctx: ModuleContext) -> BundleGroup:
     split_on = str(ctx.params.get("split_on") or "").lower()
     min_sections = max(1, int(ctx.params.get("min_sections") or 3))
-    pages = sorted(root.rglob("page.html"))
-    if not pages:
+    per_root: list[tuple[Bundle, Path, list[Path]]] = []
+    for item in group.items:
+        root = real_path(item.data)
+        if not root.is_dir():
+            raise RuntimeError("process-html 需要 directory 组（data 为目录）")
+        per_root.append((item, root, sorted(root.rglob("page.html"))))
+    total = sum(len(pages) for _, _, pages in per_root)
+    if not total:
         raise RuntimeError("未找到 page.html")
-    total = len(pages)
-    multi_page = total > 1
     chapters: list[Chapter] = []
+    done = 0
 
     with stage(ctx.progress, "转换页面", total=total) as st:
-        for idx, page in enumerate(pages, 1):
-            text = page.read_text(encoding="utf-8")
-            md = _html_to_md(_ph_extract_body(text))
-            if not md:
-                st.update(done=idx)
-                continue
+        for item, root, pages in per_root:
+            multi_page = len(pages) > 1
+            for idx, page in enumerate(pages, 1):
+                text = page.read_text(encoding="utf-8")
+                md = _html_to_md(_ph_extract_body(text))
+                done += 1
+                if not md:
+                    st.update(done=done)
+                    continue
 
-            prefix = f"{idx:04d}/" if multi_page else ""
-            page_rel = prefix.rstrip("/")
-            page_title = _ph_extract_title(text) or "正文"
+                prefix = f"{idx:04d}/" if multi_page else ""
+                page_rel = prefix.rstrip("/")
+                page_title = _ph_extract_title(text) or "正文"
 
-            if split_on == "h2":
-                intro, sections = _ph_split_h2(md)
-                if len(sections) >= min_sections:
-                    for j, (sec_title, body) in enumerate(sections, 1):
-                        fm = {"title": sec_title}
+                if split_on == "h2":
+                    intro, sections = _ph_split_h2(md)
+                    if len(sections) >= min_sections:
+                        for j, (sec_title, body) in enumerate(sections, 1):
+                            fm = {"title": sec_title}
+                            chapters.append(_chapter(
+                                _join_rel(prefix, f"{j:04d}"), fm, body))
+                        meta = _page_meta(item, root, page)
+                        fm = {"title": meta.get("title") or page_title}
+                        author = meta.get("author")
+                        if author:
+                            fm["author"] = str(author)
                         chapters.append(_chapter(
-                            _join_rel(prefix, f"{j:04d}"), fm, body))
-                    meta = _page_meta(bundle, root, page)
-                    fm = {"title": meta.get("title") or page_title}
-                    author = meta.get("author")
-                    if author:
-                        fm["author"] = str(author)
-                    chapters.append(_chapter(
-                        page_rel, fm, _ph_index_body(intro, sections),
-                        is_volume=True))
+                            page_rel, fm, _ph_index_body(intro, sections),
+                            is_volume=True))
+                    else:
+                        flat = (f"{prefix}0001".rstrip("/")
+                                if multi_page else "")
+                        fm = {"title": page_title}
+                        chapters.append(_chapter(flat, fm, md))
                 else:
                     flat = (f"{prefix}0001".rstrip("/") if multi_page else "")
                     fm = {"title": page_title}
                     chapters.append(_chapter(flat, fm, md))
-            else:
-                flat = (f"{prefix}0001".rstrip("/") if multi_page else "")
-                fm = {"title": page_title}
-                chapters.append(_chapter(flat, fm, md))
 
-            st.update(done=idx, current=f"{idx:04d}")
+                st.update(done=done, current=f"{done:04d}")
 
-    return Bundle(data=chapters, meta={"kind": B.BUILTIN_CHAPTERS,
-                                       "n_md": len(chapters)})
+    return BundleGroup(
+        items=[Bundle(data=ch, meta={"kind": B.BUILTIN_CHAPTER})
+               for ch in chapters],
+        meta={"kind": B.BUILTIN_CHAPTER, "n_md": len(chapters)},
+    )
 
 
 PROCESS_HTML = Module(
     manifest=ModuleManifest(
         id="process-html",
         name="转 Markdown",
-        io={B.BUILTIN_DIRECTORIES: B.BUILTIN_CHAPTERS},
+        io={B.BUILTIN_DIRECTORY: B.BUILTIN_CHAPTER},
         description="HTML 转 Markdown；可按标题层级切分为多章",
         params_schema={
             "properties": {
@@ -318,6 +328,7 @@ PROCESS_HTML = Module(
                 "retry":        {"type": "object"},
             },
         },
+        parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),
     run=_run_process_html,
@@ -381,22 +392,20 @@ def _sub_token(ctx: ModuleContext, pipeline: list,
         zone=f"pipelines/{Path(ph_name).stem}", note="placeholder pipeline")
 
 
-@only_bundle(kind=B.BUILTIN_PLACEHOLDER_META, data=list)
-def _run_create_placeholder(bundle: Bundle[list[dict]],
-                            ctx: ModuleContext) -> Bundle:
+@only_as_group(kind=B.BUILTIN_PLACEHOLDER_META, data=dict)
+def _run_create_placeholder(group: BundleGroup[dict],
+                            ctx: ModuleContext) -> BundleGroup:
     if ctx.lock_dir is None:
         raise RuntimeError("create-placeholder 需要 ctx.lock_dir")
 
     ph_dir = Path(ctx.lock_dir)
     ph_dir.mkdir(parents=True, exist_ok=True)
 
-    items: list = bundle.data
+    items: list[dict] = [b.data for b in group.items]
     chapters: list[Chapter] = []
 
     with stage(ctx.progress, "生成占位符", total=len(items)) as st:
         for idx, item in enumerate(items, 1):
-            if not isinstance(item, dict):
-                raise RuntimeError(f"第 {idx} 项不是 dict")
             pipeline = item.get("pipeline")
             if not isinstance(pipeline, list) or not pipeline:
                 raise RuntimeError(f"第 {idx} 项缺 pipeline")
@@ -412,16 +421,20 @@ def _run_create_placeholder(bundle: Bundle[list[dict]],
             chapters.append(ch)
             st.update(done=idx, current=ch.rel)
 
-    return Bundle(data=chapters, meta={"kind": B.BUILTIN_CHAPTERS,
-                                       "n_md": len(chapters)})
+    return BundleGroup(
+        items=[Bundle(data=ch, meta={"kind": B.BUILTIN_CHAPTER})
+               for ch in chapters],
+        meta={"kind": B.BUILTIN_CHAPTER, "n_md": len(chapters)},
+    )
 
 
 CREATE_PLACEHOLDER = Module(
     manifest=ModuleManifest(
         id="create-placeholder",
         name="建占位符",
-        io={B.BUILTIN_PLACEHOLDER_META: B.BUILTIN_CHAPTERS},
+        io={B.BUILTIN_PLACEHOLDER_META: B.BUILTIN_CHAPTER},
         description="把占位符 pipeline 挂到章节上（不处理正文）",
+        parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),
     run=_run_create_placeholder,
