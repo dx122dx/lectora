@@ -16,13 +16,11 @@ from ..core import types as B
 from ..core.console import get_logger, stage
 from ..core.pathjail import real_path
 from ..core.retry import RetryPolicy
-from ..core.text import front_matter, resolve_url, short_digest, strip_tags
+from ..core.text import front_matter, short_digest, strip_tags
 from ..core.types import Bundle, Chapter
 from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
 from ..security import TokenLike
-from ..typecheck import is_meta
-from .contracts import PhMeta
 
 if TYPE_CHECKING:
     from html.parser import HTMLParser
@@ -201,15 +199,21 @@ def _ph_split_h2(md: str) -> tuple[str, list[tuple[str, str]]]:
     return "\n".join(intro_lines).strip(), sections
 
 
-def _ph_load_meta(folder: Path) -> PhMeta:
-    f = folder / "meta.json"
-    if not f.is_file():
+def _page_meta(bundle: Bundle, root: Path, page: Path) -> dict:
+    """取当前页的抓取元数据：键是页目录相对根目录的路径（单页为 ``""``）。
+
+    抓取与转换之间只隔几步模块调用，元数据随 ``Bundle.meta`` 传递即可，
+    落盘中转只会多一处需要清理的状态。
+    """
+    pages = bundle.meta.get("pages") if bundle.meta else None
+    if not isinstance(pages, dict):
         return {}
     try:
-        raw = json.loads(f.read_text(encoding="utf-8"))
-    except Exception:
+        rel = page.parent.relative_to(root).as_posix()
+    except ValueError:
         return {}
-    return raw if is_meta(raw, PhMeta) else {}
+    got = pages.get("" if rel == "." else rel)
+    return got if isinstance(got, dict) else {}
 
 
 # --- 统一构造：所有路径都经过这里加 front matter --- #
@@ -277,9 +281,7 @@ def _run_process_html(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
                         fm = {"title": sec_title}
                         chapters.append(_chapter(
                             _join_rel(prefix, f"{j:04d}"), fm, body))
-                    meta = _ph_load_meta(page.parent)
-                    if not meta.get("title") and page_title:
-                        meta["title"] = page_title
+                    meta = _page_meta(bundle, root, page)
                     fm = {"title": meta.get("title") or page_title}
                     author = meta.get("author")
                     if author:
@@ -326,51 +328,34 @@ PROCESS_HTML = Module(
 # create-placeholder
 # =========================================================================== #
 
-_TAG_KEYS = ("status", "promoted", "award")
 # pipeline 文件相对 data/ 的路径前缀
 _PH_REL_PREFIX = "lock"
 
 
-def _cp_render(rec: dict, pipeline_rel: str) -> str:
-    title = str(rec.get("title") or "").strip() or "未命名"
-    author = str(rec.get("author") or "").strip()
-    link = str(rec.get("link") or "")
-    wiki_base = str(rec.get("wiki_base") or "").rstrip("/")
-    tags = ["同人"]
-    for k in _TAG_KEYS:
-        v = str(rec.get(k) or "").strip()
-        if v and v not in tags:
-            tags.append(v)
+def _ph_write_pipeline(ctx: ModuleContext, pipeline: list,
+                       ph_dir: Path) -> str:
+    """把一条 pipeline 定义落成 ``lock/pipeline-<hash>.json``，返回相对 data/ 的路径。
 
-    fm: dict = {"title": title}
-    if author:
-        fm["author"] = author
-    fm["tags"] = tags
-    fm["pipeline"] = pipeline_rel
-    if link:
-        fm["pipeline_params"] = {0: {"url": resolve_url(link, wiki_base)}}
-
-    lines = [front_matter(fm).rstrip("\n"), ""]
-    lines.append("| 字段 | 内容 |")
-    lines.append("| --- | --- |")
-    for k, label in (("author", "作者"), ("keywords", "内容关键词"),
-                     ("regions", "主要涉及"), ("start", "起更时间"),
-                     ("updated", "最近更新"), ("status", "状态"),
-                     ("promoted", "转正状态"), ("words", "字数(千字)"),
-                     ("award", "获得奖项")):
-        lines.append(f"| {label} | {rec.get(k) or '—'} |")
-    lines.append("")
-    if link and wiki_base:
-        lines.append(f"原文链接：<{resolve_url(link, wiki_base)}>")
-        lines.append("")
-        lines.append("*（正文将在首次打开时自动抓取并缓存到本地）*")
-        lines.append("")
-    return "\n".join(lines)
+    hash 取自定义本身，同一定义天然共用一个文件与一份 token；写入与凭证派生
+    都只能在这里做 —— 插件拿不到 ``lock_dir``。
+    """
+    template_json = json.dumps(pipeline, ensure_ascii=False,
+                               sort_keys=True, indent=2)
+    name = f"pipeline-{short_digest(template_json)}.json"
+    ph_file = ph_dir / name
+    if not ph_file.is_file():
+        token = _sub_token(ctx, pipeline, name)
+        try:
+            from ..pipeline.steps import write_pipeline_file
+            write_pipeline_file(ph_file, pipeline, token)
+        except OSError:
+            pass
+    return f"{_PH_REL_PREFIX}/{name}"
 
 
-def _sub_token(ctx: ModuleContext, sub_pipeline: list,
+def _sub_token(ctx: ModuleContext, pipeline: list,
                ph_name: str) -> Optional[TokenLike]:
-    """给这条 sub_pipeline 派生一个最小权限 persistent token。
+    """给这条 pipeline 派生一个最小权限 persistent token。
 
     - 权限来源 = 各步骤 ``manifest.uri_permissions`` 的并集（``{ns}`` /
       ``{name}`` 换成当前源）；全空 → 不派生（老形态，无凭证）；
@@ -384,9 +369,9 @@ def _sub_token(ctx: ModuleContext, sub_pipeline: list,
     try:
         from ..pipeline.steps import (build_steps, derive_pipeline_token,
                                       required_uri_permissions)
-        steps = build_steps(sub_pipeline)
+        steps = build_steps(pipeline)
     except Exception as e:                      # noqa: BLE001（尽力而为）
-        _log.warning("sub_pipeline 解析失败，跳过 token 派生: %s", e)
+        _log.warning("pipeline 解析失败，跳过 token 派生: %s", e)
         return None
     permissions = required_uri_permissions(steps, ctx.source_ns, ctx.source_name)
     if not permissions:
@@ -399,70 +384,45 @@ def _sub_token(ctx: ModuleContext, sub_pipeline: list,
 def _run_create_placeholder(bundle: Optional[Bundle],
                             ctx: ModuleContext) -> Bundle:
     if bundle is None or not isinstance(bundle.data, list):
-        raise RuntimeError("create-placeholder 需要 paths bundle")
-    items: list[dict] = bundle.data
-    sub_pipeline = ctx.params.get("sub_pipeline")
-    if not isinstance(sub_pipeline, list) or not sub_pipeline:
-        raise ValueError("create-placeholder 需要 sub_pipeline")
+        raise RuntimeError("create-placeholder 需要 placeholder-meta bundle")
     if ctx.lock_dir is None:
         raise RuntimeError("create-placeholder 需要 ctx.lock_dir")
 
     ph_dir = Path(ctx.lock_dir)
     ph_dir.mkdir(parents=True, exist_ok=True)
 
-    template_json = json.dumps(sub_pipeline, ensure_ascii=False,
-                               sort_keys=True, indent=2)
-    ph_name = f"pipeline-{short_digest(template_json)}.json"
-    ph_file = ph_dir / ph_name
-    if not ph_file.is_file():
-        token = _sub_token(ctx, sub_pipeline, ph_name)
-        try:
-            from ..pipeline.steps import write_pipeline_file
-            write_pipeline_file(ph_file, sub_pipeline, token)
-        except OSError:
-            pass
-
-    # 章节 front matter 里存**相对 data/ 的路径**
-    pipeline_rel = f"{_PH_REL_PREFIX}/{ph_name}"
-
-    total = len(items)
+    items: list = bundle.data
     chapters: list[Chapter] = []
-    used_stems: set = set()
 
-    with stage(ctx.progress, "生成占位符", total=total) as st:
-        for idx, rec in enumerate(items, 1):
-            if isinstance(rec, str):
-                rec = {"link": rec}
-            seq = str(rec.get("seq") or "").strip()
-            base = seq.zfill(4) if seq.isdigit() else f"{idx:04d}"
-            stem = base
-            n = 1
-            while stem in used_stems:
-                n += 1
-                stem = f"{base}_{n}"
-            used_stems.add(stem)
-            content = _cp_render(rec, pipeline_rel)
-            chapters.append(Chapter.from_raw(stem, content))
-            st.update(done=idx, current=stem)
+    with stage(ctx.progress, "生成占位符", total=len(items)) as st:
+        for idx, item in enumerate(items, 1):
+            if not isinstance(item, dict):
+                raise RuntimeError(f"第 {idx} 项不是 dict")
+            pipeline = item.get("pipeline")
+            if not isinstance(pipeline, list) or not pipeline:
+                raise RuntimeError(f"第 {idx} 项缺 pipeline")
+            ch = item.get("chapter")
+            if not isinstance(ch, Chapter):
+                raise RuntimeError(f"第 {idx} 项缺 chapter")
+
+            ch.parse()
+            ch.meta["pipeline"] = _ph_write_pipeline(ctx, pipeline, ph_dir)
+            param = item.get("param")
+            if isinstance(param, dict) and param:
+                ch.meta["pipeline_params"] = param
+            chapters.append(ch)
+            st.update(done=idx, current=ch.rel)
 
     return Bundle(data=chapters, meta={"kind": B.BUILTIN_CHAPTERS,
-                                       "n_md": len(chapters),
-                                       "pipeline_rel": pipeline_rel})
+                                       "n_md": len(chapters)})
 
 
 CREATE_PLACEHOLDER = Module(
     manifest=ModuleManifest(
         id="create-placeholder",
         name="建占位符",
-        io={B.BUILTIN_PATHS: B.BUILTIN_CHAPTERS},
-        description="把每条链接保存为占位符 md",
-        params_schema={
-            "required": ["sub_pipeline"],
-            "properties": {
-                "sub_pipeline": {"type": "array"},
-                "retry":        {"type": "object"},
-            },
-        },
+        io={B.BUILTIN_PLACEHOLDER_META: B.BUILTIN_CHAPTERS},
+        description="把占位符 pipeline 挂到章节上（不处理正文）",
         supports_parallel=True,
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),

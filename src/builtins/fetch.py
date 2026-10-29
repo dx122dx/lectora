@@ -15,7 +15,7 @@ import threading
 import time
 import urllib.parse
 from pathlib import Path
-from typing import Optional, TypedDict
+from typing import Any, Optional, TypedDict
 
 from ..core import types as B
 from ..core.console import get_logger, stage
@@ -27,7 +27,6 @@ from ..core.types import Bundle
 from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
 from ..typecheck import is_meta
-from .contracts import PhMeta
 
 _log = get_logger("builtins.fetch")
 
@@ -490,6 +489,8 @@ def _run_get_web(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
     if not url:
         raise ValueError("get-web 需要 params.url")
     timeout = max(5, int(ctx.params.get("timeout") or 30))
+    headers = dict(ctx.params.get("headers") or {})
+
     def fetch_once() -> str:
         reset = getattr(ctx.http, "reset_session", None)
         if callable(reset):
@@ -497,7 +498,8 @@ def _run_get_web(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
                 reset()
             except Exception:            # noqa: BLE001：重置失败不阻断本次抓取
                 pass
-        page = ctx.http.get_text(url, timeout=timeout)
+        page = ctx.http.get_text(url, timeout=timeout,
+                                 headers=headers or None)
         if not page:
             raise RuntimeError("空响应")
         return page
@@ -510,21 +512,15 @@ def _run_get_web(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
     tmp = Path(tempfile.mkdtemp(prefix="lgqm_get_web_"))
     try:
         (tmp / "page.html").write_text(html, encoding="utf-8")
-        meta: PhMeta = {"url": url}
-        title = _html_title(html)
-        if title:
-            meta["title"] = title
-        (tmp / "meta.json").write_text(
-            json.dumps(meta, ensure_ascii=False, indent=2),
-            encoding="utf-8")
     except Exception:
         shutil.rmtree(tmp, ignore_errors=True)
         raise
+    title = _html_title(html)
     ctx.log.info(f"已抓取 {len(html)} 字节" + (f"，title={title!r}" if title else ""))
     _log.debug("get-web url=%s size=%d title=%r", url, len(html), title)
-    return Bundle(data=make_jail(tmp), meta={"kind": B.BUILTIN_DIRECTORIES,
-                                            "n_html": 1, "url": url,
-                                            "title": title})
+    return Bundle(data=make_jail(tmp),
+                  meta={"kind": B.BUILTIN_DIRECTORIES, "n_html": 1,
+                        "pages": {"": {"url": url, "title": title}}})
 
 
 GET_WEB = Module(
@@ -537,6 +533,7 @@ GET_WEB = Module(
             "required": ["url"],
             "properties": {
                 "url":     {"type": "string"},
+                "headers": {"type": "object"},
                 "timeout": {"type": "integer"},
                 "retry":   {"type": "object"},
             },
@@ -552,10 +549,9 @@ GET_WEB = Module(
 # scrap-web
 # =========================================================================== #
 
-def _scrap_dump_meta(rec: dict) -> str:
-    safe = {k: v for k, v in rec.items()
-            if isinstance(v, (str, int, float))}
-    return json.dumps(safe, ensure_ascii=False, indent=2)
+def _scrap_meta(rec: dict) -> dict[str, Any]:
+    """只留标量键：列表 / 嵌套结构没有下游读者，塞进 meta 只会膨胀。"""
+    return {k: v for k, v in rec.items() if isinstance(v, (str, int, float))}
 
 
 def _run_scrap_web(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
@@ -571,6 +567,7 @@ def _run_scrap_web(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
     lock = threading.Lock()
     done = [0]
     errors: list[str] = []
+    pages: dict[str, dict[str, Any]] = {}
     queue: list[tuple] = [(i, items[i]) for i in range(total)]
 
     def worker() -> None:
@@ -597,13 +594,13 @@ def _run_scrap_web(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
                     errors.append(f"{link}: {ex}")
                     done[0] += 1
                 continue
-            out_dir = tmp / f"{idx + 1:04d}"
+            name = f"{idx + 1:04d}"
+            out_dir = tmp / name
             out_dir.mkdir(parents=True, exist_ok=True)
             (out_dir / "page.html").write_text(html, encoding="utf-8")
-            if isinstance(rec, dict):
-                (out_dir / "meta.json").write_text(
-                    _scrap_dump_meta(rec), encoding="utf-8")
             with lock:
+                if isinstance(rec, dict):
+                    pages[name] = _scrap_meta(rec)
                 done[0] += 1
             if delay:
                 time.sleep(delay)
@@ -642,7 +639,8 @@ def _run_scrap_web(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
                total, done[0], len(errors))
     return Bundle(data=make_jail(tmp), meta={"kind": B.BUILTIN_DIRECTORIES,
                                             "n_html": done[0],
-                                            "errors": errors})
+                                            "errors": errors,
+                                            "pages": pages})
 
 
 SCRAP_WEB = Module(

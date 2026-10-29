@@ -11,8 +11,8 @@
           "url": "https://lgqm.huijiwiki.com/wiki/同人作品列表",
           "wiki_base": "https://lgqm.huijiwiki.com",
           "headers": {
-            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.5",
-            "Referer": "https://lgqm.huijiwiki.com/"
+            "Referer": "https://lgqm.huijiwiki.com/",
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.5"
           },
           "min_interval": 0.5,
           "header_keys": [
@@ -32,15 +32,30 @@
         }
       },
       {
-        "module": "builtin:create-placeholder",
+        "module": "lgqm.huijiwiki.com:make-placeholders",
         "params": {
-          "sub_pipeline": [
-            "get-web",
+          "pipeline": [
+            {
+              "module": "get-web",
+              "params": {
+                "headers": {
+                  "Referer": "https://lgqm.huijiwiki.com/",
+                  "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+                  "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.5",
+                  "Sec-Fetch-Dest": "document",
+                  "Sec-Fetch-Mode": "navigate",
+                  "Sec-Fetch-Site": "same-origin",
+                  "Sec-Fetch-User": "?1",
+                  "Upgrade-Insecure-Requests": "1"
+                }
+              }
+            },
             {"module": "process-html", "params": {"split_on": "h2"}},
             "update-library"
           ]
         }
       },
+      "builtin:create-placeholder",
       "builtin:update-library"
     ]
   }

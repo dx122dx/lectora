@@ -8,7 +8,8 @@
     - Cloudflare **管理挑战**（403/503 + ``cf-mitigated: challenge``）是另一条
       降级线：浏览器能过、脚本过不去，换 urllib 后端重发并在本进程按 host
       记住 —— 否则整本抓取会每个请求白打一次 curl。
-    - 按 host 自动附加请求头（如 Referer），避免每个模块各自实现。
+    - 站点相关的请求头由各模块的 ``params.headers`` 显式传入：核心不含任何
+      域名与站点规则。
     - ``User-Agent`` 只在 urllib 后端注入：curl 后端的仿真指纹自带一套自洽的
       UA，覆盖成别的版本会让 Cloudflare 直接判成挑战。
 """
@@ -97,28 +98,7 @@ def _parse_content_range_total(value: str) -> Optional[int]:
     return int(tail)
 
 
-def _auto_headers(url: str) -> dict[str, str]:
-    """按 host 自动附加请求头。已存在的键不会被覆盖。"""
-    h: dict[str, str] = {}
-    try:
-        parsed = urllib.parse.urlsplit(url)
-    except ValueError:
-        return h
-    host = parsed.netloc.lower()
 
-    if "huijiwiki.com" in host:
-        scheme = parsed.scheme or "https"
-        h["Referer"] = f"{scheme}://{host}/"
-        h["Accept"] = ("text/html,application/xhtml+xml,"
-                       "application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
-        h["Accept-Language"] = "zh-CN,zh;q=0.9,en;q=0.5"
-        h["Sec-Fetch-Dest"] = "document"
-        h["Sec-Fetch-Mode"] = "navigate"
-        h["Sec-Fetch-Site"] = "same-origin"
-        h["Sec-Fetch-User"] = "?1"
-        h["Upgrade-Insecure-Requests"] = "1"
-
-    return h
 
 
 def _quiet_close(obj: Any) -> None:
@@ -370,7 +350,6 @@ class HttpHelper:
     def _build_headers(self, url: str,
                        extra: Optional[dict[str, str]]) -> dict[str, str]:
         h: dict[str, str] = {"User-Agent": _BROWSER_UA}
-        h.update(_auto_headers(url))
         if extra:
             h.update(extra)
         return h

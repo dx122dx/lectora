@@ -242,10 +242,16 @@ class TestCurlBackendHeaders:
 
     def test_no_ua_injected(self, monkeypatch):
         http, seen = self._capture(monkeypatch, _FakeResp())
-        url = "https://lgqm.huijiwiki.com/wiki/x"
+        url = "https://example.com/wiki/x"
         assert http.get_bytes(url, timeout=1) == b"ok"
         assert "User-Agent" not in seen
-        assert seen.get("Referer") == "https://lgqm.huijiwiki.com/"  # 自动头照旧
+        assert seen == {}                    # 核心不含任何站点规则
+
+    def test_explicit_headers_passed_through(self, monkeypatch):
+        http, seen = self._capture(monkeypatch, _FakeResp())
+        http.get_bytes("https://example.com/x", timeout=1,
+                       headers={"Referer": "https://example.com/"})
+        assert seen["Referer"] == "https://example.com/"
 
     def test_explicit_ua_passes_through(self, monkeypatch):
         http, seen = self._capture(monkeypatch, _FakeResp())

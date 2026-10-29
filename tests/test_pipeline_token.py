@@ -206,8 +206,15 @@ def _ctx(lock_dir: Path, token: Optional[TokenLike], **kw) -> ModuleContext:
         access_token=token, **kw)
 
 
-def _run_create(items: list[dict], ctx: ModuleContext) -> list:
-    bundle = Bundle(data=items, meta={"kind": "builtin:paths"})
+def _run_create(items: list[dict], ctx: ModuleContext,
+                pipeline: Optional[list] = None) -> list:
+    """paths 记录 → placeholder-meta 元素（每条自带 pipeline 与 param）。"""
+    elems = [{
+        "pipeline": pipeline or _SUB,
+        "param": {0: {"url": rec.get("link") or ""}},
+        "chapter": Chapter.from_raw(f"{i:04d}", "---\ntitle: x\n---\n"),
+    } for i, rec in enumerate(items, 1)]
+    bundle = Bundle(data=elems, meta={"kind": "builtin:placeholder-meta"})
     out = CREATE_PLACEHOLDER.run(bundle, ctx)
     assert isinstance(out, Bundle)          # create-placeholder 固定产出 Bundle
     return out.data
@@ -231,7 +238,7 @@ def test_create_placeholder_derives_token(tmp_path: Path, monkeypatch):
     parent = _parent_token(
         ["json://assets/sources/lgqm.halu.lu:lzjluzijie/**", "get://content/**"])
     data_dir = tmp_path / "data"
-    ctx = _ctx(data_dir / "lock", parent, params={"sub_pipeline": _SUB})
+    ctx = _ctx(data_dir / "lock", parent)
 
     chapters = _run_create([{"link": "https://example.com/x"}], ctx)
     assert chapters[0].meta["pipeline"].startswith("lock/pipeline-")
@@ -254,7 +261,7 @@ def test_create_placeholder_without_token_keeps_list_form(tmp_path: Path,
                   ("json://assets/sources/{ns}:{name}/constants.json",))
 
     data_dir = tmp_path / "data"
-    ctx = _ctx(data_dir / "lock", None, params={"sub_pipeline": _SUB})
+    ctx = _ctx(data_dir / "lock", None)
 
     chapters = _run_create([{"link": "https://example.com/x"}], ctx)
     pf = load_pipeline_file(chapters[0], data_dir)
@@ -272,10 +279,68 @@ def test_create_placeholder_no_uri_needs_no_token(tmp_path: Path,
 
     data_dir = tmp_path / "data"
     parent = _parent_token(["get://content/**"])
-    ctx = _ctx(data_dir / "lock", parent, params={"sub_pipeline": _SUB})
+    ctx = _ctx(data_dir / "lock", parent)
 
     chapters = _run_create([{"link": "https://example.com/x"}], ctx)
     pf = load_pipeline_file(chapters[0], data_dir)
 
     assert pf.token is None
     assert pf.steps
+
+
+def test_create_placeholder_shares_file_by_definition(tmp_path: Path,
+                                                      monkeypatch):
+    """同一份定义给多条 → 只落一份文件、共用同一路径。"""
+    _patch_module(monkeypatch, ())
+    data_dir = tmp_path / "data"
+    ctx = _ctx(data_dir / "lock", None)
+
+    chapters = _run_create([{"link": "https://a/1"}, {"link": "https://a/2"}],
+                           ctx)
+
+    assert chapters[0].meta["pipeline"] == chapters[1].meta["pipeline"]
+    assert len(list((data_dir / "lock").glob("pipeline-*.json"))) == 1
+
+
+def test_create_placeholder_separate_files_per_definition(tmp_path: Path,
+                                                          monkeypatch):
+    """不同定义 → 各落一份文件。"""
+    _patch_module(monkeypatch, ())
+    data_dir = tmp_path / "data"
+    ctx = _ctx(data_dir / "lock", None)
+
+    first = _run_create([{"link": "https://a/1"}], ctx)
+    second = _run_create([{"link": "https://a/2"}], ctx,
+                         pipeline=["get-web", "update-library"])
+
+    assert first[0].meta["pipeline"] != second[0].meta["pipeline"]
+    assert len(list((data_dir / "lock").glob("pipeline-*.json"))) == 2
+
+
+def test_create_placeholder_keeps_param_as_is(tmp_path: Path, monkeypatch):
+    """param 原样进 front matter，模块不解释键口径。"""
+    _patch_module(monkeypatch, ())
+    data_dir = tmp_path / "data"
+    ctx = _ctx(data_dir / "lock", None)
+    param = {"get-web": {"url": "https://example.com/x"}}
+
+    out = CREATE_PLACEHOLDER.run(Bundle(
+        data=[{"pipeline": _SUB, "param": param,
+               "chapter": Chapter.from_raw("0001", "---\ntitle: x\n---\n")}],
+        meta={"kind": "builtin:placeholder-meta"}), ctx)
+
+    assert out.data[0].meta["pipeline_params"] == param
+
+
+def test_create_placeholder_omits_empty_param(tmp_path: Path, monkeypatch):
+    """没有参数 → 不写 pipeline_params 键。"""
+    _patch_module(monkeypatch, ())
+    data_dir = tmp_path / "data"
+    ctx = _ctx(data_dir / "lock", None)
+
+    out = CREATE_PLACEHOLDER.run(Bundle(
+        data=[{"pipeline": _SUB, "param": {},
+               "chapter": Chapter.from_raw("0001", "---\ntitle: x\n---\n")}],
+        meta={"kind": "builtin:placeholder-meta"}), ctx)
+
+    assert "pipeline_params" not in out.data[0].meta
