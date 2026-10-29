@@ -1,0 +1,458 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""调试 REPL 的 agent 实现：在 browse 进程内对活对象求值。
+
+作为 ``tools/agent.py`` 的 agent 挂载::
+
+    python tools/agent.py --agent:tools/debug_repl.py=repl1 browse
+    python tools/debug_repl_client.py repl1
+
+``premain`` 校验管道名，``agentmain`` 在独立 daemon 线程里监听并服务。
+
+三条命名管道各管一路，客户端只做转发，不解析内容::
+
+    <name>.in    客户端 → 服务端：用户敲的一行
+    <name>.out   服务端 → 客户端：提示符、正常输出、``input()`` 的提示
+    <name>.err   服务端 → 客户端：异常与 traceback
+
+提示符由服务端发出，客户端照抄，不需要知道一轮何时结束。``input()`` 的提示
+走 out，然后从 in 读一行。in 上的单字节 ``\\x03`` 表示 Ctrl+C：等待输入时它
+丢弃当前行，求值时它被注入成 :class:`KeyboardInterrupt` 打断语句。
+
+模块顶层只依赖标准库：客户端会 ``import`` 本模块复用 :func:`normalize_pipe_name`
+与 :func:`stream_pipes`，不能在这里触发 ``src`` 的 import hook。
+"""
+from __future__ import annotations
+
+import builtins
+import code
+import contextlib
+import ctypes
+import os
+import sys
+import threading
+import traceback
+from multiprocessing.connection import Listener
+from typing import Any, Iterator, Optional
+
+#: 未指定管道名时的缺省值；客户端不传参时用同一个名字。
+DEFAULT_PIPE = "lemon-debug-repl"
+
+#: 三条流的后缀，顺序即 accept / connect 的顺序。
+STREAMS = ("in", "out", "err")
+
+_PIPE_PREFIX = "\\\\.\\pipe\\"
+_BAD_CHARS = set('\\/:*?"<>|')
+_MAX_LINE = 4 << 20           # 单行上限 4 MiB
+_CANCEL = b"\x03"             # 客户端按了 Ctrl+C
+
+
+# --------------------------------------------------------------------------- #
+# 管道名
+# --------------------------------------------------------------------------- #
+
+def normalize_pipe_name(raw: str) -> str:
+    """归一化成 ``\\\\.\\pipe\\<name>``；空串取缺省名。
+
+    非法字符 → :class:`ValueError`（``premain`` 里让启动器跳过本 agent）。
+    """
+    name = (raw or "").strip() or DEFAULT_PIPE
+    if name.lower().startswith(_PIPE_PREFIX.lower()):
+        name = name[len(_PIPE_PREFIX):]
+    if not name:
+        raise ValueError("管道名为空")
+    bad = sorted({ch for ch in name if ch in _BAD_CHARS or ord(ch) < 32})
+    if bad:
+        raise ValueError(f"管道名含非法字符：{''.join(bad)}（{name!r}）")
+    return _PIPE_PREFIX + name
+
+
+def stream_pipes(raw: str) -> dict[str, str]:
+    """把用户给的名字派生成本次会话的三条管道路径。"""
+    base = normalize_pipe_name(raw)
+    return {stream: f"{base}.{stream}" for stream in STREAMS}
+
+
+def premain(args: str) -> None:
+    """主程序启动前校验参数；非法时抛异常，启动器会跳过本 agent。"""
+    stream_pipes(args)
+
+
+# --------------------------------------------------------------------------- #
+# 求值
+# --------------------------------------------------------------------------- #
+
+class _Terminal:
+    """一路会话的三条连接，外加给标准流用的文件语义替身。
+
+    任一方向写失败就直接断开引用：对端已经走了，后续读写都按 EOF 处理，
+    不让求值线程跟着抛。
+    """
+
+    def __init__(self) -> None:
+        self._in: Optional[Any] = None
+        self._out: Optional[Any] = None
+        self._err: Optional[Any] = None
+        self._pending: list[bytes] = []
+        self.stdout = _Stream(self, to_err=False)
+        self.stderr = _Stream(self, to_err=True)
+        self.stdin = _InStream(self)
+
+    def attach(self, conn_in: Any, conn_out: Any, conn_err: Any) -> None:
+        self._in, self._out, self._err = conn_in, conn_out, conn_err
+        self._pending.clear()
+
+    def detach(self) -> None:
+        self._in = self._out = self._err = None
+        self._pending.clear()
+
+    def send(self, to_err: bool, data: str) -> None:
+        conn = self._err if to_err else self._out
+        if conn is None:
+            return
+        try:
+            conn.send_bytes(data.encode("utf-8", "replace"))
+        except (OSError, ValueError):
+            self.detach()
+
+    def prompt(self, text: str) -> None:
+        self.send(False, text)
+
+    def read_line(self) -> str:
+        """从 in 读一行；对端关闭 → :class:`EOFError`，``\\x03`` → 中断。"""
+        while True:
+            if self._pending:
+                data = self._pending.pop(0)
+            else:
+                conn = self._in
+                if conn is None:
+                    raise EOFError("没有客户端连接")
+                try:
+                    data = conn.recv_bytes(_MAX_LINE)
+                except (EOFError, OSError) as exc:
+                    raise EOFError(str(exc)) from exc
+            if data == _CANCEL:
+                raise KeyboardInterrupt
+            return data.decode("utf-8", "replace").rstrip("\r\n")
+
+    def poll_cancel(self, timeout: float) -> bool:
+        """在 ``timeout`` 内窥探 in；返回是否收到 Ctrl+C。
+
+        求值期间由会话线程调用：中断字节要立刻交给求值线程，普通行进待处理
+        队列等下一次 ``read_line``，与真实终端的输入缓冲一致。
+        """
+        conn = self._in
+        if conn is None:
+            raise EOFError("没有客户端连接")
+        while conn.poll(timeout):
+            try:
+                data = conn.recv_bytes(_MAX_LINE)
+            except (EOFError, OSError) as exc:
+                self.detach()
+                raise EOFError(str(exc)) from exc
+            if data == _CANCEL:
+                return True
+            self._pending.append(data)
+            timeout = 0.0            # 已确认有数据，后续帧不要继续累积等待
+        return False
+
+    def read_input(self, prompt: str = "") -> str:
+        """``builtins.input`` 的实现：先发提示，再等一行。"""
+        self.prompt(prompt)
+        return self.read_line()
+
+
+class _Stream:
+    """``sys.stdout`` / ``sys.stderr`` 的替身：写一次即发一帧。"""
+
+    def __init__(self, term: _Terminal, to_err: bool) -> None:
+        self._term = term
+        self._to_err = to_err
+
+    def write(self, data: str) -> None:
+        self._term.send(self._to_err, data)
+
+    def flush(self) -> None:
+        """写入即发送，没有需要冲刷的缓冲。"""
+
+    def isatty(self) -> bool:
+        """自报 TTY：rich / colorama 据此决定是否输出 ANSI。
+
+        这里没有真实终端，但字节会被客户端原样转发；返回 False 会让这些库
+        把输出降级成纯文本，显色与否交给客户端终端判断更准确。
+        """
+        return True
+
+
+class _InStream:
+    """``sys.stdin`` 的替身：``readline()`` 从 in 管道取一行。
+
+    ``read()`` 只取一行而不是读到 EOF，否则会一直等到对端关闭。
+    """
+
+    def __init__(self, term: _Terminal) -> None:
+        self._term = term
+
+    def readline(self, *_args: Any) -> str:
+        try:
+            return self._term.read_line() + "\n"
+        except (EOFError, KeyboardInterrupt):
+            return ""
+
+    def read(self, *_args: Any) -> str:
+        return self.readline()
+
+    def isatty(self) -> bool:
+        return True
+
+
+class _ReplConsole(code.InteractiveConsole):
+    """``InteractiveConsole`` 的一份实现：输出直接进终端流，不落缓冲区。"""
+
+    def __init__(self, namespace: dict[str, Any], term: _Terminal) -> None:
+        super().__init__(locals=namespace, filename="<debug-repl>")
+        self._term = term
+
+    def attach(self, term: _Terminal) -> None:
+        """重连时把输出改到新会话上。"""
+        self._term = term
+
+    def write(self, data: str) -> None:
+        self._term.send(False, data)
+
+    def flush(self) -> None:
+        """``InteractiveConsole`` 不带 ``flush``，而 rich 写完会调用它。"""
+
+    def isatty(self) -> bool:
+        return True
+
+
+def _namespace() -> dict[str, Any]:
+    """构造求值命名空间：活对象直接取，未就绪就抛 ``SessionError``。"""
+    from src.core.session import Session        # 延迟导入：顶层不碰 src
+
+    session = Session.current()
+    return {
+        "session": session,
+        "lib": session.ctx.lib,
+        "tasks": session.tasks,
+        "config": session.config,
+        "args": session.args,
+    }
+
+
+_console_lock = threading.Lock()
+_console_cache: Optional[_ReplConsole] = None
+
+
+def get_console(term: _Terminal) -> _ReplConsole:
+    """进程级复用同一个控制台：重连后已定义的变量与导入仍然在。"""
+    global _console_cache
+    with _console_lock:
+        if _console_cache is None:
+            _console_cache = _ReplConsole(_namespace(), term)   # 构建失败不缓存
+        else:
+            _console_cache.attach(term)
+        return _console_cache
+
+
+@contextlib.contextmanager
+def _bound(term: _Terminal) -> Iterator[None]:
+    """把标准流与 ``input()`` 接到本次会话上。
+
+    ``sys.stdin`` 指向 in 管道而不是 browse 的真实终端，直接读它的库不会再
+    阻塞在别人的键盘上；``builtins.input`` 指向 :meth:`_Terminal.read_input`，
+    ``help()`` 这类交互式库因此能在客户端里正常往返。两者都是进程级替换，
+    但求值线程独占窗口期，主线程此时阻塞在 ``serve_forever()``。
+    """
+    old_out, old_err, old_in = sys.stdout, sys.stderr, sys.stdin
+    old_input = builtins.input
+    sys.stdout = term.stdout                     # type: ignore[assignment]
+    sys.stderr = term.stderr                     # type: ignore[assignment]
+    sys.stdin = term.stdin                       # type: ignore[assignment]
+    builtins.input = term.read_input
+    try:
+        yield
+    finally:
+        builtins.input = old_input
+        sys.stdout, sys.stderr, sys.stdin = old_out, old_err, old_in
+
+
+_POLL_INTERVAL = 0.05         # 求值期间窥探中断字节的间隔（秒）
+
+_ASYNC_EXC = ctypes.pythonapi.PyThreadState_SetAsyncExc
+
+
+def _raise_in_thread(ident: int) -> bool:
+    """把 :class:`KeyboardInterrupt` 注入目标线程，返回是否命中。
+
+    ``PyThreadState_SetAsyncExc`` 只在目标线程下次回到字节码边界时才抛：
+    纯 Python 循环会立刻停下，阻塞在 C 扩展（``time.sleep``、网络 IO、管道
+    写满时的 ``send_bytes``）里的调用要等它自己返回，所以中断不是即时的。
+    """
+    count = _ASYNC_EXC(ctypes.c_ulong(ident), ctypes.py_object(KeyboardInterrupt))
+    if count > 1:
+        # 命中多份线程状态说明标识失效，撤销注入比留下悬空异常安全。
+        _ASYNC_EXC(ctypes.c_ulong(ident), None)
+        return False
+    return count > 0
+
+
+class _Evaluation(threading.Thread):
+    """在独立线程里执行一行，好让会话线程还能读到 Ctrl+C。
+
+    ``InteractiveConsole.push`` 是同步调用，直接在会话线程里跑的话语句不结束
+    就没人读 in 管道，中断字节只能堆到下一轮。放进子线程后，会话线程轮询管道
+    即可把中断注入回来。
+    """
+
+    def __init__(self, console: _ReplConsole, line: str, term: _Terminal) -> None:
+        super().__init__(name="debug-repl-eval", daemon=True)
+        self._console = console
+        self._line = line
+        self._term = term
+        self.more = False
+        self._ident: Optional[int] = None
+        self._finished = threading.Event()
+
+    def run(self) -> None:
+        self._ident = threading.get_ident()
+        try:
+            # 只在求值期间接管标准流：等待输入时 browse 自己的输出仍走原终端。
+            with _bound(self._term):
+                self.more = self._console.push(self._line)
+        except SystemExit as exc:        # runcode 对 SystemExit 是 re-raise
+            self._console.resetbuffer()
+            self._console.write(f"SystemExit: {exc}\n")
+        except KeyboardInterrupt:
+            self._console.resetbuffer()
+            self._console.write("\nKeyboardInterrupt\n")
+        except BaseException:            # noqa: BLE001
+            # 注入的异常可能落在 push 之外，兜住它，别让线程带着栈静默消失。
+            self._term.send(True, traceback.format_exc())
+        finally:
+            self._finished.set()
+
+    def finished(self) -> bool:
+        return self._finished.is_set()
+
+    def interrupt(self) -> None:
+        ident = self._ident
+        if ident is not None and not self._finished.is_set():
+            _raise_in_thread(ident)
+
+
+def _run_line(console: _ReplConsole, line: str, term: _Terminal) -> bool:
+    """执行一行并返回 ``more``；期间盯着 in 管道转发中断。"""
+    job = _Evaluation(console, line, term)
+    job.start()
+    interrupted = False
+    try:
+        while not job.finished():
+            if term.poll_cancel(_POLL_INTERVAL):
+                job.interrupt()
+                if not interrupted:
+                    term.prompt("\n")
+                    interrupted = True
+    except EOFError:
+        # 客户端已经断开：求值线程是 daemon，让它自己收尾即可。
+        return False
+    job.join()
+    return job.more
+
+
+def _session(term: _Terminal) -> None:
+    """在一组连接上跑交互循环，直到对端关闭。
+
+    提示符由这里发出，客户端只负责显示：``>>>`` 收新语句，``...`` 继续缩进。
+    """
+    console = get_console(term)
+    more = False
+    while True:
+        term.prompt("... " if more else ">>> ")
+        try:
+            line = term.read_line()
+        except KeyboardInterrupt:
+            # 中断只丢弃当前这一行；已输入的缩进块一并作废。
+            console.resetbuffer()
+            term.prompt("\n")
+            more = False
+            continue
+        except EOFError:
+            return
+        more = _run_line(console, line, term)
+
+
+# --------------------------------------------------------------------------- #
+# 监听
+# --------------------------------------------------------------------------- #
+
+def _warn(message: str) -> None:
+    print(f"[debug-repl] {message}", file=sys.stderr)
+
+
+def _open_listeners(pipes: dict[str, str]) -> dict[str, Any]:
+    """按 in/out/err 的顺序建三条监听；任何一条失败就全部关掉。"""
+    opened: dict[str, Any] = {}
+    try:
+        for stream in STREAMS:
+            opened[stream] = Listener(pipes[stream])
+    except OSError:
+        for listener in opened.values():
+            listener.close()
+        raise
+    return opened
+
+
+def _run_session(term: _Terminal) -> None:
+    """跑一次会话；Session 未就绪等异常只结束本次连接，监听继续。"""
+    try:
+        _session(term)
+    except Exception:                # noqa: BLE001
+        term.send(True, traceback.format_exc())
+
+
+def agentmain(args: str) -> None:
+    """在独立 daemon 线程里监听；任何失败都只影响本 agent。"""
+    pipes = stream_pipes(args)
+    os.environ.setdefault("PAGER", "cat")       # help() 不要拉分页器
+
+    try:
+        listeners = _open_listeners(pipes)
+    except OSError as exc:
+        _warn(f"调试通道未建立（{normalize_pipe_name(args)}）：{exc}")
+        return
+
+    _warn(f"已监听 {normalize_pipe_name(args)}（in/out/err 三条）")
+    _warn("Ctrl+C 在客户端按：它作为中断发给 REPL，不影响 browse")
+    try:
+        while True:
+            conns: dict[str, Any] = {}
+            try:
+                for stream in STREAMS:
+                    conns[stream] = listeners[stream].accept()
+            except (EOFError, OSError):
+                for conn in conns.values():
+                    conn.close()
+                continue                        # 单次 accept 失败不终止监听
+            term = _Terminal()
+            term.attach(conns["in"], conns["out"], conns["err"])
+            try:
+                _run_session(term)
+            finally:
+                term.detach()
+                for conn in conns.values():
+                    conn.close()
+    finally:
+        for listener in listeners.values():
+            listener.close()
+
+
+__all__ = [
+    "DEFAULT_PIPE",
+    "STREAMS",
+    "normalize_pipe_name",
+    "stream_pipes",
+    "premain",
+    "agentmain",
+]

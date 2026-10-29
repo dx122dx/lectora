@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""调试 REPL 的客户端：只做双向转发，不解析内容。
+
+用法::
+
+    python tools/debug_repl_client.py            # 用缺省管道名
+    python tools/debug_repl_client.py repl1      # 对应 --agent:...=repl1
+
+三条连接各管一路：本地 stdin → ``.in``，``.out`` → 本地 stdout，
+``.err`` → 本地 stderr。提示符全部由服务端发出，这里照抄；Ctrl+C 转发成
+``\\x03``，Ctrl+D 关闭 in 让服务端收尾。
+
+管道名归一化与校验复用 :mod:`debug_repl`，两端规则因此不会走偏。
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+import threading
+import time
+from multiprocessing.connection import Client
+from pathlib import Path
+from typing import Optional, Sequence, TextIO
+
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+
+from debug_repl import DEFAULT_PIPE, STREAMS, stream_pipes  # noqa: E402
+
+_MAX_CHUNK = 4 << 20          # 单帧上限，与服务端的单行上限对齐
+_CANCEL = b"\x03"             # Ctrl+C
+_RETRY_INTERVAL = 0.2         # 秒
+_SHUTDOWN_GRACE = 2.0         # 关掉 in 之后，等最后几行输出落地
+
+
+def _connect(address: str, timeout: float):
+    """服务端在后台线程起监听，客户端可能先到：重试到超时。"""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            return Client(address)
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(_RETRY_INTERVAL)
+
+
+def _pump(conn, stream: TextIO) -> None:
+    """一路输出连接 → 本地流，直到对端关闭。"""
+    while True:
+        try:
+            data = conn.recv_bytes(_MAX_CHUNK)
+        except (EOFError, OSError):
+            return
+        stream.write(data.decode("utf-8", "replace"))
+        stream.flush()
+
+
+def _pump_input(conn) -> None:
+    """本地 stdin → in 连接；Ctrl+C 转发成中断字节，EOF 则返回。"""
+    while True:
+        try:
+            line = sys.stdin.readline()
+        except KeyboardInterrupt:
+            # 服务端在等输入时会抛 KeyboardInterrupt，效果同真终端；正在求值
+            # 时这个字节没有可中断的目标，服务端会在下一轮开始前丢弃它。
+            try:
+                conn.send_bytes(_CANCEL)
+            except (EOFError, OSError):
+                return
+            continue
+        if not line:
+            return
+        try:
+            conn.send_bytes(line.rstrip("\r\n").encode("utf-8", "replace"))
+        except (EOFError, OSError):
+            return
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="debug_repl_client.py",
+        description="连接 browse 进程内的调试 REPL。")
+    parser.add_argument("pipe", nargs="?", default=DEFAULT_PIPE,
+                        help=f"管道名（默认 {DEFAULT_PIPE}）")
+    parser.add_argument("--timeout", type=float, default=10.0,
+                        help="连接等待秒数（默认 10）")
+    ns = parser.parse_args(argv)
+
+    try:
+        pipes = stream_pipes(ns.pipe)
+    except ValueError as exc:
+        print(f"管道名无效：{exc}", file=sys.stderr)
+        return 2
+
+    conns = {}
+    try:
+        for stream in STREAMS:
+            conns[stream] = _connect(pipes[stream], ns.timeout)
+    except OSError as exc:
+        for conn in conns.values():
+            conn.close()
+        print(f"无法连接 {pipes['in']}：{exc}", file=sys.stderr)
+        print("请确认 browse 已带该 agent 启动。", file=sys.stderr)
+        return 1
+
+    # 横幅走 stderr，stdout 保持纯粹的转发通道。
+    print(f"[debug-repl] 已连接 {pipes['in']}；Ctrl+D 退出", file=sys.stderr)
+
+    out_thread = threading.Thread(
+        target=_pump, args=(conns["out"], sys.stdout), daemon=True)
+    err_thread = threading.Thread(
+        target=_pump, args=(conns["err"], sys.stderr), daemon=True)
+    out_thread.start()
+    err_thread.start()
+
+    try:
+        _pump_input(conns["in"])
+    finally:
+        conns["in"].close()
+        # 服务端收到 EOF 后会收尾并把剩下的输出写完，等一小会儿再退。
+        out_thread.join(timeout=_SHUTDOWN_GRACE)
+        for conn in conns.values():
+            try:
+                conn.close()
+            except OSError:
+                pass
+    return 0
+
+
+if __name__ == "__main__":
+    # 控制台编码（尤其 GBK）表示不了的字符降级成 "?"，不要抛 UnicodeEncodeError
+    for _stream in (sys.stdout, sys.stderr):
+        _reconfigure = getattr(_stream, "reconfigure", None)
+        if _reconfigure is not None:
+            try:
+                _reconfigure(errors="replace")
+            except (OSError, ValueError):
+                pass
+    sys.exit(main())

@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""通用 agent 启动器：``--agent:<文件>[=<参数>]`` 先于主程序挂载组件。
+
+用法::
+
+    python tools/agent.py --agent:tools/debug_repl.py=repl1 browse
+    python tools/agent.py --agent:a.py --agent:b.py=foo browse
+
+``--agent:`` 之后到**首个** ``=`` 为文件路径，``=`` 之后是**原始字符串**
+参数（不分割、不解析；缺省为空串）。其余 token 原样交给 ``src.cli.main``。
+
+agent 模块可提供两个可选函数，缺失视为 no-op::
+
+    def premain(args: str) -> None: ...     # 同步，按命令行顺序
+    def agentmain(args: str) -> None: ...   # 各自 daemon 线程，按同序启动
+
+``premain`` 抛异常 → 打印堆栈、跳过该 agent（其 ``agentmain`` 也不再执行），
+其余 agent 与主程序照常启动。首个裸 ``--`` 之后的 token 不扫描，与
+``src/cli/_reserved.py`` 的终止符语义一致。
+"""
+from __future__ import annotations
+
+import importlib.util
+import sys
+import threading
+import traceback
+from dataclasses import dataclass
+from pathlib import Path
+from types import ModuleType
+from typing import Optional, Sequence
+
+ROOT = Path(__file__).resolve().parent.parent
+
+_PREFIX = "--agent:"
+_TERMINATOR = "--"
+
+
+@dataclass(frozen=True)
+class _Spec:
+    """一个 ``--agent:`` 参数：文件路径 + 原始参数字符串。"""
+
+    path: str
+    args: str
+
+
+def _warn(message: str) -> None:
+    print(f"[agent] {message}", file=sys.stderr)
+
+
+# --------------------------------------------------------------------------- #
+# 参数解析
+# --------------------------------------------------------------------------- #
+
+def split_agents(argv: Sequence[str]) -> tuple[list[_Spec], list[str]]:
+    """拆出 agent 声明与剩余参数。
+
+    只扫首个裸 ``--`` 之前的 token（那里是 ``scripts run`` 的尾段，逐字保留）；
+    分隔符本身留在返回的剩余参数里，让 argparse 的 ``--`` 语义继续生效。
+    """
+    items = list(argv)
+    stop = items.index(_TERMINATOR) if _TERMINATOR in items else len(items)
+    specs: list[_Spec] = []
+    rest: list[str] = []
+    for token in items[:stop]:
+        if token.startswith(_PREFIX):
+            path, _, args = token[len(_PREFIX):].partition("=")
+            specs.append(_Spec(path.strip(), args))
+        else:
+            rest.append(token)
+    rest.extend(items[stop:])
+    return specs, rest
+
+
+def _resolve(path: str) -> Optional[Path]:
+    """先按 cwd，再按仓库根定位 agent 文件；都不存在返回 ``None``。"""
+    if not path:
+        return None
+    target = Path(path).expanduser()
+    candidates = ([target] if target.is_absolute()
+                  else [Path.cwd() / target, ROOT / target])
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate.resolve()
+    return None
+
+
+# --------------------------------------------------------------------------- #
+# 加载与调用
+# --------------------------------------------------------------------------- #
+
+def _load(spec: _Spec, index: int) -> Optional[ModuleType]:
+    """按文件路径加载 agent 模块；失败只警告，不阻断启动。"""
+    resolved = _resolve(spec.path)
+    if resolved is None:
+        _warn(f"跳过 agent（文件不存在）：{spec.path}")
+        return None
+    name = f"_debug_agent_{index}_{resolved.stem}"
+    try:
+        loader = importlib.util.spec_from_file_location(name, resolved)
+        if loader is None or loader.loader is None:
+            _warn(f"跳过 agent（无法作为模块加载）：{spec.path}")
+            return None
+        module = importlib.util.module_from_spec(loader)
+        sys.modules[name] = module        # dataclass / 自引用要求先登记
+        loader.loader.exec_module(module)
+        return module
+    except KeyboardInterrupt:
+        raise
+    except BaseException:                 # noqa: BLE001 —— 单个 agent 失败不阻断
+        sys.modules.pop(name, None)
+        _warn(f"跳过 agent（导入失败）：{spec.path}")
+        traceback.print_exc()
+        return None
+
+
+def call_hook(module: ModuleType, hook: str, args: str) -> bool:
+    """调用可选钩子；返回是否继续执行该 agent 的后续步骤。"""
+    fn = getattr(module, hook, None)
+    if fn is None:
+        return True
+    try:
+        fn(args)
+    except KeyboardInterrupt:
+        raise
+    except BaseException:                 # noqa: BLE001 —— 钩子失败只跳过该 agent
+        _warn(f"{module.__name__}.{hook} 失败，已跳过该 agent")
+        traceback.print_exc()
+        return False
+    return True
+
+
+def _run_agentmain(module: ModuleType, args: str) -> None:
+    call_hook(module, "agentmain", args)
+
+
+# --------------------------------------------------------------------------- #
+# 入口
+# --------------------------------------------------------------------------- #
+
+def run(argv: Optional[Sequence[str]] = None) -> None:
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+
+    specs, rest = split_agents(list(sys.argv[1:] if argv is None else argv))
+
+    ready: list[tuple[ModuleType, str]] = []
+    for index, spec in enumerate(specs, 1):
+        module = _load(spec, index)
+        if module is not None and call_hook(module, "premain", spec.args):
+            ready.append((module, spec.args))
+
+    for module, args in ready:
+        threading.Thread(target=_run_agentmain, args=(module, args),
+                         name=f"agentmain:{module.__name__}",
+                         daemon=True).start()
+
+    # 主程序看到的参数与传进去的一致：typecheck.resolve_mode() 读的是全局
+    # sys.argv，不能让它看见 --agent: token。
+    sys.argv[1:] = rest
+    from src.cli import main
+    main(rest)
+
+
+if __name__ == "__main__":
+    run()
