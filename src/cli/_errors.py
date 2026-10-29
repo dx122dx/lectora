@@ -7,16 +7,18 @@
 from __future__ import annotations
 
 import sys
-from typing import Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from rich.text import Text
+
+if TYPE_CHECKING:
+    from ..resource.uri import Response
 
 from ..core.console import err_console
 from ..resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
                               ERROR_CODE_MALFORMED, ERROR_CODE_NOT_FOUND,
                               ERROR_CODE_UNAUTHENTICATED,
-                              ERROR_CODE_UNAUTHORIZED,
-                              ERROR_CODE_UNSUPPORTED)
+                              ERROR_CODE_UNAUTHORIZED, ERROR_CODE_UNSUPPORTED)
 from ._exit import Exit
 
 _URI_CODES: dict[str, Exit] = {
@@ -60,10 +62,9 @@ def exit_for_code(code: str) -> Exit:
     return _URI_CODES.get(str(code or ""), Exit.FAIL)
 
 
-def response_code(resp: Any) -> Exit:
+def response_code(resp: "Response") -> Exit:
     """只取 URI 失败对应的退出码（需要自行处理文案时用）。"""
-    data = getattr(resp, "data", None)
-    info = data if isinstance(data, dict) else {}
+    info = resp.data if isinstance(resp.data, dict) else {}
     return exit_for_code(str(info.get("code") or ""))
 
 

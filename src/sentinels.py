@@ -17,8 +17,6 @@
 """
 from __future__ import annotations
 
-from typing import TypeAlias
-
 from typing_extensions import Sentinel
 
 #: 还没设置。
