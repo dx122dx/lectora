@@ -511,8 +511,10 @@ def _display(value: Any, depth: int) -> Any:
             "data": _display(value.data, depth + 1),
         }
     if isinstance(value, JsonFile):
+        # JsonFile 的契约是不外泄磁盘位置（插件会拿到同一对象），只标类型。
         return {
-            "$json": str(value.path),
+            "$json": True,
+            "keys": sorted(value.data),
             "data": _display(value.data, depth + 1),
         }
     if isinstance(value, (ChildrenStream, SearchStream)):
