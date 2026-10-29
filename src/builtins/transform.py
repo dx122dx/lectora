@@ -14,12 +14,13 @@ from typing import TYPE_CHECKING, Optional
 
 from ..core import types as B
 from ..core.console import get_logger, stage
-from ..core.pathjail import real_path
+from ..core.pathjail import PathJail, real_path
 from ..core.retry import RetryPolicy
 from ..core.text import front_matter, short_digest, strip_tags
 from ..core.types import Bundle, Chapter
 from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
+from ..pipeline.guards import only_bundle
 from ..security import TokenLike
 
 if TYPE_CHECKING:
@@ -247,9 +248,9 @@ def _ph_index_body(intro: str, sections: list[tuple[str, str]]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _run_process_html(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
-    if bundle is None:
-        raise RuntimeError("process-html 需要 directories bundle")
+@only_bundle(kind=B.BUILTIN_DIRECTORIES)
+def _run_process_html(bundle: Bundle[PathJail | Path],
+                      ctx: ModuleContext) -> Bundle:
     root = real_path(bundle.data)
     if not root.is_dir():
         raise RuntimeError("process-html 需要 directories bundle（data 为目录）")
@@ -380,10 +381,9 @@ def _sub_token(ctx: ModuleContext, pipeline: list,
         zone=f"pipelines/{Path(ph_name).stem}", note="placeholder pipeline")
 
 
-def _run_create_placeholder(bundle: Optional[Bundle],
+@only_bundle(kind=B.BUILTIN_PLACEHOLDER_META, data=list)
+def _run_create_placeholder(bundle: Bundle[list[dict]],
                             ctx: ModuleContext) -> Bundle:
-    if bundle is None or not isinstance(bundle.data, list):
-        raise RuntimeError("create-placeholder 需要 placeholder-meta bundle")
     if ctx.lock_dir is None:
         raise RuntimeError("create-placeholder 需要 ctx.lock_dir")
 

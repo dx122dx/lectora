@@ -91,9 +91,10 @@ class TestTxtRenderEncoding:
     def test_bad_encoding_fails_before_render(self):
         from src.builtins.export import _run_txt_render
         from src.core.types import Bundle
-        ctx = SimpleNamespace(params={"encoding": "nope-8"}, out_name="x")
+        ctx: Any = SimpleNamespace(params={"encoding": "nope-8"}, out_name="x")
         with pytest.raises(ValueError, match="未知编码"):
-            _run_txt_render(Bundle(data=[]), ctx)
+            _run_txt_render(
+                Bundle(data=[], meta={"kind": "builtin:chapters"}), ctx)
 
 
 class TestPdfFontResolution:
@@ -263,8 +264,10 @@ class TestXmlSafeTextOutlets:
         """纯文本不进 XML 系，不过 ``xml_safe``：``\\x02`` 原样留在输出里。"""
         from src.builtins.export import _txt_body
         ch = _ChapterStub(f"正文{_CTRL}段落")
-        body = _txt_body(None, [{"key": "", "chain": [], "chapters": [ch],
-                                 "emit_volume": False}], {"encoding": "utf-8"})
+        body = _txt_body(
+            cast(Any, None),
+            [{"key": "", "chain": [], "chapters": [ch], "emit_volume": False}],
+            {"encoding": "utf-8"})
         assert "\x02" in body
         assert "正文" in body and "段落" in body
 
@@ -285,7 +288,7 @@ class TestDocxXmlSafe:
         from docx import Document
         from src.builtins.export import _write_docx
 
-        lib = SimpleNamespace(asset_store=_FakeAssetStore())
+        lib: Any = SimpleNamespace(asset_store=_FakeAssetStore())
         target = tmp_path / "out.docx"
         _write_docx(lib, _group_for(self._chapter(), volume_title),
                     {"warm_images": False}, target, ctx=None)
@@ -347,7 +350,7 @@ class TestDocxParagraphInsertion:
 
         from src.builtins.export import _write_docx
 
-        lib = SimpleNamespace(asset_store=_FakeAssetStore())
+        lib: Any = SimpleNamespace(asset_store=_FakeAssetStore())
         target = tmp_path / "big.docx"
         _write_docx(lib, _multi_group(n_chapters, self.N_LINES),
                     {"warm_images": False}, target, ctx=None)
@@ -403,7 +406,7 @@ class TestDocxRealStructure:
 
         from src.builtins.export import _write_docx
 
-        lib = SimpleNamespace(asset_store=_FakeAssetStore())
+        lib: Any = SimpleNamespace(asset_store=_FakeAssetStore())
         target = tmp_path / "struct.docx"
         _write_docx(lib, _group_for(self._chapter()),
                     {"warm_images": False}, target, ctx=None)
@@ -445,7 +448,7 @@ class TestEpubXmlSafe:
         }]
         content = tmp_path / "content"
         content.mkdir()
-        lib = SimpleNamespace(asset_store=_FakeAssetStore(),
+        lib: Any = SimpleNamespace(asset_store=_FakeAssetStore(),
                               content_dir=content)
         target = tmp_path / "out.epub"
         _write_epub(lib, groups, {"warm_images": False}, target, ctx=None)
@@ -517,7 +520,7 @@ class TestDocxImageBranch:
 
         from src.builtins.export import _write_docx
 
-        lib = SimpleNamespace(asset_store=store)
+        lib: Any = SimpleNamespace(asset_store=store)
         target = tmp_path / "img.docx"
         _write_docx(lib, _group_for(self._chapter()),
                     {"warm_images": False}, target, ctx=None)
@@ -562,7 +565,7 @@ class TestDocxOptions:
         from src.core.types import Chapter
 
         ch = Chapter(rel="0001/0001", title="章", body="正文\n")
-        lib = SimpleNamespace(asset_store=_FakeAssetStore())
+        lib: Any = SimpleNamespace(asset_store=_FakeAssetStore())
         target = tmp_path / "opts.docx"
         _write_docx(lib, _group_for(ch), {"warm_images": False, **opts},
                     target, ctx=None)

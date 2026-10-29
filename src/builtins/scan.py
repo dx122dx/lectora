@@ -13,6 +13,7 @@ from ..core.text import strip_tags
 from ..core.types import Bundle
 from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
+from ..pipeline.guards import optional_bundle
 
 
 class WikiCell(TypedDict, total=False):
@@ -171,7 +172,9 @@ def _parse_css(page: str, row_selector: str,
     return out
 
 
-def _run_scan_html(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
+@optional_bundle()
+def _run_scan_html(bundle: Bundle[Any] | None,
+                   ctx: ModuleContext) -> Bundle:
     params = ctx.params
     url = str(params.get("url") or "")
     if not url:

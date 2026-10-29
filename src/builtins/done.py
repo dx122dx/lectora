@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TypeVar
 
 from ..core import types as B
 from ..core.console import get_logger, stage
@@ -12,11 +13,15 @@ from ..core.retry import RetryPolicy
 from ..core.types import Bundle, BundleGroup, Chapter, ExportItem
 from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
+from ..pipeline.guards import optional_bundle_or_group
 
 _log = get_logger("builtins.done")
 
+_DataT = TypeVar("_DataT")
 
-def _bundles_of(bundle: Bundle | BundleGroup | None, err: str) -> list[Bundle]:
+
+def _bundles_of(bundle: Bundle[_DataT] | BundleGroup[_DataT] | None,
+                err: str) -> list[Bundle[_DataT]]:
     """入参归一：单 Bundle 或 BundleGroup；None / 其它形态按各自语义报错。"""
     if isinstance(bundle, BundleGroup):
         return list(bundle.items)
@@ -41,12 +46,13 @@ def _norm_volume_rel(rel: str) -> str:
     return rel
 
 
-def _run_update_library(bundle: Bundle | BundleGroup | None,
-                        ctx: ModuleContext) -> Bundle:
+@optional_bundle_or_group(data=list, msg="update-library 需要 chapters bundle")
+def _run_update_library(
+    bundle: Bundle[list[Chapter]] | BundleGroup[list[Chapter]] | None,
+    ctx: ModuleContext,
+) -> Bundle:
     chapters: list[Chapter] = []
     for b in _bundles_of(bundle, "update-library 需要 chapters bundle"):
-        if not isinstance(b.data, list):
-            raise RuntimeError("update-library 需要 chapters bundle")
         chapters.extend(b.data)
     target_rel = ctx.work_dir.strip("/")
     total = len(chapters)
@@ -116,8 +122,11 @@ UPDATE_LIBRARY = Module(
 # export_files
 # =========================================================================== #
 
-def _run_export_files(bundle: Bundle | BundleGroup | None,
-                      ctx: ModuleContext) -> Bundle:
+@optional_bundle_or_group(data=list, msg="export-files 需要 exportable bundle")
+def _run_export_files(
+    bundle: Bundle[list[ExportItem]] | BundleGroup[list[ExportItem]] | None,
+    ctx: ModuleContext,
+) -> Bundle:
     bundles = _bundles_of(bundle, "export-files 需要 exportable bundle")
     if ctx.out_dir is None:
         raise RuntimeError("export-files 需要 ctx.out_dir")
@@ -127,8 +136,6 @@ def _run_export_files(bundle: Bundle | BundleGroup | None,
 
     items: list[ExportItem] = []
     for b in bundles:
-        if not isinstance(b.data, list):
-            raise RuntimeError("export-files 需要 exportable bundle")
         items.extend(b.data)
     total = len(items)
 

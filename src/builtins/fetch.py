@@ -15,7 +15,7 @@ import threading
 import time
 import urllib.parse
 from pathlib import Path
-from typing import Any, Optional, TypedDict
+from typing import Any, TypedDict
 
 from ..core import types as B
 from ..core.console import get_logger, stage
@@ -27,6 +27,7 @@ from ..core.text import resolve_url, strip_tags
 from ..core.types import Bundle
 from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
+from ..pipeline.guards import only_bundle, optional_bundle
 from ..typecheck import is_meta
 
 _log = get_logger("builtins.fetch")
@@ -402,7 +403,8 @@ def _fetch_api(params: dict, content_subdir: str, target: Path,
     return done[0]
 
 
-def _run_get_repo(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
+@optional_bundle()
+def _run_get_repo(bundle: Bundle[Any] | None, ctx: ModuleContext) -> Bundle:
     params = ctx.params
     archive_url = str(params.get("archive_url") or "")
     if not archive_url:
@@ -484,7 +486,8 @@ def _html_title(html: str) -> str:
     return t
 
 
-def _run_get_web(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
+@optional_bundle()
+def _run_get_web(bundle: Bundle[Any] | None, ctx: ModuleContext) -> Bundle:
     url = str(ctx.params.get("url") or "")
     if not url:
         raise ValueError("get-web 需要 params.url")
@@ -554,9 +557,10 @@ def _scrap_meta(rec: dict) -> dict[str, Any]:
     return {k: v for k, v in rec.items() if isinstance(v, (str, int, float))}
 
 
-def _run_scrap_web(bundle: Optional[Bundle], ctx: ModuleContext) -> Bundle:
-    if bundle is None or not isinstance(bundle.data, list):
-        raise RuntimeError("scrap-web 需要 paths bundle（data 是 list）")
+@only_bundle(kind=B.BUILTIN_PATHS, data=list,
+             msg="scrap-web 需要 paths bundle（data 是 list）")
+def _run_scrap_web(bundle: Bundle[list[dict]],
+                   ctx: ModuleContext) -> Bundle:
     items: list[dict] = bundle.data
     params = ctx.params
     workers = max(1, min(int(params.get("workers") or 4), 16))

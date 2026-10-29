@@ -30,6 +30,7 @@ from ..core.session import Session
 from ..core.text import short_digest, validate_encoding, xml_safe
 from ..core.types import Bundle, Chapter, ExportItem
 from ..module.module import Module, ModuleManifest
+from ..pipeline.guards import only_bundle
 
 if TYPE_CHECKING:  # 仅类型：避免运行期循环导入
     from ..content.library import Library
@@ -231,11 +232,11 @@ def _txt_body(lib: "Library", groups: list[dict], opts: dict,
     return "\n".join(parts).strip("\n") + "\n"
 
 
-def _run_txt_render(bundle: Optional[Bundle],
+@only_bundle(kind=B.BUILTIN_CHAPTERS, data=list,
+             msg="txt-render 需要 chapters bundle")
+def _run_txt_render(bundle: Bundle[list[Chapter]],
                     ctx: "ModuleContext") -> Bundle:
     """TXT 渲染：编码校验 / 分卷分组 / 延迟写盘。"""
-    if bundle is None or not isinstance(bundle.data, list):
-        raise RuntimeError("txt-render 需要 chapters bundle")
     chapters: list[Chapter] = bundle.data
     # 编码是开放取值（examples 只是建议）：先校验"是不是存在的 codec"，
     # 不必等到写盘那一刻才报错。
@@ -516,10 +517,10 @@ def _write_docx(lib: "Library", groups: list[dict], opts: dict, target: Path,
             _warm_report(ctx, lib, before_failed, n_submitted)
 
 
-def _run_docx_render(bundle: Optional[Bundle],
+@only_bundle(kind=B.BUILTIN_CHAPTERS, data=list,
+             msg="docx-render 需要 chapters bundle")
+def _run_docx_render(bundle: Bundle[list[Chapter]],
                      ctx: "ModuleContext") -> Bundle:
-    if bundle is None or not isinstance(bundle.data, list):
-        raise RuntimeError("docx-render 需要 chapters bundle")
     chapters: list[Chapter] = bundle.data
     targets = (bundle.meta or {}).get("targets") or []
     groups = _group_by_volume(_lib(), chapters, targets)
@@ -820,10 +821,10 @@ def _write_pdf_inner(lib: "Library", groups: list[dict], opts: dict,
             _warm_report(ctx, lib, before_failed, n_submitted)
 
 
-def _run_pdf_render(bundle: Optional[Bundle],
+@only_bundle(kind=B.BUILTIN_CHAPTERS, data=list,
+             msg="pdf-render 需要 chapters bundle")
+def _run_pdf_render(bundle: Bundle[list[Chapter]],
                     ctx: "ModuleContext") -> Bundle:
-    if bundle is None or not isinstance(bundle.data, list):
-        raise RuntimeError("pdf-render 需要 chapters bundle")
     chapters: list[Chapter] = bundle.data
     targets = (bundle.meta or {}).get("targets") or []
     groups = _group_by_volume(_lib(), chapters, targets)
@@ -1024,10 +1025,10 @@ def _write_epub(lib: "Library", groups: list[dict], opts: dict, target: Path,
             _warm_report(ctx, lib, before_failed, n_submitted)
 
 
-def _run_epub_render(bundle: Optional[Bundle],
+@only_bundle(kind=B.BUILTIN_CHAPTERS, data=list,
+             msg="epub-render 需要 chapters bundle")
+def _run_epub_render(bundle: Bundle[list[Chapter]],
                      ctx: "ModuleContext") -> Bundle:
-    if bundle is None or not isinstance(bundle.data, list):
-        raise RuntimeError("epub-render 需要 chapters bundle")
     chapters: list[Chapter] = bundle.data
     targets = (bundle.meta or {}).get("targets") or []
     groups = _group_by_volume(_lib(), chapters, targets)

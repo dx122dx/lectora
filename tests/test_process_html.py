@@ -43,7 +43,8 @@ _HTML_ONE_SECTION = """
 
 def _run(root: Path, ctx: ModuleContext) -> Bundle:
     """跑 process-html，断言返回单个 Bundle 并 cast。"""
-    out = PROCESS_HTML.run(Bundle(data=root), ctx)
+    out = PROCESS_HTML.run(
+        Bundle(data=root, meta={"kind": "builtin:directories"}), ctx)
     assert isinstance(out, Bundle), f"应返回 Bundle，实际 {type(out).__name__}"
     return cast(Bundle, out)
 
