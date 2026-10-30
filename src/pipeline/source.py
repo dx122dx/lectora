@@ -176,7 +176,7 @@ def download_source(source: SourceSpec,
         ctx = ModuleContext(
             vfs=vfs, http=default_http(),
             progress=sink_out, retry=RetryPolicy(), log=_log,
-            spec=dict(source), params={},
+            params={},
             work_dir=str(source.get("path") or "").strip("/"),
             lock_dir=lock_dir,
             temp_dir=task.temp_dir() if task is not None else None,

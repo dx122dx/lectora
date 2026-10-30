@@ -476,7 +476,7 @@ builtin`）执行时经 `run_steps` 收到 **`PluginContext` 收窄门面**，�
 
     reader / constants / save_image
     progress / retry / log
-    spec / params / work_dir / source_ns / source_name
+    params / work_dir / source_ns / source_name
 
 `ctx.reader` 即 `Facade`（见 [facade.md](facade.md)），是插件唯一的资源通道；
 访问 `ctx.vfs` / `ctx.http` / `ctx.lock_dir` / `ctx.out_dir` → `AttributeError`。

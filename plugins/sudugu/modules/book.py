@@ -246,7 +246,8 @@ def resolve_book_id(value: Any, base_url: str = BASE_URL) -> str:
 # --------------------------------------------------------------------------- #
 
 @optional_bundle()
-def _run_get_book(bundle: Bundle[Any] | None, ctx: ModuleContext) -> Bundle:
+def _run_get_book(bundle: Bundle[Any] | None,
+                  ctx: ModuleContext[_GetBookParams]) -> Bundle:
     params = ctx.params
     min_interval = float(params.get("min_interval") or DEFAULT_MIN_INTERVAL)
     jitter = float(params.get("jitter") or DEFAULT_JITTER)

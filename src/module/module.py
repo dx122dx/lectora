@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, TypedDict, cast
+from typing import Any, Callable, Generic, TypeVar, TypedDict, cast
 
 from ..core.identifier import Identifier
 from .bundle import Bundle, BundleGroup
@@ -152,13 +152,17 @@ class ModuleManifest:
 Payload = Bundle[Any] | BundleGroup[Any] | None
 
 
+_ParamsT = TypeVar("_ParamsT", default=Any)
+
+
 @dataclass
-class Module:
+class Module(Generic[_ParamsT]):
     manifest: ModuleManifest
     # 注解按完整 ctx 声明；插件模块实际收到的是收窄的 PluginContext 门面
     # （同一接口的子集，见 src/pipeline/steps.py::run_steps 与
-    # src/module/context.py::PluginContext）。
-    run: Callable[[Payload, ModuleContext], Payload]
+    # src/module/context.py::PluginContext）。``_ParamsT`` 由 run 的 ctx
+    # 注解驱动：``ctx: ModuleContext[XxxParams]`` 即收窄 ``ctx.params``。
+    run: Callable[[Payload, ModuleContext[_ParamsT]], Payload]
 
 
 __all__ = ["Module", "ModuleManifest", "ParamsSchema", "ParamProperty"]

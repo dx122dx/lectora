@@ -14,12 +14,13 @@ import tempfile
 import threading
 import time
 import urllib.parse
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Required, TypedDict
 
+from ..content.text import resolve_url, strip_tags
 from ..core.console import get_logger, stage
 from ..core.http import transport_errors
-from ..content.text import resolve_url, strip_tags
 from ..module import bundle as B
 from ..module.bundle import Bundle, BundleGroup
 from ..module.context import ModuleContext
@@ -58,7 +59,7 @@ _ARCHIVE_RE = re.compile(
     r"([^/]+/[^/]+)/tar\.gz/(?:refs/heads/)?(.+?)/?$")
 
 
-def _workers(params: dict) -> int:
+def _workers(params: '_GetRepoParams') -> int:
     v = params.get("max_workers")
     try:
         n = int(v) if v is not None else 8
@@ -315,7 +316,7 @@ def _fetch_tree(repo: str, branch: str, ctx: ModuleContext) -> list[TreeEntry]:
     return tree
 
 
-def _fetch_api(params: dict, content_subdir: str, target: Path,
+def _fetch_api(params: '_GetRepoParams', content_subdir: str, target: Path,
                workers: int, ctx: ModuleContext) -> int:
     archive_url = str(params.get("archive_url") or "")
     repo = str(params.get("repo") or "")
@@ -405,7 +406,7 @@ def _fetch_api(params: dict, content_subdir: str, target: Path,
 
 @optional_as_group()
 def _run_get_repo(group: BundleGroup[Any] | None,
-                  ctx: ModuleContext) -> Bundle:
+                  ctx: ModuleContext[_GetRepoParams]) -> Bundle:
     params = ctx.params
     archive_url = str(params.get("archive_url") or "")
     if not archive_url:
@@ -489,7 +490,7 @@ def _html_title(html: str) -> str:
 
 @optional_as_group()
 def _run_get_web(group: BundleGroup[Any] | None,
-                 ctx: ModuleContext) -> Bundle:
+                 ctx: ModuleContext[_GetWebParams]) -> Bundle:
     url = str(ctx.params.get("url") or "")
     if not url:
         raise ValueError("get-web 需要 params.url")
@@ -561,7 +562,7 @@ def _scrap_meta(rec: dict) -> dict[str, Any]:
 @only_as_group(kind=B.BUILTIN_PATH, data=dict | str,
                msg="scrap-web 需要 path 组（每项 data 是 dict 或 str）")
 def _run_scrap_web(group: BundleGroup[Any],
-                   ctx: ModuleContext) -> Bundle:
+                   ctx: ModuleContext[_ScrapWebParams]) -> Bundle:
     items: list[Any] = [b.data for b in group.items]
     params = ctx.params
     workers = max(1, min(int(params.get("workers") or 4), 16))

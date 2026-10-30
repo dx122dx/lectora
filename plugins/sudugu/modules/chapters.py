@@ -133,7 +133,7 @@ def fetch_chapter_pages(url: str, *, resolver: SiteResolver, referer: str,
 @only_as_group(kind=B.BUILTIN_CHAPTER, data=Chapter,
                msg="fill-chapters 需要 chapter bundle")
 def _run_fill_chapters(group: BundleGroup[Any],
-                       ctx: ModuleContext) -> BundleGroup[Any]:
+                       ctx: ModuleContext[_FillChaptersParams]) -> BundleGroup[Any]:
     chapters: list[Chapter] = [b.data for b in group.items]
     params = ctx.params
     toc = list(group.meta.get("toc") or [])

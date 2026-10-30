@@ -395,7 +395,8 @@ def build_index(book: dict) -> Chapter:
 
 @only_bundle(kind=BOOK_KIND, data=dict,
              msg="get-txt 需要 book bundle（data 为 dict）")
-def _run_get_txt(bundle: Bundle[dict], ctx: ModuleContext) -> Bundle:
+def _run_get_txt(bundle: Bundle[dict],
+                 ctx: ModuleContext[_GetTxtParams]) -> Bundle:
     book = bundle.data
     params = ctx.params
     base = str(book.get("base_url") or "").rstrip("/")
@@ -568,7 +569,7 @@ GET_TXT = Module(
 @only_as_group(kind=B.BUILTIN_DIRECTORY,
                msg="split-txt 需要 directory 组（每项一个交接目录）")
 def _run_split_txt(group: BundleGroup[Any],
-                   ctx: ModuleContext) -> BundleGroup[Any]:
+                   ctx: ModuleContext[_SplitTxtParams]) -> BundleGroup[Any]:
     # 章节序号与书目目录一一对应（missing 索引要回查 toc），多本合并会让索引
     # 指向另一本书的章节，因此本步骤只接受单本。
     if len(group.items) != 1:

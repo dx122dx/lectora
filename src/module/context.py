@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Generic, Optional, TypeVar, cast
 
 from ..content.vfs import VFS
 from ..core.console import NullSink, ProgressSink, get_logger
@@ -25,9 +25,11 @@ if TYPE_CHECKING:
     from ..facade import Facade
     from ..security import TokenLike
 
+_ParamsT = TypeVar("_ParamsT", default=Any)
+
 
 @dataclass
-class ModuleContext:
+class ModuleContext(Generic[_ParamsT]):
     """模块执行上下文（完整视图：内置模块用）。
 
     插件模块执行时拿到的是 :class:`PluginContext` 门面 —— 只暴露
@@ -42,10 +44,8 @@ class ModuleContext:
     # 模块自己的 logger：``ctx.log.info(...)`` / ``ctx.log.warning(...)``。
     log: logging.Logger = field(default_factory=lambda: get_logger("module"))
 
-    # spec：模块执行规格（插件自定义结构，自由形态）
-    spec: dict[str, Any] = field(default_factory=dict)
-    # params：本次执行的用户参数（按各模块的 ParamsSchema 解释，自由形态）
-    params: dict[str, Any] = field(default_factory=dict)
+    # params：本次执行的用户参数；模块写 ``ModuleContext[XxxParams]`` 即可收窄。
+    params: _ParamsT = field(default_factory=lambda: cast(_ParamsT, {}))
     work_dir: str = ""
     lock_dir: Optional[Path] = None
     # 任务私有临时目录（随任务结束删除）。
@@ -115,7 +115,7 @@ class ModuleContext:
             return None
 
 
-class PluginContext:
+class PluginContext(Generic[_ParamsT]):
     """插件视图：:class:`ModuleContext` 的**收窄门面**。
 
     插件模块（``manifest.namespace != builtin``）执行时拿到的是本对象：
@@ -133,11 +133,11 @@ class PluginContext:
     _ALLOWED = frozenset({
         "reader", "constants", "save_image",
         "progress", "retry", "log",
-        "spec", "params", "work_dir", "temp_dir",
+        "params", "work_dir", "temp_dir",
         "source_ns", "source_name", "settings",
     })
 
-    def __init__(self, ctx: ModuleContext) -> None:
+    def __init__(self, ctx: ModuleContext[_ParamsT]) -> None:
         object.__setattr__(self, "_ctx", ctx)
 
     def __getattribute__(self, name: str) -> Any:

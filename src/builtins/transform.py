@@ -251,7 +251,7 @@ def _ph_index_body(intro: str, sections: list[tuple[str, str]]) -> str:
 
 @only_as_group(kind=B.BUILTIN_DIRECTORY)
 def _run_process_html(group: BundleGroup[Path],
-                      ctx: ModuleContext) -> BundleGroup:
+                      ctx: ModuleContext[_ProcessHtmlParams]) -> BundleGroup:
     split_on = str(ctx.params.get("split_on") or "").lower()
     min_sections = max(1, int(ctx.params.get("min_sections") or 3))
     per_root: list[tuple[Bundle, Path, list[Path]]] = []

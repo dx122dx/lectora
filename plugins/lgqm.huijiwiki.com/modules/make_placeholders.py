@@ -81,7 +81,7 @@ def _render(rec: dict, rel: str, url: str) -> Chapter:
 @only_as_group(kind=B.BUILTIN_PATH,
                msg="make-placeholders 需要 path 组（每项一条链接记录）")
 def _run_make_placeholders(group: BundleGroup[Any],
-                           ctx: ModuleContext) -> BundleGroup[Any]:
+                           ctx: ModuleContext[_MakePlaceholdersParams]) -> BundleGroup[Any]:
     pipeline = ctx.params.get("pipeline")
     if not isinstance(pipeline, list) or not pipeline:
         raise ValueError("make-placeholders 需要 pipeline 参数")

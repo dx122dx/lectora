@@ -238,7 +238,7 @@ def _txt_body(lib: "Library", groups: list[dict], opts: dict,
 @only_as_group(kind=B.BUILTIN_CHAPTER, data=Chapter,
                msg="txt-render 需要 chapter bundle")
 def _run_txt_render(group: BundleGroup[Any],
-                    ctx: "ModuleContext") -> Bundle[ExportItem]:
+                    ctx: "ModuleContext[_TxtRenderParams]") -> Bundle[ExportItem]:
     """TXT 渲染：编码校验 / 分卷分组 / 延迟写盘。"""
     chapters: list[Chapter] = [b.data for b in group.items]
     # 编码是开放取值（examples 只是建议）：先校验"是不是存在的 codec"，
@@ -539,7 +539,7 @@ def _write_docx(lib: "Library", groups: list[dict], opts: dict, target: Path,
 @only_as_group(kind=B.BUILTIN_CHAPTER, data=Chapter,
                msg="docx-render 需要 chapter bundle")
 def _run_docx_render(group: BundleGroup[Any],
-                     ctx: "ModuleContext") -> Bundle[ExportItem]:
+                     ctx: "ModuleContext[_DocxRenderParams]") -> Bundle[ExportItem]:
     chapters: list[Chapter] = [b.data for b in group.items]
     targets = (group.meta or {}).get("targets") or []
     groups = _group_by_volume(_lib(), chapters, targets)
@@ -844,7 +844,7 @@ def _write_pdf_inner(lib: "Library", groups: list[dict], opts: dict,
 @only_as_group(kind=B.BUILTIN_CHAPTER, data=Chapter,
                msg="pdf-render 需要 chapter bundle")
 def _run_pdf_render(group: BundleGroup[Any],
-                    ctx: "ModuleContext") -> Bundle[ExportItem]:
+                    ctx: "ModuleContext[_PdfRenderParams]") -> Bundle[ExportItem]:
     chapters: list[Chapter] = [b.data for b in group.items]
     targets = (group.meta or {}).get("targets") or []
     groups = _group_by_volume(_lib(), chapters, targets)
@@ -1035,7 +1035,7 @@ def _write_epub(lib: "Library", groups: list[dict], opts: dict, target: Path,
 @only_as_group(kind=B.BUILTIN_CHAPTER, data=Chapter,
                msg="epub-render 需要 chapter bundle")
 def _run_epub_render(group: BundleGroup[Any],
-                     ctx: "ModuleContext") -> Bundle[ExportItem]:
+                     ctx: "ModuleContext[_EpubRenderParams]") -> Bundle[ExportItem]:
     chapters: list[Chapter] = [b.data for b in group.items]
     targets = (group.meta or {}).get("targets") or []
     groups = _group_by_volume(_lib(), chapters, targets)

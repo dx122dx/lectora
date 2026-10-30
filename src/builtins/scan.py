@@ -175,7 +175,7 @@ def _parse_css(page: str, row_selector: str,
 
 @optional_as_group()
 def _run_scan_html(group: BundleGroup[Any] | None,
-                   ctx: ModuleContext) -> BundleGroup:
+                   ctx: ModuleContext[_ScanHtmlParams]) -> BundleGroup:
     params = ctx.params
     url = str(params.get("url") or "")
     if not url:

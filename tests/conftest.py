@@ -58,7 +58,6 @@ def ctx(vfs: VFS, default_token: "TokenLike") -> ModuleContext:
         progress=NullSink(),
         retry=RetryPolicy(max_times=1, delay=0.0),
         log=logging.getLogger("test.module"),
-        spec={},
         params={},
         work_dir="",
         access_token=default_token,

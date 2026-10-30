@@ -232,7 +232,7 @@ def _qualified(ctx: ModuleContext) -> str:
 
 @only_as_group(kind=B.BUILTIN_DIRECTORY)
 def _run_pick_content(group: BundleGroup[Any],
-                      ctx: ModuleContext) -> BundleGroup[Any]:
+                      ctx: ModuleContext[_PickContentParams]) -> BundleGroup[Any]:
     _write_image_bases(ctx)
     qualified = _qualified(ctx)
     # 落盘 data URI 走 URI（用本插件自己的 token），不直接碰 assets 目录

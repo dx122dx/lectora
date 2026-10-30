@@ -586,7 +586,7 @@ def run_subpipeline(pipeline_def: list[Any], work_dir: str,
     ctx = ModuleContext(
         vfs=vfs, http=default_http(),
         progress=sink, retry=RetryPolicy(), log=_log,
-        spec={}, params={},
+        params={},
         work_dir=work_dir,
         lock_dir=lock_dir,
         temp_dir=temp_dir,
