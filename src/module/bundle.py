@@ -23,11 +23,12 @@
 from __future__ import annotations
 
 import shutil
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Generic, Iterator, Optional, cast
 
-from typing_extensions import TypeVar
+from typing_extensions import TypeVar, TypedDict
 
 from ..content.model import Chapter
 from ..core.console import get_logger
@@ -42,10 +43,21 @@ _log = get_logger("module.bundle")
 
 #: 载体载荷的类型参数。缺省 ``Any``：裸写 ``Bundle`` 等价 ``Bundle[Any]``。
 _DataT = TypeVar("_DataT", default=Any)
+#: 注记的类型参数。缺省 ``Mapping[str, Any]``：开放形态，未知键保留。
+_MetaT = TypeVar("_MetaT", default=Mapping[str, Any])
+
+
+class KindedMeta(TypedDict, total=False):
+    """``meta`` 中被 pipeline 读取的唯一键；其余键由各 kind / 模块自定。
+
+    只作「已知键宽容」校验与静态窄化的契约，不重建 meta，未知键原样保留。
+    """
+
+    kind: str
 
 
 @dataclass(slots=True)
-class Bundle(Generic[_DataT]):
+class Bundle(Generic[_DataT, _MetaT]):
     """pipeline 数据载体，永远只承载**一个**实体。
 
     ``data`` 承载载荷：
@@ -65,8 +77,8 @@ class Bundle(Generic[_DataT]):
     """
 
     data: _DataT = cast(_DataT, None)
-    # 开放形态：meta 是 dict[str, Any]，未知键保留
-    meta: dict[str, Any] = field(default_factory=dict)
+    # 开放形态：未知键保留
+    meta: _MetaT = field(default_factory=lambda: cast(_MetaT, {}))
 
     def cleanup(self) -> None:
         """删除 ``data`` 指向的临时目录（仅当它是存在的目录）。
@@ -84,27 +96,28 @@ class Bundle(Generic[_DataT]):
 
 
 @dataclass(slots=True)
-class BundleGroup(Generic[_DataT]):
+class BundleGroup(Generic[_DataT, _MetaT]):
     """复数载体：一组同 kind 的 Bundle，每项承载一个实体。
 
     用专门类型而不是 ``list[Bundle]``：模块顺手返回的列表不应被误当成
     一组分支。组是唯一的复数形态——``Bundle.data`` 不再容纳 list。
 
     ``meta`` 承载**批级**注记（导出 ``targets``、完整目录、计数）；只属于
-    某一项的注记留在该项 ``Bundle.meta``。
+    某一项的注记留在该项 ``Bundle.meta``。组级 meta 与项级 meta 各自独立
+    参数化：``BundleGroup[Chapter, GroupMeta]`` 不约束 ``items`` 的 meta。
     """
 
-    items: list[Bundle[_DataT]] = field(default_factory=list)
-    # 开放形态：meta 是 dict[str, Any]，未知键保留
-    meta: dict[str, Any] = field(default_factory=dict)
+    items: list[Bundle[_DataT, Any]] = field(default_factory=list)
+    # 开放形态：未知键保留
+    meta: _MetaT = field(default_factory=lambda: cast(_MetaT, {}))
 
-    def __iter__(self) -> Iterator[Bundle[_DataT]]:
+    def __iter__(self) -> Iterator[Bundle[_DataT, Any]]:
         return iter(self.items)
 
     def __len__(self) -> int:
         return len(self.items)
 
-    def __getitem__(self, index: int) -> Bundle[_DataT]:
+    def __getitem__(self, index: int) -> Bundle[_DataT, Any]:
         return self.items[index]
 
     def cleanup(self) -> None:
@@ -371,7 +384,7 @@ _register_sentinels()
 
 __all__ = [
     # 数据契约
-    "Bundle", "BundleGroup", "ExportItem",
+    "Bundle", "BundleGroup", "ExportItem", "KindedMeta",
     # bundle kind
     "BundleManifest",
     "register", "get", "validate", "describe", "all_manifests",

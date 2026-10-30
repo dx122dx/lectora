@@ -315,7 +315,7 @@ def _check_terminated(value: Any) -> Bundle:
 
 
 def run_steps(steps: list[tuple[Module, dict]], ctx: ModuleContext,
-              initial: Bundle | BundleGroup | None = None, *,
+              initial: Bundle[Any, Any] | BundleGroup[Any, Any] | None = None, *,
               cancel: Optional[Callable[[], None]] = None,
               jobs: int = 0) -> Bundle:
     """顺序执行 pipeline；全程挂在该执行域的日志作用域里。
@@ -331,7 +331,7 @@ def run_steps(steps: list[tuple[Module, dict]], ctx: ModuleContext,
 
 
 def _run_steps(steps: list[tuple[Module, dict]], ctx: ModuleContext,
-               initial: Bundle | BundleGroup | None = None, *,
+               initial: Bundle[Any, Any] | BundleGroup[Any, Any] | None = None, *,
                cancel: Optional[Callable[[], None]] = None,
                jobs: int = 0) -> Bundle:
     value: Bundle | BundleGroup | None = initial

@@ -41,7 +41,8 @@ from types import GenericAlias, UnionType
 from typing import (TYPE_CHECKING, Any, Callable, TypeVar, Union, get_args,
                     get_origin, overload)
 
-from ..module.bundle import Bundle, BundleGroup
+from ..module.bundle import Bundle, BundleGroup, KindedMeta
+from ..typecheck import is_meta
 
 __all__ = [
     "only_bundle", "only_bundle_group", "only_bundle_or_group", "only_as_group",
@@ -50,13 +51,19 @@ __all__ = [
 ]
 
 _R = TypeVar("_R")
+#: 被装饰函数的载荷 / 注记 / 参数类型；只用于接收侧，不影响包装后的宽口径。
+_DataT = TypeVar("_DataT")
+_Meta = TypeVar("_Meta")
+_ParamsT = TypeVar("_ParamsT")
 
 if TYPE_CHECKING:
     from ..module.context import ModuleContext
 
-    #: 包装后的入参/返回与 :attr:`Module.run` 同形；``_R`` 是原函数的返回类型。
+    #: 包装后的入参与被装饰函数同形（载荷 / 注记 / 参数三个类型参数原样带出），
+    #: ``_R`` 是原函数的返回类型；运行期校验由装饰器按模式做。
     _Wrapped = Callable[
-        [Bundle[Any] | BundleGroup[Any] | None, ModuleContext], _R]
+        [Bundle[_DataT, _Meta] | BundleGroup[_DataT, _Meta] | None,
+         ModuleContext[_ParamsT]], _R]
 
 #: 位置参数可接受的载荷规格形态（与 :func:`_is_spec` 对应）。
 _Spec = type | tuple[Any, ...] | GenericAlias | UnionType
@@ -152,14 +159,16 @@ def _label(fn: Callable[..., Any]) -> str:
 # 校验
 # =========================================================================== #
 
-def _kind_of(bundle: Bundle[Any]) -> str:
-    value = (bundle.meta or {}).get("kind")
-    return str(value) if value else ""
+def _kind_of(bundle: Bundle[Any, Any]) -> str:
+    meta = bundle.meta
+    if not is_meta(meta, KindedMeta):
+        return ""
+    return meta.get("kind") or ""
 
 
 def _check_one(label: str, expected: str, kind: str | None,
                classes: tuple[type, ...], msg: str | None,
-               bundle: Bundle[Any], where: str = "") -> None:
+               bundle: Bundle[Any, Any], where: str = "") -> None:
     """校验单个 Bundle 的 kind 与载荷。"""
     prefix = f"{where}：" if where else ""
     if kind is not None:
@@ -175,7 +184,7 @@ def _check_one(label: str, expected: str, kind: str | None,
 
 def _check_group(label: str, expected: str, kind: str | None,
                  classes: tuple[type, ...], msg: str | None,
-                 group: BundleGroup[Any]) -> None:
+                 group: BundleGroup[Any, Any]) -> None:
     """逐项校验组内 Bundle。"""
     for index, item in enumerate(group.items, 1):
         if not isinstance(item, Bundle):
@@ -188,8 +197,8 @@ def _check_group(label: str, expected: str, kind: str | None,
 
 def _admit(mode: str, label: str, expected: str, kind: str | None,
            classes: tuple[type, ...], msg: str | None,
-           bundle: Bundle[Any] | BundleGroup[Any] | None
-           ) -> Bundle[Any] | BundleGroup[Any] | None:
+           bundle: Bundle[Any, Any] | BundleGroup[Any, Any] | None
+           ) -> Bundle[Any, Any] | BundleGroup[Any, Any] | None:
     """按模式放行或报错；``as_group`` 档把单值包装成单元素组。"""
     allow_single, allow_group = _MODES[mode]
     if bundle is None:
@@ -227,8 +236,8 @@ def _decorate(mode: str, fn: Callable[..., Any], *, kind: str | None,
     expected = _expected(mode, kind, spec)
 
     @wraps(fn)
-    def wrapper(bundle: Bundle[Any] | BundleGroup[Any] | None,
-                ctx: ModuleContext) -> Any:
+    def wrapper(bundle: Bundle[Any, Any] | BundleGroup[Any, Any] | None,
+                ctx: ModuleContext[Any]) -> Any:
         return fn(_admit(mode, label, expected, kind, classes, msg, bundle), ctx)
 
     return wrapper
@@ -255,12 +264,15 @@ def _guard(mode: str, first: Any = None, *, kind: str | None = None,
 
 @overload
 def only_bundle(
-    fn: Callable[[Bundle[Any], ModuleContext], _R], /) -> _Wrapped[_R]: ...
+    fn: Callable[[Bundle[_DataT, _Meta], ModuleContext[_ParamsT]], _R], /,
+) -> _Wrapped[_DataT, _Meta, _ParamsT, _R]: ...
 @overload
 def only_bundle(
     spec: _Spec = ..., /, *, kind: str | None = ..., data: Any = ...,
     msg: str | None = ...,
-) -> Callable[[Callable[[Bundle[Any], ModuleContext], _R]], _Wrapped[_R]]: ...
+) -> Callable[
+    [Callable[[Bundle[_DataT, _Meta], ModuleContext[_ParamsT]], _R]],
+    _Wrapped[_DataT, _Meta, _ParamsT, _R]]: ...
 def only_bundle(first: Any = None, /, *, kind: str | None = None,
                 data: Any = None, msg: str | None = None) -> Any:
     """必为单个 Bundle：组与 None 都报错。"""
@@ -269,12 +281,15 @@ def only_bundle(first: Any = None, /, *, kind: str | None = None,
 
 @overload
 def only_bundle_group(
-    fn: Callable[[BundleGroup[Any], ModuleContext], _R], /) -> _Wrapped[_R]: ...
+    fn: Callable[[BundleGroup[_DataT, _Meta], ModuleContext[_ParamsT]], _R], /,
+) -> _Wrapped[_DataT, _Meta, _ParamsT, _R]: ...
 @overload
 def only_bundle_group(
     spec: _Spec = ..., /, *, kind: str | None = ..., data: Any = ...,
     msg: str | None = ...,
-) -> Callable[[Callable[[BundleGroup[Any], ModuleContext], _R]], _Wrapped[_R]]: ...
+) -> Callable[
+    [Callable[[BundleGroup[_DataT, _Meta], ModuleContext[_ParamsT]], _R]],
+    _Wrapped[_DataT, _Meta, _ParamsT, _R]]: ...
 def only_bundle_group(first: Any = None, /, *, kind: str | None = None,
                       data: Any = None, msg: str | None = None) -> Any:
     """必为 BundleGroup：单值与 None 都报错，组内逐项校验。"""
@@ -283,15 +298,19 @@ def only_bundle_group(first: Any = None, /, *, kind: str | None = None,
 
 @overload
 def only_bundle_or_group(
-    fn: Callable[[Bundle[Any] | BundleGroup[Any], ModuleContext], _R], /,
-) -> _Wrapped[_R]: ...
+    fn: Callable[
+        [Bundle[_DataT, _Meta] | BundleGroup[_DataT, _Meta],
+         ModuleContext[_ParamsT]], _R], /,
+) -> _Wrapped[_DataT, _Meta, _ParamsT, _R]: ...
 @overload
 def only_bundle_or_group(
     spec: _Spec = ..., /, *, kind: str | None = ..., data: Any = ...,
     msg: str | None = ...,
 ) -> Callable[
-    [Callable[[Bundle[Any] | BundleGroup[Any], ModuleContext], _R]],
-    _Wrapped[_R]]: ...
+    [Callable[
+        [Bundle[_DataT, _Meta] | BundleGroup[_DataT, _Meta],
+         ModuleContext[_ParamsT]], _R]],
+    _Wrapped[_DataT, _Meta, _ParamsT, _R]]: ...
 def only_bundle_or_group(first: Any = None, /, *, kind: str | None = None,
                          data: Any = None, msg: str | None = None) -> Any:
     """单值或组都收：None 报错，组内逐项校验。"""
@@ -300,13 +319,15 @@ def only_bundle_or_group(first: Any = None, /, *, kind: str | None = None,
 
 @overload
 def optional_bundle(
-    fn: Callable[[Bundle[Any] | None, ModuleContext], _R], /,
-) -> _Wrapped[_R]: ...
+    fn: Callable[[Bundle[_DataT, _Meta] | None, ModuleContext[_ParamsT]], _R],
+    /) -> _Wrapped[_DataT, _Meta, _ParamsT, _R]: ...
 @overload
 def optional_bundle(
     spec: _Spec = ..., /, *, kind: str | None = ..., data: Any = ...,
     msg: str | None = ...,
-) -> Callable[[Callable[[Bundle[Any] | None, ModuleContext], _R]], _Wrapped[_R]]: ...
+) -> Callable[
+    [Callable[[Bundle[_DataT, _Meta] | None, ModuleContext[_ParamsT]], _R]],
+    _Wrapped[_DataT, _Meta, _ParamsT, _R]]: ...
 def optional_bundle(first: Any = None, /, *, kind: str | None = None,
                     data: Any = None, msg: str | None = None) -> Any:
     """Bundle 或 None：None 原样透传，组报错。"""
@@ -315,15 +336,16 @@ def optional_bundle(first: Any = None, /, *, kind: str | None = None,
 
 @overload
 def optional_bundle_group(
-    fn: Callable[[BundleGroup[Any] | None, ModuleContext], _R], /,
-) -> _Wrapped[_R]: ...
+    fn: Callable[
+        [BundleGroup[_DataT, _Meta] | None, ModuleContext[_ParamsT]], _R], /,
+) -> _Wrapped[_DataT, _Meta, _ParamsT, _R]: ...
 @overload
 def optional_bundle_group(
     spec: _Spec = ..., /, *, kind: str | None = ..., data: Any = ...,
     msg: str | None = ...,
 ) -> Callable[
-    [Callable[[BundleGroup[Any] | None, ModuleContext], _R]],
-    _Wrapped[_R]]: ...
+    [Callable[[BundleGroup[_DataT, _Meta] | None, ModuleContext[_ParamsT]], _R]],
+    _Wrapped[_DataT, _Meta, _ParamsT, _R]]: ...
 def optional_bundle_group(first: Any = None, /, *, kind: str | None = None,
                           data: Any = None, msg: str | None = None) -> Any:
     """BundleGroup 或 None：None 原样透传，单值报错，组内逐项校验。"""
@@ -332,15 +354,19 @@ def optional_bundle_group(first: Any = None, /, *, kind: str | None = None,
 
 @overload
 def optional_bundle_or_group(
-    fn: Callable[[Bundle[Any] | BundleGroup[Any] | None, ModuleContext], _R], /,
-) -> _Wrapped[_R]: ...
+    fn: Callable[
+        [Bundle[_DataT, _Meta] | BundleGroup[_DataT, _Meta] | None,
+         ModuleContext[_ParamsT]], _R], /,
+) -> _Wrapped[_DataT, _Meta, _ParamsT, _R]: ...
 @overload
 def optional_bundle_or_group(
     spec: _Spec = ..., /, *, kind: str | None = ..., data: Any = ...,
     msg: str | None = ...,
 ) -> Callable[
-    [Callable[[Bundle[Any] | BundleGroup[Any] | None, ModuleContext], _R]],
-    _Wrapped[_R]]: ...
+    [Callable[
+        [Bundle[_DataT, _Meta] | BundleGroup[_DataT, _Meta] | None,
+         ModuleContext[_ParamsT]], _R]],
+    _Wrapped[_DataT, _Meta, _ParamsT, _R]]: ...
 def optional_bundle_or_group(first: Any = None, /, *, kind: str | None = None,
                              data: Any = None, msg: str | None = None) -> Any:
     """单值、组或 None：None 原样透传，组内逐项校验。"""
@@ -354,13 +380,15 @@ def optional_bundle_or_group(first: Any = None, /, *, kind: str | None = None,
 
 @overload
 def only_as_group(
-    fn: Callable[[BundleGroup[Any], ModuleContext], _R], /,
-) -> _Wrapped[_R]: ...
+    fn: Callable[[BundleGroup[_DataT, _Meta], ModuleContext[_ParamsT]], _R], /,
+) -> _Wrapped[_DataT, _Meta, _ParamsT, _R]: ...
 @overload
 def only_as_group(
     spec: _Spec = ..., /, *, kind: str | None = ..., data: Any = ...,
     msg: str | None = ...,
-) -> Callable[[Callable[[BundleGroup[Any], ModuleContext], _R]], _Wrapped[_R]]: ...
+) -> Callable[
+    [Callable[[BundleGroup[_DataT, _Meta], ModuleContext[_ParamsT]], _R]],
+    _Wrapped[_DataT, _Meta, _ParamsT, _R]]: ...
 def only_as_group(first: Any = None, /, *, kind: str | None = None,
                   data: Any = None, msg: str | None = None) -> Any:
     """必为组：单值自动包成一元素组，组原样；None 报错。"""
@@ -369,15 +397,15 @@ def only_as_group(first: Any = None, /, *, kind: str | None = None,
 
 @overload
 def optional_as_group(
-    fn: Callable[[BundleGroup[Any] | None, ModuleContext], _R], /,
-) -> _Wrapped[_R]: ...
+    fn: Callable[[BundleGroup[_DataT, _Meta] | None, ModuleContext[_ParamsT]],
+                 _R], /) -> _Wrapped[_DataT, _Meta, _ParamsT, _R]: ...
 @overload
 def optional_as_group(
     spec: _Spec = ..., /, *, kind: str | None = ..., data: Any = ...,
     msg: str | None = ...,
 ) -> Callable[
-    [Callable[[BundleGroup[Any] | None, ModuleContext], _R]],
-    _Wrapped[_R]]: ...
+    [Callable[[BundleGroup[_DataT, _Meta] | None, ModuleContext[_ParamsT]], _R]],
+    _Wrapped[_DataT, _Meta, _ParamsT, _R]]: ...
 def optional_as_group(first: Any = None, /, *, kind: str | None = None,
                       data: Any = None, msg: str | None = None) -> Any:
     """组或 None：单值自动包成一元素组，None 原样透传。"""

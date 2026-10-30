@@ -74,6 +74,18 @@ class TestGenerics:
         group = BundleGroup(items=[_single("a")], meta={"targets": ["txt"]})
         assert group.meta["targets"] == ["txt"]
 
+    def test_meta_parameterized_apart_from_data(self):
+        """项级 meta 与组级 meta 各自参数化，互不约束。"""
+        single = Bundle[int, dict[str, Any]](data=1, meta={"kind": "x"})
+        group = BundleGroup[int, dict[str, Any]](items=[single], meta={"n": 1})
+        assert single.meta["kind"] == "x"
+        assert group.meta["n"] == 1
+
+    def test_meta_default_is_per_instance(self):
+        first, second = Bundle(data=1), Bundle(data=2)
+        assert first.meta == {} and second.meta == {}
+        assert first.meta is not second.meta
+
     def test_cleanup_removes_directory_and_clears_data(self, tmp_path):
         work = tmp_path / "staging"
         work.mkdir()
@@ -230,6 +242,12 @@ class TestKindAndPayload:
     def test_missing_kind_shows_placeholder(self):
         with pytest.raises(RuntimeError, match=r"实际 kind=\(无\)"):
             only_bundle(kind=B.BUILTIN_CHAPTER)(_body)(Bundle(data={}), _CTX)
+
+    def test_non_str_kind_treated_as_absent(self):
+        """kind 只认字符串；其他形态按「无 kind」处理，不回显任意值。"""
+        bundle = Bundle(data={}, meta={"kind": 7})
+        with pytest.raises(RuntimeError, match=r"实际 kind=\(无\)"):
+            only_bundle(kind=B.BUILTIN_CHAPTER)(_body)(bundle, _CTX)
 
     def test_payload_mismatch_shows_actual(self):
         with pytest.raises(RuntimeError, match="实际 data 是 dict"):
