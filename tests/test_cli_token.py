@@ -10,7 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.core.session import (APP_PERMISSIONS, CLI_PERMISSIONS, Session)
+from src.core.session import Session
+from src.resource.permissions import APP_PERMISSIONS, CLI_PERMISSIONS
 from src.security import TokenKind
 
 

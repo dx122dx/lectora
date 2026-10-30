@@ -49,15 +49,6 @@ class SourceInfo:
             return dict(p)
         return {k: v for k, v in self.method.items() if k != "type"}
 
-    def local_root(self, content_dir: Path) -> Path:
-        if self.path in ("", "."):
-            return content_dir
-        return content_dir / self.path
-
-    def index_file(self, content_dir: Path) -> Path:
-        return self.local_root(content_dir) / "_index.md"
-
-
 def source_from_item(item: dict, *,
                      namespace: str = BUILTIN_NAMESPACE) -> SourceInfo:
     """把 sources.json 里的一项转成 ``SourceInfo``。

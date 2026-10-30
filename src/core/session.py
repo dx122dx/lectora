@@ -30,31 +30,12 @@ if TYPE_CHECKING:  # 仅类型：避免 core ↔ content / resource 的循环导
     from ..tasks import Task, TaskManager
     from .app_context import AppContext
     from .config import ConfigError, FormatItem, SourceInfo
-    from .types import Chapter
 
 
 def _empty_args() -> argparse.Namespace:
     return argparse.Namespace()
 
 _log = get_logger("core.session")
-
-#: CLI 的**管理身份**权限：CLI 是进程所有者，要覆盖任意源 / 脚本 / 导出模块
-#: 声明的权限（source_permissions 来自插件模块，无法在签发时枚举），因此能力
-#: 与 ROOT 等价；区别在身份（runtime、prefix=cli、不落盘、可吊销）。
-#: ROOT 只用于派生它（见 :attr:`Session.cli_token`），命令层不再直接使用 ROOT。
-CLI_PERMISSIONS = ("*://**",)
-
-#: CLI 的**只读身份**权限：读内容 / 读资源 / 展开 base / 查配置 / 视图。
-#: 由 :attr:`Session.cli_token` 派生（不是 ROOT），供 read / browse / export 使用；
-#: 写路径（open:// json://）不在这里发：更新源与占位符流水线各自按最小权限
-#: 从 cli token 派生自己的 token（见 pipeline/source.py 与 derive_pipeline_token）。
-APP_PERMISSIONS = (
-    "get://assets/**",
-    "get://content/**",
-    "url-bases://assets/**",
-    "library://content/**",
-    "get://config/**",
-)
 
 _current: contextvars.ContextVar[Optional["Session"]] = \
     contextvars.ContextVar("session", default=None)
@@ -257,6 +238,7 @@ class Session:
             sec = self.security
             if self._cli_token is not None and sec.lookup(self._cli_token) is not None:
                 return self._cli_token
+            from ..resource.permissions import CLI_PERMISSIONS
             from ..security import TokenKind
             root = self.root_token
             if root is None:
@@ -277,6 +259,7 @@ class Session:
             sec = self.security
             if self._app_token is not None and sec.lookup(self._app_token) is not None:
                 return self._app_token
+            from ..resource.permissions import APP_PERMISSIONS
             from ..security import TokenKind
             self._app_token = sec.derive(
                 self.cli_token, APP_PERMISSIONS, kind=TokenKind.RUNTIME,
@@ -328,13 +311,14 @@ class Session:
 
         from ..content.library import Library
         from ..module.registry import get_module
+        from ..pipeline.placeholder import run_placeholder
         from .app_context import AppContext
 
         # 身份自上而下传：占位符回调捕获 CLI 身份，不在回调里回查 Session。
         lib = Library(self.config,
                       plugin_resolver=get_module,
                       placeholder_runner=partial(
-                          _placeholder_runner, token=self.cli_token),
+                          run_placeholder, token=self.cli_token),
                       uri_registry=self.uri_registry)
         ctx = AppContext.from_config(
             self.config, lib,
@@ -441,48 +425,8 @@ def session_scope(session: Session, *,
         session.close()
 
 
-# --------------------------------------------------------------------------- #
-# placeholder runner（VFS 首次读取占位章节时触发）
-# --------------------------------------------------------------------------- #
-
-def _placeholder_runner(chapter: "Chapter", work_dir: str, *,
-                        token: "TokenLike") -> None:
-    from ..module.registry import get_module
-    from ..pipeline import load_pipeline_file, run_subpipeline
-
-    sess = current()
-    ctx = sess.ctx
-    log = get_logger("placeholder")
-    task = sess.tasks.create(
-        "placeholder", work_dir, title=f"加载 {work_dir}",
-        token=token, render=True)
-
-    def _run(t: "Task") -> None:
-        pf = load_pipeline_file(chapter, sess.data_dir)
-        log.debug("占位符加载 rel=%s pipeline=%s token=%s",
-                  work_dir, pf.steps, bool(pf.token))
-        run_subpipeline(
-            pf.steps, work_dir, ctx.vfs,
-            sink=t.sink,
-            lock_dir=sess.lock_dir,
-            registry=ctx.plugin_registry,
-            token=pf.token,
-            cancel=t.check_cancel,
-            temp_dir=t.temp_dir(),
-        )
-
-    sess.tasks.submit(task, _run)
-    # VFS.read 是同步契约：提交后必须等到结束再返回章节
-    snap = task.wait()
-    if snap.get("state") != "done":
-        err = snap.get("error") or snap.get("state")
-        log.error("占位符加载失败 rel=%s: %s", work_dir, err)
-        raise RuntimeError(err)
-    log.debug("占位符加载完成 rel=%s", work_dir)
-
-
 __all__ = [
-    "Session", "SessionError", "APP_PERMISSIONS", "CLI_PERMISSIONS",
+    "Session", "SessionError",
     "install_session", "current", "maybe_current", "reset_session",
     "session_scope",
 ]
