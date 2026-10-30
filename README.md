@@ -49,6 +49,20 @@ python3 main.py plugins trust sudugu     # 信任插件（写入 data/lock/plugi
 - 引导键（`-D` 专用，须早于任何 src 子模块加载）：`-Droot=PATH`、`-Ddata=PATH`、`-Dtype.mode=trace`、`-Dtype.strict=true`；`-c` 不接受引导键（会报未知选项）。类型检查模式也可用环境变量 `READER_TYPE_MODE`、`READER_TYPE_STRICT`。
 - `python main.py --help` 打印全部键位表与更多示例；完整命令 / 退出码 / 分页说明见 [`docs/cli.md`](docs/cli.md)。
 
+## 进程内调试
+
+`agent.py` 是主程序的替代入口，可在启动前挂载 `--agent:` 指定的组件：
+
+```bash
+python3 agent.py --agent:tools/debug_repl.py=repl1 browse   # 终端一：服务照常起
+python3 tools/debug_repl_client.py repl1                    # 终端二：调试控制台
+```
+
+终端二输入 Python 语句，直接在服务进程内对 `session` / `lib` / `tasks` / `config` / `args`
+求值，`Ctrl+C` 中断语句，`Ctrl+D` 退出。不传 `--agent:` 时与 `python3 main.py` 完全一致。
+
+钩子契约、通道协议、按键语义与限制见 [`docs/agents.md`](docs/agents.md)。
+
 ## Web 阅读器与授权
 
 ```bash
@@ -115,6 +129,8 @@ python3 main.py -cserver.host=0.0.0.0 -cserver.port=9000 browse   # 局域网访
 
 ```
 main.py             入口
+agent.py            入口（可挂 --agent: 组件，见 docs/agents.md）
+tools/              调试控制台 agent 与客户端
 src/
   cli/              命令行与参数
   core/             进程入口 Session / 配置 / 日志 / 路径 / HTTP / 文本等基础设施
@@ -128,13 +144,14 @@ src/
   module/           模块注册与 manifest
   static/           前端页面
 plugins/            站点插件（各带 sources.json 与模块）
-docs/               配置 / 内部 URI 规范
+docs/               配置 / 内部 URI / Agent 规范
 tests/              pytest 测试
 data/ assets/ content/ tasks/     运行期数据（不入 git）
 ```
 
 ## 更多文档
 
+- [docs/agents.md](docs/agents.md) — Agent 挂载（`--agent:`）与进程内调试控制台
 - [docs/facade.md](docs/facade.md) — **公开 API**（Facade 子域 / 返回类型 / FacadeError 契约）
 - [docs/config.md](docs/config.md) — 配置字段表、网页权限组、类型安全模式
 - [docs/internal_uri.md](docs/internal_uri.md) — 内部 URI 规范（Facade 的实现细节）

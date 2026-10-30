@@ -473,6 +473,8 @@ def agentmain(args: str) -> None:
         listeners = _open_listeners(pipes)
     except OSError as exc:
         _warn(f"调试通道未建立（{normalize_pipe_name(args)}）：{exc}")
+        # 同名管道已被占用时，Windows 报的是 WinError 5，字面看像权限问题。
+        _warn("同名管道可能已被占用，换一个管道名再试")
         return
 
     _warn(f"已监听 {normalize_pipe_name(args)}（in/out/err 三条）")
