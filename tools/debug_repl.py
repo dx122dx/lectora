@@ -28,14 +28,19 @@ import builtins
 import code
 import contextlib
 import ctypes
+import json
+import os
 import sys
+import tempfile
 import threading
+import time
 import traceback
 from multiprocessing.connection import Listener
+from pathlib import Path
 from typing import Any, Iterator, Optional
 
 #: 未指定管道名时的缺省值；客户端不传参时用同一个名字。
-DEFAULT_PIPE = "lemon-debug-repl"
+DEFAULT_PIPE = "reader-debug-repl"
 
 #: 三条流的后缀，顺序即 accept / connect 的顺序。
 STREAMS = ("in", "out", "err")
@@ -71,6 +76,76 @@ def stream_pipes(raw: str) -> dict[str, str]:
     """把用户给的名字派生成本次会话的三条管道路径。"""
     base = normalize_pipe_name(raw)
     return {stream: f"{base}.{stream}" for stream in STREAMS}
+
+
+# --------------------------------------------------------------------------- #
+# lock 文件
+# --------------------------------------------------------------------------- #
+
+#: lock 放在系统临时目录，不污染工作目录；管道名做文件名，不同名称互不干扰。
+_LOCK_DIR = Path(tempfile.gettempdir()) / "reader-debug-repl"
+
+
+def lock_file(raw: str, role: str) -> Path:
+    """``<临时目录>/reader-debug-repl/<name>.<role>.lock``。"""
+    name = normalize_pipe_name(raw)[len(_PIPE_PREFIX):]
+    return _LOCK_DIR / f"{name}.{role}.lock"
+
+
+def _alive(pid: int) -> bool:
+    """PID 是否仍存活：Windows 用 OpenProcess，其余平台发 0 号信号。"""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x1000, False, pid)    # QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        kernel32.CloseHandle(handle)
+        return True
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def lock_owner(path: Path) -> Optional[int]:
+    """读出仍存活的持有者 PID；文件缺失、内容损坏或进程已死都返回 ``None``。
+
+    崩溃残留的 lock 靠 PID 判活自然失效，不需要额外的清理机制。
+    """
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    pid = data.get("pid") if isinstance(data, dict) else None
+    if not isinstance(pid, int) or not _alive(pid):
+        return None
+    return pid
+
+
+def write_lock(path: Path, role: str) -> None:
+    """记录本进程占住了这个角色；写失败只告警，不影响通道本身。"""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"pid": os.getpid(), "role": role,
+                                    "time": time.time()}), encoding="utf-8")
+    except OSError as exc:
+        _warn(f"lock 写入失败（{path}）：{exc}")
+
+
+def clear_lock(path: Path) -> None:
+    """只删自己写的 lock，别把别人的删了。"""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if isinstance(data, dict) and data.get("pid") == os.getpid():
+        try:
+            path.unlink()
+        except OSError:
+            pass
 
 
 def premain(args: str) -> None:
@@ -468,6 +543,12 @@ def _run_session(term: _Terminal) -> None:
 def agentmain(args: str) -> None:
     """在独立 daemon 线程里监听；任何失败都只影响本 agent。"""
     pipes = stream_pipes(args)
+    lock = lock_file(args, "server")
+
+    owner = lock_owner(lock)
+    if owner is not None:
+        _warn(f"同名实例已在本进程外监听（PID {owner}），本 agent 跳过")
+        return
 
     try:
         listeners = _open_listeners(pipes)
@@ -477,6 +558,7 @@ def agentmain(args: str) -> None:
         _warn("同名管道可能已被占用，换一个管道名再试")
         return
 
+    write_lock(lock, "server")
     _warn(f"已监听 {normalize_pipe_name(args)}（in/out/err 三条）")
     _warn("Ctrl+C 在客户端按：它作为中断发给 REPL，不影响 browse")
     try:
@@ -498,6 +580,7 @@ def agentmain(args: str) -> None:
                 for conn in conns.values():
                     conn.close()
     finally:
+        clear_lock(lock)
         for listener in listeners.values():
             listener.close()
 

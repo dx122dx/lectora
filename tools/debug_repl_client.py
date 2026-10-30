@@ -27,7 +27,8 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
-from debug_repl import DEFAULT_PIPE, STREAMS, stream_pipes  # noqa: E402
+from debug_repl import (DEFAULT_PIPE, STREAMS, clear_lock,  # noqa: E402
+                        lock_file, lock_owner, stream_pipes, write_lock)
 
 _MAX_CHUNK = 4 << 20          # 单帧上限，与服务端的单行上限对齐
 _CANCEL = b"\x03"             # Ctrl+C
@@ -37,14 +38,22 @@ _SHUTDOWN_GRACE = 2.0         # 关掉 in 之后，等最后几行输出落地
 
 
 def _connect(address: str, timeout: float):
-    """服务端在后台线程起监听，客户端可能先到：重试到超时。"""
+    """服务端在后台线程起监听，客户端可能先到：重试到超时。
+
+    第一次失败就先说清楚在等什么，不要让人对着空屏幕猜是不是卡死了。
+    """
     deadline = time.monotonic() + timeout
+    announced = False
     while True:
         try:
             return Client(address)
         except OSError:
             if time.monotonic() >= deadline:
                 raise
+            if not announced:
+                print(f"[debug-repl] 等待 {address}（最多 {timeout:g} 秒）…",
+                      file=sys.stderr)
+                announced = True
             time.sleep(_RETRY_INTERVAL)
 
 
@@ -118,6 +127,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"管道名无效：{exc}", file=sys.stderr)
         return 2
 
+    server_lock = lock_file(ns.pipe, "server")
+    owner = lock_owner(server_lock)
+    if owner is None:
+        print(f"错误：没有服务端在监听 {pipes['in']} 。", file=sys.stderr)
+        return 1
+
+    client_lock = lock_file(ns.pipe, "client")
+    busy = lock_owner(client_lock)
+    if busy is not None:
+        print(f"错误：已有客户端在会话中（PID {busy}）。", file=sys.stderr)
+        return 1
+
     conns = {}
     try:
         for stream in STREAMS:
@@ -125,12 +146,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except OSError as exc:
         for conn in conns.values():
             conn.close()
-        print(f"无法连接 {pipes['in']}：{exc}", file=sys.stderr)
-        print("请确认 browse 已带该 agent 启动。", file=sys.stderr)
+        print(f"错误：无法连接 {pipes['in']}：{exc}", file=sys.stderr)
+        print("服务端可能正在启动，稍后重试。", file=sys.stderr)
         return 1
 
+    write_lock(client_lock, "client")
     # 横幅走 stderr，stdout 保持纯粹的转发通道。
-    print(f"[debug-repl] 已连接 {pipes['in']}；Ctrl+D 退出", file=sys.stderr)
+    print(f"[debug-repl] 已连接 {pipes['in']}（服务端 PID {owner}）；Ctrl+D 退出",
+          file=sys.stderr)
 
     out_thread = threading.Thread(
         target=_pump, args=(conns["out"], sys.stdout), daemon=True)
@@ -150,6 +173,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 conn.close()
             except OSError:
                 pass
+        clear_lock(client_lock)
     return 0
 
 
