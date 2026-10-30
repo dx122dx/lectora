@@ -10,7 +10,7 @@ from typing import Any, cast
 import pytest
 
 from src.module import bundle as B
-from src.core.parallel import ParallelPolicy
+from src.module.policy import ParallelPolicy
 from src.content.model import Chapter
 from src.module.bundle import Bundle, BundleGroup
 from src.module.context import ModuleContext

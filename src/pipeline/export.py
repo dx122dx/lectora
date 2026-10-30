@@ -27,7 +27,7 @@ from ..core.console import (NullSink, Progress, ProgressSink, get_logger,
                             stage)
 from ..core.identifier import same_identifier
 from ..core.http import default_http
-from ..core.retry import RetryPolicy
+from ..module.policy import RetryPolicy
 from ..content.model import Chapter
 from ..module import bundle as B
 from ..module.bundle import Bundle, BundleGroup

@@ -25,11 +25,10 @@ import re
 from typing import Any, Optional
 from urllib.parse import urljoin, urlsplit
 
-from src.core.parallel import ParallelPolicy
-from src.core.retry import RetryPolicy
 from src.module.bundle import Bundle
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
+from src.module.policy import ParallelPolicy, RetryPolicy
 from src.pipeline.guards import optional_bundle
 
 from .common import (BASE_URL, DEFAULT_JITTER, DEFAULT_MIN_INTERVAL,

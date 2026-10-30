@@ -25,15 +25,14 @@ from urllib.parse import quote
 import yaml
 
 from src.core.console import stage
-from src.core.parallel import ParallelPolicy
-from src.core.retry import RetryPolicy
 from src.content.frontmatter import front_matter
 from src.content.model import Chapter
+from src.facade import FacadeError
 from src.module import bundle as B
 from src.module.bundle import Bundle, BundleGroup
-from src.facade import FacadeError
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
+from src.module.policy import ParallelPolicy, RetryPolicy
 from src.pipeline.guards import only_as_group
 from src.resource.asset import decode_data_uri
 from src.resource.links import find_urls, is_headless, join_urls

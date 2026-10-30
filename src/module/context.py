@@ -16,10 +16,10 @@ from typing import TYPE_CHECKING, Any, Optional
 from ..content.vfs import VFS
 from ..core.console import NullSink, ProgressSink, get_logger
 from ..core.http import HttpHelper
-from ..core.retry import RetryPolicy
 from ..core.session import Session, SessionError
 from ..json_file import JsonFile
 from ..sentinels import UNSET
+from .policy import RetryPolicy
 
 if TYPE_CHECKING:
     from ..facade import Facade

@@ -20,7 +20,7 @@ from typing import Any, Iterator
 import pytest
 
 from src.core.log_scope import install
-from src.core.parallel import ParallelPolicy
+from src.module.policy import ParallelPolicy
 from src.pipeline.source import SourceSpec, download_source, update_sources
 
 

@@ -13,8 +13,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
 from ..core.console import get_logger, stage
-from ..core.parallel import ParallelPolicy
-from ..core.retry import RetryPolicy
 from ..content.frontmatter import front_matter
 from ..content.model import Chapter
 from ..content.text import short_digest, strip_tags
@@ -22,6 +20,7 @@ from ..module import bundle as B
 from ..module.bundle import Bundle, BundleGroup
 from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
+from ..module.policy import ParallelPolicy, RetryPolicy
 from ..pipeline.guards import only_as_group
 from ..security import TokenLike
 

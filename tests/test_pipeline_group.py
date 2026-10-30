@@ -13,7 +13,7 @@ import pytest
 from src.content.vfs import VFS
 from src.module import bundle as B
 from src.core.http import default_http
-from src.core.parallel import ParallelPolicy
+from src.module.policy import ParallelPolicy
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
 from src.pipeline.steps import run_steps

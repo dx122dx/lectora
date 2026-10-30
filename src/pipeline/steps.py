@@ -45,19 +45,18 @@ class PipelineFileRaw(TypedDict, total=False):
 from ..core.http import default_http
 from ..core.identifier import BUILTIN_NAMESPACE
 from ..core.log_scope import tag_scope
-from ..core.parallel import ParallelPolicy, pmap
-from ..core.parallel import resolve as parallel_resolve
-from ..core.retry import RetryPolicy
-from ..core.retry import resolve as retry_resolve
 from ..content.model import Chapter
 from ..module import bundle as B
 from ..module.bundle import Bundle, BundleGroup
-from ..sentinels import UNSET
 from ..module.context import ModuleContext, PluginContext
 from ..module.module import Module
 from ..module.pipeline import link_modules, normalize_pipeline, parse_pipeline
+from ..module.policy import (ParallelPolicy, RetryPolicy, parallel_resolve,
+                             retry_resolve)
 from ..module.registry import get_module
+from ..sentinels import UNSET
 from ..security import TokenLike, TokenStr
+from .executor import pmap
 from .overrides import (DEFAULT_DIRNAME, apply_pipeline_rules, load_rules,
                         pipeline_names)
 

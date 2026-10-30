@@ -6,14 +6,13 @@ from pathlib import Path
 from typing import Any
 
 from ..core.console import get_logger, stage
-from ..core.parallel import ParallelPolicy
 from ..core.paths import is_valid_filename
-from ..core.retry import RetryPolicy
 from ..content.model import Chapter
 from ..module import bundle as B
 from ..module.bundle import Bundle, BundleGroup, ExportItem
 from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
+from ..module.policy import ParallelPolicy, RetryPolicy
 from ..pipeline.guards import only_as_group
 
 _log = get_logger("builtins.done")

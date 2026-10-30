@@ -229,7 +229,7 @@ def _urllib_open(url: str, *, timeout: float, headers: dict[str, str],
 def transport_errors() -> tuple[type[BaseException], ...]:
     """传输层「可重试」异常集合（urllib 与 curl 两套后端的并集）。
 
-    供调用方组装 ``core.retry.retry_call(..., retry_on=transport_errors())``：
+    供调用方组装 ``pipeline.executor.retry_call(..., retry_on=transport_errors())``：
     两个后端的异常类型不同（``socket.timeout`` / ``URLError`` vs curl 的
     ``RequestException``），但语义都是"这次传输失败，可重试"。
     """

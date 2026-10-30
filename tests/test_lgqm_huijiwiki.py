@@ -17,7 +17,7 @@ from src.content.vfs import VFS
 from src.module import bundle as B
 from src.core.console import NullSink
 from src.core.http import default_http
-from src.core.retry import RetryPolicy
+from src.module.policy import RetryPolicy
 from src.module.bundle import Bundle, BundleGroup
 from src.module.context import ModuleContext
 

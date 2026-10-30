@@ -55,7 +55,7 @@ _chapters = _load("chapters")
 from src.content.vfs import VFS  # noqa: E402
 from src.module import bundle as B  # noqa: E402
 from src.core.http import default_http  # noqa: E402
-from src.core.retry import RetryPolicy  # noqa: E402
+from src.module.policy import RetryPolicy  # noqa: E402
 from src.core.session import Session
 from src.module.bundle import Bundle, BundleGroup  # noqa: E402
 from src.facade import FacadeError
@@ -1577,7 +1577,7 @@ class TestStreamToFile:
 class TestRunStepsWithPluginModule:
     def test_get_txt_runs_under_plugin_view(self, tmp_path, monkeypatch,
                                           sdg_ctx):
-        from src.core.parallel import ParallelPolicy
+        from src.module.policy import ParallelPolicy
         from src.module.module import Module, ModuleManifest
         from src.pipeline.steps import run_steps
 

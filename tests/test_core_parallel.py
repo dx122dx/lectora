@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
-"""``core.parallel``：策略对象 + 唯一执行器 ``pmap``。"""
+"""``module.policy`` 的策略对象 + ``pipeline.executor`` 的唯一执行器 ``pmap``。"""
 from __future__ import annotations
 
 import threading
 import time
 
-from src.core.parallel import MODES, ParallelPolicy, from_dict, pmap, resolve
+from src.module.policy import (MODES, ParallelPolicy, parallel_from_dict,
+                               parallel_resolve)
+from src.pipeline.executor import pmap
 
 
 class TestParallelPolicy:
@@ -45,38 +47,38 @@ class TestParallelPolicy:
 
 class TestFromDict:
     def test_valid(self):
-        assert from_dict({"mode": "parallel", "workers": 2}) \
+        assert parallel_from_dict({"mode": "parallel", "workers": 2}) \
             == ParallelPolicy(mode="parallel", workers=2)
 
     def test_missing_mode_is_invalid(self):
         """mode 必填：缺它就不构成一条合法覆盖，调用方回落到模块声明。"""
         for bad in ({}, {"workers": 3}, {"exclusive": True}):
-            assert from_dict(bad) is None
+            assert parallel_from_dict(bad) is None
 
     def test_numeric_string_workers(self):
-        assert from_dict({"mode": "serial", "workers": "3"}) \
+        assert parallel_from_dict({"mode": "serial", "workers": "3"}) \
             == ParallelPolicy(mode="serial", workers=3)
 
     def test_exclusive_parsed(self):
-        assert from_dict({"mode": "raw", "exclusive": True}) \
+        assert parallel_from_dict({"mode": "raw", "exclusive": True}) \
             == ParallelPolicy(mode="raw", exclusive=True)
 
     def test_invalid_returns_none(self):
         for bad in (None, "x", [], {"mode": "nope"}, {"workers": -1},
                     {"workers": "x"}, {"exclusive": "yes"}):
-            assert from_dict(bad) is None
+            assert parallel_from_dict(bad) is None
 
 
 class TestResolve:
     def test_override_replaces_manifest_default(self):
         default = ParallelPolicy(mode="serial", workers=4)
-        got = resolve(default, {"mode": "parallel", "workers": 1})
+        got = parallel_resolve(default, {"mode": "parallel", "workers": 1})
         assert (got.mode, got.workers) == ("parallel", 1)
 
     def test_invalid_override_falls_back(self):
         default = ParallelPolicy(mode="raw", workers=2)
-        assert resolve(default, None) is default
-        assert resolve(default, {"mode": "nope"}) is default
+        assert parallel_resolve(default, None) is default
+        assert parallel_resolve(default, {"mode": "nope"}) is default
 
 
 class TestPmap:

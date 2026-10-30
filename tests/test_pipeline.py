@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from src.module import bundle as B
-from src.core.parallel import ParallelPolicy
+from src.module.policy import ParallelPolicy
 from src.module.module import Module, ModuleManifest
 from src.module.pipeline import PipelineError, link_modules, parse_pipeline
 from src.pipeline.export import ensure_export_files

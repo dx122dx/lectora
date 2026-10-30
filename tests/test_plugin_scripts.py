@@ -30,7 +30,7 @@ from src.cli._reserved import extract_reserved
 from src.cli.commands.scripts import _script_argv, cmd_scripts
 from src.core.config import AppConfig, ConfigError
 from src.core.identifier import Identifier
-from src.core.parallel import ParallelPolicy
+from src.module.policy import ParallelPolicy
 from src.core.session import Session, session_scope
 from src.module.module import ModuleManifest
 from src.module.permissions import resolve_placeholders

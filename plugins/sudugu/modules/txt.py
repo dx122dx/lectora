@@ -37,15 +37,14 @@ from typing import Any, Optional, TypedDict
 from urllib.parse import urlsplit
 
 from src.core.console import stage
-from src.core.parallel import ParallelPolicy
-from src.core.retry import RetryPolicy
 from src.content.frontmatter import front_matter
 from src.content.model import Chapter
+from src.facade import FacadeError
 from src.module import bundle as B
 from src.module.bundle import Bundle, BundleGroup
-from src.facade import FacadeError
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
+from src.module.policy import ParallelPolicy, RetryPolicy
 from src.pipeline.guards import only_as_group, only_bundle
 from src.typecheck import check_meta
 

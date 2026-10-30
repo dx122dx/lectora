@@ -24,14 +24,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Optional, TypedDict
 
 from ..core.console import Stage, get_logger, stage
-from ..core.parallel import ParallelPolicy
-from ..core.retry import RetryPolicy
 from ..core.session import Session
 from ..content.model import Chapter
 from ..content.text import short_digest, validate_encoding, xml_safe
 from ..module import bundle as B
 from ..module.bundle import Bundle, BundleGroup, ExportItem
 from ..module.module import Module, ModuleManifest
+from ..module.policy import ParallelPolicy, RetryPolicy
 from ..pipeline.guards import only_as_group
 
 if TYPE_CHECKING:  # 仅类型：避免运行期循环导入

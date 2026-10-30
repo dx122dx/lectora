@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
-"""``core.retry``：策略对象 + 唯一执行器 ``retry_call``。"""
+"""``module.policy`` 的重试策略 + ``pipeline.executor`` 的唯一执行器 ``retry_call``。"""
 from __future__ import annotations
 
 import pytest
 
-from src.core.retry import RetryPolicy, retry_call
+from src.module.policy import RetryPolicy
+from src.pipeline.executor import retry_call
 
 
 def _policy(max_times: int = 3, delay: float = 0.0) -> RetryPolicy:

@@ -1,24 +1,38 @@
 # -*- coding: utf-8 -*-
-"""并行策略与执行器：manifest 默认 + 步骤 ``params.parallel`` 覆盖。
+"""模块执行策略：重试与并行分派。
 
-``ParallelPolicy`` 只描述策略；:func:`pmap` 是唯一执行器，保证各调用点的
-并发语义一致：保序、不早停、不吞 Ctrl-C。
+策略只描述「应该怎么执行」，执行器在 :mod:`src.pipeline.executor`。策略归
+module：它们是 ``ModuleManifest`` 的字段类型，外部模块声明 manifest 时直接
+用本模块的类型，不依赖 pipeline。
 """
 from __future__ import annotations
 
-import queue
 from dataclasses import dataclass
-from typing import Any, Callable, Literal, Sequence, TypeAlias, TypeVar
-
-from .log_scope import spawn
+from typing import Any, Literal, Optional, TypeAlias
 
 _ParallelPolicyMode: TypeAlias = Literal["raw", "serial", "parallel"]
 
 #: 复合 Bundle 的分派方式：``raw`` 整组交给模块，其余两种逐元素各调一次。
 MODES = ("raw", "serial", "parallel")
 
-_T = TypeVar("_T")
-_R = TypeVar("_R")
+
+@dataclass
+class RetryPolicy:
+    """重试策略。
+
+    - ``max_times``：总尝试次数（含首次）。1 表示不重试。
+    - ``delay``：每次重试前的等待秒数。
+    """
+
+    max_times: int = 3
+    delay: float = 2.0
+
+    def max_attempts(self) -> int:
+        return max(1, int(self.max_times))
+
+    def delay_for(self, retry_index: int) -> float:
+        """第 ``retry_index`` 次重试（从 1 开始）的等待秒数。"""
+        return max(0.0, float(self.delay))
 
 
 @dataclass
@@ -77,7 +91,34 @@ def _positive(value: Any) -> int:
     return n if n > 0 else 0
 
 
-def from_dict(data: Any) -> "ParallelPolicy | None":
+# --------------------------------------------------------------------------- #
+# 解析：manifest 默认 + source / 步骤覆盖
+# --------------------------------------------------------------------------- #
+
+def retry_from_dict(data: Any) -> Optional[RetryPolicy]:
+    """从 dict 解析；无效返回 None。"""
+    if not isinstance(data, dict):
+        return None
+    try:
+        return RetryPolicy(
+            max_times=int(data.get("max_times", 3)),
+            delay=float(data.get("delay", 2.0)),
+        )
+    except (TypeError, ValueError):
+        return None
+
+
+def retry_resolve(manifest_default: RetryPolicy, override: Any) -> RetryPolicy:
+    """manifest 默认 + source 覆盖 → 最终策略。
+
+    - ``override`` 是 None / 非法 dict → 用 manifest 默认；
+    - ``override`` 是合法 dict → 完全替换 manifest 默认。
+    """
+    d = retry_from_dict(override)
+    return d if d is not None else manifest_default
+
+
+def parallel_from_dict(data: Any) -> Optional[ParallelPolicy]:
     """从 dict 解析；无效（含缺 ``mode``）返回 None。"""
     if not isinstance(data, dict):
         return None
@@ -96,64 +137,20 @@ def from_dict(data: Any) -> "ParallelPolicy | None":
     return ParallelPolicy(mode=mode, workers=workers, exclusive=exclusive)
 
 
-def resolve(manifest_default: ParallelPolicy,
-            override: Any) -> ParallelPolicy:
+def parallel_resolve(manifest_default: ParallelPolicy,
+                     override: Any) -> ParallelPolicy:
     """manifest 默认 + 步骤覆盖 → 最终策略。
 
     - ``override`` 是 None / 非法 dict → 用 manifest 默认；
     - ``override`` 是合法 dict → 完全替换 manifest 默认。
     """
-    d = from_dict(override)
+    d = parallel_from_dict(override)
     return d if d is not None else manifest_default
 
 
-def pmap(items: Sequence[_T], fn: Callable[[_T], _R], workers: int = 0, *,
-         name: str = "pmap") -> list[_R | BaseException]:
-    """保序执行 ``fn``：返回与 ``items`` 等长的「结果或异常」。
-
-    - ``workers`` 不大于 1 或只有一项时退化为串行（不起线程）；
-    - 异常按**位置**存进结果表，由调用方决定语义（逐源更新记失败、组内分支
-      整体失败），本函数既不抛也不早停——清理要等所有分支退出：Windows 上
-      删被占用的目录会失败；
-    - 线程一律经 :func:`src.core.log_scope.spawn` 起，日志作用域随调用方。
-    """
-    total = len(items)
-    if total == 0:
-        return []
-    out: list[Any] = [None] * total
-
-    cap = _positive(workers)
-    if cap:
-        cap = min(cap, total)
-    if cap <= 1:
-        for i, item in enumerate(items):
-            try:
-                out[i] = fn(item)
-            except Exception as e:              # noqa: BLE001 —— 分类归调用方
-                out[i] = e
-        return out
-
-    pending: "queue.Queue[int]" = queue.Queue()
-    for i in range(total):
-        pending.put(i)
-
-    def worker() -> None:
-        while True:
-            try:
-                i = pending.get_nowait()
-            except queue.Empty:
-                return
-            try:
-                out[i] = fn(items[i])
-            except BaseException as e:          # noqa: BLE001 —— 线程内无处抛
-                out[i] = e
-
-    threads = [spawn(worker, name=f"{name}-{i}") for i in range(cap)]
-    # 轮询 join 而不是一次性 join：主线程仍能及时收到 Ctrl-C。
-    for t in threads:
-        while t.is_alive():
-            t.join(timeout=0.2)
-    return out
-
-
-__all__ = ["MODES", "ParallelPolicy", "from_dict", "resolve", "pmap"]
+__all__ = [
+    "MODES",
+    "ParallelPolicy", "RetryPolicy",
+    "parallel_from_dict", "parallel_resolve",
+    "retry_from_dict", "retry_resolve",
+]

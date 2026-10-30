@@ -25,7 +25,7 @@ from src.core.app_context import AppContext  # noqa: E402
 from src.core.config import AppConfig  # noqa: E402
 from src.core.console import NullSink  # noqa: E402
 from src.core.http import default_http  # noqa: E402
-from src.core.retry import RetryPolicy  # noqa: E402
+from src.module.policy import RetryPolicy  # noqa: E402
 from src.core.session import (Session, install_session,  # noqa: E402
                               reset_session)
 from src.module.context import ModuleContext  # noqa: E402

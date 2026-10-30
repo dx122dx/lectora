@@ -6,11 +6,10 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, TypedDict
 
 from ..core.identifier import Identifier
-from ..core.parallel import ParallelPolicy
-from ..core.retry import RetryPolicy
 from .bundle import Bundle, BundleGroup
 from .context import ModuleContext
 from .permissions import resolve_placeholders
+from .policy import ParallelPolicy, RetryPolicy
 
 
 class ParamProperty(TypedDict, total=False):

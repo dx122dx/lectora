@@ -7,13 +7,13 @@ import time
 import urllib.parse
 from typing import Any, Optional, TypedDict
 
-from ..core.parallel import ParallelPolicy
-from ..core.retry import RetryPolicy, retry_call
 from ..content.text import strip_tags
 from ..module import bundle as B
 from ..module.bundle import Bundle, BundleGroup
 from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
+from ..module.policy import ParallelPolicy, RetryPolicy
+from ..pipeline.executor import retry_call
 from ..pipeline.guards import optional_as_group
 
 
