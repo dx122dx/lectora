@@ -81,6 +81,18 @@ class Url(str):
     __slots__ = ()
 
 
+class ExportTarget(TypedDict, total=False):
+    """导出目标（来自目录树勾选 / pipeline 产出）。
+
+    ``task/new/export`` 的入参契约：已知键在这里，未知键保留（调用方
+    ``check_meta`` 做宽容校验）。
+    """
+    path: str                       # 相对库根的内容路径
+    kind: str                       # "dir" | "md"
+    title: str
+    rel: str
+
+
 __all__ = [
     # 错误码契约
     "ERROR_CODE_UNAUTHORIZED", "ERROR_CODE_UNAUTHENTICATED",
@@ -91,4 +103,6 @@ __all__ = [
     "ErrorInfo", "ResourceError",
     # 内容类型
     "Chapter", "Url",
+    # 导出任务入参
+    "ExportTarget",
 ]

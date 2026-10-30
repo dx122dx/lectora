@@ -29,7 +29,6 @@ from typing import (TYPE_CHECKING, Any, Callable, Iterable, NotRequired,
                     Optional, TypedDict, cast)
 
 from ..content.vfs import VFS
-from ..core import types as B
 from ..core.console import (Progress, ProgressSink, default_sink, get_logger,
                             stage)
 
@@ -50,7 +49,9 @@ from ..core.parallel import ParallelPolicy, pmap
 from ..core.parallel import resolve as parallel_resolve
 from ..core.retry import RetryPolicy
 from ..core.retry import resolve as retry_resolve
-from ..core.types import Bundle, BundleGroup, Chapter
+from ..content.model import Chapter
+from ..module import bundle as B
+from ..module.bundle import Bundle, BundleGroup
 from ..sentinels import UNSET
 from ..module.context import ModuleContext, PluginContext
 from ..module.module import Module

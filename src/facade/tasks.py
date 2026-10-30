@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import IO, Any, Optional, cast
 
-from ..core.types import ExportTarget
+from ..resource.types import ExportTarget
 from ..json_file import JsonFile
 from ..tasks import TaskSnapshot
 from ..typecheck import FreeDict

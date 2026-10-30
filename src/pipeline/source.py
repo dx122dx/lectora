@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict
 
 from ..content.vfs import VFS
-from ..core import types as B
 from ..core.config.contracts import PipelineStepRaw
 from ..core.console import Progress, ProgressSink, default_sink, get_logger
 from ..core.http import default_http
@@ -16,7 +15,8 @@ from ..core.log_scope import tag_scope
 from ..core.parallel import pmap
 from ..core.retry import RetryPolicy
 from ..core.session import Session
-from ..core.types import Bundle
+from ..module import bundle as B
+from ..module.bundle import Bundle
 from ..module.context import ModuleContext
 from ..security import TokenLike
 from .steps import build_steps, run_steps

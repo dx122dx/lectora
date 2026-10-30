@@ -24,12 +24,13 @@ from urllib.parse import quote
 
 import yaml
 
-from src.core import types as B
 from src.core.console import stage
 from src.core.parallel import ParallelPolicy
 from src.core.retry import RetryPolicy
 from src.core.text import front_matter
-from src.core.types import Bundle, BundleGroup, Chapter
+from src.content.model import Chapter
+from src.module import bundle as B
+from src.module.bundle import Bundle, BundleGroup
 from src.facade import FacadeError
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest

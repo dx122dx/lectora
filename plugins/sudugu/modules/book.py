@@ -27,7 +27,7 @@ from urllib.parse import urljoin, urlsplit
 
 from src.core.parallel import ParallelPolicy
 from src.core.retry import RetryPolicy
-from src.core.types import Bundle
+from src.module.bundle import Bundle
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
 from src.pipeline.guards import optional_bundle

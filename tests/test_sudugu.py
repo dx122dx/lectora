@@ -53,11 +53,11 @@ _txt = _load("txt")
 _chapters = _load("chapters")
 
 from src.content.vfs import VFS  # noqa: E402
-from src.core import types as B  # noqa: E402
+from src.module import bundle as B  # noqa: E402
 from src.core.http import default_http  # noqa: E402
 from src.core.retry import RetryPolicy  # noqa: E402
 from src.core.session import Session
-from src.core.types import Bundle, BundleGroup  # noqa: E402
+from src.module.bundle import Bundle, BundleGroup  # noqa: E402
 from src.facade import FacadeError
 from src.module.context import ModuleContext, PluginContext  # noqa: E402
 from src.module.module import Module  # noqa: E402

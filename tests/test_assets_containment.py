@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.core.types import Chapter
+from src.content.model import Chapter
 from src.resource.origins import AssetRef, _parse_assets_path, is_contained
 from src.resource.runners import register_builtin_runners
 from src.resource.uri import UriRegistry

@@ -9,12 +9,13 @@ from __future__ import annotations
 from typing import Any, Optional
 from urllib.parse import urljoin
 
-from src.core import types as B
 from src.core.console import stage
 from src.core.parallel import ParallelPolicy
 from src.core.retry import RetryPolicy
 from src.core.text import front_matter
-from src.core.types import Bundle, BundleGroup, Chapter
+from src.content.model import Chapter
+from src.module import bundle as B
+from src.module.bundle import Bundle, BundleGroup
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
 from src.pipeline.guards import only_as_group

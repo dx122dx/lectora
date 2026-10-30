@@ -90,7 +90,7 @@ class TestTxtRenderEncoding:
 
     def test_bad_encoding_fails_before_render(self):
         from src.builtins.export import _run_txt_render
-        from src.core.types import Bundle, BundleGroup
+        from src.module.bundle import Bundle, BundleGroup
         ctx: Any = SimpleNamespace(params={"encoding": "nope-8"}, out_name="x")
         with pytest.raises(ValueError, match="未知编码"):
             _run_txt_render(BundleGroup(items=[],
@@ -277,7 +277,7 @@ class TestDocxXmlSafe:
 
     @staticmethod
     def _chapter() -> object:
-        from src.core.types import Chapter
+        from src.content.model import Chapter
         # 直接给 title / body：前端 matter 的 YAML 解析器本身拒绝控制字符，
         # 而缺陷来自正文与标题里的字符（语料原文即如此）。
         return Chapter(rel="0001/0001", title=f"章{_CTRL}标题",
@@ -317,7 +317,7 @@ def _multi_group(n_chapters: int, n_lines: int) -> list[dict]:
     正文用**空行**分隔（``\\n\\n``）：Markdown 里单个换行是段内软换行，
     空行才是段落边界。
     """
-    from src.core.types import Chapter
+    from src.content.model import Chapter
 
     out: list[dict] = []
     for i in range(n_chapters):
@@ -392,7 +392,7 @@ class TestDocxRealStructure:
 
     @staticmethod
     def _chapter():
-        from src.core.types import Chapter
+        from src.content.model import Chapter
         return Chapter(rel="0001/0001", title="章", body=(
             "# 小标题\n\n"
             "| A | B |\n| --- | --- |\n| a1 | b1 |\n\n"
@@ -432,7 +432,7 @@ class TestEpubXmlSafe:
         import zipfile
 
         from src.builtins.export import _write_epub
-        from src.core.types import Chapter
+        from src.content.model import Chapter
 
         vol_node = {"title": f"卷{_CTRL}名", "is_volume": True}
         ch = Chapter(rel="0001/0001", title=f"章{_CTRL}标题",
@@ -512,7 +512,7 @@ class TestDocxImageBranch:
 
     @staticmethod
     def _chapter():
-        from src.core.types import Chapter
+        from src.content.model import Chapter
         return Chapter(rel="0001/0001", title="章", body="正文\n\n![图注](a/x.png)\n")
 
     def _export(self, tmp_path, store):
@@ -562,7 +562,7 @@ class TestDocxOptions:
         from docx import Document
 
         from src.builtins.export import _write_docx
-        from src.core.types import Chapter
+        from src.content.model import Chapter
 
         ch = Chapter(rel="0001/0001", title="章", body="正文\n")
         lib: Any = SimpleNamespace(asset_store=_FakeAssetStore())

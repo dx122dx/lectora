@@ -41,7 +41,7 @@ from types import GenericAlias, UnionType
 from typing import (TYPE_CHECKING, Any, Callable, TypeVar, Union, get_args,
                     get_origin, overload)
 
-from ..core.types import Bundle, BundleGroup
+from ..module.bundle import Bundle, BundleGroup
 
 __all__ = [
     "only_bundle", "only_bundle_group", "only_bundle_or_group", "only_as_group",

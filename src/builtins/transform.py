@@ -12,12 +12,13 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
-from ..core import types as B
 from ..core.console import get_logger, stage
 from ..core.parallel import ParallelPolicy
 from ..core.retry import RetryPolicy
 from ..core.text import front_matter, short_digest, strip_tags
-from ..core.types import Bundle, BundleGroup, Chapter
+from ..content.model import Chapter
+from ..module import bundle as B
+from ..module.bundle import Bundle, BundleGroup
 from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
 from ..pipeline.guards import only_as_group

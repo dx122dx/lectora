@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from src.content.vfs import VFS
-from src.core.types import Chapter
+from src.content.model import Chapter
 
 _PLACEHOLDER_MD = """---
 title: 占位标题

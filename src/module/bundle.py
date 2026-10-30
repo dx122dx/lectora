@@ -1,9 +1,8 @@
 # -*- coding: utf-8 -*-
-"""核心契约与类型注册表（"数据契约 + 类型登记"）。
+"""Pipeline 数据契约与 bundle kind 注册表。
 
-- ``Bundle`` / ``BundleGroup``：pipeline 数据载体
-- ``Chapter`` / ``Node`` / ``ExportItem``：内容模型
-- ``PlaceholderRunner``：VFS 检测到 pipeline 字段时调用的执行器协议
+- ``Bundle`` / ``BundleGroup``：pipeline 数据载体（单个 / 成组）
+- ``ExportItem``：单个待写产物（``builtin:exportable`` 的载荷）
 - ``BundleManifest`` / ``register`` / ``validate``：bundle kind 注册表
 
 **Bundle kind 注册表**：
@@ -26,24 +25,22 @@ from __future__ import annotations
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import (Any, Callable, Generic, Iterator, NotRequired, Optional,
-                    Protocol, TypedDict, cast)
+from typing import Any, Callable, Generic, Iterator, Optional, cast
 
 from typing_extensions import TypeVar
 
-from .console import get_logger
-from .frontmatter import parse_front_matter, strip_front_matter
-from .identifier import BUILTIN_NAMESPACE, Identifier, IdentifierError, resolve
+from ..content.model import Chapter
+from ..core.console import get_logger
+from ..core.identifier import BUILTIN_NAMESPACE, Identifier, IdentifierError, resolve
 
-_log = get_logger("core.types")
+_log = get_logger("module.bundle")
 
 
 # =========================================================================== #
 # Bundle
 # =========================================================================== #
 
-#: 载体载荷的类型参数。缺省 ``Any``：裸写 ``Bundle`` 等价 ``Bundle[Any]``，
-#: 既有注解无需改动。
+#: 载体载荷的类型参数。缺省 ``Any``：裸写 ``Bundle`` 等价 ``Bundle[Any]``。
 _DataT = TypeVar("_DataT", default=Any)
 
 
@@ -68,7 +65,7 @@ class Bundle(Generic[_DataT]):
     """
 
     data: _DataT = cast(_DataT, None)
-    # 开放形态：见 :class:`BundleMeta`（已知键契约，未知键保留）
+    # 开放形态：meta 是 dict[str, Any]，未知键保留
     meta: dict[str, Any] = field(default_factory=dict)
 
     def cleanup(self) -> None:
@@ -98,7 +95,7 @@ class BundleGroup(Generic[_DataT]):
     """
 
     items: list[Bundle[_DataT]] = field(default_factory=list)
-    # 开放形态：见 :class:`BundleMeta`（已知键契约，未知键保留）
+    # 开放形态：meta 是 dict[str, Any]，未知键保留
     meta: dict[str, Any] = field(default_factory=dict)
 
     def __iter__(self) -> Iterator[Bundle[_DataT]]:
@@ -117,138 +114,6 @@ class BundleGroup(Generic[_DataT]):
 
 
 # =========================================================================== #
-# 开放形态契约（TypedDict 仅作文档 + 已知键校验，字段仍存 dict[str, Any]）
-# =========================================================================== #
-#
-# ``Bundle.meta`` / ``Chapter.meta`` / ``Node.meta`` 是**开放形态**：源码 /
-# 插件 / 内容会写入任意键（如 ``filled`` / ``toc`` / ``missing`` / 自定义 front
-# matter 字段）。若把它们标成 TypedDict，typeguard 会拒绝未知键（见
-# :mod:`src.typecheck` 说明）。故字段保持 ``dict[str, Any]``，下面这些
-# TypedDict 只作为契约，用 :func:`src.typecheck.is_meta` 做「已知键宽容」校验。
-
-class ExportTarget(TypedDict, total=False):
-    """导出目标（来自目录树勾选 / pipeline 产出）。"""
-
-    path: str                       # 相对库根的内容路径
-    kind: str                       # "dir" | "md"
-    title: str
-    rel: str
-
-
-class BundleMeta(TypedDict, total=False):
-    """``Bundle.meta`` 的已知键契约。
-
-    携带跨步骤传递的元信息：kind（哨兵标识）、计数、来源信息、占位符
-    pipeline 的 ``targets`` 等。未知键保留。
-    """
-
-    kind: str
-    n_md: int
-    n_html: int
-    n_chapters: int
-    n_parts: int
-    url: str
-    title: str
-    wiki_base: str
-    errors: list[str]
-    pipeline_rel: str
-    targets: list[ExportTarget]
-    files: list[str]
-    # 逐页元数据：键是目录内相对路径（单页为 ""），值是抓取阶段留下的字段。
-    # 抓取与转换只隔几步模块调用，随 bundle 传递即可，不必落盘。
-    pages: dict[str, dict[str, Any]]
-
-
-# =========================================================================== #
-# Chapter（统一表示）
-# =========================================================================== #
-
-@dataclass(slots=True)
-class Chapter:
-    """章节。
-
-    两种构造方式：
-
-    - VFS / source / export 从原始文本构造：
-      ``Chapter.from_raw(rel, raw, is_volume=...)``
-    - 手工构造（罕见）：直接给 ``meta`` / ``body`` / ``is_volume``
-    """
-
-    rel: str
-    # 开放形态：见 :class:`FrontMatter`（已知键契约，未知键保留）
-    meta: dict[str, Any] = field(default_factory=dict)
-    body: str = ""
-    is_volume: bool = False
-
-    raw: str = ""
-
-    title: str = ""
-    author: str = ""
-    _parsed: bool = False
-
-    @classmethod
-    def from_raw(cls, rel: str, raw: str, *,
-                 is_volume: bool = False) -> "Chapter":
-        ch = cls(rel=rel, raw=raw, is_volume=is_volume)
-        ch.parse()
-        return ch
-
-    def parse(self) -> "Chapter":
-        """从 raw 解析 meta / body / title / author（幂等）。"""
-        if self._parsed:
-            return self
-        if not self.raw:
-            self._parsed = True
-            return self
-        self.meta = parse_front_matter(self.raw)
-        self.body = strip_front_matter(self.raw)
-        fallback = (self.rel.rsplit("/", 1)[-1] if self.rel else "根目录")
-        self.title = str(self.meta.get("title") or fallback)
-        self.author = str(self.meta.get("author") or "")
-        self._parsed = True
-        return self
-
-    def to_raw(self) -> str:
-        """还原为 markdown 文本。有 raw 时原样返回；否则从 meta + body 拼。"""
-        if self.raw:
-            return self.raw
-        if not self.meta:
-            return self.body
-        import yaml
-        fm = yaml.safe_dump(self.meta, allow_unicode=True, sort_keys=False,
-                            default_flow_style=False).rstrip("\n")
-        return f"---\n{fm}\n---\n\n{self.body}"
-
-    @property
-    def display_title(self) -> str:
-        if self.title:
-            return self.title
-        fb = (self.rel.rsplit("/", 1)[-1] if self.rel else "根目录")
-        return str(self.meta.get("title") or fb)
-
-    @property
-    def display_author(self) -> str:
-        return self.author or str(self.meta.get("author") or "")
-
-
-# =========================================================================== #
-# Node（VFS.list 的轻量返回）
-# =========================================================================== #
-
-@dataclass(slots=True)
-class Node:
-    """``VFS.list()`` 返回的子节点元信息摘要。"""
-
-    rel: str
-    name: str
-    title: str
-    kind: str                    # "chapter" | "volume"
-    # 开放形态：见 :class:`FrontMatter`（已知键契约，未知键保留）
-    meta: dict[str, Any] = field(default_factory=dict)
-    n: int = 0                   # volume 的后代章节数
-
-
-# =========================================================================== #
 # ExportItem（延迟渲染）
 # =========================================================================== #
 
@@ -262,16 +127,6 @@ class ExportItem:
 
     filename: str
     write: Callable[[Path], None]
-
-
-# =========================================================================== #
-# PlaceholderRunner
-# =========================================================================== #
-
-class PlaceholderRunner(Protocol):
-    """VFS 检测到章节的 front matter 含 ``pipeline`` 字段时回调。"""
-
-    def __call__(self, chapter: Chapter, work_dir: str) -> None: ...
 
 
 # =========================================================================== #
@@ -516,9 +371,7 @@ _register_sentinels()
 
 __all__ = [
     # 数据契约
-    "Bundle", "BundleGroup", "BundleMeta", "ExportTarget",
-    "Chapter", "Node", "ExportItem",
-    "PlaceholderRunner",
+    "Bundle", "BundleGroup", "ExportItem",
     # bundle kind
     "BundleManifest",
     "register", "get", "validate", "describe", "all_manifests",

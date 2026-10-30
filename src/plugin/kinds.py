@@ -27,8 +27,8 @@ from ..core.config import (ConfigError, FormatItem, SourceItem,
                            format_identifier, normalize_formats,
                            parse_json_list, source_from_item)
 from ..core.identifier import Identifier
-from ..core.types import BundleManifest
-from ..core.types import register as register_bundle
+from ..module.bundle import BundleManifest
+from ..module.bundle import register as register_bundle
 from ..module import Module
 from .contribution import (KIND_BUNDLE, KIND_FORMAT, KIND_MODULE, KIND_SCRIPT,
                            KIND_SOURCE, Contribution, source_plugin)

@@ -25,7 +25,7 @@ from typing import (TYPE_CHECKING, Any, Callable, Iterator, Optional,
 from ..core.config import AppConfig
 from ..core.console import get_logger
 from ..core.paths import is_hidden_name, norm_rel
-from ..core.types import Node, PlaceholderRunner
+from .model import Node, PlaceholderRunner
 from ..markdown import (LibraryLinks, parse_safe, render_html,
                         render_with_notes, stream_image)
 from ..resource.asset import AssetStore

@@ -27,7 +27,7 @@ from typing import Generator, Iterator, Optional
 from ..core.console import get_logger
 from ..core.frontmatter import parse_front_matter
 from ..core.paths import (has_dotdot, is_contained, is_hidden_name, norm_rel)
-from ..core.types import Chapter, Node, PlaceholderRunner
+from .model import Chapter, Node, PlaceholderRunner
 from .frontmatter import natural_key as _natural_key
 
 _log = get_logger("content.vfs")

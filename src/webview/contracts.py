@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, TypedDict
 
-from ..core.types import ExportTarget
+from ..resource.types import ExportTarget
 from ..typecheck import FreeDict
 
 

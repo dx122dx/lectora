@@ -8,7 +8,7 @@ from typing import Any, Callable, TypedDict
 from ..core.identifier import Identifier
 from ..core.parallel import ParallelPolicy
 from ..core.retry import RetryPolicy
-from ..core.types import Bundle, BundleGroup
+from .bundle import Bundle, BundleGroup
 from .context import ModuleContext
 from .permissions import resolve_placeholders
 

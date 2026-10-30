@@ -14,11 +14,11 @@ from pathlib import Path
 import pytest
 
 from src.content.vfs import VFS
-from src.core import types as B
+from src.module import bundle as B
 from src.core.console import NullSink
 from src.core.http import default_http
 from src.core.retry import RetryPolicy
-from src.core.types import Bundle, BundleGroup
+from src.module.bundle import Bundle, BundleGroup
 from src.module.context import ModuleContext
 
 _PLUGIN_MOD_PATH = (

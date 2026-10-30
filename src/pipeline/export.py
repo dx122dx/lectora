@@ -21,7 +21,6 @@ from typing import (TYPE_CHECKING, Any, Callable, NotRequired, Optional,
                     TypedDict)
 
 from ..content.library import Library
-from ..core import types as B
 from ..core.config import ConfigError, FormatItem
 from ..core.config.contracts import PipelineStepRaw
 from ..core.console import (NullSink, Progress, ProgressSink, get_logger,
@@ -29,7 +28,9 @@ from ..core.console import (NullSink, Progress, ProgressSink, get_logger,
 from ..core.identifier import same_identifier
 from ..core.http import default_http
 from ..core.retry import RetryPolicy
-from ..core.types import Bundle, BundleGroup, Chapter
+from ..content.model import Chapter
+from ..module import bundle as B
+from ..module.bundle import Bundle, BundleGroup
 from ..module.context import ModuleContext
 from ..module.registry import get_module
 from .naming import (auto_name, chain_label, safe_name,  # noqa: F401

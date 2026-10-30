@@ -15,12 +15,13 @@ from typing import Optional
 
 from src.builtins.transform import CREATE_PLACEHOLDER
 from src.content.vfs import VFS
-from src.core import types as B
+from src.module import bundle as B
 from src.core.console import NullSink
 from src.core.http import default_http
 from src.core.parallel import ParallelPolicy
 from src.core.retry import RetryPolicy
-from src.core.types import Bundle, BundleGroup, Chapter
+from src.content.model import Chapter
+from src.module.bundle import Bundle, BundleGroup
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
 from src.pipeline.steps import (derive_pipeline_token, load_pipeline_def,

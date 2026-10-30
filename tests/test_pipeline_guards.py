@@ -9,9 +9,10 @@ from typing import Any, cast
 
 import pytest
 
-from src.core import types as B
+from src.module import bundle as B
 from src.core.parallel import ParallelPolicy
-from src.core.types import Bundle, BundleGroup, Chapter
+from src.content.model import Chapter
+from src.module.bundle import Bundle, BundleGroup
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
 from src.pipeline.guards import (only_as_group, only_bundle, only_bundle_group,

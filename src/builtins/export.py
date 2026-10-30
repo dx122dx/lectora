@@ -23,13 +23,14 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Optional, TypedDict
 
-from ..core import types as B
 from ..core.console import Stage, get_logger, stage
 from ..core.parallel import ParallelPolicy
 from ..core.retry import RetryPolicy
 from ..core.session import Session
 from ..core.text import short_digest, validate_encoding, xml_safe
-from ..core.types import Bundle, BundleGroup, Chapter, ExportItem
+from ..content.model import Chapter
+from ..module import bundle as B
+from ..module.bundle import Bundle, BundleGroup, ExportItem
 from ..module.module import Module, ModuleManifest
 from ..pipeline.guards import only_as_group
 

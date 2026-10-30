@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..core import types as B
 from ..core.console import get_logger
+from . import bundle as B
 from .module import Module
 
 _log = get_logger("module.pipeline")

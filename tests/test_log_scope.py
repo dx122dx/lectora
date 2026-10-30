@@ -13,13 +13,13 @@ import threading
 from pathlib import Path
 
 from src.content.vfs import VFS
-from src.core import types as B
+from src.module import bundle as B
 from src.core.http import default_http
 from src.core.log_scope import (current_tag, current_tags, install, spawn,
                                 tag_scope)
 from src.core.log_scope import _TagFilter  # noqa: PLC2701  （白盒：验证去重）
 from src.core.parallel import ParallelPolicy
-from src.core.types import Bundle
+from src.module.bundle import Bundle
 from src.module.context import ModuleContext
 from src.module.module import Module, ModuleManifest
 from src.pipeline.steps import run_steps

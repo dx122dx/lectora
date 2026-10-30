@@ -17,13 +17,13 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, TypedDict
 
-from ..core import types as B
 from ..core.console import get_logger, stage
 from ..core.http import transport_errors
 from ..core.parallel import ParallelPolicy
 from ..core.retry import RetryPolicy, retry_call
 from ..core.text import resolve_url, strip_tags
-from ..core.types import Bundle, BundleGroup
+from ..module import bundle as B
+from ..module.bundle import Bundle, BundleGroup
 from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
 from ..pipeline.guards import only_as_group, optional_as_group

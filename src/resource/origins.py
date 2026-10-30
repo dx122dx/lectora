@@ -40,12 +40,11 @@ from ..core.console import get_logger
 from ..core.identifier import BUILTIN_NAMESPACE, Identifier
 from ..core.paths import has_dotdot, is_contained
 from ..core.session import Session, SessionError
-from ..core.types import ExportTarget
 from ..json_file import JsonFile
 from .types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL, ERROR_CODE_MALFORMED,
                     ERROR_CODE_NOT_FOUND, ERROR_CODE_UNAUTHENTICATED,
                     ERROR_CODE_UNAUTHORIZED, ERROR_CODE_UNSUPPORTED, Chapter,
-                    ResourceError, Url)
+                    ExportTarget, ResourceError, Url)
 
 if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
     from ..security import TokenLike, TokenStr

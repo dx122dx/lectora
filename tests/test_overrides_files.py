@@ -23,7 +23,7 @@ from src.cli._overrides import _override_type
 from src.cli.commands.export import cmd_export
 from src.cli.commands.sources import cmd_sources
 from src.core.config import AppConfig
-from src.core.types import Chapter
+from src.content.model import Chapter
 from src.pipeline.steps import load_pipeline_file
 from src.core.session import Session, session_scope
 

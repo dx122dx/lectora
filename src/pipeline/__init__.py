@@ -4,7 +4,7 @@
 统一封装原 ``src/source`` + ``src/export`` 两个包。
 
 对外名字按需导入（PEP 562）：``import src.pipeline.guards`` 只拉起
-``src.core.types``，不会连带 weasyprint / python-docx / ebooklib 等导出侧依赖。
+``src.module.bundle``，不会连带 weasyprint / python-docx / ebooklib 等导出侧依赖。
 """
 from __future__ import annotations
 

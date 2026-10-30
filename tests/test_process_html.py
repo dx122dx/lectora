@@ -14,8 +14,9 @@ from typing import cast
 import pytest
 
 from src.builtins.transform import PROCESS_HTML
-from src.core import types as B
-from src.core.types import Bundle, BundleGroup, Chapter
+from src.module import bundle as B
+from src.content.model import Chapter
+from src.module.bundle import Bundle, BundleGroup
 from src.module.context import ModuleContext
 
 # 含 3 个 h2，正好达到默认 min_sections=3
