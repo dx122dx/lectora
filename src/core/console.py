@@ -3,7 +3,7 @@
 
 日志与进度共享同一个 ``err_console``（rich Console）：日志要暂停 Live、
 进度要恢复 Live，耦合到必须放在同一模块。**任务状态不在这里**：状态归
-:mod:`src.tasks`，本模块只负责渲染。
+:mod:`src.task`，本模块只负责渲染。
 
 rich 是**硬依赖**（``pyproject.toml``；本模块顶层 import ``rich.console``），
 因此不存在"无 rich 的手写降级"分支：取不到 hub 即装配错误，
@@ -843,65 +843,75 @@ class RichHub:
             return
         depth = int(getattr(p, "depth", 0) or 0)
 
-        # 与 Progress.percent / is_final 同一优先级：**有 count 计数就用
-        # count**，只给了 bytes 才用 bytes。「既报分包数又顺带报已下字节」
-        # 的调用方（TXT 分包下载：端点无 Content-Length）若被判成 bytes
-        # 模式，bytes_total 缺失 → 进度条 indeterminate、永不标记完成。
-        if p.total > 0 or p.done > 0:
-            mode = "count"
-            total: Optional[int] = p.total if p.total > 0 else None
-            completed: Optional[int] = p.done
-        elif p.bytes_total > 0 or p.bytes_done > 0:
-            mode = "bytes"
-            total = p.bytes_total if p.bytes_total > 0 else None
-            completed = p.bytes_done
-        else:
-            mode = "count"
-            total = None
-            completed = None
-
+        mode, total, completed = self._resolve_mode(p)
         lane = (name, depth)
         desc = f"{name} · {getattr(p, 'title', '') or phase}"
 
         with self._lock:
-            tid = self._tasks.get(lane)
-            prev_phase = self._task_phase.get(lane)
-            cur_mode = self._task_mode.get(lane)
-            # 同轨换 phase / 模式：rich 的 mode 建时锁死，旧 task 必须重建
-            if tid is not None and (
-                    (prev_phase and prev_phase != phase)
-                    or (cur_mode is not None and cur_mode != mode)):
-                try:
-                    self._progress.remove_task(tid)
-                except Exception:
-                    pass
-                tid = None
-                self._tasks.pop(lane, None)
-                self._task_mode.pop(lane, None)
-
-            if tid is None:
-                tid = self._progress.add_task(desc, total=total, mode=mode)
-                self._tasks[lane] = tid
-                self._task_mode[lane] = mode
-                self._task_phase[lane] = phase
-                self._task_desc[lane] = desc
-                if depth > 0:          # 新开一层：按层级重排（深层在上）
-                    self._reorder_lanes_locked(name)
-                    tid = self._tasks[lane]
-            else:
-                self._task_phase[lane] = phase
-                if self._task_desc.get(lane) != desc:
-                    self._task_desc[lane] = desc
-                    try:
-                        self._progress.update(tid, description=desc)
-                    except Exception:
-                        pass
+            tid = self._lane_task_locked(name, phase, depth, desc,
+                                         mode, total)
 
         if completed is None:
             return
         with self._lock:                  # 期间可能有别的线程新开了一层（重排）
             tid = self._tasks.get(lane, tid)
         self._progress.update(tid, completed=completed, total=total)
+
+    @staticmethod
+    def _resolve_mode(p: Progress
+                      ) -> tuple[str, Optional[int], Optional[int]]:
+        """选进度模式：有 count 计数就用 count，只给了 bytes 才用 bytes。
+
+        与 ``Progress.percent`` / ``is_final`` 同一优先级。既报分包数又
+        顺带报已下字节的调用方（TXT 分包下载：端点无 Content-Length）
+        若被判成 bytes 模式，``bytes_total`` 缺失 → 进度条 indeterminate、
+        永不标记完成。
+        """
+        if p.total > 0 or p.done > 0:
+            return "count", (p.total if p.total > 0 else None), p.done
+        if p.bytes_total > 0 or p.bytes_done > 0:
+            total = p.bytes_total if p.bytes_total > 0 else None
+            return "bytes", total, p.bytes_done
+        return "count", None, None
+
+    def _lane_task_locked(self, name: str, phase: str, depth: int,
+                          desc: str, mode: str,
+                          total: Optional[int]) -> "TaskID":
+        """取该轨道的 rich Task，必要时重建；调用方须持 ``self._lock``。"""
+        lane = (name, depth)
+        tid = self._tasks.get(lane)
+        prev_phase = self._task_phase.get(lane)
+        cur_mode = self._task_mode.get(lane)
+        # 同轨换 phase / 模式：rich 的 mode 建时锁死，旧 task 必须重建
+        if tid is not None and (
+                (prev_phase and prev_phase != phase)
+                or (cur_mode is not None and cur_mode != mode)):
+            try:
+                self._progress.remove_task(tid)
+            except Exception:
+                pass
+            tid = None
+            self._tasks.pop(lane, None)
+            self._task_mode.pop(lane, None)
+
+        if tid is None:
+            tid = self._progress.add_task(desc, total=total, mode=mode)
+            self._tasks[lane] = tid
+            self._task_mode[lane] = mode
+            self._task_phase[lane] = phase
+            self._task_desc[lane] = desc
+            if depth > 0:              # 新开一层：按层级重排（深层在上）
+                self._reorder_lanes_locked(name)
+                tid = self._tasks[lane]
+        else:
+            self._task_phase[lane] = phase
+            if self._task_desc.get(lane) != desc:
+                self._task_desc[lane] = desc
+                try:
+                    self._progress.update(tid, description=desc)
+                except Exception:
+                    pass
+        return tid
 
     def _task_by_id(self, tid: "TaskID") -> Optional["_RichTask"]:
         """按 TaskID 取 rich Task（``tasks`` 是列表，不能用 id 当下标）。"""

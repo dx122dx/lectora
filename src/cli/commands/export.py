@@ -10,10 +10,11 @@ from pathlib import Path
 from typing import TypedDict
 
 from ...content.library import Library
-from ...core.config import ConfigError
+from ...core.config import AppConfig, ConfigError, FormatItem
 from ...core.console import console, err_console, get_logger
 from ...pipeline.export import (EXPORT_PERMISSIONS, EXPORT_TOKEN_TTL,
                                 export_task)
+from ...task import Task, TaskSnapshot
 from ...pipeline.overrides import (apply_format_rules, load_rules,
                                    match_names)
 from .._errors import fail
@@ -91,36 +92,37 @@ def _spec_target(content: ContentDomain, spec: str) -> dict:
     return {"path": spec, "kind": "dir" if ch.get("is_dir") else "md"}
 
 
-def cmd_export(session: Session) -> None:
-    args = session.args
-    config = session.config
-    log = get_logger("cli.export")
-    log.debug("cmd_export format=%r spec=%s output=%r name=%r override=%s",
-              args.format, args.spec, args.output, args.name,
-              getattr(args, "override", None))
+def _check_formats(session: Session, config: AppConfig) -> None:
+    """导出格式配置有误就按 CONFIG 退出，不进入任务。"""
+    err = session.formats_error()
+    if err is None:
+        return
+    files = ", ".join(str(p) for p in config.snapshot.export_config) \
+        or "(未配置)"
+    fail(Exit.CONFIG, f"导出格式配置错误：{err}",
+         detail=f"请检查配置文件：{files}")
 
-    lib = session.ctx.lib
-    env = session
 
-    if (err := env.formats_error()) is not None:
-        files = ", ".join(str(p) for p in config.snapshot.export_config) \
-            or "(未配置)"
-        fail(Exit.CONFIG, f"导出格式配置错误：{err}",
-             detail=f"请检查配置文件：{files}")
+def _resolve_format(session: Session, args: argparse.Namespace,
+                    config: AppConfig) -> tuple[FormatItem, bool]:
+    """定格式：文件覆盖表 → 命令行 --override 依次叠加。
 
-    fmt = env.find_format(args.format)
+    返回 ``(格式, 是否被覆盖)``；只有被覆盖时才需要把格式传进导出链。
+    覆盖链只作用于 ``-f`` 指定的格式，其它格式走自身的默认导出。
+    """
+    fmt = session.find_format(args.format)
     if fmt is None:
-        names = ", ".join(f["id"] for f in env.formats())
+        names = ", ".join(f["id"] for f in session.formats())
         fail(Exit.NOT_FOUND, f"未知格式: {args.format}",
              detail=f"可用: {names}")
 
-    # 覆盖链：文件覆盖表 → 命令行 --override（后者为准）；都只作用于 -f 格式
-    fmt_names = [str(f.get("id") or "") for f in env.formats()]
+    fmt_names = [str(f.get("id") or "") for f in session.formats()]
     try:
         file_rules = load_rules(config.snapshot.overrides)
     except ConfigError as e:
         fail(Exit.CONFIG, f"覆盖表错误：{e}",
              detail=f"请检查覆盖目录：{config.snapshot.overrides}")
+    overridden = bool(file_rules)
     if file_rules:
         fmt = apply_format_rules(fmt, file_rules, all_names=fmt_names)
 
@@ -132,16 +134,26 @@ def cmd_export(session: Session) -> None:
                 fail(Exit.CONFIG,
                      f"--override 引用了非当前格式 {args.format}：{rule.text}")
         fmt = apply_format_rules(fmt, rules, all_names=fmt_names)
+        overridden = True
+    return fmt, overridden
 
+
+def _resolve_targets(session: Session,
+                     args: argparse.Namespace) -> list[dict]:
+    """把 --spec 展开成目标列表；一个都没解析出来就按 NOT_FOUND 退出。"""
     targets = _expand_targets(
         Facade(session.app_token).content, args.spec or [""])
     if not targets:
         fail(Exit.NOT_FOUND, f"未找到目标 {args.spec}")
+    return targets
 
+
+def _build_opts(args: argparse.Namespace,
+                config: AppConfig) -> tuple[dict, "Path | None"]:
+    """文档格式参数 → 导出链 opts，并解析 --output 的绝对路径。"""
     warm_images = (config.snapshot.export.warm_images
                    if args.warm_images is None
                    else bool(args.warm_images))
-
     opts = {
         "font": args.font,
         "size_pt": args.size,
@@ -158,9 +170,14 @@ def cmd_export(session: Session) -> None:
     }
     output = (Path(args.output).expanduser().resolve()
               if args.output else None)
+    return opts, output
 
-    log.debug("cmd_export warm_images=%s", warm_images)
 
+def _submit_and_wait(*, session: Session, args: argparse.Namespace,
+                     lib: Library, targets: list[dict], opts: dict,
+                     fmt: FormatItem, overridden: bool
+                     ) -> tuple[Task, TaskSnapshot]:
+    """建任务、派生子 token、提交并等结束；返回 ``(任务, 快照)``。"""
     mgr = session.tasks
     mgr.cleanup(force_sweep=True)
     task = mgr.create(
@@ -172,7 +189,7 @@ def cmd_export(session: Session) -> None:
     mgr.submit(task, lambda t: export_task(
         t, lib, targets, args.format, opts, name=args.name or "",
         token=child,
-        fmt_override=fmt if (file_rules or rules) else None))
+        fmt_override=fmt if overridden else None))
 
     try:
         snap = task.wait()
@@ -188,6 +205,26 @@ def cmd_export(session: Session) -> None:
         sys.exit(int(Exit.INTERRUPT))
     if state != "done":
         fail(Exit.TASK, f"导出失败: {snap.get('error') or state}")
+    return task, snap
+
+
+def cmd_export(session: Session) -> None:
+    args = session.args
+    config = session.config
+    log = get_logger("cli.export")
+    log.debug("cmd_export format=%r spec=%s output=%r name=%r override=%s",
+              args.format, args.spec, args.output, args.name,
+              getattr(args, "override", None))
+
+    _check_formats(session, config)
+    fmt, overridden = _resolve_format(session, args, config)
+    targets = _resolve_targets(session, args)
+    opts, output = _build_opts(args, config)
+    log.debug("cmd_export warm_images=%s", opts["warm_images"])
+
+    task, snap = _submit_and_wait(
+        session=session, args=args, lib=session.ctx.lib, targets=targets,
+        opts=opts, fmt=fmt, overridden=overridden)
 
     product = task.product_dir()
     files = sorted(Path(p) for p in (snap.get("files") or {}).values())

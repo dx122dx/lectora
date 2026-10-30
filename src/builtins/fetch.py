@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Required, TypedDict
 
@@ -66,6 +66,70 @@ def _workers(params: '_GetRepoParams') -> int:
     except (TypeError, ValueError):
         n = 8
     return max(1, min(n, 64))
+
+
+class _Workers:
+    """并发作业共享的账本：计数与错误同锁累加，渲染只读计数。"""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.done = 0
+        self.errors: list[str] = []
+
+    def finish(self) -> None:
+        with self.lock:
+            self.done += 1
+
+    def fail(self, message: str, *, count: bool = False) -> None:
+        with self.lock:
+            self.errors.append(message)
+            if count:
+                self.done += 1
+
+
+def _run_workers(*, ctx: ModuleContext[Any], label: str, total: int,
+                 workers: int, jobs: "queue.Queue[Any]",
+                 run_one: Callable[[Any], None], state: _Workers) -> None:
+    """起 worker 线程 + 心跳线程跑完 ``jobs``；Ctrl-C 先收敛线程再重抛。
+
+    产物落盘由 ``run_one`` 自负：这里只负责并发调度、进度与中断收敛。
+    """
+
+    def worker() -> None:
+        while True:
+            try:
+                job = jobs.get_nowait()
+            except queue.Empty:
+                return
+            run_one(job)
+
+    threads = [threading.Thread(target=worker, daemon=True)
+               for _ in range(workers)]
+    stop_tick = threading.Event()
+
+    def tick() -> None:
+        while not stop_tick.is_set():
+            time.sleep(_TICK)
+            with state.lock:
+                d = state.done
+            st.update(done=d)
+
+    with stage(ctx.progress, label, total=total) as st:
+        pt = threading.Thread(target=tick, daemon=True)
+        pt.start()
+        try:
+            for t in threads:
+                t.start()
+            for t in threads:
+                while t.is_alive():
+                    t.join(timeout=0.2)
+        except KeyboardInterrupt:
+            for t in threads:
+                t.join(timeout=2.0)
+            stop_tick.set()
+            raise
+        stop_tick.set()
+        pt.join(timeout=5)
 
 
 def _unlink(p: Path) -> None:
@@ -342,66 +406,33 @@ def _fetch_api(params: '_GetRepoParams', content_subdir: str, target: Path,
     total = blobs.qsize()
     ctx.log.info(f"命中 {total} 个文件")
     base = f"https://raw.githubusercontent.com/{repo}/{branch}/"
-    lock = threading.Lock()
-    done = [0]
-    errors: list[str] = []
-    stop = threading.Event()
+    state = _Workers()
 
-    def worker() -> None:
-        while True:
-            try:
-                path, rel = blobs.get_nowait()
-            except queue.Empty:
-                return
-            url = base + urllib.parse.quote(path, safe="/%")
-            try:
-                data = ctx.http.get_bytes(url, timeout=30)
-                out = target / rel
-                out.parent.mkdir(parents=True, exist_ok=True)
-                out.write_bytes(data)
-            except Exception as ex:
-                with lock:
-                    errors.append(f"{rel}: {ex}")
-                continue
-            with lock:
-                done[0] += 1
-
-    threads = [threading.Thread(target=worker, daemon=True)
-               for _ in range(workers)]
-    stop_tick = threading.Event()
-
-    def tick() -> None:
-        while not stop_tick.is_set():
-            time.sleep(_TICK)
-            with lock:
-                d = done[0]
-            st.update(done=d)
-
-    with stage(ctx.progress, "拉取文件", total=total) as st:
-        pt = threading.Thread(target=tick, daemon=True)
-        pt.start()
+    def run_one(job: tuple[str, str]) -> None:
+        path, rel = job
+        url = base + urllib.parse.quote(path, safe="/%")
         try:
-            for t in threads:
-                t.start()
-            for t in threads:
-                while t.is_alive():
-                    t.join(timeout=0.2)
-        except KeyboardInterrupt:
-            stop.set()
-            for t in threads:
-                t.join(timeout=2.0)
-            stop_tick.set()
-            raise
-        stop_tick.set()
-        pt.join(timeout=5)
-    if errors and len(errors) == total:
-        raise RuntimeError(f"全部失败：{errors[0]}")
-    if errors:
-        ctx.log.info(f"⚠ {len(errors)} 个失败（已忽略）")
+            data = ctx.http.get_bytes(url, timeout=30)
+            out = target / rel
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(data)
+        except Exception as ex:
+            # 失败不计入 done：调用方用 done 判断「抓到几个文件」
+            state.fail(f"{rel}: {ex}")
+            return
+        state.finish()
+
+    _run_workers(ctx=ctx, label="拉取文件", total=total, workers=workers,
+                 jobs=blobs, run_one=run_one, state=state)
+    if state.errors and len(state.errors) == total:
+        raise RuntimeError(f"全部失败：{state.errors[0]}")
+    if state.errors:
+        ctx.log.info(f"⚠ {len(state.errors)} 个失败（已忽略）")
     _log.debug(
         "_fetch_api 完成 repo=%s branch=%s dir=%s 命中=%d 成功=%d 失败=%d",
-        repo, branch, content_subdir, total, done[0], len(errors))
-    return done[0]
+        repo, branch, content_subdir, total, state.done,
+        len(state.errors))
+    return state.done
 
 
 @optional_as_group()
@@ -570,82 +601,51 @@ def _run_scrap_web(group: BundleGroup[Any],
     timeout = max(5, int(params.get("timeout") or 30))
     tmp = Path(tempfile.mkdtemp(prefix="lgqm_scrap_"))
     total = len(items)
-    lock = threading.Lock()
-    done = [0]
-    errors: list[str] = []
+    state = _Workers()
     pages: dict[str, dict[str, Any]] = {}
-    queue: list[tuple] = [(i, items[i]) for i in range(total)]
+    jobs: queue.Queue[Any] = queue.Queue()
+    for idx, rec in enumerate(items):
+        jobs.put((idx, rec))
 
-    def worker() -> None:
-        while True:
-            with lock:
-                if not queue:
-                    return
-                idx, rec = queue.pop(0)
-            if isinstance(rec, str):
-                link, wiki_base = rec, ""
-            else:
-                link = str(rec.get("link") or "")
-                wiki_base = str(rec.get("wiki_base") or "")
-            if not link:
-                with lock:
-                    done[0] += 1
-                continue
-            url = resolve_url(link, wiki_base)
-            try:
-                html = ctx.http.get_text(url, timeout=timeout)
-            except Exception as ex:
-                _log.debug("scrap-web 失败 url=%s err=%s", url, ex)
-                with lock:
-                    errors.append(f"{link}: {ex}")
-                    done[0] += 1
-                continue
-            name = f"{idx + 1:04d}"
-            out_dir = tmp / name
-            out_dir.mkdir(parents=True, exist_ok=True)
-            (out_dir / "page.html").write_text(html, encoding="utf-8")
-            with lock:
-                if isinstance(rec, dict):
-                    pages[name] = _scrap_meta(rec)
-                done[0] += 1
-            if delay:
-                time.sleep(delay)
-
-    threads = [threading.Thread(target=worker, daemon=True)
-               for _ in range(workers)]
-    stop_tick = threading.Event()
-
-    def tick() -> None:
-        while not stop_tick.is_set():
-            time.sleep(_TICK)
-            with lock:
-                d = done[0]
-            st.update(done=d)
-
-    with stage(ctx.progress, "抓取页面", total=total) as st:
-        pt = threading.Thread(target=tick, daemon=True)
-        pt.start()
+    def run_one(job: tuple[int, Any]) -> None:
+        idx, rec = job
+        if isinstance(rec, str):
+            link, wiki_base = rec, ""
+        else:
+            link = str(rec.get("link") or "")
+            wiki_base = str(rec.get("wiki_base") or "")
+        if not link:
+            state.finish()
+            return
+        url = resolve_url(link, wiki_base)
         try:
-            for t in threads:
-                t.start()
-            for t in threads:
-                while t.is_alive():
-                    t.join(timeout=0.2)
-        except KeyboardInterrupt:
-            for t in threads:
-                t.join(timeout=2.0)
-            stop_tick.set()
-            raise
-        stop_tick.set()
-        pt.join(timeout=5)
-    if errors:
-        ctx.log.info(f"⚠ {len(errors)} 个链接抓取失败")
-    ctx.log.info(f"已抓取 {done[0]}/{total}")
+            html = ctx.http.get_text(url, timeout=timeout)
+        except Exception as ex:
+            _log.debug("scrap-web 失败 url=%s err=%s", url, ex)
+            # done 表示「处理过的链接数」，失败也算处理过
+            state.fail(f"{link}: {ex}", count=True)
+            return
+        name = f"{idx + 1:04d}"
+        out_dir = tmp / name
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "page.html").write_text(html, encoding="utf-8")
+        with state.lock:
+            if isinstance(rec, dict):
+                pages[name] = _scrap_meta(rec)
+        state.finish()
+        if delay:
+            time.sleep(delay)
+
+    _run_workers(ctx=ctx, label="抓取页面", total=total, workers=workers,
+                 jobs=jobs, run_one=run_one, state=state)
+    if state.errors:
+        ctx.log.info(f"⚠ {len(state.errors)} 个链接抓取失败")
+    ctx.log.info(f"已抓取 {state.done}/{total}")
     _log.debug("scrap-web 完成 total=%d done=%d errors=%d",
-               total, done[0], len(errors))
+               total, state.done, len(state.errors))
     return Bundle(data=tmp,
                   meta={"kind": B.BUILTIN_DIRECTORY,
-                        "n_html": done[0], "errors": errors,
+                        "n_html": state.done, "errors": state.errors,
                         "pages": pages})
 
 

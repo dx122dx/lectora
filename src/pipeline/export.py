@@ -39,7 +39,7 @@ from .naming import (auto_name, chain_label, safe_name,  # noqa: F401
 if TYPE_CHECKING:  # 仅类型：security / tasks 在运行期懒 import（避免循环）
     from ..plugin.registry import PluginRegistry
     from ..security import TokenLike
-    from ..tasks import Task
+    from ..task import Task
 
 # 导出任务所需的最小权限（由创建者 token 派生）与子 token 绝对 TTL
 EXPORT_PERMISSIONS = (
@@ -225,7 +225,7 @@ def export_task(task: "Task", lib: Library, targets: list[dict], fmt_name: str,
 
     staging 在 ``tasks/temp/export/<id>``；成功后逐个搬到
     ``tasks/product/export/<id>``（同盘 move）。失败/取消时 temp 由
-    :class:`src.tasks.Task` 统一清理，不留半成品。
+    :class:`src.task.model.Task` 统一清理，不留半成品。
     """
     staging = task.temp_dir("out")
     files = export(lib, targets, fmt_name, options, staging, name=name,

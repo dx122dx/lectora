@@ -27,7 +27,7 @@ if TYPE_CHECKING:  # 仅类型：避免 core ↔ content / resource 的循环导
     from ..plugin.registry import PluginRegistry
     from ..resource.uri import UriRegistry
     from ..security import SecurityManager, Token, TokenLike
-    from ..tasks import Task, TaskManager
+    from ..task import Task, TaskManager
     from .app_context import AppContext
     from .config import ConfigError, FormatItem, SourceInfo
 
@@ -271,7 +271,7 @@ class Session:
         self._ensure_open()
         with self._lock:
             if self._tasks is UNSET:
-                from ..tasks import (TaskManager, default_task_policy,
+                from ..task import (TaskManager, default_task_policy,
                                     task_policy_from_config)
                 policy = (task_policy_from_config(self.config)
                           or default_task_policy())

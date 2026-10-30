@@ -6,7 +6,7 @@ from typing import Optional
 
 from ...core.console import console, get_logger
 from ...core.session import Session
-from ...tasks import (TaskManager, TaskSnapshot, default_task_policy,
+from ...task import (TaskManager, TaskSnapshot, default_task_policy,
                       task_policy_from_config)
 from .._errors import fail
 from .._exit import Exit

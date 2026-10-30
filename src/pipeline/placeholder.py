@@ -16,7 +16,7 @@ from .steps import load_pipeline_file, run_subpipeline
 if TYPE_CHECKING:
     from ..content.model import Chapter
     from ..security import TokenLike
-    from ..tasks import Task
+    from ..task import Task
 
 _log = get_logger("placeholder")
 

@@ -624,7 +624,7 @@ class TestExportTokenTtl:
 
     @staticmethod
     def _task(tmp_path, parent):
-        from src.tasks import TaskManager
+        from src.task import TaskManager
         mgr = TaskManager(root=tmp_path / "tasks", render=False)
         return mgr.create("export", "k", token=parent)
 

@@ -883,6 +883,16 @@ PDF_RENDER = Module(
 # epub-render
 # =========================================================================== #
 
+def _section_item(epub: Any, *, title: str, html: str, heading: str,
+                  css_class: str, file_name: str) -> Any:
+    """把「标题 + 正文 HTML」封装成一节 xhtml；卷用 h1、章用 h2。"""
+    item = epub.EpubHtml(title=title, file_name=file_name, lang="zh")
+    item.content = (f'<section class="{css_class}">\n'
+                    + f'<{heading}>{_esc(title)}</{heading}>\n'
+                    + html + '\n</section>')
+    return item
+
+
 def _write_epub(lib: "Library", groups: list[dict], opts: dict, target: Path,
                 ctx: Optional["ModuleContext"] = None,
                 st: Optional[Stage] = None) -> None:
@@ -975,14 +985,10 @@ def _write_epub(lib: "Library", groups: list[dict], opts: dict, target: Path,
                                            _tok(ctx), vol_rel,
                                            allow_download=warm_images)
                 vol_html = rewrite_images(vol_html)
-                vol_content = ('<section class="volume">\n'
-                               + f'<h1>{_esc(vol_title)}</h1>\n'
-                               + vol_html + '\n</section>')
-                e = epub.EpubHtml(
-                    title=vol_title,
-                    file_name=f"volume_{idx:04d}.xhtml", lang="zh")
-                e.content = vol_content
-                chapters_out.append(e)
+                chapters_out.append(_section_item(
+                    epub, title=vol_title, html=vol_html,
+                    heading="h1", css_class="volume",
+                    file_name=f"volume_{idx:04d}.xhtml"))
                 idx += 1
 
             for ch in g["chapters"]:
@@ -995,14 +1001,10 @@ def _write_epub(lib: "Library", groups: list[dict], opts: dict, target: Path,
                 ch_title = xml_safe(
                     f"〔{ch.rel.rsplit('/', 1)[-1] if ch.rel else ''}〕 "
                     f"{ch.display_title}")
-                content = ('<section class="chapter">\n'
-                           + f'<h2>{_esc(ch_title)}</h2>\n'
-                           + html + '\n</section>')
-                e = epub.EpubHtml(title=ch_title,
-                                  file_name=f"part_{idx:04d}.xhtml",
-                                  lang="zh")
-                e.content = content
-                chapters_out.append(e)
+                chapters_out.append(_section_item(
+                    epub, title=ch_title, html=html,
+                    heading="h2", css_class="chapter",
+                    file_name=f"part_{idx:04d}.xhtml"))
                 idx += 1
                 done += 1
                 _emit(st, done, ch.rel)

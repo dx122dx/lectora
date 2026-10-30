@@ -23,7 +23,7 @@ from ...plugin.contribution import (KIND_SCRIPT, Contribution,
 from ...plugin.registry import PluginRegistry
 from ...plugin.script import PluginScript, ScriptContext, derive_script_token
 from ...plugin.settings import load_settings
-from ...tasks import Task
+from ...task import Task
 from .._exit import Exit
 from .._render import emit_sections
 

@@ -190,6 +190,9 @@ def _hints(td: Any) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for key, hint in raw.items():
         arg = getattr(hint, "__forward_arg__", None)
+        # 注解来源是已过 hash 信任的插件，ns 又含 builtins：这里的求值等价
+        # 于执行插件自己写的表达式。若将来放行未信任插件，必须先改成白名单
+        # 求值（或 ast 白名单遍历）再放宽，否则这里就是任意代码执行路径。
         if isinstance(hint, str):
             hint = eval(hint, ns)
         elif arg is not None:

@@ -8,7 +8,7 @@ import time
 from src.cli.commands.tasks import cmd_tasks
 from src.core.config import AppConfig
 from src.core.session import Session, session_scope
-from src.tasks import TaskManager, TaskState, task_policy_from_config
+from src.task import TaskManager, TaskState, task_policy_from_config
 
 
 def _config(tmp_path) -> AppConfig:

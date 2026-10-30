@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from src.core.console import Progress
-from src.tasks import (Task, TaskManager, TaskPolicy, default_task_policy,
+from src.task import (Task, TaskManager, TaskPolicy, default_task_policy,
                        task_root)
 from src.core.session import Session
 

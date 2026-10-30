@@ -117,7 +117,7 @@ URL 整体（已 unquote）：origin 产出 `Url`（`str` 子类），`get` 返�
 | `task/new/export/<fmt>` | `Url`（origin 创建任务，返回其 URI） |
 
 任务 key 段一律 `quote(safe="")`（章节 rel 含 `/`）；快照字段见
-`src/tasks.py::TaskSnapshot`（state / phase / done / total / current /
+`src/task/model.py::TaskSnapshot`（state / phase / done / total / current /
 message / logs / error / files / elapsed / persistent）。
 
 任务元数据写入 `tasks/index.json`：进程重启后已结束任务仍可查询与下载；

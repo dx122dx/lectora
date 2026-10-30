@@ -10,7 +10,7 @@ from typing import IO, Any, Optional, cast
 
 from ..resource.types import ExportTarget
 from ..json_file import JsonFile
-from ..tasks import TaskSnapshot
+from ..task import TaskSnapshot
 from ..typecheck import FreeDict
 from .base import Domain, path_segment
 

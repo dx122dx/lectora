@@ -33,7 +33,8 @@ from __future__ import annotations
 import json
 import os
 import shutil
-from typing import Any, Optional, TypedDict
+from pathlib import Path
+from typing import Any, NamedTuple, Optional, TypedDict
 from urllib.parse import urlsplit
 
 from src.core.console import stage
@@ -393,6 +394,98 @@ def build_index(book: dict) -> Chapter:
 # get-txt
 # --------------------------------------------------------------------------- #
 
+class _PartSlot(NamedTuple):
+    """一个分包的下载坐标：进度序号 + 缓存位置 + 身份指纹。"""
+
+    idx: int
+    total: int
+    fname: str
+    uri: str
+    identity: str
+    label: str
+
+
+def _cached_part(ctx: ModuleContext[Any], part: dict, slot: _PartSlot,
+                 prev: dict[int, dict], force_all: bool) -> Optional[dict]:
+    """缓存命中且凭据一致 → 返回可复用记录；否则 None（调用方重下）。
+
+    复用必须三项同时吻合：``identity``（URL + 标签 + 章节范围）与
+    ``bytes`` 与上次落盘一致，否则同序号的分包内容可能是别的书段。
+    """
+    size = None if force_all else _probe(ctx, slot.uri)
+    if size is None:
+        return None
+    rec = prev.get(int(part.get("p") or slot.idx))
+    if rec is None:
+        ctx.log.info(f"  分包 {slot.idx} 缓存缺少凭据，重下")
+    elif rec.get("identity") != slot.identity:
+        ctx.log.info(f"  分包 {slot.idx} 分包定义已变化，重下")
+    elif int(rec.get("bytes") or -1) != size:
+        ctx.log.info(f"  分包 {slot.idx} 缓存大小与记录不符，重下")
+    else:
+        item = dict(part)
+        item["file"] = slot.fname
+        item["bytes"] = size
+        item["identity"] = slot.identity
+        return item
+    return None
+
+
+def _download_part(ctx: ModuleContext[Any], resolver: SiteResolver,
+                   part: dict, slot: _PartSlot, bar: Any, *,
+                   book_url: str, html_fallback: bool) -> Optional[dict]:
+    """流式下载一个分包；抓取失败且允许回退时返回 None（由单页兜底）。"""
+    ctx.log.info(f"下载分包 {slot.idx}/{slot.total}：{slot.label}")
+    # 失败分支要么 return None 要么 raise → 走到下面时 got 必已赋值；
+    # 显式初始化只为让类型检查器也证得出这一点。
+    got = 0
+    try:
+        try:
+            handle = ctx.reader.assets.open(slot.uri, mode="wb")
+        except FacadeError as e:
+            raise RuntimeError(
+                f"缓存不可写（{slot.uri}）：{e.message}") from e
+        # 直接流式写进句柄：不落本地中转文件，缓存只在 assets 区
+        with handle as fh:
+            with bar.child(slot.label or f"分包 {slot.idx}") as part_bar:
+                got = resolver.download(
+                    str(part["url"]), fh, referer=book_url or "",
+                    on_bytes=part_bar.on_bytes)
+    except FetchError as e:
+        _truncate(ctx, slot.uri)
+        if not html_fallback:
+            raise
+        ctx.log.info(f"⚠ 分包 {slot.idx} 下载失败，稍后用单页回退：{e}")
+        return None
+    except BaseException:        # 含 KeyboardInterrupt：半成品一律作废
+        _truncate(ctx, slot.uri)
+        raise
+    item = dict(part)
+    item["file"] = slot.fname
+    item["bytes"] = got
+    item["identity"] = slot.identity
+    return item
+
+
+def _write_handoff(ctx: ModuleContext[Any], cache: str, book_id: str,
+                   meta: dict, files: list[str]) -> "Path":
+    """落 meta 并把缓存文件拷进任务临时目录下的交接子目录。
+
+    缓存不能当 ``Bundle.data`` 返回：管线会在下一步成功后 dispose 掉它，
+    断点续传就废了。交接目录才是可消耗的产物。
+    """
+    _write_text(ctx, f"{cache}/{_META_NAME}",
+                json.dumps(meta, ensure_ascii=False))
+    temp_root = ctx.temp_dir
+    if temp_root is None:
+        raise RuntimeError("get-txt 缺少任务临时目录")
+    handoff = temp_root / f"txt-{book_id or 'book'}"
+    handoff.mkdir(parents=True, exist_ok=True)
+    for fn in files:
+        _handoff(ctx, f"{cache}/{fn}", handoff / fn)
+    return handoff
+
+
 @only_bundle(kind=BOOK_KIND, data=dict,
              msg="get-txt 需要 book bundle（data 为 dict）")
 def _run_get_txt(bundle: Bundle[dict],
@@ -441,64 +534,31 @@ def _run_get_txt(bundle: Bundle[dict],
     with stage(ctx.progress, "分包下载", total=total) as bar:
         for i, part in enumerate(parts, 1):
             fname = _PART_NAME % int(part.get("p") or i)
-            uri = f"{cache}/{fname}"
-            label = str(part.get("label") or "")
-            identity = part_identity(part)
+            slot = _PartSlot(
+                idx=i, total=total, fname=fname,
+                uri=f"{cache}/{fname}",
+                identity=part_identity(part),
+                label=str(part.get("label") or ""))
 
             # 已缓存且凭据一致 → 直接复用，省下一次限速下载
-            size = None if force_all else _probe(ctx, uri)
-            if size is not None:
-                rec = prev.get(int(part.get("p") or i))
-                if rec is None:
-                    ctx.log.info(f"  分包 {i} 缓存缺少凭据，重下")
-                elif rec.get("identity") != identity:
-                    ctx.log.info(f"  分包 {i} 分包定义已变化，重下")
-                elif int(rec.get("bytes") or -1) != size:
-                    ctx.log.info(f"  分包 {i} 缓存大小与记录不符，重下")
-                else:
-                    item = dict(part)
-                    item["file"] = fname
-                    item["bytes"] = size
-                    item["identity"] = identity
-                    downloaded.append(item)
-                    bar.advance(1, current=label)
-                    ctx.log.info(f"  分包 {i} 已缓存，跳过"
-                            f"（{size / 1048576:.1f} MB）")
-                    continue
-
-            ctx.log.info(f"下载分包 {i}/{total}：{label}")
-            # 失败分支要么 continue 要么 raise → 走到下面时 got 必已赋值；
-            # 显式初始化只为让类型检查器也证得出这一点。
-            got = 0
-            try:
-                try:
-                    handle = ctx.reader.assets.open(uri, mode="wb")
-                except FacadeError as e:
-                    raise RuntimeError(
-                        f"缓存不可写（{uri}）：{e.message}") from e
-                # 直接流式写进句柄：不落本地中转文件，缓存只在 assets 区
-                with handle as fh:
-                    with bar.child(label or f"分包 {i}") as part_bar:
-                        got = resolver.download(
-                            str(part["url"]), fh, referer=book_url or "",
-                            on_bytes=part_bar.on_bytes)
-            except FetchError as e:
-                _truncate(ctx, uri)
-                if not html_fallback:
-                    raise
-                missing.append(part)
-                ctx.log.info(f"⚠ 分包 {i} 下载失败，稍后用单页回退：{e}")
+            item = _cached_part(ctx, part, slot, prev, force_all)
+            if item is not None:
+                downloaded.append(item)
+                bar.advance(1, current=slot.label)
+                ctx.log.info(f"  分包 {i} 已缓存，跳过"
+                             f"（{item['bytes'] / 1048576:.1f} MB）")
                 continue
-            except BaseException:        # 含 KeyboardInterrupt：半成品一律作废
-                _truncate(ctx, uri)
-                raise
-            item = dict(part)
-            item["file"] = fname
-            item["bytes"] = got
-            item["identity"] = identity
+
+            item = _download_part(ctx, resolver, part, slot, bar,
+                                  book_url=book_url,
+                                  html_fallback=html_fallback)
+            if item is None:
+                missing.append(part)
+                continue
             downloaded.append(item)
-            bar.advance(1, current=label)
-            ctx.log.info(f"  分包 {i} 完成（{got / 1048576:.1f} MB）")
+            bar.advance(1, current=slot.label)
+            ctx.log.info(f"  分包 {i} 完成"
+                         f"（{item['bytes'] / 1048576:.1f} MB）")
 
     if not downloaded:
         raise RuntimeError("没有任何分包下载成功，放弃")
@@ -511,19 +571,8 @@ def _run_get_txt(bundle: Bundle[dict],
         "all_ranges_known": all_known,
         "covered": covered_indices(downloaded, len(toc), all_known),
     }
-    _write_text(ctx, f"{cache}/{_META_NAME}",
-                json.dumps(meta, ensure_ascii=False))
-
-    # 缓存不能当 Bundle.data 返回：管线会在下一步成功后 dispose 掉它，
-    # 断点续传就废了。这里在任务临时目录下开一个子目录交接，供 split-txt
-    # 读取；管线 dispose 的是子目录，缓存与任务临时目录都不受影响。
-    temp_root = ctx.temp_dir
-    if temp_root is None:
-        raise RuntimeError("get-txt 缺少任务临时目录")
-    handoff = temp_root / f"txt-{book_id or 'book'}"
-    handoff.mkdir(parents=True, exist_ok=True)
-    for fn in [_META_NAME] + [d["file"] for d in downloaded]:
-        _handoff(ctx, f"{cache}/{fn}", handoff / fn)
+    handoff = _write_handoff(ctx, cache, book_id, meta,
+                             [_META_NAME] + [d["file"] for d in downloaded])
 
     return Bundle(data=handoff,
                   meta={"kind": B.BUILTIN_DIRECTORY,
