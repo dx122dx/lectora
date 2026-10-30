@@ -4,8 +4,8 @@
 
 用法::
 
-    python tools/agent.py --agent:tools/debug_repl.py=repl1 browse
-    python tools/agent.py --agent:a.py --agent:b.py=foo browse
+    python agent.py --agent:tools/debug_repl.py=repl1 browse
+    python agent.py --agent:a.py --agent:b.py=foo browse
 
 ``--agent:`` 之后到**首个** ``=`` 为文件路径，``=`` 之后是**原始字符串**
 参数（不分割、不解析；缺省为空串）。其余 token 原样交给 ``src.cli.main``。
@@ -30,7 +30,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Optional, Sequence
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent      # 本文件就放在仓库根
 
 _PREFIX = "--agent:"
 _TERMINATOR = "--"
@@ -73,16 +73,17 @@ def split_agents(argv: Sequence[str]) -> tuple[list[_Spec], list[str]]:
 
 
 def _resolve(path: str) -> Optional[Path]:
-    """先按 cwd，再按仓库根定位 agent 文件；都不存在返回 ``None``。"""
+    """按当前工作目录定位 agent 文件；绝对路径原样使用，不存在返回 ``None``。
+
+    与 ``python script.py`` 的约定一致：命令行给的文件路径以 cwd 为准，不回退
+    到仓库根——否则同一个参数换个目录就可能指向另一个同名文件。
+    """
     if not path:
         return None
     target = Path(path).expanduser()
-    candidates = ([target] if target.is_absolute()
-                  else [Path.cwd() / target, ROOT / target])
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate.resolve()
-    return None
+    if not target.is_absolute():
+        target = Path.cwd() / target
+    return target.resolve() if target.is_file() else None
 
 
 # --------------------------------------------------------------------------- #
