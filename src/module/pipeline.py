@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..core.config.sources import normalize_pipeline
 from ..core.console import get_logger
 from . import bundle as B
 from .module import Module
@@ -13,32 +14,6 @@ _log = get_logger("module.pipeline")
 
 class PipelineError(Exception):
     pass
-
-
-def normalize_pipeline(raw: list) -> list:
-    """把 pipeline 定义里的 str 项转成 ``{"module": ..., "params": {}}``。
-
-    - ``"get-web"`` → ``{"module": "get-web", "params": {}}``
-    - dict 项：确保有 ``params``（dict）；缺则补 ``{}``
-    - 其它类型原样保留（让 parse_pipeline 报错）
-
-    幂等。**在外部 JSON 读入时就调用**，后续代码永远看到 dict。
-    """
-    if not isinstance(raw, list):
-        return raw
-    out: list = []
-    for item in raw:
-        if isinstance(item, str):
-            out.append({"module": item, "params": {}})
-        elif isinstance(item, dict):
-            d = dict(item)
-            params = d.get("params")
-            if not isinstance(params, dict):
-                d["params"] = {}
-            out.append(d)
-        else:
-            out.append(item)
-    return out
 
 
 def parse_pipeline(raw: list[Any]) -> list[tuple[str, dict]]:

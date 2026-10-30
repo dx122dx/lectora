@@ -49,6 +49,33 @@ class SourceInfo:
             return dict(p)
         return {k: v for k, v in self.method.items() if k != "type"}
 
+
+def normalize_pipeline(raw: list) -> list:
+    """把 pipeline 定义里的 str 项转成 ``{"module": ..., "params": {}}``。
+
+    - ``"get-web"`` → ``{"module": "get-web", "params": {}}``
+    - dict 项：确保有 ``params``（dict）；缺则补 ``{}``
+    - 其它类型原样保留（让 parse_pipeline 报错）
+
+    幂等。**在外部 JSON 读入时就调用**，后续代码永远看到 dict。
+    """
+    if not isinstance(raw, list):
+        return raw
+    out: list = []
+    for item in raw:
+        if isinstance(item, str):
+            out.append({"module": item, "params": {}})
+        elif isinstance(item, dict):
+            d = dict(item)
+            params = d.get("params")
+            if not isinstance(params, dict):
+                d["params"] = {}
+            out.append(d)
+        else:
+            out.append(item)
+    return out
+
+
 def source_from_item(item: dict, *,
                      namespace: str = BUILTIN_NAMESPACE) -> SourceInfo:
     """把 sources.json 里的一项转成 ``SourceInfo``。
@@ -60,8 +87,6 @@ def source_from_item(item: dict, *,
     - pipeline 里的 str 项在此归一化为 ``{"module": ..., "params": {}}``，
       后续代码永远看到 dict。
     """
-    from ...module.pipeline import normalize_pipeline
-
     raw_id = str(item.get("id") or "").strip()
     if not raw_id:
         # 不拿 name 兜底：静默接受会让缺 id 表现为「数据源全没了」
@@ -129,8 +154,6 @@ def normalize_formats(items: list[dict[str, Any]], *,
     配置 = ``builtin``，插件配置 = 插件命名空间）；非法 id 早失败。返回**新**
     dict（不改调用方数据）。``name``（人读名）与 ``description`` 原样带过。
     """
-    from ...module.pipeline import normalize_pipeline
-
     out: list[FormatItem] = []
     for item in items:
         if not isinstance(item, dict):
@@ -213,7 +236,7 @@ def find_format(formats: list[FormatItem],
 
 
 __all__ = [
-    "SourceInfo", "source_from_item", "load_sources", "normalize_formats",
-    "load_formats", "collect_sources", "collect_formats",
+    "SourceInfo", "source_from_item", "load_sources", "normalize_pipeline",
+    "normalize_formats", "load_formats", "collect_sources", "collect_formats",
     "format_identifier", "find_format",
 ]
