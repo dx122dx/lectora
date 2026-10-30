@@ -30,7 +30,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Iterator, Optional
 
-from ..core.text import xml_safe
+from ..content.text import xml_safe
 from .nodes import BK, IK, Block, Inline
 
 __all__ = ["DocxStyle", "DocxRenderer", "xml_text", "table_factory"]
@@ -41,7 +41,7 @@ _TAG_RE = re.compile(r"</?([a-zA-Z][a-zA-Z0-9]*)[^>]*>")
 def xml_text(value: Any) -> str:
     """转成可写进 docx 的文本（剔除 XML 非法控制字符）。
 
-    实现统一在 ``core.text.xml_safe``（HTML / EPUB 走同一条规则）。
+    实现统一在 ``content.text.xml_safe``（HTML / EPUB 走同一条规则）。
     """
     return xml_safe(value)
 

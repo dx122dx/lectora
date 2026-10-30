@@ -20,7 +20,7 @@ from typing import Any, Optional
 
 from markdown_it import MarkdownIt
 
-from ..core.frontmatter import strip_front_matter
+from ..content.frontmatter import strip_front_matter
 from ..resource.uri import is_external
 from . import plugins
 from .nodes import BK, IK, Block, Inline, number_footnotes

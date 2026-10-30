@@ -25,10 +25,10 @@ from pathlib import Path
 from typing import Generator, Iterator, Optional
 
 from ..core.console import get_logger
-from ..core.frontmatter import parse_front_matter
 from ..core.paths import (has_dotdot, is_contained, is_hidden_name, norm_rel)
+from .frontmatter import (natural_key as _natural_key, parse_front_matter,
+                          strip_front_matter)
 from .model import Chapter, Node, PlaceholderRunner
-from .frontmatter import natural_key as _natural_key
 
 _log = get_logger("content.vfs")
 
@@ -344,8 +344,6 @@ class VFS:
             d["type"] = t
             return d, body, is_volume
         if isinstance(data, str):
-            from ..core.frontmatter import (parse_front_matter,
-                                            strip_front_matter)
             meta = parse_front_matter(data)
             body = strip_front_matter(data)
             t = str(meta.get("type", "chapter")).lower()

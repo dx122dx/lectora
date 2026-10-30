@@ -41,7 +41,7 @@ from typing import (IO, TYPE_CHECKING, Any, Iterable, Optional, Protocol,
 from ..core.console import Progress, ProgressSink, get_logger
 from ..core.http import default_http
 from ..core.paths import has_dotdot, is_contained
-from ..core.text import short_digest
+from ..content.text import short_digest
 from .types import ERROR_CODE_MALFORMED, ORIGIN_ASSET
 from .uri import ParsedURI, Parser, Response, UriRegistry
 

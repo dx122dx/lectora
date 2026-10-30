@@ -9,7 +9,7 @@ from typing import Any, Optional, TypedDict
 
 from ..core.parallel import ParallelPolicy
 from ..core.retry import RetryPolicy, retry_call
-from ..core.text import strip_tags
+from ..content.text import strip_tags
 from ..module import bundle as B
 from ..module.bundle import Bundle, BundleGroup
 from ..module.context import ModuleContext

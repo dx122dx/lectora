@@ -200,7 +200,7 @@ def test_control_chars_stripped_before_xml():
     """站点抓来的正文可能夹带 XML 非法控制字符。
 
     PDF / EPUB 的 HTML 会进 HTML / XML 解析器，带进去就是「All strings must
-    be XML compatible」硬错误（与 docx 同一规则：``core.text.xml_safe``）。
+    be XML compatible」硬错误（与 docx 同一规则：``content.text.xml_safe``）。
     解析器可能把某些控制字符折成 softbreak —— 断言的是「输出里不再有
     非法字符、文字没丢」，不是具体标签形态。
     """

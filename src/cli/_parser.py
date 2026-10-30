@@ -14,7 +14,7 @@ from rich.text import Text
 
 from ..core.config import (ALL_FIELDS, AppConfig, FormatItem,
                            load_formats)
-from ..core.text import validate_encoding
+from ..content.text import validate_encoding
 from ._exit import EXIT_TEXT, Exit
 from ._help import RichArgumentParser
 from ._overrides import _override_type

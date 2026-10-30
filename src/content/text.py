@@ -11,24 +11,11 @@ import re
 import urllib.parse
 from typing import Any
 
-import yaml
-
 _TAG_RE = re.compile(r"<[^>]+>")
 
 # XML 1.0 合法字符之外的控制字符；``\t``(0x09) / ``\n``(0x0a) / ``\r``(0x0d)
 # 不在区间内，因此天然保留。
 _XML_ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
-
-
-def front_matter(data: dict) -> str:
-    """dict → front matter 块（``---`` 包裹，末尾带换行，无空行）。
-
-    加不加引号、多行字符串、``:``/``[`` 开头等特殊字符全交给 PyYAML 按规范
-    决定：手写引号规则必然漏转义，标题里的换行会被 YAML 折叠成空格。
-    """
-    text = yaml.safe_dump(data, allow_unicode=True, sort_keys=False,
-                          default_flow_style=False, indent=2).rstrip("\n")
-    return f"---\n{text}\n---\n"
 
 
 def short_digest(s: str, length: int = 16) -> str:
@@ -95,5 +82,5 @@ def resolve_url(link: str, base: str = "") -> str:
     return urllib.parse.urljoin(base + "/", link)
 
 
-__all__ = ["front_matter", "resolve_url", "short_digest", "strip_tags",
-           "validate_encoding", "xml_safe"]
+__all__ = ["resolve_url", "short_digest", "strip_tags", "validate_encoding",
+           "xml_safe"]

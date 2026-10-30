@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from src.builtins.scan import _encode_url, _first_href, _parse_wikitable
-from src.core.text import strip_tags
+from src.content.text import strip_tags
 
 # --------------------------------------------------------------------------- #
-# strip_tags（唯一实现：core.text）
+# strip_tags（唯一实现：content.text）
 # --------------------------------------------------------------------------- #
 
 class TestStripTags:

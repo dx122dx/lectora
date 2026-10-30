@@ -39,7 +39,7 @@ from urllib.parse import urlsplit
 from src.core.console import stage
 from src.core.parallel import ParallelPolicy
 from src.core.retry import RetryPolicy
-from src.core.text import front_matter
+from src.content.frontmatter import front_matter
 from src.content.model import Chapter
 from src.module import bundle as B
 from src.module.bundle import Bundle, BundleGroup
@@ -309,7 +309,7 @@ def lines_to_body(buf: list[str]) -> str:
 
 
 def build_chapter(rel: str, title: str, author: str, body: str) -> Chapter:
-    """章节 front matter 由 ``core.text.front_matter`` 统一渲染（PyYAML）。"""
+    """章节 front matter 由 ``content.frontmatter.front_matter`` 统一渲染（PyYAML）。"""
     fm: dict = {"title": title}
     if author:
         fm["author"] = author

@@ -21,7 +21,7 @@ from ..core.console import get_logger, stage
 from ..core.http import transport_errors
 from ..core.parallel import ParallelPolicy
 from ..core.retry import RetryPolicy, retry_call
-from ..core.text import resolve_url, strip_tags
+from ..content.text import resolve_url, strip_tags
 from ..module import bundle as B
 from ..module.bundle import Bundle, BundleGroup
 from ..module.context import ModuleContext

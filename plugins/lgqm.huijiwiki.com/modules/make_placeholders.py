@@ -12,7 +12,7 @@ from urllib.parse import urljoin
 from src.core.console import stage
 from src.core.parallel import ParallelPolicy
 from src.core.retry import RetryPolicy
-from src.core.text import front_matter
+from src.content.frontmatter import front_matter
 from src.content.model import Chapter
 from src.module import bundle as B
 from src.module.bundle import Bundle, BundleGroup

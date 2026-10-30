@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from src.core.frontmatter import parse_front_matter
+from src.content.frontmatter import parse_front_matter
 from src.core.session import Session
 
 # --------------------------------------------------------------------------- #

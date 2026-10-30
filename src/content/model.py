@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from ..core.frontmatter import parse_front_matter, strip_front_matter
+from .frontmatter import parse_front_matter, strip_front_matter
 
 
 @dataclass(slots=True)
@@ -25,7 +25,7 @@ class Chapter:
     """
 
     rel: str
-    # 开放形态：见 :class:`~src.core.frontmatter.FrontMatter`（已知键契约，未知键保留）
+    # 开放形态：见 :class:`~src.content.frontmatter.FrontMatter`（已知键契约，未知键保留）
     meta: dict[str, Any] = field(default_factory=dict)
     body: str = ""
     is_volume: bool = False
@@ -89,7 +89,7 @@ class Node:
     name: str
     title: str
     kind: str                    # "chapter" | "volume"
-    # 开放形态：见 :class:`~src.core.frontmatter.FrontMatter`（已知键契约，未知键保留）
+    # 开放形态：见 :class:`~src.content.frontmatter.FrontMatter`（已知键契约，未知键保留）
     meta: dict[str, Any] = field(default_factory=dict)
     n: int = 0                   # volume 的后代章节数
 
