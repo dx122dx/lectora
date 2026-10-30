@@ -28,7 +28,6 @@ import builtins
 import code
 import contextlib
 import ctypes
-import os
 import sys
 import threading
 import traceback
@@ -45,6 +44,7 @@ _PIPE_PREFIX = "\\\\.\\pipe\\"
 _BAD_CHARS = set('\\/:*?"<>|')
 _MAX_LINE = 4 << 20           # 单行上限 4 MiB
 _CANCEL = b"\x03"             # 客户端按了 Ctrl+C
+_EOF = b"\x04"                # 客户端按了 Ctrl+D（或它误把这字节送了上来）
 
 
 # --------------------------------------------------------------------------- #
@@ -133,6 +133,8 @@ class _Terminal:
                     raise EOFError(str(exc)) from exc
             if data == _CANCEL:
                 raise KeyboardInterrupt
+            if data == _EOF:
+                raise EOFError("客户端发送了 EOF")
             return data.decode("utf-8", "replace").rstrip("\r\n")
 
     def poll_cancel(self, timeout: float) -> bool:
@@ -152,9 +154,34 @@ class _Terminal:
                 raise EOFError(str(exc)) from exc
             if data == _CANCEL:
                 return True
+            if data == _EOF:
+                raise EOFError("客户端发送了 EOF")
             self._pending.append(data)
             timeout = 0.0            # 已确认有数据，后续帧不要继续累积等待
         return False
+
+    def drain_cancels(self) -> int:
+        """丢掉 in 里排队的 Ctrl+C，返回丢弃个数。
+
+        连按多次时第一次已经打断了语句，剩下的一次性清掉；否则它们会在
+        恢复后逐条被 ``read_line`` 读到，每一条都白换一行提示符。
+        """
+        conn = self._in
+        dropped = 0
+        while conn is not None and conn.poll():
+            try:
+                data = conn.recv_bytes(_MAX_LINE)
+            except (EOFError, OSError):
+                self.detach()
+                break
+            if data == _CANCEL:
+                dropped += 1
+            elif data == _EOF:
+                self.detach()        # 下一次 read_line 会以 EOF 收尾
+                break
+            else:
+                self._pending.append(data)
+        return dropped
 
     def read_input(self, prompt: str = "") -> str:
         """``builtins.input`` 的实现：先发提示，再等一行。"""
@@ -256,6 +283,18 @@ def get_console(term: _Terminal) -> _ReplConsole:
         return _console_cache
 
 
+def _write_through(text: str, *_args: Any) -> None:
+    """``pydoc.pager`` 的替身：直接写当前的 ``sys.stdout``。
+
+    标准实现会 ``subprocess.Popen`` 一个分页器，子进程继承的是进程真实的
+    fd 1，绕过了这里替换过的 ``sys.stdout``——``help(obj)`` 的长文本因此会
+    跑到 browse 自己的终端上，``help()`` 的交互模式反倒正常。
+
+    ``*_args`` 兼容签名差异：3.15 起 ``pager`` 多了一个标题参数。
+    """
+    sys.stdout.write(text)
+
+
 @contextlib.contextmanager
 def _bound(term: _Terminal) -> Iterator[None]:
     """把标准流与 ``input()`` 接到本次会话上。
@@ -265,15 +304,20 @@ def _bound(term: _Terminal) -> Iterator[None]:
     ``help()`` 这类交互式库因此能在客户端里正常往返。两者都是进程级替换，
     但求值线程独占窗口期，主线程此时阻塞在 ``serve_forever()``。
     """
+    import pydoc                                  # 延迟导入：客户端 import 本模块时不必拉进它
+
     old_out, old_err, old_in = sys.stdout, sys.stderr, sys.stdin
     old_input = builtins.input
+    old_pager = pydoc.pager
     sys.stdout = term.stdout                     # type: ignore[assignment]
     sys.stderr = term.stderr                     # type: ignore[assignment]
     sys.stdin = term.stdin                       # type: ignore[assignment]
     builtins.input = term.read_input
+    pydoc.pager = _write_through
     try:
         yield
     finally:
+        pydoc.pager = old_pager
         builtins.input = old_input
         sys.stdout, sys.stderr, sys.stdin = old_out, old_err, old_in
 
@@ -322,8 +366,9 @@ class _Evaluation(threading.Thread):
             with _bound(self._term):
                 self.more = self._console.push(self._line)
         except SystemExit as exc:        # runcode 对 SystemExit 是 re-raise
+            # 不能让它结束监听线程，但也不能装作什么都没发生：写清楚是被忽略了。
             self._console.resetbuffer()
-            self._console.write(f"SystemExit: {exc}\n")
+            self._console.write(f"SystemExit({exc.code!r}) 已忽略：调试通道继续\n")
         except KeyboardInterrupt:
             self._console.resetbuffer()
             self._console.write("\nKeyboardInterrupt\n")
@@ -349,15 +394,18 @@ def _run_line(console: _ReplConsole, line: str, term: _Terminal) -> bool:
     interrupted = False
     try:
         while not job.finished():
-            if term.poll_cancel(_POLL_INTERVAL):
+            # poll_cancel 每次都会把字节取走，所以连按产生的多余中断在这里
+            # 就地消失；只有第一次真的注入，否则异常会排队等着砸后面的清理代码。
+            if term.poll_cancel(_POLL_INTERVAL) and not interrupted:
                 job.interrupt()
-                if not interrupted:
-                    term.prompt("\n")
-                    interrupted = True
+                term.prompt("\n")
+                interrupted = True
     except EOFError:
         # 客户端已经断开：求值线程是 daemon，让它自己收尾即可。
         return False
     job.join()
+    if interrupted:
+        term.drain_cancels()         # 收尾瞬间挤进来的那几个
     return job.more
 
 
@@ -367,16 +415,21 @@ def _session(term: _Terminal) -> None:
     提示符由这里发出，客户端只负责显示：``>>>`` 收新语句，``...`` 继续缩进。
     """
     console = get_console(term)
+    # 控制台是进程级复用的（变量要留下），但没写完的块属于上一条会话：
+    # 它们会在下一次 resume 时被拼进新输入，凭空造出语法错误。
+    console.resetbuffer()
     more = False
     while True:
         term.prompt("... " if more else ">>> ")
         try:
             line = term.read_line()
         except KeyboardInterrupt:
-            # 中断只丢弃当前这一行；已输入的缩进块一并作废。
+            # 中断只丢弃当前这一行；已输入的缩进块一并作废。``^C`` 由终端
+            # 自己回显，这里只补一个换行，免得出现 ``^C^C``。
             console.resetbuffer()
             term.prompt("\n")
             more = False
+            term.drain_cancels()         # 连按多次只换一次行
             continue
         except EOFError:
             return
@@ -415,7 +468,6 @@ def _run_session(term: _Terminal) -> None:
 def agentmain(args: str) -> None:
     """在独立 daemon 线程里监听；任何失败都只影响本 agent。"""
     pipes = stream_pipes(args)
-    os.environ.setdefault("PAGER", "cat")       # help() 不要拉分页器
 
     try:
         listeners = _open_listeners(pipes)

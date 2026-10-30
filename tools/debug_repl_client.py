@@ -31,6 +31,7 @@ from debug_repl import DEFAULT_PIPE, STREAMS, stream_pipes  # noqa: E402
 
 _MAX_CHUNK = 4 << 20          # 单帧上限，与服务端的单行上限对齐
 _CANCEL = b"\x03"             # Ctrl+C
+_EOF_CHAR = "\x04"            # Ctrl+D：终端不发 EOF 时把这个字符交上来
 _RETRY_INTERVAL = 0.2         # 秒
 _SHUTDOWN_GRACE = 2.0         # 关掉 in 之后，等最后几行输出落地
 
@@ -58,24 +59,46 @@ def _pump(conn, stream: TextIO) -> None:
         stream.flush()
 
 
+def _send(conn, payload: bytes) -> bool:
+    """发一帧，返回 False 表示对端已关、该收尾了。
+
+    发送期间可能再挨一次 Ctrl+C：那一帧多半已经落进管道，重试一次就够了，
+    不能让 ``KeyboardInterrupt`` 逃出循环——那正是连按两次就退出客户端的原因。
+    """
+    for _ in range(2):
+        try:
+            conn.send_bytes(payload)
+            return True
+        except KeyboardInterrupt:
+            continue
+        except (EOFError, OSError):
+            return False
+    return False
+
+
 def _pump_input(conn) -> None:
     """本地 stdin → in 连接；Ctrl+C 转发成中断字节，EOF 则返回。"""
     while True:
         try:
             line = sys.stdin.readline()
         except KeyboardInterrupt:
-            # 服务端在等输入时会抛 KeyboardInterrupt，效果同真终端；正在求值
-            # 时这个字节没有可中断的目标，服务端会在下一轮开始前丢弃它。
-            try:
-                conn.send_bytes(_CANCEL)
-            except (EOFError, OSError):
+            # 服务端等输入时它打断当前行，求值时它注入到求值线程，两种语义
+            # 都由服务端决定，客户端只负责如实转发。
+            if not _send(conn, _CANCEL):
                 return
             continue
-        if not line:
-            return
-        try:
-            conn.send_bytes(line.rstrip("\r\n").encode("utf-8", "replace"))
         except (EOFError, OSError):
+            return
+        if not line:                       # Ctrl+Z 或真正的 EOF
+            return
+        text = line.rstrip("\r\n")
+        cut = text.find(_EOF_CHAR)
+        if cut >= 0:
+            # PowerShell 把 Ctrl+D 当普通字符交上来，不是 EOF 信号。
+            text = text[:cut]
+            if not text:
+                return
+        if not _send(conn, text.encode("utf-8", "replace")):
             return
 
 
