@@ -209,7 +209,7 @@ def _wait_chapter(lib: "Library", body: str, rel: str,
 # txt-render
 # =========================================================================== #
 
-def _txt_body(lib: "Library", groups: list[dict], opts: dict,
+def _txt_body(lib: "Library", groups: list[dict], opts: "_TxtRenderParams",
               st: Optional[Stage] = None) -> str:
     """新 TXT：走统一 md 层（列表 / 表格 / 脚注都有结构）。"""
     from ..markdown import parse_safe, render_with_notes

@@ -169,7 +169,6 @@ SYSTEM_KINDS = (
 class BundleManifest:
     kind: str
     description: str = ""
-    meta_schema: Optional[dict[str, Any]] = None
     validate: Optional[Callable[["Bundle"], list[str]]] = None
     namespace: str = BUILTIN_NAMESPACE
 

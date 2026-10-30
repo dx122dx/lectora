@@ -65,7 +65,7 @@ class Param:
     examples_from: str = ""
 
 
-_JSON_TYPES: dict[Any, str] = {
+_JSON_TYPES: dict[type, str] = {
     str: "string",
     int: "integer",
     float: "number",

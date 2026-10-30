@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Optional, cast
 
 from ..identifier import BUILTIN_NAMESPACE, Identifier
 from .adapters import to_bool
-from .contracts import FormatItem, SourceItem
+from .contracts import FormatItem, MethodSpec, SourceItem
 from .errors import ConfigError, FormatConfigError, SourceConfigError
 from .io import _as_path_list, _load_json_list
 
@@ -24,7 +24,8 @@ class SourceInfo:
     name: str = ""
     description: str = ""
     path: str = "."
-    method: dict[str, object] = field(default_factory=dict)
+    #: 取数方式：``{"type": ..., "params": {...}}``；也接受把 param 平铺在同一层。
+    method: MethodSpec = field(default_factory=lambda: cast(MethodSpec, {}))
     pipeline: Optional[list] = None
     parallel: Optional[bool] = None
     default: bool = True
@@ -102,8 +103,8 @@ def source_from_item(item: dict, *,
             f"数据源 id 非法：{raw_id!r}（{e}）") from e
 
     method_raw = item.get("method")
-    method: dict[str, object] = (
-        method_raw if isinstance(method_raw, dict) else {})
+    method = cast(
+        MethodSpec, method_raw if isinstance(method_raw, dict) else {})
 
     pipeline_raw = item.get("pipeline")
     pipeline: Optional[list] = None

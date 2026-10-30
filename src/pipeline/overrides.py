@@ -47,9 +47,9 @@ import copy
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional, cast
 
-from ..core.config import ConfigError, FormatItem, read_text_smart
+from ..core.config import (ConfigError, FormatItem, MethodSpec, read_text_smart)
 from ..core.console import get_logger
 from ..core.identifier import BUILTIN_NAMESPACE
 
@@ -590,7 +590,7 @@ def _source_from_raw(source: "SourceInfo", raw: dict[str, Any]) -> "SourceInfo":
         name=str(raw.get("name", source.name)),
         description=str(raw.get("description", source.description)),
         path=str(raw.get("path", source.path)),
-        method=dict(raw.get("method") or {}),
+        method=cast(MethodSpec, raw.get("method") or {}),
         pipeline=raw.get("pipeline", source.pipeline),
         parallel=raw.get("parallel", source.parallel),
         default=bool(raw.get("default", source.default)),

@@ -52,6 +52,22 @@ SUPPORTED_API_VERSIONS = (2,)
 _LEGACY_CONTRIB_FIELDS = ("modules", "bundles", "sources", "export_configs")
 
 
+class ProvidesSpec(TypedDict, total=False):
+    """``provides`` 块的已知键（类别 → 声明），结构由类别表决定。
+
+    引用型类别（``modules`` / ``bundles`` / ``scripts``）是「声明键 → 引用」：
+    值可简写成 ``"pkg.mod:ATTR"``，也可扩写成带 ``description`` 等注记的对象；
+    文件型类别（``sources`` / ``formats``）是相对插件根的文件清单。逐类别的
+    结构校验在 ``parse_provides`` 里做（那里能报出「哪个类别、哪个标识」）。
+    """
+
+    modules: dict[str, str | dict[str, Any]]
+    bundles: dict[str, str | dict[str, Any]]
+    scripts: dict[str, str | dict[str, Any]]
+    sources: list[str]
+    formats: list[str]
+
+
 class PluginManifestRaw(TypedDict):
     """plugin.json 的已知键契约（未知键放行；详见 :class:`PluginManifest`）。"""
 
@@ -66,9 +82,8 @@ class PluginManifestRaw(TypedDict):
     python: NotRequired[str]
     enabled: NotRequired[bool]
     priority: NotRequired[int]
-    #: 类别 → 声明（类别表见 ``plugin/kinds.py``）。逐类别的结构校验在
-    #: ``parse_provides`` 里做（那里能报出"哪个类别、哪个标识"）。
-    provides: NotRequired[dict[str, Any]]
+    #: 类别 → 声明（类别表见 ``plugin/kinds.py``）。
+    provides: NotRequired[ProvidesSpec]
     user_params: NotRequired[list[str]]
 
 

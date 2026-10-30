@@ -21,15 +21,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import (TYPE_CHECKING, Any, Callable, Iterable, Optional)
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Optional
 
 from ..core.config import (ConfigError, FormatItem, SourceItem,
                            format_identifier, normalize_formats,
                            parse_json_list, source_from_item)
 from ..core.identifier import Identifier
+from ..module import Module
 from ..module.bundle import BundleManifest
 from ..module.bundle import register as register_bundle
-from ..module import Module
+from ..typecheck import FreeDict
 from .contribution import (KIND_BUNDLE, KIND_FORMAT, KIND_MODULE, KIND_SCRIPT,
                            KIND_SOURCE, Contribution, source_plugin)
 from .script import PluginScript
@@ -60,7 +61,8 @@ class ContributionDecl:
     ref: str = ""
     rel: str = ""
     description: str = ""
-    extra: dict[str, Any] = field(default_factory=dict)
+    #: 声明里除已知键之外的附加注记
+    extra: FreeDict = field(default_factory=dict)
 
     @property
     def label(self) -> str:
