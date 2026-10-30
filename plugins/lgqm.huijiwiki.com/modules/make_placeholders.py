@@ -6,7 +6,7 @@
 """
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Optional, Required, TypedDict
 from urllib.parse import urljoin
 
 from src.core.console import stage
@@ -118,19 +118,18 @@ def _run_make_placeholders(group: BundleGroup[Any],
         meta={"kind": B.BUILTIN_PLACEHOLDER_META, "n_md": len(out)})
 
 
+class _MakePlaceholdersParams(TypedDict, total=False):
+    pipeline: Required[list[Any]]
+    retry: dict[str, Any]
+
+
 MAKE_PLACEHOLDERS = Module(
     manifest=ModuleManifest(
         id="make-placeholders",
         name="建占位符条目",
         io={B.BUILTIN_PATH: B.BUILTIN_PLACEHOLDER_META},
         description="把列表页条目渲染成占位符章节（表格、标签、原文链接）",
-        params_schema={
-            "required": ["pipeline"],
-            "properties": {
-                "pipeline": {"type": "array"},
-                "retry":    {"type": "object"},
-            },
-        },
+        params=_MakePlaceholdersParams,
         parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),

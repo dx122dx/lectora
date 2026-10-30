@@ -3,45 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, TypedDict
+from typing import Any, Callable, TypedDict, cast
 
 from ..core.identifier import Identifier
 from .bundle import Bundle, BundleGroup
 from .context import ModuleContext
+from .params import (ParamProperty, ParamsSchema, TypedDictType,
+                     schema_from_typeddict)
 from .permissions import resolve_placeholders
 from .policy import ParallelPolicy, RetryPolicy
-
-
-class ParamProperty(TypedDict, total=False):
-    """``ParamsSchema.properties`` 单个参数属性的已知键（JSON Schema 词表）。
-
-    - ``enum``：**闭合**取值集 —— 模块只认这几个值（UI 渲染成固定下拉）；
-    - ``examples``：**建议**值 —— 可选可自定义（不代表模块的能力上限，
-      例如 txt-render 的 encoding 能写任何 Python 编解码名）；
-    - ``examples_from``：建议值的**来源内部 URI**（动态清单，如本机字体
-      ``get://fonts/local``）—— 本机相关的清单不适合写死在 manifest 里，
-      由展示 / 渲染方按调用者身份去解析；
-    - ``default``：缺省值（UI 初始值 / 未传时模块内部的兜底）。
-    """
-
-    type: str                       # "string" | "integer" | "number" |
-                                    # "boolean" | "array" | "object"
-    description: str
-    enum: list[Any]                 # 闭合取值集
-    examples: list[Any]             # 建议值（开放，不构成限制）
-    examples_from: str              # 建议值来源（内部 URI）
-    default: Any                    # 缺省值
-
-
-class ParamsSchema(TypedDict, total=False):
-    """``ModuleManifest.params_schema`` 的已知键契约。
-
-    开放形态（已知键见 :class:`ParamProperty`，未知键保留），故字段仍存
-    ``dict[str, Any]``，仅作文档 + 已知键校验（:func:`src.typecheck.is_meta`）。
-    """
-
-    required: list[str]
-    properties: dict[str, ParamProperty]
 
 
 class ModuleView(TypedDict):
@@ -58,7 +28,7 @@ class ModuleView(TypedDict):
     description: str
     io: dict[str, str]
     user_params: list[str]          # 用户可调参数（导出/更新选项的唯一权威）
-    params_schema: dict[str, Any]
+    params_schema: ParamsSchema
     parallel_mode: str              # 复合 Bundle 的分派方式
     parallel_workers: int           # 组内并发上限（0 = 不限）
     parallel_exclusive: bool        # 严格全局串行（独占执行）
@@ -85,8 +55,6 @@ class ModuleManifest:
     #: **供人读取**的名字（可省；展示层缺省回落 id）。
     name: str = ""
     description: str = ""
-    # 开放形态：见 :class:`ParamsSchema`（已知键契约，未知键保留）
-    params_schema: dict[str, Any] = field(default_factory=dict)
     user_params: list[str] = field(default_factory=list)
     retry: RetryPolicy = field(default_factory=RetryPolicy)
     namespace: str = ""
@@ -94,6 +62,15 @@ class ModuleManifest:
     # ``resolve_uri_permissions`` 里替换成来源命名空间 / 名字）。
     # 用于占位符 pipeline 派生最小权限 token —— 空的表示不用 URI。
     uri_permissions: tuple[str, ...] = ()
+    #: 参数契约：模块声明的 TypedDict 类（字段挂 ``Annotated[..., Param(...)]``）。
+    params: TypedDictType | None = None
+    #: 编译产物：对外 JSON 形状（``ModuleView`` / UI 选项表 / ``$params_schema``）。
+    params_schema: ParamsSchema = field(
+        default_factory=lambda: ParamsSchema(), init=False)
+
+    def __post_init__(self) -> None:
+        if self.params is not None:
+            self.params_schema = schema_from_typeddict(self.params)
 
     @property
     def identifier(self) -> Identifier:
@@ -112,7 +89,7 @@ class ModuleManifest:
             description=self.description,
             io=dict(self.io),
             user_params=list(self.user_params),
-            params_schema=dict(self.params_schema),
+            params_schema=cast(ParamsSchema, dict(self.params_schema)),
             parallel_mode=self.parallel.mode,
             parallel_workers=self.parallel.workers,
             parallel_exclusive=bool(self.parallel.exclusive),

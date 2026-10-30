@@ -272,18 +272,19 @@ def _run_pick_content(group: BundleGroup[Any],
         meta={"kind": B.BUILTIN_CHAPTER, "n_md": len(chapters)})
 
 
+class _PickContentParams(TypedDict, total=False):
+    # 键名与 _PARAM_KEY 一致（TypedDict 字段名只能是字面量）
+    image_bases: list[Any]
+    retry: dict[str, Any]
+
+
 PICK_CONTENT = Module(
     manifest=ModuleManifest(
         id="pick-content",
     name="抓取正文",
         io={B.BUILTIN_DIRECTORY: B.BUILTIN_CHAPTER},
         description="从目录里挑出 halu 格式文章，规范化；写 image_bases + 改写图片链接",
-        params_schema={
-            "properties": {
-                _PARAM_KEY: {"type": "array"},
-                "retry":    {"type": "object"},
-            },
-        },
+        params=_PickContentParams,
         user_params=[_PARAM_KEY],
         parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=1, delay=0.0),

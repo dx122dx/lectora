@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, TypedDict
 from urllib.parse import urljoin, urlsplit
 
 from src.core.console import stage
@@ -192,22 +192,22 @@ def _run_fill_chapters(group: BundleGroup[Any],
     return BundleGroup(items=group.items, meta=meta)
 
 
+class _FillChaptersParams(TypedDict, total=False):
+    html_fallback: bool
+    max_pages: int
+    min_interval: float
+    jitter: float
+    read_timeout: float
+    retry: dict[str, Any]
+
+
 FILL_CHAPTERS = Module(
     manifest=ModuleManifest(
         id="fill-chapters",
         name="补齐章节",
         io={B.BUILTIN_CHAPTER: B.BUILTIN_CHAPTER},
         description="对缺正文的章节回退单页 HTML（自动跟随分页）",
-        params_schema={
-            "properties": {
-                "html_fallback": {"type": "boolean"},
-                "max_pages":     {"type": "integer"},
-                "min_interval":  {"type": "number"},
-                "jitter":        {"type": "number"},
-                "read_timeout":  {"type": "number"},
-                "retry":         {"type": "object"},
-            },
-        },
+        params=_FillChaptersParams,
         user_params=["html_fallback"],
         parallel=ParallelPolicy(mode="raw", exclusive=True),
         retry=RetryPolicy(max_times=3, delay=3.0),

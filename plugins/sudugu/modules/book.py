@@ -22,7 +22,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Optional
+from typing import Any, Optional, Required, TypedDict
 from urllib.parse import urljoin, urlsplit
 
 from src.module.bundle import Bundle
@@ -289,23 +289,22 @@ def _run_get_book(bundle: Bundle[Any] | None, ctx: ModuleContext) -> Bundle:
                         "n_parts": len(parts)})
 
 
+class _GetBookParams(TypedDict, total=False):
+    book_id: Required[Any]
+    base_url: str
+    min_interval: float
+    jitter: float
+    read_timeout: float
+    retry: dict[str, Any]
+
+
 GET_BOOK = Module(
     manifest=ModuleManifest(
         id="get-book",
         name="抓书籍页",
         io={"builtin:update-request": BOOK_KIND},
         description="读取书籍页元数据 + 目录 + TXT 分包索引",
-        params_schema={
-            "required": ["book_id"],
-            "properties": {
-                "book_id":      {},
-                "base_url":     {"type": "string"},
-                "min_interval": {"type": "number"},
-                "jitter":       {"type": "number"},
-                "read_timeout": {"type": "number"},
-                "retry":        {"type": "object"},
-            },
-        },
+        params=_GetBookParams,
         user_params=["book_id", "base_url"],
         parallel=ParallelPolicy(mode="raw", exclusive=True),
         retry=RetryPolicy(max_times=4, delay=3.0),

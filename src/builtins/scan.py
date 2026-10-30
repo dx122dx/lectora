@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import time
 import urllib.parse
-from typing import Any, Optional, TypedDict
+from typing import Any, Optional, Required, TypedDict
 
 from ..content.text import strip_tags
 from ..module import bundle as B
@@ -214,26 +214,25 @@ def _run_scan_html(group: BundleGroup[Any] | None,
     )
 
 
+class _ScanHtmlParams(TypedDict, total=False):
+    url: Required[str]
+    mode: str
+    wiki_base: str
+    headers: dict[str, Any]
+    min_interval: float
+    row_selector: str
+    fields: dict[str, Any]
+    header_keys: list[Any]
+    retry: dict[str, Any]
+
+
 SCAN_HTML = Module(
     manifest=ModuleManifest(
         id="scan-html",
         name="扫描列表页",
         io={B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_PATH},
         description="抓取列表页，提取链接与元数据",
-        params_schema={
-            "required": ["url"],
-            "properties": {
-                "url":          {"type": "string"},
-                "mode":         {"type": "string"},
-                "wiki_base":    {"type": "string"},
-                "headers":      {"type": "object"},
-                "min_interval": {"type": "number"},
-                "row_selector": {"type": "string"},
-                "fields":       {"type": "object"},
-                "header_keys":  {"type": "array"},
-                "retry":        {"type": "object"},
-            },
-        },
+        params=_ScanHtmlParams,
         parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=4, delay=2.0),
     ),

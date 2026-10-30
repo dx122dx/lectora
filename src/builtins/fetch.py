@@ -15,7 +15,7 @@ import threading
 import time
 import urllib.parse
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, Required, TypedDict
 
 from ..core.console import get_logger, stage
 from ..core.http import transport_errors
@@ -24,6 +24,7 @@ from ..module import bundle as B
 from ..module.bundle import Bundle, BundleGroup
 from ..module.context import ModuleContext
 from ..module.module import Module, ModuleManifest
+from ..module.params import Param
 from ..module.policy import ParallelPolicy, RetryPolicy
 from ..pipeline.executor import retry_call
 from ..pipeline.guards import only_as_group, optional_as_group
@@ -437,25 +438,24 @@ def _run_get_repo(group: BundleGroup[Any] | None,
                   meta={"kind": B.BUILTIN_DIRECTORY, "n_md": n_md})
 
 
+class _GetRepoParams(TypedDict, total=False):
+    archive_url: Required[str]
+    mirror_url: str
+    content_dir: str
+    repo: str
+    branch: str
+    strategy: str
+    max_workers: int
+    retry: dict[str, Any]
+
+
 GET_REPO = Module(
     manifest=ModuleManifest(
         id="get-repo",
         name="下载仓库",
         io={B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_DIRECTORY},
         description="下载 GitHub 仓库 content_dir/ 到临时目录",
-        params_schema={
-            "required": ["archive_url"],
-            "properties": {
-                "archive_url": {"type": "string"},
-                "mirror_url":  {"type": "string"},
-                "content_dir": {"type": "string"},
-                "repo":        {"type": "string"},
-                "branch":      {"type": "string"},
-                "strategy":    {"type": "string"},
-                "max_workers": {"type": "integer"},
-                "retry":       {"type": "object"},
-            },
-        },
+        params=_GetRepoParams,
         parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=3, delay=2.0),
     ),
@@ -528,21 +528,20 @@ def _run_get_web(group: BundleGroup[Any] | None,
                         "pages": {"": {"url": url, "title": title}}})
 
 
+class _GetWebParams(TypedDict, total=False):
+    url: Required[str]
+    headers: dict[str, Any]
+    timeout: int
+    retry: dict[str, Any]
+
+
 GET_WEB = Module(
     manifest=ModuleManifest(
         id="get-web",
         name="抓取单页",
         io={B.BUILTIN_UPDATE_REQUEST: B.BUILTIN_DIRECTORY},
         description="抓取 params.url 指定的单页内容",
-        params_schema={
-            "required": ["url"],
-            "properties": {
-                "url":     {"type": "string"},
-                "headers": {"type": "object"},
-                "timeout": {"type": "integer"},
-                "retry":   {"type": "object"},
-            },
-        },
+        params=_GetWebParams,
         parallel=ParallelPolicy(mode="raw", exclusive=True),
         retry=RetryPolicy(max_times=6, delay=2.0),
     ),
@@ -649,20 +648,20 @@ def _run_scrap_web(group: BundleGroup[Any],
                         "pages": pages})
 
 
+class _ScrapWebParams(TypedDict, total=False):
+    workers: int
+    delay: float
+    timeout: int
+    retry: dict[str, Any]
+
+
 SCRAP_WEB = Module(
     manifest=ModuleManifest(
         id="scrap-web",
         name="批量抓取",
         io={B.BUILTIN_PATH: B.BUILTIN_DIRECTORY},
         description="并发抓取 links 列表，产出目录",
-        params_schema={
-            "properties": {
-                "workers": {"type": "integer"},
-                "delay":   {"type": "number"},
-                "timeout": {"type": "integer"},
-                "retry":   {"type": "object"},
-            },
-        },
+        params=_ScrapWebParams,
         parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=3, delay=2.0),
     ),

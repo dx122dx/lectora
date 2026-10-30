@@ -21,7 +21,8 @@ from __future__ import annotations
 import html
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Optional, TypedDict
+from typing import (TYPE_CHECKING, Annotated, Any, Callable, Optional,
+                    TypedDict)
 
 from ..core.console import Stage, get_logger, stage
 from ..core.session import Session
@@ -30,6 +31,7 @@ from ..content.text import short_digest, validate_encoding, xml_safe
 from ..module import bundle as B
 from ..module.bundle import Bundle, BundleGroup, ExportItem
 from ..module.module import Module, ModuleManifest
+from ..module.params import Param
 from ..module.policy import ParallelPolicy, RetryPolicy
 from ..pipeline.guards import only_as_group
 
@@ -258,13 +260,12 @@ def _run_txt_render(group: BundleGroup[Any],
                   meta={"kind": B.BUILTIN_EXPORTABLE})
 
 
-_TXT_SCHEMA = {"properties": {
+class _TxtRenderParams(TypedDict, total=False):
     # 任意 Python 编解码名都行（write_text(encoding=...)）：examples
     # 只是 UI 输入建议，不是能力上限。
-    "encoding": {"type": "string", "default": "utf-8",
-                 "examples": ["utf-8", "gbk", "gb18030",
-                              "utf-16", "utf-8-sig"]},
-}}
+    encoding: Annotated[str, Param(
+        default="utf-8",
+        examples=("utf-8", "gbk", "gb18030", "utf-16", "utf-8-sig"))]
 
 TXT_RENDER = Module(
     manifest=ModuleManifest(
@@ -273,7 +274,7 @@ TXT_RENDER = Module(
         io={B.BUILTIN_CHAPTER: B.BUILTIN_EXPORTABLE},
         description="渲染为 .txt 内容（延迟写盘）",
         user_params=["encoding"],
-        params_schema=_TXT_SCHEMA,
+        params=_TxtRenderParams,
         parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),
@@ -287,6 +288,22 @@ TXT_RENDER = Module(
 
 _PAGE_SIZES = {"A4": (210, 297), "A5": (148, 210),
                "B5": (176, 250), "16K": (185, 260)}
+
+
+class _DocxRenderParams(TypedDict, total=False):
+    # 字体候选值来自本机清单（examples_from）；任意族名仍可用
+    font: Annotated[str, Param(examples_from="get://fonts/local")]
+    size_pt: Annotated[float, Param(default=12)]
+    line_height: Annotated[float, Param(default=1.5)]
+    columns: Annotated[int, Param(default=1)]
+    page_size: Annotated[str, Param(enum=tuple(_PAGE_SIZES), default="A4")]
+    margin_top_cm: Annotated[float, Param(default=2.5)]
+    margin_bottom_cm: Annotated[float, Param(default=2.5)]
+    margin_left_cm: Annotated[float, Param(default=3.0)]
+    margin_right_cm: Annotated[float, Param(default=2.5)]
+    header: Annotated[bool, Param(default=True)]
+    page_numbers: Annotated[bool, Param(default=True)]
+    warm_images: Annotated[bool, Param(default=True)]
 
 
 def _set_east_asian_font(element: Any, font: str) -> None:
@@ -549,22 +566,7 @@ DOCX_RENDER = Module(
                      "margin_left_cm", "margin_right_cm",
                      "header", "page_numbers",
                      "warm_images"],
-        params_schema={"properties": {
-            # 字体候选值来自本机清单（examples_from）；任意族名仍可用
-            "font": {"type": "string", "examples_from": "get://fonts/local"},
-            "size_pt": {"type": "number", "default": 12},
-            "line_height": {"type": "number", "default": 1.5},
-            "columns": {"type": "integer", "default": 1},
-            "page_size": {"type": "string", "enum": list(_PAGE_SIZES),
-                          "default": "A4"},
-            "margin_top_cm": {"type": "number", "default": 2.5},
-            "margin_bottom_cm": {"type": "number", "default": 2.5},
-            "margin_left_cm": {"type": "number", "default": 3.0},
-            "margin_right_cm": {"type": "number", "default": 2.5},
-            "header": {"type": "boolean", "default": True},
-            "page_numbers": {"type": "boolean", "default": True},
-            "warm_images": {"type": "boolean", "default": True}
-        }},
+        params=_DocxRenderParams,
         parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),
@@ -578,6 +580,21 @@ DOCX_RENDER = Module(
 
 _PAGE_SIZES_MM = {"A4": (210, 297), "A5": (148, 210),
                   "B5": (176, 250), "16K": (185, 260)}
+
+
+class _PdfRenderParams(TypedDict, total=False):
+    # 字体候选值来自本机清单（examples_from）；路径 / 族名仍可用
+    font: Annotated[str, Param(examples_from="get://fonts/local")]
+    size_pt: Annotated[float, Param(default=12)]
+    line_height: Annotated[float, Param(default=1.5)]
+    page_size: Annotated[str, Param(enum=tuple(_PAGE_SIZES_MM), default="A4")]
+    margin_top_cm: Annotated[float, Param(default=2.5)]
+    margin_bottom_cm: Annotated[float, Param(default=2.5)]
+    margin_left_cm: Annotated[float, Param(default=3.0)]
+    margin_right_cm: Annotated[float, Param(default=2.5)]
+    header: Annotated[bool, Param(default=True)]
+    page_numbers: Annotated[bool, Param(default=True)]
+    warm_images: Annotated[bool, Param(default=True)]
 
 _FONT_CANDIDATES = {
     "宋体/明体 (AR PL UMing)": [
@@ -854,21 +871,7 @@ PDF_RENDER = Module(
                      "margin_left_cm", "margin_right_cm",
                      "header", "page_numbers",
                      "warm_images"],
-        params_schema={"properties": {
-            # 字体候选值来自本机清单（examples_from）；路径 / 族名仍可用
-            "font": {"type": "string", "examples_from": "get://fonts/local"},
-            "size_pt": {"type": "number", "default": 12},
-            "line_height": {"type": "number", "default": 1.5},
-            "page_size": {"type": "string", "enum": list(_PAGE_SIZES_MM),
-                          "default": "A4"},
-            "margin_top_cm": {"type": "number", "default": 2.5},
-            "margin_bottom_cm": {"type": "number", "default": 2.5},
-            "margin_left_cm": {"type": "number", "default": 3.0},
-            "margin_right_cm": {"type": "number", "default": 2.5},
-            "header": {"type": "boolean", "default": True},
-            "page_numbers": {"type": "boolean", "default": True},
-            "warm_images": {"type": "boolean", "default": True},
-        }},
+        params=_PdfRenderParams,
         parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),
@@ -1048,6 +1051,10 @@ def _run_epub_render(group: BundleGroup[Any],
                   meta={"kind": B.BUILTIN_EXPORTABLE})
 
 
+class _EpubRenderParams(TypedDict, total=False):
+    warm_images: Annotated[bool, Param(default=True)]
+
+
 EPUB_RENDER = Module(
     manifest=ModuleManifest(
         id="epub-render",
@@ -1055,9 +1062,7 @@ EPUB_RENDER = Module(
         io={B.BUILTIN_CHAPTER: B.BUILTIN_EXPORTABLE},
         description="渲染 .epub（延迟写盘）",
         user_params=["warm_images"],
-        params_schema={"properties": {
-            "warm_images": {"type": "boolean", "default": True},
-        }},
+        params=_EpubRenderParams,
         parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),

@@ -531,22 +531,22 @@ def _run_get_txt(bundle: Bundle[dict], ctx: ModuleContext) -> Bundle:
                         "cache": cache})
 
 
+class _GetTxtParams(TypedDict, total=False):
+    html_fallback: bool
+    force: bool
+    min_interval: float
+    jitter: float
+    read_timeout: float
+    retry: dict[str, Any]
+
+
 GET_TXT = Module(
     manifest=ModuleManifest(
         id="get-txt",
         name="抓整本 TXT",
         io={BOOK_KIND: B.BUILTIN_DIRECTORY},
         description="逐包流式下载整本 TXT 到模块私有缓存区（assets 区，经 URI；串行 + 节流，支持缺包复用）",
-        params_schema={
-            "properties": {
-                "html_fallback": {"type": "boolean"},
-                "force":         {"type": "boolean"},
-                "min_interval":  {"type": "number"},
-                "jitter":        {"type": "number"},
-                "read_timeout":  {"type": "number"},
-                "retry":         {"type": "object"},
-            },
-        },
+        params=_GetTxtParams,
         user_params=["html_fallback", "force"],
         parallel=ParallelPolicy(mode="raw", exclusive=True),
         retry=RetryPolicy(max_times=3, delay=5.0),
@@ -643,17 +643,17 @@ def _run_split_txt(group: BundleGroup[Any],
               "title": str(book.get("title") or "")})
 
 
+class _SplitTxtParams(TypedDict, total=False):
+    retry: dict[str, Any]
+
+
 SPLIT_TXT = Module(
     manifest=ModuleManifest(
         id="split-txt",
         name="切分章节",
         io={B.BUILTIN_DIRECTORY: B.BUILTIN_CHAPTER},
         description="按书籍页目录切分 TXT 为章节（错位即中止）",
-        params_schema={
-            "properties": {
-                "retry": {"type": "object"},
-            },
-        },
+        params=_SplitTxtParams,
         parallel=ParallelPolicy(mode="raw", exclusive=True),
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),

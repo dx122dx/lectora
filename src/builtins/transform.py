@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional, TypedDict
 
 from ..core.console import get_logger, stage
 from ..content.frontmatter import front_matter
@@ -315,19 +315,19 @@ def _run_process_html(group: BundleGroup[Path],
     )
 
 
+class _ProcessHtmlParams(TypedDict, total=False):
+    split_on: str
+    min_sections: int
+    retry: dict[str, Any]
+
+
 PROCESS_HTML = Module(
     manifest=ModuleManifest(
         id="process-html",
         name="转 Markdown",
         io={B.BUILTIN_DIRECTORY: B.BUILTIN_CHAPTER},
         description="HTML 转 Markdown；可按标题层级切分为多章",
-        params_schema={
-            "properties": {
-                "split_on":     {"type": "string"},
-                "min_sections": {"type": "integer"},
-                "retry":        {"type": "object"},
-            },
-        },
+        params=_ProcessHtmlParams,
         parallel=ParallelPolicy(mode="raw"),
         retry=RetryPolicy(max_times=1, delay=0.0),
     ),
