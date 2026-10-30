@@ -63,7 +63,7 @@ class Bundle(Generic[_DataT]):
     ``__orig_class__``，运行期拿不到类型参数，形状仍靠
     :mod:`src.pipeline.guards` 的装饰器与业务判断。
 
-    生命周期：``cleanup()`` 由 ``source.updater.run_steps`` 在"上一步产出被
+    生命周期：``cleanup()`` 由 ``pipeline.steps.run_steps`` 在"上一步产出被
     新 Bundle 取代"时调用（见 ``_dispose_prev``）。
     """
 

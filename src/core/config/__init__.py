@@ -62,7 +62,7 @@ from .loader import (_BOOT_KEYS, load_config, render_problems,
                      report_problems)
 from .sources import (SourceInfo, collect_formats, collect_sources,
                       find_format, format_identifier, load_formats,
-                      load_sources, normalize_formats, source_from_item)
+                      normalize_formats, source_from_item)
 from .validation import (ASKING_CODE_MAX_LEN, AUTH_GROUP_TYPES,
                          DEFAULT_AUTH_GROUPS, normalize_auth_groups)
 
@@ -75,7 +75,7 @@ __all__ = [
     "split_key",
     # 数据源 / 格式
     "SourceInfo", "source_from_item",
-    "load_sources", "normalize_formats", "load_formats",
+    "normalize_formats", "load_formats",
     "collect_sources", "collect_formats",
     "format_identifier", "find_format",
     # Web 权限组
