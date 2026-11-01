@@ -42,7 +42,8 @@ class SourceSpec(TypedDict):
     method: NotRequired[dict[str, Any]]
     pipeline: NotRequired[Optional[list[PipelineStepRaw]]]
     parallel: NotRequired[Optional[bool]]
-    default: NotRequired[bool]
+    #: 单源更新的协作式取消时限（秒；0 = 不限）；运行期附加键。
+    _timeout: NotRequired[float]
 
 # 每源 token 的 TTL（秒）：源更新的常规时长 + 余量；过期只是兜底，
 # 正常路径由 finally 主动 revoke。
@@ -267,7 +268,17 @@ def update_sources(sources: list[SourceSpec],
         with tasks_lock:
             tasks.append(task)
         mgr.submit(task, _fn)
-        snap = task.wait()
+
+        # timeout 只能尽力而为：到点置取消标志，任务在检查点退出；
+        # 卡在单次请求里的源要等该请求返回（线程无法安全强杀）。
+        timeout = float(s.get("_timeout") or 0)
+        snap = task.wait(timeout if timeout else None)
+        if timeout and snap.get("state") == "running":
+            task.cancel()
+            snap = task.wait()
+            err = f"超时（{timeout:g}s）"
+            _log.warning("源 %s %s", sid, err)
+            return (0, 0, err)
 
         if snap.get("state") == "done" and "n" in box:
             return (*box["n"], None)

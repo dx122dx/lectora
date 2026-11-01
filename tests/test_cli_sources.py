@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -47,11 +48,14 @@ def _boom(*_a, **_kw):
     raise AssertionError("只读动作不该触网 / 不该写盘")
 
 
-def _run(config: AppConfig, *, names=(), cmd="info", jobs=None, override=()):
+def _run(config: AppConfig, *, names=(), cmd="info", jobs=None, override=(),
+         tag=None, out_of_date=False, force=False):
     """每次调用一个**新** Session：配置换了就是新环境，不复用上一份 ctx。"""
     sess = Session(config,
                    argparse.Namespace(names=list(names), sources_cmd=cmd,
-                                      jobs=jobs, override=list(override)),
+                                      jobs=jobs, override=list(override),
+                                      tag=tag, out_of_date=out_of_date,
+                                      force=force),
                    load_plugins=False, configure_logging=False)
     with session_scope(sess, global_fallback=True):
         cmd_sources(sess)
@@ -214,7 +218,7 @@ class TestUpdate:
              jobs=4)
         (d,) = calls["src_dicts"]
         assert set(d) == {"id", "_bare_name", "description", "path",
-                          "pipeline", "parallel"}
+                          "pipeline", "parallel", "_timeout"}
         assert d["id"] == "builtin:demo-off" and d["_bare_name"] == "demo-off"
         assert d["description"] == "非默认源" and d["path"] == "sub"
         assert d["parallel"] is False
@@ -258,3 +262,107 @@ class TestUpdate:
         assert e.value.code == 1                  # 全部失败 → 通用失败
         err = capsys.readouterr().err
         assert "更新失败" in err and "网络错误" in err
+
+
+# --------------------------------------------------------------------------- #
+# 过滤：tag / out-of-date / force
+# --------------------------------------------------------------------------- #
+
+def _write_lock(root: Path, table: dict) -> None:
+    p = root / "data" / "lock" / "sources-lock.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(table, ensure_ascii=False), encoding="utf-8")
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class TestFilters:
+    @pytest.fixture
+    def tagged(self, tmp_path: Path) -> Path:
+        _write_sources(tmp_path, [
+            {"id": "a", "tags": ["builtin:default", "builtin:daily"]},
+            {"id": "b", "tags": ["builtin:daily"]},
+            {"id": "c", "tags": ["builtin:weekly"]},
+            {"id": "d"},
+        ])
+        return tmp_path
+
+    def test_tag_group_is_or(self, tagged, monkeypatch):
+        calls: dict = {}
+        _patch_update(monkeypatch, calls)
+        _run(AppConfig(root=tagged), cmd="update", tag=["daily,weekly"])
+        assert [s["id"] for s in calls["src_dicts"]] == [
+            "builtin:a", "builtin:b", "builtin:c"]
+
+    def test_multiple_tags_are_and(self, tagged, monkeypatch):
+        calls: dict = {}
+        _patch_update(monkeypatch, calls)
+        _run(AppConfig(root=tagged), cmd="update", tag=["daily", "default"])
+        assert [s["id"] for s in calls["src_dicts"]] == ["builtin:a"]
+
+    def test_name_and_tag_intersect(self, tagged, monkeypatch):
+        calls: dict = {}
+        _patch_update(monkeypatch, calls)
+        _run(AppConfig(root=tagged), cmd="update", names=["a", "c"],
+             tag=["weekly"])
+        assert [s["id"] for s in calls["src_dicts"]] == ["builtin:c"]
+
+    def test_bare_update_uses_default_tag(self, tagged, monkeypatch):
+        calls: dict = {}
+        _patch_update(monkeypatch, calls)
+        _run(AppConfig(root=tagged), cmd="update")
+        assert [s["id"] for s in calls["src_dicts"]] == ["builtin:a"]
+
+    def test_out_of_date_skips_fresh(self, tmp_path, monkeypatch):
+        _write_sources(tmp_path, [
+            {"id": "fresh", "tags": ["builtin:default"],
+             "update_policy": {"interval": 3600}}])
+        stamp = {"version": 0, "time": _now(), "succeeded": True}
+        _write_lock(tmp_path, {"builtin:fresh": {
+            "last_success": stamp, "last_attempt": stamp, "failures": 0}})
+        calls: dict = {}
+        _patch_update(monkeypatch, calls)
+
+        _run(AppConfig(root=tmp_path), cmd="update", out_of_date=True)
+        assert "src_dicts" not in calls                 # 未到期 → 不更新
+
+        _run(AppConfig(root=tmp_path), cmd="update", tag=["builtin:default"])
+        assert [s["id"] for s in calls["src_dicts"]] == ["builtin:fresh"]
+
+    def test_version_bump_is_due(self, tmp_path, monkeypatch):
+        _write_sources(tmp_path, [
+            {"id": "bumped", "version": 2, "tags": ["builtin:default"],
+             "update_policy": {"interval": 86400}}])
+        stamp = {"version": 1, "time": _now(), "succeeded": True}
+        _write_lock(tmp_path, {"builtin:bumped": {
+            "last_success": stamp, "last_attempt": stamp, "failures": 0}})
+        calls: dict = {}
+        _patch_update(monkeypatch, calls)
+        _run(AppConfig(root=tmp_path), cmd="update", out_of_date=True)
+        assert [s["id"] for s in calls["src_dicts"]] == ["builtin:bumped"]
+
+    def test_force_ignores_max_failures(self, tmp_path, monkeypatch):
+        _write_sources(tmp_path, [
+            {"id": "bad", "tags": ["builtin:default"],
+             "update_policy": {"max_failures": 2}}])
+        _write_lock(tmp_path, {"builtin:bad": {
+            "last_attempt": {"version": 0, "time": _now(),
+                             "succeeded": False},
+            "failures": 2}})
+        calls: dict = {}
+        _patch_update(monkeypatch, calls)
+
+        _run(AppConfig(root=tmp_path), cmd="update", tag=["builtin:default"])
+        assert "src_dicts" not in calls                 # 连续失败封顶
+
+        _run(AppConfig(root=tmp_path), cmd="update", tag=["builtin:default"],
+             force=True)
+        assert [s["id"] for s in calls["src_dicts"]] == ["builtin:bad"]
+
+    def test_list_filters_by_tag(self, tagged, capsys):
+        _run(AppConfig(root=tagged), cmd="list", tag=["daily"])
+        out = capsys.readouterr().out
+        assert "  a  builtin:a" in out and "  b  builtin:b" in out
+        assert "  c  builtin:c" not in out and "  d  builtin:d" not in out

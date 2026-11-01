@@ -151,7 +151,15 @@ def _build_epilog() -> str:
         "  [cyan]main.py sources info lzjluzijie[/cyan]"
         "       [dim]# 裸名（内置优先）看详情[/dim]",
         "  [cyan]main.py sources update[/cyan]"
-        "                  [dim]# 更新所有默认源[/dim]",
+        "         [dim]# 更新 builtin:default 组里到期的源[/dim]",
+        "  [cyan]main.py sources update -t=a,b[/cyan]"
+        "        [dim]# 标签 a 或 b[/dim]",
+        "  [cyan]main.py sources update -t=a -t=b[/cyan]"
+        "      [dim]# 同时有 a 与 b[/dim]",
+        "  [cyan]main.py sources update --out-of-date[/cyan]"
+        "      [dim]# 只更新到期的源[/dim]",
+        "  [cyan]main.py sources update -f[/cyan]"
+        "              [dim]# 忽略连续失败上限[/dim]",
         "  [cyan]main.py sources update -j 4[/cyan]"
         "             [dim]# 并行度 4[/dim]",
         "  [cyan]main.py sources update sc --override 'sc$max_workers=16'[/cyan]",
@@ -400,17 +408,30 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
     ssub = u.add_subparsers(dest="sources_cmd", required=True,
                             metavar="COMMAND")
 
-    ssub.add_parser("list", help="列出全部已配置源（不接受 NAME）") \
-        .set_defaults(func=cmd_sources, sources_cmd="list")
+    def _add_filters(p: argparse.ArgumentParser) -> None:
+        """三个子命令共用的筛选：NAME / 标签 / 到期 / 连续失败上限。"""
+        p.add_argument("names", nargs="*", metavar="[NS:]SOURCE",
+                       help="目标源（裸名 / ns:name）；省略 = 不按名字筛")
+        p.add_argument(
+            "-t", "--tag", action="append", nargs="?", const="builtin:default",
+            dest="tag", metavar="[TAG]",
+            help="按标签选集：-t=a,b 命中 a 或 b；多个 -t 同时满足；"
+                 "不带值 = builtin:default（给值请写 -t=X，避免吞掉 NAME）")
+        p.add_argument("--out-of-date", action="store_true",
+                       help="只保留到期的源（按 update_policy 与锁记录判定）")
+        p.add_argument("-f", "--force", action="store_true",
+                       help="忽略连续失败上限（不改变到期判定）")
+
+    slist = ssub.add_parser("list", help="列出数据源（可按 NAME / 标签 / 到期筛）")
+    _add_filters(slist)
+    slist.set_defaults(func=cmd_sources, sources_cmd="list")
 
     sinfo = ssub.add_parser("info", help="显示源详情（省略 NAME = 全部）")
-    sinfo.add_argument("names", nargs="*", metavar="[NS:]SOURCE",
-                       help="目标源（裸名 / ns:name）；省略 = 全部")
+    _add_filters(sinfo)
     sinfo.set_defaults(func=cmd_sources, sources_cmd="info")
 
     supd = ssub.add_parser("update", help="真正更新数据源（会触网 / 写盘）")
-    supd.add_argument("names", nargs="*", metavar="[NS:]SOURCE",
-                      help="目标源（裸名 / ns:name）；省略 = 全部默认源")
+    _add_filters(supd)
     supd.add_argument("-j", "--jobs", type=int, default=None,
                       help="并行度（默认 2）")
     supd.add_argument(

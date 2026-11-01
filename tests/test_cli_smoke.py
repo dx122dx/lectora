@@ -339,8 +339,9 @@ class TestSourcesSubcommands:
         """选项式（--list/--info/--update）必须报错：只认子命令。"""
         assert _run("sources", "--update").returncode == 2
 
-    def test_list_rejects_name(self):
-        assert _run("sources", "list", "demo-on").returncode == 2
+    def test_list_accepts_name(self):
+        """list 与 info/update 共用 NAME 过滤：找不到 → 4（不再是用法错误）。"""
+        assert _run("sources", "list", "no-such-source").returncode == 4
 
     def test_info_rejects_jobs(self):
         assert _run("sources", "info", "-j", "2").returncode == 2
@@ -429,7 +430,8 @@ class TestSubcommandHelp:
     def test_sources_update_help(self):
         r = _run("sources", "update", "--help")
         assert r.returncode == 0
-        for kw in ("--override", "--jobs"):
+        for kw in ("--override", "--jobs", "--tag", "--out-of-date",
+                   "--force"):
             assert kw in r.stdout, f"{kw!r} 未出现在 sources update --help"
 
     def test_export_help(self):

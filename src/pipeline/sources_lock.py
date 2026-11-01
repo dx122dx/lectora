@@ -85,6 +85,17 @@ def save(path: Path, table: dict[str, LockEntry]) -> None:
     write_json_atomic(path, table)
 
 
+def failures_blocked(version: int, policy: UpdatePolicy,
+                     entry: Optional[LockEntry]) -> bool:
+    """连续失败是否已达上限（版本没变才封顶；版本变了重新给机会）。"""
+    if not entry or not policy.max_failures:
+        return False
+    success = entry.get("last_success") or {}
+    failures = int(entry.get("failures") or 0)
+    return (failures >= policy.max_failures
+            and int(success.get("version") or 0) == version)
+
+
 def is_due(version: int, policy: UpdatePolicy,
            entry: Optional[LockEntry], *,
            now: Optional[datetime] = None) -> bool:
@@ -94,13 +105,10 @@ def is_due(version: int, policy: UpdatePolicy,
 
     success = entry.get("last_success") or {}
     attempt = entry.get("last_attempt") or {}
-    failures = int(entry.get("failures") or 0)
     success_version = int(success.get("version") or 0)
     current = now or datetime.now(timezone.utc)
 
-    # 连续失败封顶：版本没变就不再试；版本变了说明源定义换了，重新给机会。
-    if policy.max_failures and failures >= policy.max_failures \
-            and success_version == version:
+    if failures_blocked(version, policy, entry):
         return False
 
     attempt_at = parse_time(attempt.get("time"))
@@ -144,6 +152,6 @@ def record(table: dict[str, LockEntry], name: str, version: int,
 
 
 __all__ = [
-    "FILENAME", "LockedAttempt", "LockEntry", "is_due", "load", "lock_path",
-    "now_iso", "parse_time", "record", "save",
+    "FILENAME", "LockedAttempt", "LockEntry", "failures_blocked", "is_due",
+    "load", "lock_path", "now_iso", "parse_time", "record", "save",
 ]

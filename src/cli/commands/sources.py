@@ -7,7 +7,8 @@
 from __future__ import annotations
 
 import sys
-from typing import Optional
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING, Optional, cast
 
 from ...core.config import AppConfig, ConfigError, SourceInfo, UpdatePolicy
 from ...core.console import console, err_console, get_logger
@@ -18,11 +19,15 @@ from ...core.source_catalog import SourceCatalog
 from ...pipeline.overrides import apply_source_rules, load_rules
 from ...pipeline.source import (SourceSpec, ensure_root_index, update_sources,
                                 write_index_if_missing)
-from ...pipeline.sources_lock import load, lock_path, record, save
+from ...pipeline.sources_lock import (failures_blocked, is_due, load,
+                                      lock_path, record, save)
 from ...plugin.registry import PluginRegistry
 from .._errors import fail
 from .._exit import Exit
 from .._overrides import cli_rules
+
+if TYPE_CHECKING:
+    from ...core.registry_domain import RegistryDomain
 
 
 #: 不带 NAME 时更新的组：原 ``default`` 并入该标签。
@@ -132,18 +137,85 @@ def _show_info(sources: list[SourceInfo]) -> None:
         toc_hint=lambda _name, i: f"main.py sources info {sources[i - 1].qualified_name}")
 
 
-def _load_sources(config: AppConfig,
-                  registry: Optional[PluginRegistry] = None) -> list[SourceInfo]:
-    """读数据源：本地配置 + 插件贡献（只读文件，不建环境、不写盘）。"""
+def _load_catalog(config: AppConfig,
+                  registry: Optional[PluginRegistry] = None) -> SourceCatalog:
+    """配置层加载器：错误直接按配置错误退出（只读文件，不建环境）。"""
     catalog = SourceCatalog(config, registry)
-    sources = catalog.sources()
     err = catalog.error()
     if err is not None:
         files = ", ".join(str(p) for p in config.snapshot.sources) \
             or "(未配置)"
         fail(Exit.CONFIG, f"数据源配置错误：{err}",
              detail=f"请检查配置文件：{files}")
-    return sources
+    return catalog
+
+
+def _load_sources(config: AppConfig,
+                  registry: Optional[PluginRegistry] = None) -> list[SourceInfo]:
+    """读数据源：本地配置 + 插件贡献（只读文件，不建环境、不写盘）。"""
+    return _load_catalog(config, registry).sources()
+
+
+def _tag_groups(raw: Optional[list[str]]) -> list[list[str]]:
+    """``-t`` 的每个值是一组：组内逗号 = 或，组间 = 且。"""
+    groups: list[list[str]] = []
+    for value in raw or []:
+        parts = [p.strip() for p in str(value or "").split(",")]
+        parts = [p for p in parts if p]
+        if parts:
+            groups.append(parts)
+    return groups
+
+
+def _filter_by_tags(sources: list[SourceInfo], groups: list[list[str]],
+                    domain: "RegistryDomain[Identifier]") -> list[SourceInfo]:
+    pool = sources
+    for group in groups:
+        ids: set[Identifier] = set()
+        for tag in domain.match(group):
+            # 多值域的 get 返回列表；类型上仍是 T | list[T]。
+            ids.update(cast("list[Identifier]", domain.get(tag) or []))
+        pool = [s for s in pool if s.identifier in ids]
+    return pool
+
+
+def _select(sources: list[SourceInfo], *,
+            wanted: list[str],
+            tag_groups: list[list[str]],
+            domain: "RegistryDomain[Identifier]",
+            out_of_date: bool,
+            force: bool,
+            table: dict,
+            now: "datetime") -> tuple[list[SourceInfo], list[tuple[str, str]],
+                                      list[SourceInfo], list[SourceInfo]]:
+    """NAME ∩ tag ∩ 到期 ∩ 未超失败上限（``-f`` 解除最后一道）。
+
+    返回 ``(目标, 未命中, 因失败上限跳过, 因未到期跳过)``；两类跳过只用于提示，
+    不影响退出码。
+    """
+    todo = sources
+    missing: list[tuple[str, str]] = []
+    if wanted:
+        todo, missing = _resolve_targets(todo, wanted)
+    if tag_groups:
+        todo = _filter_by_tags(todo, tag_groups, domain)
+
+    blocked: list[SourceInfo] = []
+    if not force:
+        blocked = [s for s in todo
+                   if failures_blocked(s.version, s.update_policy,
+                                       table.get(s.qualified_name))]
+        blocked_ids = {id(s) for s in blocked}
+        todo = [s for s in todo if id(s) not in blocked_ids]
+
+    stale: list[SourceInfo] = []
+    if out_of_date:
+        stale = [s for s in todo
+                 if not is_due(s.version, s.update_policy,
+                               table.get(s.qualified_name), now=now)]
+        stale_ids = {id(s) for s in stale}
+        todo = [s for s in todo if id(s) not in stale_ids]
+    return todo, missing, blocked, stale
 
 
 def _overridden_sources(config: AppConfig,
@@ -202,6 +274,7 @@ def _run_update(session: Session,
             "path": s.path,
             "pipeline": s.pipeline,
             "parallel": s.parallel,
+            "_timeout": s.update_policy.timeout,
         }
         for s in todo
     ]
@@ -262,58 +335,53 @@ def cmd_sources(session: Session) -> None:
               getattr(args, "override", None))
 
     # 覆盖表先于命令行 --override 生效（三条路径都看覆盖后的最终值）
-    sources = _overridden_sources(
-        config, _load_sources(config, session.registry))
+    catalog = _load_catalog(config, session.registry)
+    sources = _overridden_sources(config, catalog.sources())
+    domain = catalog.tags()
+    table = load(lock_path(config.data_dir))       # 只读：不建文件
 
     cmd = str(getattr(args, "sources_cmd", "") or "")
-    if cmd == "list":
-        if not sources:
-            console.print("[dim]（未配置数据源）[/dim]")
-        else:
-            _show_list(sources)
-        return
-
     wanted = list(getattr(args, "names", None) or [])
+    raw_tags = getattr(args, "tag", None)
+    out_of_date = bool(getattr(args, "out_of_date", False))
 
-    if cmd == "info":
-        if not sources:
-            if wanted:
-                fail(Exit.NOT_FOUND, f"未找到数据源: {wanted[0]}")
-            console.print("[dim]（未配置数据源）[/dim]")
-            return
-        todo, missing = (_resolve_targets(sources, wanted)
-                         if wanted else (sources, []))
-        _show_missing(missing)
-        if missing:
-            sys.exit(int(Exit.NOT_FOUND))
-        _show_info(todo)
-        return
+    # update 不带 NAME 也不带 -t = 「默认组 + 仅到期」；list/info 无参仍看全部。
+    if cmd == "update" and raw_tags is None and not wanted:
+        raw_tags = [DEFAULT_TAG.qualified]
+        out_of_date = True
 
-    # update：唯一会写盘 / 触网的路径（list / info 的参数冲突由 argparse 拦）
-    if not sources:
-        if wanted:
-            fail(Exit.NOT_FOUND, f"未找到数据源: {wanted[0]}")
-        console.print("[dim]没有需要更新的源（未配置数据源）[/dim]")
-        return
+    todo, missing, blocked, stale = _select(
+        sources, wanted=wanted, tag_groups=_tag_groups(raw_tags),
+        domain=domain, out_of_date=out_of_date,
+        force=bool(getattr(args, "force", False)),
+        table=table, now=datetime.now(timezone.utc))
 
-    if wanted:
-        todo, missing = _resolve_targets(sources, wanted)
-        if missing:
-            _show_missing(missing)
+    _show_missing(missing)
+    if missing:
+        if cmd == "update":
             err_console.print(
                 f"[dim]可用: "
                 f"{', '.join(s.qualified_name for s in sources)}[/dim]")
-            sys.exit(int(Exit.NOT_FOUND))
-        skipped = len(sources) - len(todo)
-        if skipped:
-            console.print(
-                f"[dim]（跳过 {skipped} 个未指定的源）[/dim]")
-    else:
-        todo = [s for s in sources if DEFAULT_TAG in s.tags]
-        skipped = len(sources) - len(todo)
-        if skipped:
-            console.print(
-                f"[dim]（{skipped} 个未标记 builtin:default 的源已跳过）[/dim]")
+        sys.exit(int(Exit.NOT_FOUND))
+
+    if cmd == "list":
+        if not todo:
+            console.print("[dim]（无匹配的数据源）[/dim]")
+        else:
+            _show_list(todo)
+        return
+
+    if cmd == "info":
+        _show_info(todo)
+        return
+
+    # update：唯一会写盘 / 触网的路径
+    if blocked:
+        console.print(
+            f"[dim]（{len(blocked)} 个源连续失败达到上限，已跳过；"
+            f"-f 可强制）[/dim]")
+    if stale:
+        console.print(f"[dim]（{len(stale)} 个源未到期，已跳过）[/dim]")
 
     if not todo:
         console.print("[dim]没有需要更新的源[/dim]")

@@ -133,13 +133,33 @@ def test_update_sources_all_ok_has_no_failed_list(app_env, logs, fake_pipeline):
 
 def test_update_sources_creates_tasks(app_env, fake_pipeline):
     """每源一个 Task（key = 源 id），结束后状态落在门面里。"""
-    
+
     app_env()
     update_sources([_source("ns", "src", "Demo")], _vfs(), jobs=1,
                    parent_token=Session.current().cli_token)
     task = Session.current().tasks.get("source", "src")
     assert task is not None
     assert task.snapshot["state"] == "done"
+
+
+def test_update_sources_timeout_reports_failure(app_env, fake_pipeline,
+                                                monkeypatch):
+    """timeout 到点置取消并记失败；协作式语义下不等待线程被杀。"""
+    import time
+
+    import src.pipeline.source as mod
+
+    def _slow(_steps, _ctx, initial=None, *, cancel=None, jobs=0):
+        time.sleep(0.3)
+
+    monkeypatch.setattr(mod, "run_steps", _slow)
+    app_env()
+    source = _source("ns", "slow", "Slow")
+    source["_timeout"] = 0.05
+    results = update_sources([source], _vfs(), jobs=1,
+                             parent_token=Session.current().cli_token)
+    err = results["slow"][2]
+    assert err is not None and "超时" in str(err)
 
 
 def _vfs():
