@@ -11,11 +11,10 @@ from typing import Optional
 
 from ...core.config import AppConfig, ConfigError, SourceInfo
 from ...core.console import console, err_console, get_logger
-from ...core.identifier import IdentifierError, resolve
+from ...core.identifier import IdentifierError, match_names, resolve
 from ...core.session import Session
 from ...core.source_catalog import SourceCatalog
-from ...pipeline.overrides import (apply_source_rules, load_rules,
-                                   match_names)
+from ...pipeline.overrides import apply_source_rules, load_rules
 from ...pipeline.source import (SourceSpec, ensure_root_index, update_sources,
                                 write_index_if_missing)
 from ...plugin.registry import PluginRegistry

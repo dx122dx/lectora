@@ -14,9 +14,10 @@ from pathlib import Path
 import pytest
 
 from src.core.config import ConfigError, FormatItem, SourceInfo
+from src.core.identifier import match_names
 from src.pipeline.overrides import (OverrideError, Selector,
                                     apply_format_rules, apply_pipeline_rules,
-                                    apply_source_rules, load_rules, match_names,
+                                    apply_source_rules, load_rules,
                                     parse_rule, parse_scalar, parse_selector,
                                     pipeline_names, reset_caches)
 

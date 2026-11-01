@@ -12,11 +12,11 @@ from typing import TypedDict
 from ...content.library import Library
 from ...core.config import AppConfig, ConfigError, FormatItem
 from ...core.console import console, err_console, get_logger
+from ...core.identifier import match_names
 from ...pipeline.export import (EXPORT_PERMISSIONS, EXPORT_TOKEN_TTL,
                                 export_task)
 from ...task import Task, TaskSnapshot
-from ...pipeline.overrides import (apply_format_rules, load_rules,
-                                   match_names)
+from ...pipeline.overrides import apply_format_rules, load_rules
 from .._errors import fail
 from .._exit import Exit
 from .._overrides import cli_rules

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 from src.content.vfs import VFS
 from src.core.app_context import AppContext
@@ -65,7 +66,8 @@ def test_app_context_delegates(tmp_path):
     ctx = AppContext(
         data_dir=tmp_path / "data", assets_dir=tmp_path / "assets",
         lock_dir=tmp_path / "data" / "lock", tasks_dir=tmp_path / "tasks",
-        vfs=VFS(tmp_path / "content"), lib=SimpleNamespace(), config=config,
+        vfs=VFS(tmp_path / "content"), lib=cast(Any, SimpleNamespace()),
+        config=config,
     )
     assert [s.id for s in ctx.sources()] == ["a"]
     assert ctx.sources_error() is None

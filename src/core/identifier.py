@@ -20,7 +20,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Mapping, TypeVar
+from typing import Iterable, Mapping, Optional, TypeVar
 
 T = TypeVar("T")
 
@@ -165,6 +165,83 @@ def resolve(spec: "Identifier | str",
     )
 
 
+# --------------------------------------------------------------------------- #
+# 名字匹配（通配）
+# --------------------------------------------------------------------------- #
+
+def _split_name(name: str) -> tuple[str, str]:
+    ns, sep, bare = name.partition(":")
+    return (ns, bare) if sep else ("", name)
+
+
+def _ns(name: str) -> str:
+    return _split_name(name)[0]
+
+
+def _bare(name: str) -> str:
+    return _split_name(name)[1]
+
+
+def _resolve_bare(bare: str, names: list[str]) -> list[str] | None:
+    """裸名唯一匹配（内置优先）；多义 → ``None``。"""
+    hits = [n for n in names if _bare(n) == bare]
+    if not hits:
+        return []
+    builtin = [n for n in hits if _ns(n) in ("", BUILTIN_NAMESPACE)]
+    if len(builtin) == 1:
+        return builtin
+    if len(hits) == 1:
+        return hits
+    return None
+
+
+def match_names(patterns: Iterable[str] | None,
+                names: Iterable[str]) -> tuple[list[str], Optional[str]]:
+    """按五形态匹配 ``ns:name`` 目标名（category / NAME / module / tag 通用）。
+
+    形态：``*`` 全部 / ``ns:*`` 该命名空间 / ``*:bare`` 跨空间同名（可多命中）/
+    ``ns:bare`` 精确 / 裸名唯一（内置优先）。``patterns`` 为 ``None`` 表示不限。
+
+    返回 ``(命中, 未命中原因)``；**不抛异常** —— 调用方据此决定告警还是报错
+    （覆盖表靠这一点实现「写错目标名只告警」）。
+    """
+    pool = list(names)
+    if patterns is None:
+        return pool, None
+
+    hits: list[str] = []
+    reasons: list[str] = []
+
+    def _take(items: Iterable[str]) -> None:
+        for n in items:
+            if n not in hits:
+                hits.append(n)
+
+    for pat in patterns:
+        p = pat.strip()
+        if p == "*":
+            _take(pool)
+            continue
+        if p.startswith("*:") and p.count(":") == 1:
+            found = [n for n in pool if _bare(n) == p[2:]]
+        elif p.endswith(":*") and p.count(":") == 1:
+            found = [n for n in pool if _ns(n) == p[:-2]]
+        elif ":" in p:
+            ns, _, bare = p.partition(":")
+            found = [n for n in pool if _split_name(n) == (ns, bare)]
+        else:
+            found = _resolve_bare(p, pool)
+            if found is None:
+                cand = ", ".join(n for n in pool if _bare(n) == p)
+                reasons.append(f"裸名 {p!r} 命中多个（{cand}）：请改用 ns:bare")
+                continue
+        if not found:
+            reasons.append(f"未找到 {p!r}")
+            continue
+        _take(found)
+    return hits, ("；".join(reasons) or None)
+
+
 def same_identifier(a: str, b: str, *,
                     default_namespace: str = BUILTIN_NAMESPACE) -> bool:
     """两个名字是否指向同一标识（``ns:bare`` 与裸名等价）。
@@ -183,5 +260,5 @@ def same_identifier(a: str, b: str, *,
 
 __all__ = [
     "Identifier", "IdentifierError", "resolve", "same_identifier",
-    "BUILTIN_NAMESPACE", "RESERVED_CHARS",
+    "match_names", "BUILTIN_NAMESPACE", "RESERVED_CHARS",
 ]

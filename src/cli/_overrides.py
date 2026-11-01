@@ -23,8 +23,7 @@ from ..core.console import err_console
 from ._exit import Exit
 from ..pipeline.overrides import (CATEGORIES, Rule, apply_format_rules,  # noqa: F401
                                   apply_pipeline_rules, apply_source_rules,
-                                  match_names, parse_rule,
-                                  parse_scalar)  # noqa: F401
+                                  parse_rule, parse_scalar)  # noqa: F401
 
 CLI_ORIGIN = "--override"
 

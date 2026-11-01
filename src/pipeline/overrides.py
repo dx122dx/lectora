@@ -51,7 +51,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional, cast
 
 from ..core.config import (ConfigError, FormatItem, MethodSpec, read_text_smart)
 from ..core.console import get_logger
-from ..core.identifier import BUILTIN_NAMESPACE
+from ..core.identifier import match_names
 
 if TYPE_CHECKING:  # 仅类型：SourceInfo 在函数内延迟 import（避免顶层耦合）
     from ..core.config import SourceInfo
@@ -380,76 +380,6 @@ def parse_rule(item: str | dict, *, default_category: Optional[str] = None,
         raise OverrideError(f"{prefix}path 形态需要 value")
     return Rule(selector=selector, path=path, value=item["value"],
                 origin=origin, text=text)
-
-
-# =========================================================================== #
-# 匹配
-# =========================================================================== #
-
-def _split_name(name: str) -> tuple[str, str]:
-    ns, sep, bare = name.partition(":")
-    return (ns, bare) if sep else ("", name)
-
-
-def _ns(name: str) -> str:
-    return _split_name(name)[0]
-
-
-def _bare(name: str) -> str:
-    return _split_name(name)[1]
-
-
-def _resolve_bare(bare: str, names: list[str]) -> list[str] | None:
-    """裸名唯一匹配（内置优先）；多义 → ``None``。"""
-    hits = [n for n in names if _bare(n) == bare]
-    if not hits:
-        return []
-    builtin = [n for n in hits if _ns(n) in ("", BUILTIN_NAMESPACE)]
-    if len(builtin) == 1:
-        return builtin
-    if len(hits) == 1:
-        return hits
-    return None
-
-
-def match_names(patterns: tuple[str, ...] | None,
-                names: Iterable[str]) -> tuple[list[str], Optional[str]]:
-    """按五形态匹配目标名（category / NAME / module 通用）；返回 ``(命中, 未命中原因)``。"""
-    pool = list(names)
-    if patterns is None:
-        return pool, None
-
-    hits: list[str] = []
-    reasons: list[str] = []
-
-    def _take(items: Iterable[str]) -> None:
-        for n in items:
-            if n not in hits:
-                hits.append(n)
-
-    for pat in patterns:
-        p = pat.strip()
-        if p == "*":
-            _take(pool)
-            continue
-        if p.startswith("*:") and p.count(":") == 1:
-            found = [n for n in pool if _bare(n) == p[2:]]
-        elif p.endswith(":*") and p.count(":") == 1:
-            found = [n for n in pool if _ns(n) == p[:-2]]
-        elif ":" in p:
-            ns, _, bare = p.partition(":")
-            found = [n for n in pool if _split_name(n) == (ns, bare)]
-        else:
-            found = _resolve_bare(p, pool)
-            if found is None:
-                cand = ", ".join(n for n in pool if _bare(n) == p)
-                reasons.append(f"裸名 {p!r} 命中多个（{cand}）：请改用 ns:bare")
-                continue
-        if not found:
-            reasons.append(f"未找到 {p!r}")
-            continue
-        _take(found)
-    return hits, ("；".join(reasons) or None)
 
 
 def _select_items(items: list[dict[str, Any]],
@@ -818,7 +748,7 @@ def reset_caches() -> None:
 
 __all__ = [
     "CATEGORIES", "DEFAULT_DIRNAME", "OverrideError", "Rule", "Selector",
-    "parse_selector", "parse_rule", "parse_scalar", "match_names",
+    "parse_selector", "parse_rule", "parse_scalar",
     "load_rules", "pipeline_names", "reset_caches",
     "apply_source_rules", "apply_format_rules", "apply_pipeline_rules",
 ]
