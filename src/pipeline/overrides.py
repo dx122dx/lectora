@@ -523,7 +523,10 @@ def _source_from_raw(source: "SourceInfo", raw: dict[str, Any]) -> "SourceInfo":
         method=cast(MethodSpec, raw.get("method") or {}),
         pipeline=raw.get("pipeline", source.pipeline),
         parallel=raw.get("parallel", source.parallel),
-        default=bool(raw.get("default", source.default)),
+        # 规则只改 pipeline；标签 / 策略 / 版本原样带过，不可被覆盖。
+        tags=source.tags,
+        update_policy=source.update_policy,
+        version=source.version,
         namespace=source.namespace,
     )
 

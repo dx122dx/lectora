@@ -27,6 +27,8 @@ from .source_catalog import SourceCatalog
 
 if TYPE_CHECKING:  # 仅类型：避免 core → content 的循环导入
     from ..content.library import Library
+    from .identifier import Identifier
+    from .registry_domain import RegistryDomain
     from ..content.vfs import VFS
     from .config import AppConfig
 
@@ -117,6 +119,10 @@ class AppContext:
 
     def sources_error(self) -> Optional[ConfigError]:
         return self._source_catalog().error()
+
+    def tags(self) -> "RegistryDomain[Identifier]":
+        """标签域（tag → 源 id），随 ``reload()`` 重建。"""
+        return self._source_catalog().tags()
 
     def require_sources(self) -> list[SourceInfo]:
         err = self.sources_error()

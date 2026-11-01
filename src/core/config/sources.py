@@ -16,6 +16,20 @@ if TYPE_CHECKING:  # 仅类型：plugin 侧运行时依赖 core.config
     from ...plugin.registry import PluginRegistry
 
 
+@dataclass(frozen=True)
+class UpdatePolicy:
+    """源更新策略（时间单位秒；``0`` = 不限制）。"""
+
+    #: 距上次成功多久算到期。
+    interval: float = 0.0
+    #: 距上次尝试（含失败）的最小间隔。
+    minimal_interval: float = 0.0
+    #: 单源更新的协作式取消时限。
+    timeout: float = 0.0
+    #: 连续失败上限；超过后跳过该源，直到版本变化或显式放行。
+    max_failures: int = 0
+
+
 @dataclass
 class SourceInfo:
     #: 标识的裸名部分（``id`` 的本地部分，见 :attr:`identifier`）。
@@ -28,7 +42,11 @@ class SourceInfo:
     method: MethodSpec = field(default_factory=lambda: cast(MethodSpec, {}))
     pipeline: Optional[list] = None
     parallel: Optional[bool] = None
-    default: bool = True
+    #: 标签（裸名已按源自身命名空间补齐）；用于 ``sources update -t`` 筛选。
+    tags: list[Identifier] = field(default_factory=list)
+    update_policy: UpdatePolicy = field(default_factory=UpdatePolicy)
+    #: 源定义版本；与 lock 记录不一致即视为过期。
+    version: int = 0
     namespace: str = "builtin"
 
     @property
@@ -74,6 +92,60 @@ def normalize_pipeline(raw: list) -> list:
             out.append(d)
         else:
             out.append(item)
+    return out
+
+
+def _seconds(raw: Any) -> float:
+    """非负秒数；缺省 / 非法 / 非正一律 0（= 不限制）。"""
+    if isinstance(raw, bool) or raw is None:
+        return 0.0
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return 0.0
+    return value if value > 0 else 0.0
+
+
+def _count(raw: Any) -> int:
+    """非负整数；缺省 / 非法 / 非正一律 0（= 不限制）。"""
+    if isinstance(raw, bool) or raw is None:
+        return 0
+    try:
+        return max(int(raw), 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def parse_update_policy(raw: Any) -> UpdatePolicy:
+    """``update_policy`` 原值 → :class:`UpdatePolicy`（非对象 = 全缺省）。"""
+    if not isinstance(raw, dict):
+        return UpdatePolicy()
+    return UpdatePolicy(
+        interval=_seconds(raw.get("interval")),
+        minimal_interval=_seconds(raw.get("minimal_interval")),
+        timeout=_seconds(raw.get("timeout")),
+        max_failures=_count(raw.get("max_failures")),
+    )
+
+
+def parse_tags(raw: Any, *, namespace: str, source: str) -> list[Identifier]:
+    """``tags`` 原值 → 标识符列表（裸名按 ``namespace`` 补齐，去重保序）。"""
+    if raw is None:
+        return []
+    if not isinstance(raw, (list, tuple)):
+        raise SourceConfigError(f"数据源 {source} 的 tags 必须是数组")
+    out: list[Identifier] = []
+    for item in raw:
+        text = str(item or "").strip()
+        if not text:
+            continue
+        try:
+            ident = Identifier.parse(text, default_namespace=namespace)
+        except ValueError as e:
+            raise SourceConfigError(
+                f"数据源 {source} 的 tag 非法：{text!r}（{e}）") from e
+        if ident not in out:
+            out.append(ident)
     return out
 
 
@@ -124,7 +196,10 @@ def source_from_item(item: dict, *,
         method=method,
         pipeline=pipeline,
         parallel=parallel,
-        default=to_bool(item.get("default", True)),
+        tags=parse_tags(item.get("tags"), namespace=ident.namespace,
+                        source=raw_id),
+        update_policy=parse_update_policy(item.get("update_policy")),
+        version=_count(item.get("version")),
         namespace=ident.namespace,
     )
 
@@ -237,7 +312,8 @@ def find_format(formats: list[FormatItem],
 
 
 __all__ = [
-    "SourceInfo", "source_from_item", "load_sources", "normalize_pipeline",
+    "SourceInfo", "UpdatePolicy", "parse_tags", "parse_update_policy",
+    "source_from_item", "load_sources", "normalize_pipeline",
     "normalize_formats", "load_formats", "collect_sources", "collect_formats",
     "format_identifier", "find_format",
 ]

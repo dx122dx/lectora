@@ -41,8 +41,9 @@ def _write_json(path: Path, payload) -> None:
 def project(tmp_path: Path) -> Path:
     """一个源 + 一个导出格式（与 AppConfig 的默认布局一致）。"""
     _write_json(tmp_path / "data" / "sources.json", [
-        {"id": "demo", "path": "Demo", "pipeline": [
-            {"module": "builtin:get-repo", "params": {"strategy": "api"}}]},
+        {"id": "demo", "tags": ["builtin:default"], "path": "Demo",
+         "pipeline": [
+             {"module": "builtin:get-repo", "params": {"strategy": "api"}}]},
     ])
     _write_json(tmp_path / "data" / "exports.json", [
         {"id": "builtin:docx", "pipeline": [

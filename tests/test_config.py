@@ -401,17 +401,13 @@ class TestSourceBoolParsing:
 
     def test_quoted_false_is_false(self):
         from src.core.config import source_from_item
-        info = source_from_item({"id": "s", "parallel": "false",
-                                 "default": "false"})
+        info = source_from_item({"id": "s", "parallel": "false"})
         assert info.parallel is False
-        assert info.default is False
 
     def test_real_bool_untouched(self):
         from src.core.config import source_from_item
-        info = source_from_item({"id": "s", "parallel": True,
-                                 "default": True})
+        info = source_from_item({"id": "s", "parallel": True})
         assert info.parallel is True
-        assert info.default is True
 
     def test_string_truthy_forms(self):
         from src.core.config import source_from_item
@@ -419,6 +415,59 @@ class TestSourceBoolParsing:
             is True
         assert source_from_item({"id": "s", "parallel": "0"}).parallel \
             is False
+
+
+class TestSourceFields:
+    """tags / update_policy / version 的解析口径。"""
+
+    def test_defaults(self):
+        from src.core.config import UpdatePolicy, source_from_item
+        info = source_from_item({"id": "s"})
+        assert info.tags == []
+        assert info.version == 0
+        assert info.update_policy == UpdatePolicy()
+
+    def test_tags_use_source_namespace(self):
+        from src.core.config import source_from_item
+        from src.core.identifier import Identifier
+        info = source_from_item({"id": "s", "tags": ["default",
+                                                     "builtin:other"]},
+                                namespace="plug")
+        assert info.tags == [Identifier("plug", "default"),
+                             Identifier.builtin("other")]
+
+    def test_duplicate_tags_collapse(self):
+        from src.core.config import source_from_item
+        info = source_from_item({"id": "s", "tags": ["default", "default"]})
+        assert len(info.tags) == 1
+
+    def test_invalid_tags_raise(self):
+        from src.core.config import SourceConfigError, source_from_item
+        with pytest.raises(SourceConfigError, match="tag 非法"):
+            source_from_item({"id": "s", "tags": ["a*b"]})
+        with pytest.raises(SourceConfigError, match="必须是数组"):
+            source_from_item({"id": "s", "tags": "default"})
+
+    def test_update_policy_values(self):
+        from src.core.config import source_from_item
+        info = source_from_item({"id": "s", "update_policy": {
+            "interval": 3600, "minimal_interval": 60.5,
+            "timeout": -5, "max_failures": 3}})
+        assert info.update_policy.interval == 3600.0
+        assert info.update_policy.minimal_interval == 60.5
+        assert info.update_policy.timeout == 0.0        # 负数归零
+        assert info.update_policy.max_failures == 3
+
+    def test_update_policy_non_object_is_default(self):
+        from src.core.config import UpdatePolicy, source_from_item
+        info = source_from_item({"id": "s", "update_policy": "nope"})
+        assert info.update_policy == UpdatePolicy()
+
+    def test_version_clamped_and_parsed(self):
+        from src.core.config import source_from_item
+        assert source_from_item({"id": "s", "version": -1}).version == 0
+        assert source_from_item({"id": "s", "version": "2"}).version == 2
+        assert source_from_item({"id": "s", "version": "x"}).version == 0
 
 
 # --------------------------------------------------------------------------- #

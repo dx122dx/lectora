@@ -52,7 +52,7 @@ from __future__ import annotations
 
 from .app import AppConfig
 from .contracts import (AuthGroupSpec, FormatItem, MethodSpec,
-                        PipelineStepDef, SourceItem)
+                        PipelineStepDef, SourceItem, UpdatePolicyItem)
 from .errors import (ConfigAdaptFallback, ConfigError, ConfigProblem,
                      FormatConfigError, SourceConfigError)
 from .fields import (ALL_FIELDS, FIELD_BY_PATH, FIELDS, Field, split_key)
@@ -60,9 +60,9 @@ from .io import (deep_merge, parse_json_list, read_json, read_text_smart,
                  write_json_atomic)
 from .loader import (_BOOT_KEYS, load_config, render_problems,
                      report_problems)
-from .sources import (SourceInfo, collect_formats, collect_sources,
-                      find_format, format_identifier, load_formats,
-                      normalize_formats, source_from_item)
+from .sources import (SourceInfo, UpdatePolicy, collect_formats,
+                      collect_sources, find_format, format_identifier,
+                      load_formats, normalize_formats, source_from_item)
 from .validation import (ASKING_CODE_MAX_LEN, AUTH_GROUP_TYPES,
                          DEFAULT_AUTH_GROUPS, normalize_auth_groups)
 
@@ -74,7 +74,7 @@ __all__ = [
     "Field", "FIELDS", "ALL_FIELDS", "FIELD_BY_PATH",
     "split_key",
     # 数据源 / 格式
-    "SourceInfo", "source_from_item",
+    "SourceInfo", "UpdatePolicy", "source_from_item",
     "normalize_formats", "load_formats",
     "collect_sources", "collect_formats",
     "format_identifier", "find_format",
@@ -82,7 +82,7 @@ __all__ = [
     "AuthGroupSpec", "AUTH_GROUP_TYPES", "DEFAULT_AUTH_GROUPS",
     "normalize_auth_groups", "ASKING_CODE_MAX_LEN",
     # 外部 JSON 文档契约
-    "SourceItem", "MethodSpec",
+    "SourceItem", "UpdatePolicyItem", "MethodSpec",
     "FormatItem", "PipelineStepDef",
     # JSON 读写
     "read_json", "write_json_atomic", "deep_merge", "load_config",

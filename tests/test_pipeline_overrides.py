@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from src.core.config import ConfigError, FormatItem, SourceInfo
-from src.core.identifier import match_names
+from src.core.config import ConfigError, FormatItem, SourceInfo, UpdatePolicy
+from src.core.identifier import Identifier, match_names
 from src.pipeline.overrides import (OverrideError, Selector,
                                     apply_format_rules, apply_pipeline_rules,
                                     apply_source_rules, load_rules,
@@ -335,7 +335,7 @@ def _source(name: str, pipeline: list, *, namespace: str = "builtin",
             path: str = "") -> SourceInfo:
     return SourceInfo(id=name, description="", path=path or name,
                       method={}, pipeline=pipeline, parallel=None,
-                      default=True, namespace=namespace)
+                      namespace=namespace)
 
 
 def _steps(src: SourceInfo) -> list:
@@ -392,12 +392,19 @@ def test_apply_source_rules_unknown_module_warns(caplog):
 
 def test_apply_source_rules_keeps_other_fields():
     src = _source("a", _pipeline_steps())
+    src.tags = [Identifier.builtin("default")]
+    src.update_policy = UpdatePolicy(interval=3600.0, max_failures=2)
+    src.version = 3
     rules = [parse_rule({"selector": {"category": "source", "identifier": "a",
                                       "module": "builtin:get-repo"},
                          "replace": {"params": {"only": 1}}})]
     out = apply_source_rules([src], rules, all_names=["builtin:a"])
     assert _steps(out[0])[0]["params"] == {"only": 1}
-    assert out[0].path == src.path and out[0].default is True
+    assert out[0].path == src.path
+    # 规则只改 pipeline：标签 / 策略 / 版本原样带过
+    assert out[0].tags == [Identifier.builtin("default")]
+    assert out[0].update_policy == UpdatePolicy(interval=3600.0, max_failures=2)
+    assert out[0].version == 3
 
 
 def test_apply_format_rules_only_current():

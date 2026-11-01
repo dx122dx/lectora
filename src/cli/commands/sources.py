@@ -9,9 +9,10 @@ from __future__ import annotations
 import sys
 from typing import Optional
 
-from ...core.config import AppConfig, ConfigError, SourceInfo
+from ...core.config import AppConfig, ConfigError, SourceInfo, UpdatePolicy
 from ...core.console import console, err_console, get_logger
-from ...core.identifier import IdentifierError, match_names, resolve
+from ...core.identifier import (Identifier, IdentifierError, match_names,
+                                resolve)
 from ...core.session import Session
 from ...core.source_catalog import SourceCatalog
 from ...pipeline.overrides import apply_source_rules, load_rules
@@ -21,6 +22,10 @@ from ...plugin.registry import PluginRegistry
 from .._errors import fail
 from .._exit import Exit
 from .._overrides import cli_rules
+
+
+#: 不带 NAME 时更新的组：原 ``default`` 并入该标签。
+DEFAULT_TAG = Identifier.builtin("default")
 
 
 def _resolve_targets(sources: list[SourceInfo], wanted: list[str]
@@ -58,19 +63,36 @@ def _show_missing(missing: list[tuple[str, str]]) -> None:
             err_console.print(f"[dim]  {reason}[/dim]")
 
 
+def _tags_text(s: SourceInfo) -> str:
+    """标签的人读形式；无标签用破折号，避免看起来像字段缺失。"""
+    return ", ".join(tag.qualified for tag in s.tags) or "—"
+
+
+def _policy_text(p: UpdatePolicy) -> str:
+    """策略摘要：只列非 0 项（``0`` = 不限制），全 0 → 破折号。"""
+    parts: list[str] = []
+    if p.interval:
+        parts.append(f"interval={p.interval:g}s")
+    if p.minimal_interval:
+        parts.append(f"minimal_interval={p.minimal_interval:g}s")
+    if p.timeout:
+        parts.append(f"timeout={p.timeout:g}s")
+    if p.max_failures:
+        parts.append(f"max_failures={p.max_failures}")
+    return " ".join(parts) or "—"
+
+
 def _show_list(sources: list[SourceInfo]) -> None:
-    """列表模式：每源两行（名称 / 标识 / 命名空间 / 默认 / 描述 + 缩进 path）。
+    """列表模式：每源两行（名称 / 标识 / 标签 / 描述 + 缩进 path）。
 
     **名称缺失时显示 id**（``name or id``）：名称是可选的人读信息，拿不到就显示
     标识 —— 不拿描述顶替（描述说的是「这是什么」，不是「它叫什么」）。
     """
     console.print(f"[bold]已配置数据源（{len(sources)} 个）：[/bold]")
     for s in sources:
-        default_s = "[green]默认[/green]" if s.default else "[dim]非默认[/dim]"
-        ns = s.namespace or "[dim]内置[/dim]"
         console.print(
             f"  [cyan]{s.name or s.id}[/cyan]  [dim]{s.qualified_name}[/dim]"
-            f"  [{ns}]  {default_s}  {s.description}")
+            f"  [dim]{_tags_text(s)}[/dim]  {s.description}")
         console.print(f"    [dim]path: {s.path}[/dim]")
 
 
@@ -78,7 +100,9 @@ def _info_text(s: SourceInfo) -> str:
     lines = [
         f"标识    : {s.qualified_name}",
         f"命名空间: {s.namespace or '（内置）'}",
-        f"默认    : {'是' if s.default else '否'}",
+        f"标签    : {_tags_text(s)}",
+        f"版本    : {s.version}",
+        f"策略    : {_policy_text(s.update_policy)}",
         f"描述    : {s.description}",
         f"path    : [dim]{s.path}[/dim]",
         # 未指定（None）= 交给 pipeline 判定（模块都支持并行才并行），不是「否」。
@@ -276,11 +300,11 @@ def cmd_sources(session: Session) -> None:
             console.print(
                 f"[dim]（跳过 {skipped} 个未指定的源）[/dim]")
     else:
-        todo = [s for s in sources if s.default]
+        todo = [s for s in sources if DEFAULT_TAG in s.tags]
         skipped = len(sources) - len(todo)
         if skipped:
             console.print(
-                f"[dim]（{skipped} 个非默认源已跳过）[/dim]")
+                f"[dim]（{skipped} 个未标记 builtin:default 的源已跳过）[/dim]")
 
     if not todo:
         console.print("[dim]没有需要更新的源[/dim]")

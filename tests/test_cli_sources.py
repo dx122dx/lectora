@@ -33,10 +33,11 @@ def _write_sources(root: Path, items: list[dict]) -> None:
 
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
-    """两个源：一个默认、一个非默认（带描述 / path / 并行 / pipeline）。"""
+    """两个源：一个带默认标签、一个不带（带描述 / path / 并行 / pipeline）。"""
     _write_sources(tmp_path, [
-        {"id": "demo-on", "description": "默认源"},
-        {"id": "demo-off", "description": "非默认源", "default": False,
+        {"id": "demo-on", "description": "默认源",
+         "tags": ["builtin:default"]},
+        {"id": "demo-off", "description": "非默认源",
          "path": "sub", "parallel": False, "pipeline": ["builtin:get-repo"]},
     ])
     return tmp_path
@@ -163,7 +164,8 @@ class TestList:
         out = capsys.readouterr().out
         assert "已配置数据源（2 个）" in out
         assert "builtin:demo-on" in out and "builtin:demo-off" in out
-        assert "默认" in out and "非默认" in out
+        assert "builtin:default" in out          # 有标签的源列出标签
+        assert "—" in out                        # 无标签用破折号
         assert "path: ." in out and "path: sub" in out
 
     def test_list_does_not_build_env(self, project, capsys):
@@ -238,7 +240,7 @@ class TestUpdate:
                      cmd="update") == 4
 
     def test_all_non_default_is_noop(self, tmp_path, monkeypatch):
-        _write_sources(tmp_path, [{"id": "off", "default": False}])
+        _write_sources(tmp_path, [{"id": "off"}])
         _patch_update(monkeypatch, {})
         _run(AppConfig(root=tmp_path), cmd="update")     # no-op，不退出
 

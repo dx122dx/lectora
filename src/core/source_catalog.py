@@ -10,6 +10,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional
 
 from .config import AppConfig, ConfigError, SourceInfo, collect_sources
+from .identifier import Identifier
+from .registry_domain import RegistryDomain
 
 if TYPE_CHECKING:  # 仅类型：core 运行期不依赖 plugin
     from ..plugin.registry import PluginRegistry
@@ -24,6 +26,7 @@ class SourceCatalog:
         self.registry = registry
         self._sources: list[SourceInfo] = []
         self._error: Optional[ConfigError] = None
+        self._tags: Optional[RegistryDomain[Identifier]] = None
         self._loaded = False
 
     def sources(self) -> list[SourceInfo]:
@@ -44,10 +47,22 @@ class SourceCatalog:
         self.sources()
         return self._error
 
+    def tags(self) -> RegistryDomain[Identifier]:
+        """``tag → 源 id`` 的反向索引（多值域），与 sources 同缓存、同失效。"""
+        if self._tags is None:
+            domain: RegistryDomain[Identifier] = RegistryDomain(
+                "tag", multi=True)
+            for source in self.sources():
+                for tag in source.tags:
+                    domain.register(tag, source.identifier)
+            self._tags = domain
+        return self._tags
+
     def reset(self) -> None:
         """丢弃缓存，下次访问重新读文件。"""
         self._sources = []
         self._error = None
+        self._tags = None
         self._loaded = False
 
 

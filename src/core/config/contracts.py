@@ -42,13 +42,25 @@ class PipelineStepDef(TypedDict, total=False):
 PipelineStepRaw = str | dict[str, Any]
 
 
+class UpdatePolicyItem(TypedDict, total=False):
+    """sources.json 里 ``update_policy`` 的已知键（时间单位秒；``0`` = 不限制）。"""
+
+    interval: float          # 距上次成功多久算到期
+    minimal_interval: float  # 距上次尝试（含失败）的最小间隔
+    timeout: float           # 单源更新的协作式取消时限
+    max_failures: int        # 连续失败上限
+
+
 class SourceItem(TypedDict):
     """sources.json 的单条数据源：**``id`` + ``name`` + ``description``**。
 
     - ``id``：唯一标识，与模块引用 / 导出格式同一套命名（可写 ``ns:bare``；裸名
       按 ``namespace`` 补齐）；
     - ``name``：**供人读取**的名字（如书名「明朝败家子」），可省（缺省展示回落 id）；
-    - ``description``：一句话说明（**不放名称** —— 名称去 ``name``）。
+    - ``description``：一句话说明（**不放名称** —— 名称去 ``name``）；
+    - ``tags``：标签列表（裸名按源自身命名空间补齐），供 ``sources update -t`` 筛选；
+    - ``update_policy``：更新策略，缺省全 0 = 不节流；
+    - ``version``：源定义版本；与 lock 记录不一致即视为过期。
     """
 
     id: str                                     # 必填；ns:bare
@@ -58,7 +70,9 @@ class SourceItem(TypedDict):
     method: NotRequired[MethodSpec]
     pipeline: NotRequired[list[PipelineStepRaw]]
     parallel: NotRequired[bool]
-    default: NotRequired[bool]
+    tags: NotRequired[list[str]]
+    update_policy: NotRequired[UpdatePolicyItem]
+    version: NotRequired[int]
     namespace: NotRequired[str]
 
 
