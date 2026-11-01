@@ -6,8 +6,8 @@
 - 登记与解析（显式 ``ns:bare``、裸名「内置优先 + 插件唯一匹配」、同名歧义报错）；
 - 写覆盖语义与读**快照**语义（读侧容器改了不影响登记表）；
 - ``PluginRegistry`` 的只读投影与登记表**等价** —— 这是
-  ``module.registry.get_module`` / ``AppContext.sources`` /
-  ``AppContext.formats`` 三处既有消费点零改动的前提。
+  ``ModuleRegistry.get`` / ``Catalog.sources`` / ``Catalog.formats`` 三处消费
+  点零改动的前提。
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from src.core.config import SourceInfo
 from src.core.identifier import Identifier, IdentifierError
 from src.module.policy import ParallelPolicy
 from src.module.module import Module, ModuleManifest
-from src.module.registry import get_module
+from src.module.registry import ModuleRegistry
 from src.plugin.contribution import (KIND_FORMAT, KIND_MODULE, KIND_SCRIPT,
                                      KIND_SOURCE, SOURCE_BUILTIN, Contribution,
                                      ContributionRegistry, is_dynamic,
@@ -186,14 +186,15 @@ class TestProjection:
         assert reg.formats == []
         assert reg.modules == {}
 
-    def test_get_module_sees_contributions(self):
-        """``module.registry.get_module(registry=...)`` 经投影照常解析。"""
+    def test_module_registry_sees_contributions(self):
+        """``ModuleRegistry`` 经插件投影照常解析。"""
         reg = PluginRegistry()
         mod = _module("hello")
         reg.contributions.contribute(KIND_MODULE, Identifier("plug", "hello"),
                                      mod)
-        assert get_module("plug:hello", registry=reg) is mod
-        assert get_module("hello", registry=reg) is mod       # 裸名唯一匹配
+        modules = ModuleRegistry(reg)
+        assert modules.get("plug:hello") is mod
+        assert modules.get("hello") is mod       # 裸名唯一匹配
 
     def test_status_and_manifests_are_plain_dicts(self):
         """诊断信息不参与贡献解析，仍是普通可写字典。"""

@@ -184,7 +184,7 @@ def test_run_subpipeline_injects_token(tmp_path: Path, monkeypatch):
         def __init__(self, **kw):
             seen.update(kw)
 
-    monkeypatch.setattr(st, "build_steps", lambda d, registry=None: [])
+    monkeypatch.setattr(st, "build_steps", lambda d, modules=None: [])
     monkeypatch.setattr(st, "run_steps", lambda *a, **k: None)
     monkeypatch.setattr(st, "ModuleContext", _FakeCtx)
 
@@ -243,7 +243,7 @@ def _patch_module(monkeypatch, uri_permissions: tuple[str, ...]) -> None:
                                        uri_permissions=uri_permissions),
                run=lambda b, c: None)
     monkeypatch.setattr(st, "build_steps",
-                        lambda d, registry=None: [(m, {})])
+                        lambda d, modules=None: [(m, {})])
 
 
 def test_create_placeholder_derives_token(tmp_path: Path, monkeypatch):

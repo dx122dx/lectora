@@ -77,12 +77,12 @@ def _patch_update(monkeypatch, calls: dict) -> None:
     """把更新路径上的重活换掉：不触网、不写盘。"""
     import src.cli.commands.sources as mod
 
-    def fake_update(src_dicts, vfs, *, jobs, lock_dir, registry,
+    def fake_update(src_dicts, vfs, *, jobs, lock_dir, modules,
                     parent_token=None):
         calls["src_dicts"] = src_dicts
         calls["jobs"] = jobs
         calls["lock_dir"] = lock_dir
-        calls["registry"] = registry
+        calls["modules"] = modules
         calls["parent_token"] = parent_token
         return {s["id"]: (1, 2, None) for s in src_dicts}
 
@@ -210,9 +210,10 @@ class TestUpdate:
         assert [s["id"] for s in calls["src_dicts"]] == ["builtin:demo-on"]
         assert calls["jobs"] == 2                      # 未显式传 → 回落默认
         assert calls["lock_dir"] == config.data_dir / "lock"
-        # 没有插件目录 → 空注册表（不是 None：插件开关默认打开）
-        assert calls["registry"] is not None
-        assert calls["registry"].manifests == {}
+        # 没有插件目录 → 模块注册表里只有内置（插件开关默认打开）
+        assert calls["modules"] is not None
+        assert calls["modules"].plugins is not None
+        assert calls["modules"].plugins.manifests == {}
 
     def test_src_dict_keys_and_values(self, project, monkeypatch):
         calls: dict = {}

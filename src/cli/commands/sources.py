@@ -289,7 +289,7 @@ def _run_update(session: Session, token: TokenLike | None,
             src_dicts, env.vfs,
             jobs=jobs,
             lock_dir=env.lock_dir,
-            registry=env.plugin_registry,
+            modules=env.modules,
             parent_token=token,
         )
     except KeyboardInterrupt:

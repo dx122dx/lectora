@@ -77,7 +77,7 @@ def _patch_update(monkeypatch, calls: dict) -> None:
     """把更新路径上的重活换掉：不触网、不写盘。"""
     import src.cli.commands.sources as mod
 
-    def fake_update(src_dicts, vfs, *, jobs, lock_dir, registry,
+    def fake_update(src_dicts, vfs, *, jobs, lock_dir, modules,
                     parent_token=None):
         calls["src_dicts"] = src_dicts
         calls["parent_token"] = parent_token

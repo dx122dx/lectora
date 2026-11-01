@@ -339,11 +339,11 @@ class TestBuiltinSinks:
     """update-library / export-files 是普通模块：吃组并按自己语义汇总。"""
 
     def test_update_library_writes_whole_group(self, tmp_path):
-        from src.module.registry import get_module
+        from src.module.registry import ModuleRegistry
 
         ctx = _ctx(tmp_path)
         out = run_steps([(_mod("produce", lambda b, c: _group("a", "b")), {}),
-                         (get_module("builtin:update-library"), {})],
+                         (ModuleRegistry().get("builtin:update-library"), {})],
                         ctx,
                         initial=B.Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST}))
 
@@ -353,7 +353,7 @@ class TestBuiltinSinks:
         assert ctx.vfs.read("b") is not None
 
     def test_export_files_aggregates_group(self, tmp_path):
-        from src.module.registry import get_module
+        from src.module.registry import ModuleRegistry
 
         def produce(bundle, ctx):
             return B.BundleGroup(items=[
@@ -366,14 +366,14 @@ class TestBuiltinSinks:
         ctx = _ctx(tmp_path)
         ctx.out_dir = tmp_path / "out"
         out = run_steps([(_mod("produce", produce), {}),
-                         (get_module("builtin:export-files"), {})],
+                         (ModuleRegistry().get("builtin:export-files"), {})],
                         ctx,
                         initial=B.Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST}))
 
         assert [Path(p).name for p in out.meta["files"]] == ["a.txt", "b.txt"]
 
     def test_export_files_rejects_duplicate_across_branches(self, tmp_path):
-        from src.module.registry import get_module
+        from src.module.registry import ModuleRegistry
 
         def produce(bundle, ctx):
             same = _item("same.txt")
@@ -386,7 +386,7 @@ class TestBuiltinSinks:
         ctx.out_dir = tmp_path / "out"
         with pytest.raises(RuntimeError, match="重复文件名"):
             run_steps([(_mod("produce", produce), {}),
-                       (get_module("builtin:export-files"), {})],
+                       (ModuleRegistry().get("builtin:export-files"), {})],
                       ctx,
                       initial=B.Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST}))
 
@@ -407,7 +407,7 @@ class TestSourceScheduling:
     def test_exclusive_blocks_source_parallelism(self, monkeypatch):
         import src.pipeline.source as src_mod
 
-        monkeypatch.setattr(src_mod, "build_steps", lambda d, registry=None: [
+        monkeypatch.setattr(src_mod, "build_steps", lambda d, modules=None: [
             (_mod("m", lambda b, c: None,
                   policy=ParallelPolicy(mode="serial", exclusive=True)), {})])
         assert src_mod._can_parallel(self._source()) is False
@@ -415,6 +415,6 @@ class TestSourceScheduling:
     def test_default_policy_allows_source_parallelism(self, monkeypatch):
         import src.pipeline.source as src_mod
 
-        monkeypatch.setattr(src_mod, "build_steps", lambda d, registry=None: [
+        monkeypatch.setattr(src_mod, "build_steps", lambda d, modules=None: [
             (_mod("m", lambda b, c: None), {})])
         assert src_mod._can_parallel(self._source()) is True

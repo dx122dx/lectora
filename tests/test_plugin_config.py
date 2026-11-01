@@ -264,7 +264,7 @@ def test_download_source_injects_settings(tmp_path: Path, app_env, monkeypatch,
 
     seen: dict = {}
     monkeypatch.setattr(mod, "build_steps",
-                        lambda defn, registry=None: [(object(), {})])
+                        lambda defn, modules=None: [(object(), {})])
 
     def fake_run(steps, ctx, initial=None, *, cancel=None, jobs=0):
         seen["settings"] = ctx.settings
@@ -288,7 +288,7 @@ def test_download_source_without_settings_file(tmp_path: Path, app_env,
     app_env(data=tmp_path / "data", content=tmp_path / "content")
     seen: dict = {}
     monkeypatch.setattr(mod, "build_steps",
-                        lambda defn, registry=None: [(object(), {})])
+                        lambda defn, modules=None: [(object(), {})])
     monkeypatch.setattr(mod, "run_steps",
                         lambda steps, ctx, initial=None, cancel=None, jobs=0:
                         seen.setdefault("settings", ctx.settings))

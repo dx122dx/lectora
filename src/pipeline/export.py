@@ -32,12 +32,11 @@ from ..content.model import Chapter
 from ..module import bundle as B
 from ..module.bundle import Bundle, BundleGroup
 from ..module.context import ModuleContext
-from ..module.registry import get_module
+from ..module.registry import ModuleRegistry
 from .naming import (auto_name, chain_label, safe_name,  # noqa: F401
                      total_items)
 
 if TYPE_CHECKING:  # 仅类型：security / tasks 在运行期懒 import（避免循环）
-    from ..plugin.registry import PluginRegistry
     from ..security import TokenLike
     from ..task import Task
 
@@ -91,7 +90,7 @@ def _load_chapters(lib: Library, items: list[dict], progress: ProgressSink,
 
 def _merge_options(pipeline_def: list[PipelineStepRaw],
                    options: dict[str, Any],
-                   registry: Optional["PluginRegistry"],
+                   modules: ModuleRegistry,
                    ) -> list[PipelineStepRaw]:
     """把用户 options 里的键，按模块的 user_params 白名单分发。"""
     if not options:
@@ -101,7 +100,7 @@ def _merge_options(pipeline_def: list[PipelineStepRaw],
         d: dict[str, Any]
         if isinstance(item, str):
             try:
-                mod = get_module(item, registry=registry)
+                mod = modules.get(item)
             except Exception:
                 result.append(item)
                 continue
@@ -110,7 +109,7 @@ def _merge_options(pipeline_def: list[PipelineStepRaw],
             d = dict(item)
             mod_name = d.get("module", "")
             try:
-                mod = get_module(mod_name, registry=registry)
+                mod = modules.get(mod_name)
             except Exception:
                 result.append(d)
                 continue
@@ -168,13 +167,13 @@ def export(lib: Library, targets: list[dict], fmt_name: str,
     if not pipeline_def:
         raise ConfigError(f"格式 {fmt_name} 未定义 pipeline")
 
-    registry = env.plugin_registry
+    modules = env.modules
     pipeline_def = ensure_export_files(pipeline_def)
 
-    # 装配只做一次并复用同一份结果：每次 build_steps 都会 get_module（可能
+    # 装配只做一次并复用同一份结果：每次 build_steps 都会解析模块（可能
     # import 插件模块）并整链 link_modules 校验。失败仍发生在昂贵操作之前。
-    pipeline_def = _merge_options(pipeline_def, options or {}, registry)
-    steps = build_steps(pipeline_def, registry=registry)
+    pipeline_def = _merge_options(pipeline_def, options or {}, modules)
+    steps = build_steps(pipeline_def, modules=modules)
 
     sink: ProgressSink = progress or NullSink()
     sink(Progress(phase="info", message=f"展开目标：{fmt_name}"))

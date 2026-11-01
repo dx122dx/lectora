@@ -266,12 +266,12 @@ class TestPluginWiring:
 
     def test_io_chain(self):
         from src.module.pipeline import link_modules
-        from src.module.registry import get_module
+        from src.module.registry import ModuleRegistry
         steps = [getattr(x, y) for x, y in (
             (_book, "GET_BOOK"), (_txt, "GET_TXT"),
             (_txt, "SPLIT_TXT"), (_chapters, "FILL_CHAPTERS"),
         )]
-        steps.append(get_module("update-library"))
+        steps.append(ModuleRegistry().get("update-library"))
         link_modules(steps)          # 不抛即通过
 
     def test_serial_only(self):
@@ -1273,13 +1273,14 @@ class TestScriptRegistration:
 
     def test_human_names_present(self):
         """模块与脚本都补了人读名（展示层缺省回落 id，但别再依赖回落）。"""
-        from src.module.registry import get_module, list_builtin
+        from src.module.registry import ModuleRegistry
         from src.plugin.kinds import KIND_SPECS
         from src.plugin.manifest import parse_manifest
         from src.plugin.root import PluginRoot
 
-        assert [n for n in list_builtin()
-                if not get_module(n).manifest.name] == []
+        registry = ModuleRegistry()
+        assert [n for n in registry.list_builtin()
+                if not registry.get(n).manifest.name] == []
         root = PluginRoot("sudugu", folder=_PLUG_DIR)
         m = parse_manifest(root)
         for kind in ("module", "script"):

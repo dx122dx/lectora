@@ -16,7 +16,7 @@ from .steps import load_pipeline_file, run_subpipeline
 if TYPE_CHECKING:
     from ..content.model import Chapter
     from ..content.vfs import VFS
-    from ..plugin.registry import PluginRegistry
+    from ..module.registry import ModuleRegistry
     from ..security import TokenLike
     from ..task import Task, TaskManager
 
@@ -28,7 +28,7 @@ def run_placeholder(chapter: "Chapter", work_dir: str, *,
                     tasks: "TaskManager",
                     data_dir: Path,
                     lock_dir: Path,
-                    registry: Optional["PluginRegistry"],
+                    modules: Optional["ModuleRegistry"],
                     token: Optional["TokenLike"]) -> None:
     """执行占位章节对应的 pipeline；失败即抛，由 VFS.read 向上传播。"""
     task = tasks.create(
@@ -43,7 +43,7 @@ def run_placeholder(chapter: "Chapter", work_dir: str, *,
             pf.steps, work_dir, vfs,
             sink=t.sink,
             lock_dir=lock_dir,
-            registry=registry,
+            modules=modules,
             token=pf.token,
             cancel=t.check_cancel,
             temp_dir=t.temp_dir(),

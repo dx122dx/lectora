@@ -22,7 +22,7 @@ from .executor import pmap
 from .steps import build_steps, run_steps
 
 if TYPE_CHECKING:
-    from ..plugin.registry import PluginRegistry
+    from ..module.registry import ModuleRegistry
 
 _log = get_logger("pipeline.source")
 
@@ -111,7 +111,7 @@ def download_source(source: SourceSpec,
                     vfs_or_dir: VFS | str | Path, *,
                     sink: Optional[ProgressSink] = None,
                     lock_dir: Optional[Path] = None,
-                    registry: "PluginRegistry | None" = None,
+                    modules: "ModuleRegistry | None" = None,
                     task: Any = None,
                     parent_token: "TokenLike | None" = None,
                     jobs: int = 0,
@@ -137,7 +137,7 @@ def download_source(source: SourceSpec,
 
     ns, name = _split_qualified(source)
     with tag_scope(f"{ns}:{name}"):
-        steps = build_steps(pipeline_def, registry=registry)
+        steps = build_steps(pipeline_def, modules=modules)
 
         sink_out: ProgressSink
         if task is not None:
@@ -209,11 +209,11 @@ def download_source(source: SourceSpec,
 # --------------------------------------------------------------------------- #
 
 def _can_parallel(source: SourceSpec, *,
-                  registry: "PluginRegistry | None" = None) -> bool:
+                  modules: "ModuleRegistry | None" = None) -> bool:
     if source.get("parallel") is False:
         return False
     try:
-        steps = build_steps(source.get("pipeline") or [], registry=registry)
+        steps = build_steps(source.get("pipeline") or [], modules=modules)
     except Exception:
         return False
     return all(not m.manifest.parallel.exclusive for m, _ in steps)
@@ -223,7 +223,7 @@ def update_sources(sources: list[SourceSpec],
                    content_dir_or_vfs: VFS | str | Path, *,
                    jobs: int = 2,
                    lock_dir: Optional[Path] = None,
-                   registry: "PluginRegistry | None" = None,
+                   modules: "ModuleRegistry | None" = None,
                    parent_token: "TokenLike | None" = None,
                    ) -> dict[str, tuple[int, int, Optional[Exception | str]]]:
     """逐源更新（可并行的并发跑），返回 ``{源名: (目录数, 章节数, 原因)}``。
@@ -243,7 +243,7 @@ def update_sources(sources: list[SourceSpec],
     parallel: list[SourceSpec] = []
     serial: list[SourceSpec] = []
     for s in sources:
-        (parallel if _can_parallel(s, registry=registry) else serial).append(s)
+        (parallel if _can_parallel(s, modules=modules) else serial).append(s)
 
     _log.info("批量更新开始：共 %d 个源（并行 %d / 串行 %d），并行度 %d",
               len(sources), len(parallel), len(serial), jobs)
@@ -262,7 +262,7 @@ def update_sources(sources: list[SourceSpec],
 
         def _fn(t: Any) -> None:
             box["n"] = download_source(
-                s, vfs, task=t, lock_dir=lock_dir, registry=registry,
+                s, vfs, task=t, lock_dir=lock_dir, modules=modules,
                 parent_token=parent_token, jobs=jobs)
 
         with tasks_lock:

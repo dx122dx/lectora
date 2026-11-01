@@ -74,6 +74,12 @@ def _catalog(sess: "Session") -> Any:
     return Catalog(sess.config, sess.plugin_registry)
 
 
+def _modules(sess: "Session") -> Any:
+    from ..module.registry import ModuleRegistry
+
+    return ModuleRegistry(sess.plugin_registry)
+
+
 def _tasks(sess: "Session") -> Any:
     from ..task import (TaskManager, default_task_policy,
                         task_policy_from_config)
@@ -95,7 +101,7 @@ def _library(sess: "Session") -> Any:
         placeholder_factory=lambda vfs: partial(
             run_placeholder, vfs=vfs, tasks=sess.tasks,
             data_dir=sess.paths.data_dir, lock_dir=sess.paths.lock_dir,
-            registry=sess.plugin_registry, token=token),
+            modules=sess.modules, token=token),
         uri_registry=sess.uri_registry,
     )
     _warn_legacy_exports(sess)
@@ -138,6 +144,7 @@ RESOURCES: tuple[ResourceSpec, ...] = (
     ResourceSpec("plugin_view", "PluginView", _plugin_view,
                  reload=_reload_plugin_view),
     ResourceSpec("plugin_registry", "PluginRegistry | None", _plugin_registry),
+    ResourceSpec("modules", "ModuleRegistry", _modules),
     ResourceSpec("catalog", "Catalog", _catalog, reload=_reload_catalog),
     ResourceSpec("tasks", "TaskManager", _tasks, close=_close_tasks),
     ResourceSpec("library", "Library", _library, close=_close_library),
@@ -146,6 +153,7 @@ RESOURCES: tuple[ResourceSpec, ...] = (
 #: 生成 pyi 时的 import 行（注解文本里出现的类型必须在这里可解析）。
 STUB_IMPORTS: tuple[str, ...] = (
     "from ..content.library import Library",
+    "from ..module.registry import ModuleRegistry",
     "from ..plugin.registry import PluginRegistry",
     "from ..plugin.view import PluginView",
     "from ..resource.uri import UriRegistry",

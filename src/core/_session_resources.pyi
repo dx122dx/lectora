@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from ..content.library import Library
+from ..module.registry import ModuleRegistry
 from ..plugin.registry import PluginRegistry
 from ..plugin.view import PluginView
 from ..resource.uri import UriRegistry
@@ -15,6 +16,7 @@ class SessionResources:
     uri_registry: UriRegistry
     plugin_view: PluginView
     plugin_registry: PluginRegistry | None
+    modules: ModuleRegistry
     catalog: Catalog
     tasks: TaskManager
     library: Library

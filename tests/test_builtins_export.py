@@ -15,11 +15,11 @@ from typing import Any, cast
 
 import pytest
 
-from src.module.registry import get_module
+from src.module.registry import ModuleRegistry
 
 
 def _props(name: str) -> dict:
-    schema = get_module(name).manifest.params_schema
+    schema = ModuleRegistry().get(name).manifest.params_schema
     assert "properties" in schema
     return schema["properties"]
 
@@ -50,13 +50,13 @@ class TestDocxRenderSchema:
         assert props["warm_images"]["default"] is True
 
     def test_schema_covers_user_params(self):
-        m = get_module("docx-render").manifest
+        m = ModuleRegistry().get("docx-render").manifest
         assert set(m.user_params) <= set(_props("docx-render"))
 
 
 class TestPdfRenderSchema:
     def test_schema_covers_user_params(self):
-        m = get_module("pdf-render").manifest
+        m = ModuleRegistry().get("pdf-render").manifest
         assert set(m.user_params) <= set(_props("pdf-render"))
 
     def test_page_size_is_closed_enum(self):

@@ -54,15 +54,12 @@ from ..module.module import Module
 from ..module.pipeline import link_modules, normalize_pipeline, parse_pipeline
 from ..module.policy import (ParallelPolicy, RetryPolicy, parallel_resolve,
                              retry_resolve)
-from ..module.registry import get_module
+from ..module.registry import ModuleRegistry
 from ..sentinels import UNSET
 from ..security import TokenLike, TokenStr
 from .executor import pmap
 from .overrides import (DEFAULT_DIRNAME, apply_pipeline_rules, load_rules,
                         pipeline_names)
-
-if TYPE_CHECKING:
-    from ..plugin.registry import PluginRegistry
 
 _log = get_logger("pipeline.steps")
 
@@ -72,11 +69,13 @@ _log = get_logger("pipeline.steps")
 # --------------------------------------------------------------------------- #
 
 def build_steps(pipeline_def: list[Any], *,
-                registry: "PluginRegistry | None" = None
+                modules: Optional[ModuleRegistry] = None
                 ) -> list[tuple[Module, dict]]:
+    """把 pipeline 定义装配成 ``(模块, 参数)`` 序列。"""
+    registry = modules or ModuleRegistry()
     steps: list[tuple[Module, dict]] = []
     for name, params in parse_pipeline(pipeline_def):
-        steps.append((get_module(name, registry=registry), params))
+        steps.append((registry.get(name), params))
     link_modules([m for m, _ in steps])
     return steps
 
@@ -575,13 +574,13 @@ def run_subpipeline(pipeline_def: list[Any], work_dir: str,
                     vfs: VFS,
                     sink: Optional[ProgressSink] = None,
                     lock_dir: Optional[Path] = None,
-                    registry: "PluginRegistry | None" = None,
+                    modules: Optional[ModuleRegistry] = None,
                     token: Optional[TokenLike] = None,
                     cancel: Optional[Callable[[], None]] = None,
                     temp_dir: Optional[Path] = None) -> None:
     if not isinstance(pipeline_def, list) or not pipeline_def:
         raise ValueError("pipeline_def 必须是非空数组")
-    steps = build_steps(pipeline_def, registry=registry)
+    steps = build_steps(pipeline_def, modules=modules)
     _log.debug("run_subpipeline work_dir=%r steps=%d",
                work_dir, len(steps))
 

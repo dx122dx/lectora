@@ -910,15 +910,16 @@ def _builtin_contribs(kind: str) -> list[Any]:
     惰性 import 内置模块以取描述 —— 单条失败只记 warning 并跳过，不让一条坏
     模块毁掉整张表。
     """
-    from ..module.registry import get_module, list_builtin
+    from ..module.registry import ModuleRegistry
     from ..plugin.contribution import KIND_MODULE, SOURCE_BUILTIN, Contribution
 
     if kind != KIND_MODULE:
         return []
+    registry = ModuleRegistry()
     out: list[Any] = []
-    for name in list_builtin():
+    for name in registry.list_builtin():
         try:
-            mod = get_module(name)
+            mod = registry.get(name)
         except Exception as e:                  # noqa: BLE001（列表尽力而为）
             _log.warning("内置模块 %s 加载失败，已跳过：%s", name, e)
             continue

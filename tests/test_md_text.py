@@ -78,8 +78,8 @@ def test_render_text_ends_with_single_newline():
 # --------------------------------------------------------------------------- #
 
 def test_txt_modules_registered():
-    from src.module.registry import get_module
-    mod = get_module("txt-render")
+    from src.module.registry import ModuleRegistry
+    mod = ModuleRegistry().get("txt-render")
     assert mod.manifest.id == "txt-render"
 
 
@@ -87,6 +87,6 @@ def test_txt_legacy_renderer_removed():
     """旧剥壳渲染不再注册：模块表 / registry 都取不到。"""
     import pytest
 
-    from src.module.registry import get_module
+    from src.module.registry import ModuleRegistry
     with pytest.raises(KeyError):
-        get_module("txt-render-legacy")
+        ModuleRegistry().get("txt-render-legacy")

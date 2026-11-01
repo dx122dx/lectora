@@ -1,28 +1,23 @@
 # -*- coding: utf-8 -*-
-"""统一模块注册表：内置 + 插件（命名空间由 Identifier 处理）。"""
+"""模块注册表：内置模块 + 插件提供的模块（命名空间由 Identifier 处理）。
+
+实例化而非模块级全局：内置模块的绑定状态（``manifest.bind_namespace``）属于
+**进程内的一次性装配**，放在实例里才能随环境（Session 资源）一起被替换与收尾，
+也不会让测试之间共享隐式状态。
+"""
 from __future__ import annotations
 
 import importlib
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Optional
 
 from ..core.identifier import (BUILTIN_NAMESPACE, Identifier, IdentifierError,
                                resolve)
-from ..core.registry_domain import RegistryDomain
 from .module import Module
 
-if TYPE_CHECKING:
+if TYPE_CHECKING:  # 仅类型：module 层不依赖 plugin 层的实现
     from ..plugin.registry import PluginRegistry
 
-
-def _make_builtins(specs: dict[str, str]) -> RegistryDomain[str]:
-    """内置模块表：bare → import 路径；实例化与缓存见 :func:`_load_builtin`。"""
-    domain: RegistryDomain[str] = RegistryDomain("module")
-    for name, ref in specs.items():
-        domain.register(Identifier.builtin(name), ref)
-    return domain
-
-
-_BUILTIN = _make_builtins({
+_BUILTIN: dict[str, str] = {
     # fetch
     "get-repo":           "src.builtins.fetch:GET_REPO",
     "get-web":            "src.builtins.fetch:GET_WEB",
@@ -40,59 +35,70 @@ _BUILTIN = _make_builtins({
     "pdf-render":         "src.builtins.export:PDF_RENDER",
     "epub-render":        "src.builtins.export:EPUB_RENDER",
     "txt-render":         "src.builtins.export:TXT_RENDER",
-})
-
-_CACHE: dict[str, Module] = {}
+}
 
 
-def get_module(name: str, *,
-               registry: "PluginRegistry | None" = None) -> Module:
-    try:
-        ident = Identifier.parse(name)
-    except ValueError as e:
-        raise KeyError(str(e)) from e
+class ModuleRegistry:
+    """把模块名解析成 :class:`Module`（内置优先，插件按命名空间）。
 
-    if ident.is_bare or ident.is_builtin:
-        entry = _BUILTIN.get(Identifier.builtin(ident.name))
-        if entry is not None:
-            return _load_builtin(ident.name, cast(str, entry))
-        if ident.is_builtin:
-            raise KeyError(f"未知内置模块: {ident.name!r}")
+    ``plugins`` 是已加载插件的注册表；为 ``None`` 时只能解析内置模块。
+    """
 
-    tables: dict[str, dict[str, Module]] = {}
-    if registry is not None:
-        for ns, table in registry.modules.items():
-            tables[ns] = dict(table)
+    def __init__(self, plugins: Optional["PluginRegistry"] = None) -> None:
+        self.plugins = plugins
+        self._builtin: dict[str, Module] = {}
 
-    try:
-        return resolve(ident, tables)
-    except IdentifierError as e:
-        raise KeyError(str(e)) from e
+    # ---- 解析 ---- #
+
+    def get(self, name: str) -> Module:
+        """解析模块名；不认识 → ``KeyError``。"""
+        try:
+            ident = Identifier.parse(name)
+        except ValueError as e:
+            raise KeyError(str(e)) from e
+
+        if ident.is_bare or ident.is_builtin:
+            entry = _BUILTIN.get(ident.name)
+            if entry is not None:
+                return self._load_builtin(ident.name, entry)
+            if ident.is_builtin:
+                raise KeyError(f"未知内置模块: {ident.name!r}")
+
+        tables: dict[str, dict[str, Module]] = {}
+        if self.plugins is not None:
+            for ns, table in self.plugins.modules.items():
+                tables[ns] = dict(table)
+
+        try:
+            return resolve(ident, tables)
+        except IdentifierError as e:
+            raise KeyError(str(e)) from e
+
+    def list_builtin(self) -> dict[str, str]:
+        """内置模块表（``裸名 → import 路径``）。"""
+        return dict(_BUILTIN)
+
+    def clear(self) -> None:
+        """丢弃内置缓存（下次访问重新 import）。"""
+        self._builtin.clear()
+
+    # ---- 内置模块 ---- #
+
+    def _load_builtin(self, name: str, entry: str) -> Module:
+        cached = self._builtin.get(name)
+        if cached is not None:
+            return cached
+        mod_path, _, attr = entry.partition(":")
+        mod = importlib.import_module(mod_path)
+        m = getattr(mod, attr or "MODULE")
+        if not isinstance(m, Module):
+            raise RuntimeError(f"{entry} 不是 Module")
+        if m.manifest.id != name:
+            raise RuntimeError(
+                f"注册名 {name!r} 与 manifest.id {m.manifest.id!r} 不一致")
+        m.manifest.bind_namespace(BUILTIN_NAMESPACE)
+        self._builtin[name] = m
+        return m
 
 
-def list_builtin() -> dict[str, str]:
-    return dict(_BUILTIN.table().get(BUILTIN_NAMESPACE) or {})
-
-
-def clear_cache() -> None:
-    _CACHE.clear()
-
-
-def _load_builtin(name: str, entry: str) -> Module:
-    cached = _CACHE.get(name)
-    if cached is not None:
-        return cached
-    mod_path, _, attr = entry.partition(":")
-    mod = importlib.import_module(mod_path)
-    m = getattr(mod, attr or "MODULE")
-    if not isinstance(m, Module):
-        raise RuntimeError(f"{entry} 不是 Module")
-    if m.manifest.id != name:
-        raise RuntimeError(
-            f"注册名 {name!r} 与 manifest.id {m.manifest.id!r} 不一致")
-    m.manifest.bind_namespace(BUILTIN_NAMESPACE)
-    _CACHE[name] = m
-    return m
-
-
-__all__ = ["get_module", "list_builtin", "clear_cache"]
+__all__ = ["ModuleRegistry"]

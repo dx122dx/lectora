@@ -58,7 +58,7 @@ def fake_pipeline(monkeypatch):
     fail_names: set[str] = set()
     ran: list[tuple[str, str]] = []
 
-    def _build(_pipeline_def, *, registry=None):
+    def _build(_pipeline_def, *, modules=None):
         # 带 manifest 才能通过 ``_can_parallel`` 的独占检查
         return [(SimpleNamespace(manifest=SimpleNamespace(
             parallel=ParallelPolicy(mode="raw"))), {})]
