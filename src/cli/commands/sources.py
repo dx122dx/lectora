@@ -9,11 +9,11 @@ from __future__ import annotations
 import sys
 from typing import Optional
 
-from ...core.config import (AppConfig, ConfigError, SourceInfo,
-                            collect_sources)
+from ...core.config import AppConfig, ConfigError, SourceInfo
 from ...core.console import console, err_console, get_logger
 from ...core.identifier import IdentifierError, resolve
 from ...core.session import Session
+from ...core.source_catalog import SourceCatalog
 from ...pipeline.overrides import (apply_source_rules, load_rules,
                                    match_names)
 from ...pipeline.source import (SourceSpec, ensure_root_index, update_sources,
@@ -111,13 +111,15 @@ def _show_info(sources: list[SourceInfo]) -> None:
 def _load_sources(config: AppConfig,
                   registry: Optional[PluginRegistry] = None) -> list[SourceInfo]:
     """读数据源：本地配置 + 插件贡献（只读文件，不建环境、不写盘）。"""
-    try:
-        return collect_sources(config.snapshot.sources, registry)
-    except ConfigError as e:
+    catalog = SourceCatalog(config, registry)
+    sources = catalog.sources()
+    err = catalog.error()
+    if err is not None:
         files = ", ".join(str(p) for p in config.snapshot.sources) \
             or "(未配置)"
-        fail(Exit.CONFIG, f"数据源配置错误：{e}",
+        fail(Exit.CONFIG, f"数据源配置错误：{err}",
              detail=f"请检查配置文件：{files}")
+    return sources
 
 
 def _overridden_sources(config: AppConfig,

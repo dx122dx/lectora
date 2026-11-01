@@ -22,7 +22,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
 from .config import (ConfigError, FormatItem, SourceInfo, collect_formats,
-                     collect_sources, find_format)
+                     find_format)
+from .source_catalog import SourceCatalog
 
 if TYPE_CHECKING:  # 仅类型：避免 core → content 的循环导入
     from ..content.library import Library
@@ -37,8 +38,7 @@ class _CatalogState:
     ``AppContext`` 是 frozen dataclass，缓存只能挂在这个**可变容器**上。
     """
 
-    sources: Optional[list[SourceInfo]] = None
-    sources_error: Optional[ConfigError] = None
+    sources: Optional[SourceCatalog] = None
     formats: Optional[list[FormatItem]] = None
     formats_error: Optional[ConfigError] = None
 
@@ -105,22 +105,18 @@ class AppContext:
     # sources
     # ------------------------------------------------------------------ #
 
-    def sources(self) -> list[SourceInfo]:
+    def _source_catalog(self) -> SourceCatalog:
+        """配置层加载器（惰性创建；``reload()`` 后重建）。"""
         state = self._catalog
         if state.sources is None:
-            try:
-                base = collect_sources(self.config.snapshot.sources,
-                                       self.plugin_registry)
-                state.sources_error = None
-            except ConfigError as e:
-                state.sources_error = e
-                base = []
-            state.sources = base
+            state.sources = SourceCatalog(self.config, self.plugin_registry)
         return state.sources
 
+    def sources(self) -> list[SourceInfo]:
+        return self._source_catalog().sources()
+
     def sources_error(self) -> Optional[ConfigError]:
-        self.sources()
-        return self._catalog.sources_error
+        return self._source_catalog().error()
 
     def require_sources(self) -> list[SourceInfo]:
         err = self.sources_error()
@@ -166,7 +162,6 @@ class AppContext:
         """丢弃 sources / formats 的缓存（下次访问重新读文件）。"""
         state = self._catalog
         state.sources = None
-        state.sources_error = None
         state.formats = None
         state.formats_error = None
 
