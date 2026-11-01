@@ -80,6 +80,7 @@ python main.py sources update sudugu-51
   "sources": [
     {
       "id": "sudugu-book",
+      "tags": ["builtin:default"],
       "name": "某本书",
       "description": "速读谷：某本书",
       "path": "Sudugu/某本书/",

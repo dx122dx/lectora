@@ -35,6 +35,7 @@ FIELDS 用**嵌套字典**表达层级（结构即层级）：::
     data/exports.json             导出格式
     data/lock/plugin-lock.json    插件信任
     data/lock/pipeline-*.json     placeholder pipeline
+    data/lock/sources-lock.json   源更新状态（上次成功 / 尝试 / 连续失败）
     data/plugins/<ns>/config.json           插件配置（plugins config get/set）
     data/plugins/<ns>/contributions.json    本地贡献声明（脚本追加的数据型条目）
     assets/cache/images/          远程图片缓存

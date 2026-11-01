@@ -10,7 +10,7 @@
     python main.py export Halu/0004 -f builtin:docx  # 导出
     python main.py sources list                  # 列出数据源
     python main.py sources info huijiwiki        # 看指定源详情
-    python main.py sources update                # 更新全部默认源
+    python main.py sources update                # 更新 builtin:default 组里到期的源
     python main.py contributions list             # 查看贡献
     python main.py tokens list                    # 查看持久化 token
     python main.py tasks list                     # 查看任务

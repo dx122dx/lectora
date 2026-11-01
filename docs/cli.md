@@ -11,7 +11,7 @@ argparse 之前剥离，可出现在子命令前后任意位置；首个裸 `--`
 | `list [PATH]` | — | 列目录；`PATH` 不存在 → 退出 4 |
 | `read PATH` | — | 终端阅读单章；`--raw` 只输出正文 |
 | `export [SPEC …]` | — | 导出；**`-f/--format` 必填**；`-o/--name/--override` |
-| `sources` | `list` / `info` / `update` | `info` 省略名 = 全部；`update` 才触网/写盘 |
+| `sources` | `list` / `info` / `update` | 三者共用 NAME / 标签 / 到期筛选；`update` 才触网/写盘 |
 | `contributions` | `list` / `info` / `remove` / `path` | 查看登记项；`remove <KIND> <NS:NAME>` 只删 dynamic 层 |
 | `plugins` | `list` / `info` / `check` / `trust` / `untrust` / `config` | 不加载插件代码；`info` 省略名 = 全部 |
 | `scripts` | `list` / `info` / `run` | `run` 会加载并执行插件代码 |
@@ -57,9 +57,26 @@ python main.py help exit-codes
 
 - `-Dlog.level=DEBUG`（键不存在）→ 3；`-Daaa`（缺 `=`）→ 2。
 - `-croot=…`（引导键用错通道）→ 3；`-cplugin:` 形态错 → 2。
-- `sources update` 无源/无默认源 → 0；部分失败 → 6；全部失败 → 1。
+- `sources update` 无源 / 无目标（都被筛掉）→ 0；部分失败 → 6；全部失败 → 1；
+  NAME 未找到 → 4。
 - `plugins check` 有缺失 → 5；`plugins trust` 部分成功 → 6、全部不可用 → 5。
 - `tokens issue --kind root` → 2；`tokens revoke cli|app` → 7。
+
+## sources
+
+```bash
+python main.py sources list   [NAME …] [-t TAG]… [--out-of-date] [-f]
+python main.py sources info   [NAME …] [-t TAG]… [--out-of-date] [-f]
+python main.py sources update [NAME …] [-t TAG]… [--out-of-date] [-f] [-j N] [--override RULE]…
+```
+
+- 三个子命令共用同一套筛选，结果取**交集**：`NAME`、标签、到期、失败上限。
+- `-t=a,b` → 命中 a 或 b（组内 OR）；`-t=a -t=b` → 同时命中 a 与 b（组间 AND）；
+  `-t` 不带值 = `builtin:default`。给值请写 `-t=X`——`-t X` 会把 `X` 当成标签值。
+- `update` 不带 NAME 也不带 `-t` = `-t builtin:default --out-of-date`。
+- `--out-of-date` 按 `update_policy` 与 `data/lock/sources-lock.json` 判定；
+  `-f/--force` 只解除「连续失败达到上限」这一道限制，不改变到期判定。
+- 标签裸名按 `builtin` 补齐（源内的标签按源自身命名空间补齐），支持 `ns:*` 等通配。
 
 ## contributions
 

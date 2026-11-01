@@ -14,7 +14,8 @@ uv sync --extra pypager     # 可选：纯 Python 分页器（否则回退 less 
 python3 main.py browse                       # 启动 Web 阅读器 → http://127.0.0.1:8000
 python3 main.py sources list                  # 列出数据源
 python3 main.py sources info                  # 数据源详情（可加源名）
-python3 main.py sources update                # 更新全部默认源
+python3 main.py sources update                # 更新 builtin:default 组里到期的源
+python3 main.py sources update -t=daily       # 只更新带 daily 标签的源
 python3 main.py sources update huijiwiki      # 只更新指定源
 python3 main.py list Halu/0004                # 列出目录
 python3 main.py read Halu/0004/0001           # 终端阅读单章
@@ -91,7 +92,8 @@ python3 main.py -cserver.host=0.0.0.0 -cserver.port=9000 browse   # 局域网访
 | `lgqm.halu.lu` | 临高启明公开图书馆（正文 33 卷）、北朝旧贴 | `lzjluzijie`、`sc` |
 | `sudugu` | 速读谷单本小说（一条源 = 一本书） | 空数组，加书见 `plugins/sudugu/README.md` |
 
-- `python3 main.py sources list` / `sources info [源名]` 只读查看；`sources update [源名]` 更新（省略源名 = 全部默认源）；插件自带的 `sources.json` 无需配置。旧名 `update` 已改名：跑它会给出提示并以退出码 2 结束，不再执行更新。
+- `python3 main.py sources list` / `sources info [源名]` 只读查看；`sources update` 更新（不带名字也不带 `-t` = 更新 `builtin:default` 组里**到期**的源）；三者共用 `NAME` / `-t` / `--out-of-date` 筛选，结果取交集。插件自带的 `sources.json` 无需配置。旧名 `update` 已改名：跑它会给出提示并以退出码 2 结束，不再执行更新。
+- 源的 `tags` 决定它属于哪些组，`update_policy`（`interval` / `minimal_interval` / `timeout` / `max_failures`）决定多久更新一次；上次更新时间记在 `data/lock/sources-lock.json`。字段表见 `docs/config.md`。
 - 本地新增源写 `data/sources.json`（`config.snapshot.sources` 支持多文件）。
 - 插件首次加载需确认信任（记入 `data/lock/plugin-lock.json`）；无人值守可用 `-cplugin.trusted=true` 跳过询问，也可先用 `python3 main.py plugins trust <插件>` 提前信任（显式命令即确认，不再询问）。
 
@@ -104,7 +106,7 @@ python3 main.py -cserver.host=0.0.0.0 -cserver.port=9000 browse   # 局域网访
 | `data/config.json` | 主配置 | 用内置默认 |
 | `data/sources.json` | 本地数据源（默认路径） | 只用插件自带源 |
 | `data/exports.json` | 导出格式（pipeline 定义） | `export` 无可用格式 |
-| `data/lock/` | 插件信任表、token 等运行期状态 | 自动生成 |
+| `data/lock/` | 插件信任表、token、源更新状态（`sources-lock.json`）等运行期状态 | 自动生成 |
 
 导出格式的最小示例（照此扩展）：
 

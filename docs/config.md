@@ -197,6 +197,60 @@ config.snapshot.export.warm_images         # export.warm-images
 - 数据源 / 导出格式的加载与缓存属于运行期环境（`AppContext.sources()` /
   `formats()` / `find_format()`），不在 `AppConfig` 上。
 
+## 数据源条目（sources.json）
+
+一个文件是数组，每项 = 一个源：
+
+| 键 | 类型 | 缺省 | 说明 |
+|---|---|---|---|
+| `id` | str | 必填 | 唯一标识（`ns:bare`；裸名按 `builtin` 补齐） |
+| `name` | str | 空 | 人读名（书名等）；展示层缺省回落 `id` |
+| `description` | str | 空 | 一句话说明（不放名称） |
+| `path` | str | `.` | 内容落点（相对 `content/`） |
+| `method` | object | — | 取数方式（`type` + `params`） |
+| `pipeline` | array | — | 步骤定义（str 项归一成 `{module, params}`） |
+| `parallel` | bool | 自动 | 是否允许与其他源并发 |
+| `tags` | array | `[]` | 标签；裸名按**源自身命名空间**补齐 |
+| `update_policy` | object | 全 0 | 更新策略，见下 |
+| `version` | int | 0 | 源定义版本；与锁记录不一致即视为过期 |
+
+不写 `tags` 的源不属于任何组，`sources update` 不会默认选中它；要参与默认组
+请写 `"tags": ["builtin:default"]`。旧的 `default` 键不再识别（未知键放行）。
+
+### update_policy
+
+| 键 | 类型 | 缺省 | 说明 |
+|---|---|---|---|
+| `interval` | float | 0 | 距上次成功多久算到期（秒）；0 = 不做间隔限制 |
+| `minimal_interval` | float | 0 | 距上次尝试（含失败）的最小间隔 |
+| `timeout` | float | 0 | 单源更新的取消时限；0 = 不限 |
+| `max_failures` | int | 0 | 连续失败上限；超过后跳过，直到 `version` 变化或 `-f` |
+
+`timeout` 是**协作式**的：到点只置取消标志，模块在检查点退出；卡在单次 HTTP
+请求里的源要等该请求返回（线程无法安全强杀）。
+
+### 锁文件
+
+`data/lock/sources-lock.json` 按源标识记录状态，`sources update` 据此判到期：
+
+```json
+{
+  "builtin:sc": {
+    "last_success": {"version": 3, "time": "2026-11-01T08:00:00+00:00", "succeeded": true},
+    "last_attempt": {"version": 3, "time": "2026-11-01T08:00:00+00:00", "succeeded": false},
+    "failures": 2
+  }
+}
+```
+
+- 成功与失败都写；成功刷新 `last_success` 并把 `failures` 归零；
+- `version` 与 `last_success.version` 不一致 → 到期（源定义变了）；
+- 文件缺失 / 损坏 / 条目形态不对 → 按「无记录 = 到期」处理，不中断更新；
+- 只读命令（`sources list` / `info`）只读不建文件。
+
+判定顺序：无记录 → 到期；`failures >= max_failures` 且版本未变 → 跳过；未到
+`minimal_interval` → 不到期；版本不一致 → 到期；超过 `interval` → 到期。
+
 ## 数据源 / 导出格式的命名（ns:bare）
 
 `data/sources.json` 与 `data/exports.json` 的 `name`、以及 pipeline 里的
