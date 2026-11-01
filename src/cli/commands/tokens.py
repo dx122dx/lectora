@@ -2,7 +2,7 @@
 """tokens：审计 / 签发 / 吊销 / 清理持久化 token。
 
 只改 ``data/lock/tokens.json``；运行中的 browse 不感知，需重启（不做 IPC）。
-命令层使用 ``session.cli_token``，不直接碰 ROOT。
+命令层使用入口授予的管理 token，不直接碰 ROOT。
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from ...core.session import Session
 from ...facade import Facade, FacadeError
 from ...facade.tokens import TokensDomain
 from ...resource.origins import TokenInfoView
-from ...security import TokenKind, TokenStr
+from ...security import TokenKind, TokenLike, TokenStr
 from .._errors import fail, fail_from_facade
 from .._exit import Exit
 from .._render import emit, table
@@ -22,9 +22,9 @@ from .._render import emit, table
 _log = get_logger("cli.tokens")
 
 
-def _tokens(session: Session) -> TokensDomain:
-    """token 管理面（身份 = CLI 管理 token）。"""
-    return Facade(session.cli_token).tokens
+def _tokens(token: TokenLike | None) -> TokensDomain:
+    """token 管理面（身份 = 入口授予的管理 token）。"""
+    return Facade(token).tokens
 
 
 def _fmt_ts(value: float) -> str:
@@ -52,27 +52,27 @@ def _view_text(view: TokenInfoView) -> str:
     return "\n".join(lines)
 
 
-def cmd_tokens(session: Session) -> None:
+def cmd_tokens(session: Session, token: TokenLike | None) -> None:
     args = session.args
     action = str(getattr(args, "tokens_cmd", "") or "")
     log = get_logger("cli.tokens")
     log.debug("tokens action=%s", action)
 
     if action == "list":
-        _cmd_list(session)
+        _cmd_list(session, token)
         return
     if action == "info":
-        _cmd_info(session)
+        _cmd_info(session, token)
         return
     if action == "issue":
-        _cmd_issue(session)
+        _cmd_issue(session, token)
         return
     if action == "revoke":
-        _cmd_revoke(session)
+        _cmd_revoke(session, token)
         return
     if action == "prune":
         try:
-            n = _tokens(session).prune()
+            n = _tokens(token).prune()
         except FacadeError as e:
             fail_from_facade(e, what="清理 token 失败")
         console.print(f"[green]已清理过期 token：{n} 条[/green]")
@@ -80,10 +80,10 @@ def cmd_tokens(session: Session) -> None:
     fail(Exit.USAGE, f"未知 tokens 动作：{action}")
 
 
-def _cmd_list(session: Session) -> None:
+def _cmd_list(session: Session, token: TokenLike | None) -> None:
     args = session.args
     try:
-        views = _tokens(session).list(
+        views = _tokens(token).list(
             prefix=str(getattr(args, "prefix", "") or ""),
             kind=str(getattr(args, "kind", "") or "") or None) or []
     except FacadeError as e:
@@ -104,20 +104,20 @@ def _cmd_list(session: Session) -> None:
                       ("note", "NOTE")]))
 
 
-def _cmd_info(session: Session) -> None:
+def _cmd_info(session: Session, token: TokenLike | None) -> None:
     args = session.args
     prefix = str(getattr(args, "prefix", "") or "").strip()
     wanted = str(getattr(args, "digest", "") or "").strip()
     if not prefix or not wanted:
         fail(Exit.USAGE, "tokens info 需要 PREFIX 与 DIGEST")
     try:
-        view = _tokens(session).query_digest(prefix, wanted)
+        view = _tokens(token).query_digest(prefix, wanted)
     except FacadeError as e:
         fail_from_facade(e, what="读取 token 失败")
     console.print(_view_text(view))
 
 
-def _cmd_issue(session: Session) -> None:
+def _cmd_issue(session: Session, token: TokenLike | None) -> None:
     args = session.args
     kind = str(getattr(args, "kind", "") or "persistent")
     try:
@@ -135,24 +135,24 @@ def _cmd_issue(session: Session) -> None:
         fail(Exit.USAGE, "tokens issue 需要 --permissions（逗号分隔）")
 
     try:
-        token = str(_tokens(session).derive(
+        issued = str(_tokens(token).derive(
             kind, prefix, permissions, ttl=getattr(args, "ttl", None),
             note=str(getattr(args, "note", "") or "")))
     except FacadeError as e:
         fail_from_facade(e, what="签发 token 失败")
-    parsed = TokenStr.of(token)
+    parsed = TokenStr.of(issued)
     if parsed is None:
         fail(Exit.FAIL, "签发结果不是合法 token（内部错误）")
     digest = str(parsed.digest())
     try:
-        view = _tokens(session).query_digest(prefix, digest)
+        view = _tokens(token).query_digest(prefix, digest)
     except FacadeError as e:
         fail_from_facade(e, what="回读 token 失败")
 
     out = str(getattr(args, "print_to", "console") or "console")
     if out == "console":
         # 明文只走 stdout；元数据走 stderr，便于 `TOKEN=$(...)` 捕获。
-        print(token)
+        print(issued)
         err_console.print(f"[dim]digest={digest} prefix={prefix} "
                           f"kind={kind} expires={_fmt_ts(float(view.get('expires_at') or 0))}[/dim]")
         err_console.print("[yellow]明文只显示这一次；请立即保存。[/yellow]")
@@ -162,7 +162,7 @@ def _cmd_issue(session: Session) -> None:
     if path.exists():
         fail(Exit.USAGE, f"输出文件已存在：{path}")
     try:
-        path.write_text(token + "\n", encoding="utf-8")
+        path.write_text(issued + "\n", encoding="utf-8")
     except OSError as e:
         fail(Exit.FAIL, f"写入 token 文件失败：{e}")
     console.print(f"[green]已写入 {path}[/green]")
@@ -170,7 +170,7 @@ def _cmd_issue(session: Session) -> None:
                   f"kind={kind} expires={_fmt_ts(float(view.get('expires_at') or 0))}[/dim]")
 
 
-def _cmd_revoke(session: Session) -> None:
+def _cmd_revoke(session: Session, token: TokenLike | None) -> None:
     args = session.args
     prefix = str(getattr(args, "prefix", "") or "").strip()
     digest = str(getattr(args, "digest", "") or "").strip()
@@ -179,8 +179,8 @@ def _cmd_revoke(session: Session) -> None:
     if prefix in ("cli", "app"):
         fail(Exit.DENIED, f"内部身份不可由 CLI 吊销：{prefix}")
     try:
-        ok = (_tokens(session).revoke_digest(prefix, digest) if digest
-              else _tokens(session).revoke_zone(prefix))
+        ok = (_tokens(token).revoke_digest(prefix, digest) if digest
+              else _tokens(token).revoke_zone(prefix))
     except FacadeError as e:
         fail_from_facade(e, what="吊销 token 失败")
     if ok:

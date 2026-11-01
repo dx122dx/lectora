@@ -44,6 +44,16 @@ def test_non_tty_never_pages():
     assert page_text("a\nb") is False
 
 
+def test_every_command_declares_a_grant():
+    """新增命令必须显式声明授予身份（否则运行期 _grant_for 报错）。"""
+    from src.cli._main import _GRANTS
+
+    parser = build_parser()
+    sub = next(a for a in parser._actions
+               if isinstance(getattr(a, "choices", None), dict))
+    assert set(sub.choices) == set(_GRANTS)
+
+
 def test_help_topic_dispatch(capsys):
     main(["help", "config"])
     out = _plain(capsys.readouterr().out)

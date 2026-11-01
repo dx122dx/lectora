@@ -6,6 +6,7 @@ from typing import Optional
 
 from ...core.console import console, get_logger
 from ...core.session import Session
+from ...security import TokenLike
 from ...task import (TaskManager, TaskSnapshot, default_task_policy,
                       task_policy_from_config)
 from .._errors import fail
@@ -44,7 +45,8 @@ def _find(snaps: list[TaskSnapshot], token: str) -> Optional[TaskSnapshot]:
     return None
 
 
-def cmd_tasks(session: Session) -> None:
+def cmd_tasks(session: Session, token: TokenLike | None) -> None:
+    """查看 / 清理任务；不需要身份（``token`` 为统一签名保留）。"""
     args = session.args
     action = str(getattr(args, "tasks_cmd", "") or "")
     log = get_logger("cli.tasks")

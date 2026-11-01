@@ -338,23 +338,24 @@ def _open_url(url: str) -> None:
         pass
 
 
-def serve(library: Library, tasks_dir: str | Path, host: str = "127.0.0.1",
-          port: int = 8000, open_browser: bool = False,
+def serve(session: Session, token: TokenLike | None,
+          host: str = "127.0.0.1", port: int = 8000,
+          open_browser: bool = False,
           output_dir: Optional[str | Path] = None) -> None:
     """阻塞运行 Web 服务器。Ctrl+C 停止。
 
-    运行环境（目录 / 配置 / ROOT token）全部经 ``AppContext`` 读取。
-    ``output_dir`` 非空时，每个完成的导出任务会额外复制一份到该目录。
+    环境（Library / 任务目录 / 任务管理器）取自 Session；``token`` 是入口授予
+    的管理身份，用作浏览器 token 的签发父身份。``output_dir`` 非空时，每个完成
+    的导出任务会额外复制一份到该目录。
     """
-    tasks_dir = Path(tasks_dir)
+    tasks_dir = Path(session.paths.tasks_dir)
     tasks_dir.mkdir(parents=True, exist_ok=True)
-    session = Session.current()
     manager = session.tasks
     manager.cleanup(force_sweep=True)
     manager.start_sweeper()
-    server = ExportServer((host, port), library, tasks_dir,
+    server = ExportServer((host, port), session.lib, tasks_dir,
                           Path(output_dir) if output_dir else None,
-                          parent_token=session.cli_token)
+                          parent_token=token)
     url = server.url
     from ..core.console import console
     console.print(f"\n  [green]本地阅读器已启动[/green]: {url}"

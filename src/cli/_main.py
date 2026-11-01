@@ -1,21 +1,71 @@
 # -*- coding: utf-8 -*-
-"""CLI 主入口：剥离保留参数 → AppConfig → Session → 派发 → 收尾。"""
+"""CLI 主入口：剥离保留参数 → AppConfig → Session → 授予身份 → 派发 → 收尾。"""
 from __future__ import annotations
 
 import sys
-from typing import Any, Optional
+from typing import Any, Callable, Literal, Optional, Tuple
 
 from ..core.config import AppConfig, ConfigError
 from ..core.console import err_console, get_logger
 from ..core.session import Session, session_scope
 from ..plugin.settings import set_cli_overrides
+from ..resource.permissions import (APP_PERMISSIONS, CLI_PERMISSIONS,
+                                    PLACEHOLDER_PERMISSIONS)
 from ..resource.types import ResourceError
+from ..security import Token, TokenKind
 from ._errors import exit_for_code, fail
 from ._exit import Exit
 from ._parser import LEGACY_SOURCES_CMD, PROJECT_ROOT, build_parser
 from ._reserved import extract_reserved
 
 _log = get_logger("cli")
+
+#: 入口授予的身份种类；``None`` = 这条命令不需要任何身份。
+Grant = Optional[Literal["cli", "app"]]
+
+#: 命令 → 授予身份。身份由**入口**决定：命令自己既不选择也不派生，
+#: 只收到一枚 ``token``（缺项由 test_cli_smoke 的覆盖性用例守住）。
+_GRANTS: dict[str, Callable[[Any], Grant]] = {
+    "browse": lambda _a: "cli",
+    "list": lambda _a: "app",
+    "read": lambda _a: "app",
+    "export": lambda _a: "app",
+    "sources": lambda a: (
+        "cli" if str(getattr(a, "sources_cmd", "")) == "update" else None),
+    "contributions": lambda _a: "cli",
+    "scripts": lambda _a: "cli",
+    "tokens": lambda _a: "cli",
+    "plugins": lambda _a: None,
+    "tasks": lambda _a: None,
+    "help": lambda _a: None,
+}
+
+
+def _grant_for(args: Any) -> Grant:
+    """按命令取授予身份；表里没有 = 编程错误（新命令必须显式声明）。"""
+    cmd = str(getattr(args, "cmd", "") or "")
+    rule = _GRANTS.get(cmd)
+    if rule is None:
+        raise RuntimeError(f"命令 {cmd!r} 未在 _GRANTS 里声明授予身份")
+    return rule(args)
+
+
+def startup_tokens(session: Session) -> Tuple[Token, Token, Token]:
+    """``ROOT → cli → app``，另加占位符专用身份。
+
+    ROOT 是启动级凭证：派生完就不再被任何结构持有（``SecurityManager`` 只留
+    digest），因此运行期没有任何途径再造一枚。
+    """
+    sec = session.security
+    root = sec.take_root()
+    cli_token = sec.derive(root, CLI_PERMISSIONS, kind=TokenKind.RUNTIME,
+                           prefix="cli", note="internal:cli")
+    app_token = sec.derive(cli_token, APP_PERMISSIONS, kind=TokenKind.RUNTIME,
+                           prefix="app", note="internal:app")
+    placeholder_token = sec.derive(
+        root, PLACEHOLDER_PERMISSIONS, kind=TokenKind.RUNTIME,
+        prefix="placeholder", note="internal:placeholder")
+    return cli_token, app_token, placeholder_token
 
 
 def _needs_plugins(args: Any) -> bool:
@@ -115,7 +165,14 @@ def main(argv: Optional[list[str]] = None) -> None:
 
     try:
         with session_scope(session, global_fallback=True):
-            args.func(session)
+            # 身份在这里授予：命令只收到一枚 token，不自己派生、不自己挑
+            grant = _grant_for(args)
+            token = None
+            if grant is not None:
+                cli_token, app_token, placeholder_token = startup_tokens(session)
+                session.set_library_token(placeholder_token)
+                token = cli_token if grant == "cli" else app_token
+            args.func(session, token)
     except KeyboardInterrupt:
         err_console.print("\n[yellow]已中断。[/yellow]")
         sys.exit(int(Exit.INTERRUPT))

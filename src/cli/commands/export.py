@@ -23,6 +23,7 @@ from .._overrides import cli_rules
 from ...core.session import Session
 from ...facade import Facade, FacadeNotFound
 from ...facade.content import ContentDomain
+from ...security import TokenLike
 
 
 class ExportOpts(TypedDict, total=False):
@@ -138,11 +139,11 @@ def _resolve_format(session: Session, args: argparse.Namespace,
     return fmt, overridden
 
 
-def _resolve_targets(session: Session,
-                     args: argparse.Namespace) -> list[dict]:
+def _resolve_targets(args: argparse.Namespace,
+                     token: TokenLike | None) -> list[dict]:
     """把 --spec 展开成目标列表；一个都没解析出来就按 NOT_FOUND 退出。"""
     targets = _expand_targets(
-        Facade(session.app_token).content, args.spec or [""])
+        Facade(token).content, args.spec or [""])
     if not targets:
         fail(Exit.NOT_FOUND, f"未找到目标 {args.spec}")
     return targets
@@ -175,14 +176,14 @@ def _build_opts(args: argparse.Namespace,
 
 def _submit_and_wait(*, session: Session, args: argparse.Namespace,
                      lib: Library, targets: list[dict], opts: dict,
-                     fmt: FormatItem, overridden: bool
-                     ) -> tuple[Task, TaskSnapshot]:
+                     fmt: FormatItem, overridden: bool,
+                     token: TokenLike | None) -> tuple[Task, TaskSnapshot]:
     """建任务、派生子 token、提交并等结束；返回 ``(任务, 快照)``。"""
     mgr = session.tasks
     mgr.cleanup(force_sweep=True)
     task = mgr.create(
         "export", f"cli-{os.getpid()}-{time.time_ns()}",
-        title=f"导出 {args.format}", token=session.app_token, render=True)
+        title=f"导出 {args.format}", token=token, render=True)
     child = task.derive_token(list(EXPORT_PERMISSIONS),
                               ttl=EXPORT_TOKEN_TTL)
 
@@ -208,7 +209,7 @@ def _submit_and_wait(*, session: Session, args: argparse.Namespace,
     return task, snap
 
 
-def cmd_export(session: Session) -> None:
+def cmd_export(session: Session, token: TokenLike | None) -> None:
     args = session.args
     config = session.config
     log = get_logger("cli.export")
@@ -218,13 +219,13 @@ def cmd_export(session: Session) -> None:
 
     _check_formats(session, config)
     fmt, overridden = _resolve_format(session, args, config)
-    targets = _resolve_targets(session, args)
+    targets = _resolve_targets(args, token)
     opts, output = _build_opts(args, config)
     log.debug("cmd_export warm_images=%s", opts["warm_images"])
 
     task, snap = _submit_and_wait(
         session=session, args=args, lib=session.ctx.lib, targets=targets,
-        opts=opts, fmt=fmt, overridden=overridden)
+        opts=opts, fmt=fmt, overridden=overridden, token=token)
 
     product = task.product_dir()
     files = sorted(Path(p) for p in (snap.get("files") or {}).values())

@@ -6,9 +6,9 @@
 - TokenKind 四类::
 
     root        启动时由 ``SecurityManager.take_root()`` **一次性取走**的
-                根 token，存放在 ``AppContext.root_token``；**其余所有
-                token 都由它派生**（ROOT 不可经 URI 或 ``derive`` 再造，
-                manager 取走后也无法再给出）。
+                根 token，只存在于启动序列的局部变量里；**其余所有 token
+                都由它派生**（ROOT 不可经 URI 或 ``derive`` 再造，manager
+                取走后也无法再给出）。
     runtime     进程内临时 token，内部标识 / 访问控制，不落盘。
     persistent  持久化 token，用于外部访问 / 存储；落盘只存 digest+元数据。
     ephemeral   临时操作 token，绝对 TTL，过期自动失效。
@@ -516,7 +516,7 @@ class SecurityManager:
 
         - 只允许调用一次；第二次调用抛 ``RuntimeError``（不存在"再次获取"）；
         - 取走后 manager 只剩 digest + 元数据（``TokenInfo``），**无法重建**
-          它 —— ROOT 只存在于启动序列手里（``AppContext.root_token``）；
+          它 —— ROOT 只存在于启动序列手里（入口的局部变量）；
         - ``kind=root`` 不可派生（见 :meth:`derive`）—— 没有任何"再造一枚
           root"的途径。
         """

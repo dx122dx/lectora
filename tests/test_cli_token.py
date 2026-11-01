@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""CLI 的两级身份：``Session.cli_token`` / ``Session.app_token``。
+"""启动期身份：入口从 ROOT 派生 cli / app / placeholder，命令只收一枚 ``token``。
 
-环境归 ``Session``（ROOT 只作为派生根）；CLI 命令层不直接使用 ROOT：
-管理路径用 cli token，只读路径用它的子 token app token。
+不变式：ROOT 是启动级凭证，派生完即丢；``Session`` 不提供任何 token 读取入口，
+命令拿到的身份由入口按表授予。
 """
 from __future__ import annotations
 
@@ -10,78 +10,82 @@ from types import SimpleNamespace
 
 import pytest
 
+from src.cli._main import startup_tokens
 from src.core.session import Session
-from src.resource.permissions import APP_PERMISSIONS, CLI_PERMISSIONS
+from src.resource.permissions import (APP_PERMISSIONS, CLI_PERMISSIONS,
+                                      PLACEHOLDER_PERMISSIONS)
 from src.security import TokenKind
 
 
-class TestCliRuntimeToken:
-    def test_derived_from_root_and_cached(self, app_env):
+class TestStartupTokens:
+    def test_cli_is_management_identity(self, app_env):
         env = app_env()
-        tok = env.cli_token
-        assert str(tok).startswith("runtime:cli/")
-        assert env.cli_token == tok
+        cli, _app, _placeholder = startup_tokens(env)
 
-        info = Session.current().security.lookup(tok)
+        assert str(cli).startswith("runtime:cli/")
+        info = env.security.lookup(cli)
         assert info is not None
         assert info.kind is TokenKind.RUNTIME
         assert info.prefix == "cli"
-        assert info.parent == env.root_token.digest()
-
-    def test_permissions_mirror_root(self, app_env):
-        """CLI 是进程所有者：能力与 ROOT 等价，但身份独立。"""
-        env = app_env()
-        info = Session.current().security.lookup(env.cli_token)
-        assert info is not None
         assert set(info.permissions) == set(CLI_PERMISSIONS)
 
-        r = Session.current().uri_registry.resolve(
-            "open://assets/x.txt?mode=w", token=env.cli_token)
+        r = env.uri_registry.resolve("open://assets/x.txt?mode=w", token=cli)
         assert r.ok, r.data["message"]
 
-
-class TestAppRuntimeToken:
-    def test_derived_from_cli_and_cached(self, app_env):
+    def test_app_is_readonly_child(self, app_env):
         env = app_env()
-        tok = env.app_token
-        assert str(tok).startswith("runtime:app/")
-        assert env.app_token == tok
+        cli, app, _placeholder = startup_tokens(env)
 
-        info = Session.current().security.lookup(tok)
+        assert str(app).startswith("runtime:app/")
+        info = env.security.lookup(app)
         assert info is not None
-        assert info.kind is TokenKind.RUNTIME
         assert info.prefix == "app"
-        # 父 = cli token（不是 ROOT）
-        assert info.parent == env.cli_token.digest()
-
-    def test_root_cannot_be_taken_twice(self, app_env):
-        """ROOT 只经 take_root() 一次性取走（环境拿走后再无获取途径）。"""
-        env = app_env()
-        assert env.root_token.kind is TokenKind.ROOT
-        with pytest.raises(RuntimeError):
-            Session.current().security.take_root()
-        assert not hasattr(Session.current().security, "root_token")
-
-    def test_scope_is_readonly(self, app_env):
-        """应用身份只带只读权限：写路径由各源 / 流水线另行派生。"""
-        env = app_env()
-        tok = env.app_token
-        info = Session.current().security.lookup(tok)
-        assert info is not None
         assert set(info.permissions) == set(APP_PERMISSIONS)
-        r = Session.current().uri_registry.resolve("open://assets/x.txt?mode=w",
-                                                   token=tok)
+        assert info.parent == env.security.lookup(cli).digest
+
+        r = env.uri_registry.resolve("open://assets/x.txt?mode=w", token=app)
         assert not r.ok
         assert r.data["code"] == "unauthorized"
 
-    def test_can_read_content_with_it(self, app_env, patch_env):
-        """拿着它读真实资源必须放行（CLI read / export 的前提）。"""
+    def test_placeholder_is_separate_identity(self, app_env):
         env = app_env()
+        cli, app, placeholder = startup_tokens(env)
+
+        assert str(placeholder).startswith("runtime:placeholder/")
+        info = env.security.lookup(placeholder)
+        assert info is not None
+        assert set(info.permissions) == set(PLACEHOLDER_PERMISSIONS)
+        assert info.parent != env.security.lookup(cli).digest
+        assert len({str(cli), str(app), str(placeholder)}) == 3
+
+    def test_root_is_gone_after_startup(self, app_env):
+        env = app_env()
+        startup_tokens(env)
+        with pytest.raises(RuntimeError):
+            env.security.take_root()
+
+    def test_session_exposes_no_identity(self, app_env):
+        env = app_env()
+        startup_tokens(env)
+        for name in ("root_token", "cli_token", "app_token"):
+            assert not hasattr(env, name), name
+
+
+class TestAppIdentityCanRead:
+    def test_can_read_content(self, app_env, patch_env):
+        """只读身份读真实资源必须放行（CLI read / export 的前提）。"""
+        env = app_env()
+        _cli, app, _placeholder = startup_tokens(env)
         patch_env(lib=SimpleNamespace(
             get_md=lambda rel, token=None: {"path": rel, "title": "T",
                                             "body": "x", "meta": {},
                                             "is_dir": False}))
-        r = Session.current().uri_registry.resolve("get://content/a/b",
-                                                   token=env.app_token)
+        r = env.uri_registry.resolve("get://content/a/b", token=app)
         assert r.ok, r.data["message"]
         assert r.data["title"] == "T"
+
+
+def test_current_session_conflict_free(app_env):
+    """``Session.current()`` 与传入的 env 是同一个（作用域语义不变）。"""
+    env = app_env()
+    assert Session.current() is env

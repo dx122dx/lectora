@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from src.cli._main import startup_tokens
 from src.cli.commands.contributions import cmd_contributions
 from src.core.config import AppConfig
 from src.core.session import Session, session_scope
@@ -32,7 +33,8 @@ def _run(tmp_path, **kw):
     sess = Session(config, argparse.Namespace(**kw),
                    load_plugins=False, configure_logging=False)
     with session_scope(sess, global_fallback=True):
-        cmd_contributions(sess)
+        token, _app, _placeholder = startup_tokens(sess)
+        cmd_contributions(sess, token)
 
 
 def test_list_info_remove_path(tmp_path, capsys):

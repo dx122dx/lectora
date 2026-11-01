@@ -255,7 +255,8 @@ class TestDotHelpers:
 # ctx.settings 注入
 # --------------------------------------------------------------------------- #
 
-def test_download_source_injects_settings(tmp_path: Path, app_env, monkeypatch):
+def test_download_source_injects_settings(tmp_path: Path, app_env, monkeypatch,
+                                          cli_token):
     import src.pipeline.source as mod
     
     app_env(data=tmp_path / "data", content=tmp_path / "content")
@@ -275,13 +276,13 @@ def test_download_source_injects_settings(tmp_path: Path, app_env, monkeypatch):
                        "pipeline": [{"module": "builtin:noop", "params": {}}]}
 
     n_dir, n_md = download_source(src, Session.current().vfs,
-                                 parent_token=Session.current().cli_token)
+                                 parent_token=cli_token)
     assert (n_dir, n_md) == (0, 0)
     assert seen["settings"] == {"base_url": "https://x/"}
 
 
 def test_download_source_without_settings_file(tmp_path: Path, app_env,
-                                              monkeypatch):
+                                              monkeypatch, cli_token):
     import src.pipeline.source as mod
     
     app_env(data=tmp_path / "data", content=tmp_path / "content")
@@ -295,8 +296,7 @@ def test_download_source_without_settings_file(tmp_path: Path, app_env,
                        "path": "Demo",
                        "pipeline": [{"module": "builtin:noop", "params": {}}]}
 
-    download_source(src, Session.current().vfs,
-                    parent_token=Session.current().cli_token)
+    download_source(src, Session.current().vfs, parent_token=cli_token)
     assert seen["settings"] == {}
 
 

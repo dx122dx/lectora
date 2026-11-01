@@ -126,21 +126,36 @@ def default_token(make_token) -> "TokenLike":
 
 
 @pytest.fixture
+def cli_token(make_token):
+    """测试用管理身份（与启动序列同权限集）。"""
+    from src.resource.permissions import CLI_PERMISSIONS
+    from src.security import TokenKind
+    return make_token(CLI_PERMISSIONS, kind=TokenKind.RUNTIME,
+                      prefix="cli", note="test-cli")
+
+
+@pytest.fixture
+def app_token(make_token):
+    """测试用只读身份（与启动序列同权限集）。"""
+    from src.resource.permissions import APP_PERMISSIONS
+    from src.security import TokenKind
+    return make_token(APP_PERMISSIONS, kind=TokenKind.RUNTIME,
+                      prefix="app", note="test-app")
+
+
+@pytest.fixture
 def config(tmp_path: Path) -> AppConfig:
     """以 ``tmp_path`` 为根的 AppConfig（sources.json 不存在也不报错）。"""
     return AppConfig(root=tmp_path)
 
 
 @pytest.fixture
-def app_env(tmp_path: Path, root_token, session: Session):
+def app_env(tmp_path: Path, session: Session):
     """工厂 fixture：给当前 Session 装一份运行环境。
 
     ``app_env(assets=..., content=...)`` → 返回 ``Session``；环境一直有效到
     测试结束（由 autouse 的 ``session`` 夹具统一收尾）。不传的目录默认落在
     ``tmp_path`` 下。
-
-    ``root_token``（本测试唯一一次 ``take_root()``）随环境注入 —— 与生产
-    一致：ROOT 在环境里，其余 token 都由它派生。
     """
     def build(*, assets=None, content=None, data=None, tasks=None,
               lib: Any = None, config: AppConfig | None = None,
@@ -167,7 +182,6 @@ def app_env(tmp_path: Path, root_token, session: Session):
             cfg = AppConfig(root=tmp_path, overrides=ov)
         session.config = cfg
         session.paths = Paths.from_config(cfg)
-        session._root_token = root_token
         session._registry = plugin_registry
         session._ctx = AppContext(
             data_dir=session.paths.data_dir,

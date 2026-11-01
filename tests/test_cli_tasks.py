@@ -35,7 +35,7 @@ def _run(config, **kw):
     sess = Session(config, argparse.Namespace(**kw),
                    load_plugins=False, configure_logging=False)
     with session_scope(sess, global_fallback=True):
-        cmd_tasks(sess)
+        cmd_tasks(sess, None)
 
 
 def test_list_is_readonly_and_marks_expired(tmp_path, capsys):

@@ -39,6 +39,8 @@ if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环�
     from ..security import TokenLike
 
 PluginResolver = Callable[[str], Optional[Any]]
+#: 占位符执行器工厂：入参是 Library 自己的 VFS（执行结果要写回同一个 VFS）。
+PlaceholderFactory = Callable[[VFS], PlaceholderRunner]
 
 _log = get_logger("data.library")
 
@@ -208,7 +210,7 @@ class Library:
 
     def __init__(self, config: AppConfig, *,
                  plugin_resolver: Optional[PluginResolver] = None,
-                 placeholder_runner: Optional[PlaceholderRunner] = None,
+                 placeholder_factory: Optional[PlaceholderFactory] = None,
                  uri_registry: Optional[UriRegistry] = None) -> None:
         self.vfs: VFS = VFS(config.snapshot.content)
         self.content_dir: Path = self.vfs.root
@@ -217,8 +219,9 @@ class Library:
         self.asset_store: AssetStore = AssetStore(self.assets_dir,
                                                   registry=uri_registry)
         self._plugin_resolver: Optional[PluginResolver] = plugin_resolver
-        if placeholder_runner is not None:
-            self.vfs.set_runner(placeholder_runner)
+        if placeholder_factory is not None:
+            # 工厂拿得到 VFS：占位符执行要往同一个 VFS 写回章节
+            self.vfs.set_runner(placeholder_factory(self.vfs))
 
         self._chapter_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._title_index: Optional[dict[str, TitleIndexEntry]] = None

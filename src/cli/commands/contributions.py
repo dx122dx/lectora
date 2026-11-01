@@ -16,6 +16,7 @@ from ...facade import Facade, FacadeError
 from ...facade.contributions import ContributionsDomain
 from ...plugin.contribution import ContributionView
 from ...plugin.overlay import FILENAME, overlay_path
+from ...security import TokenLike
 from .._errors import fail, fail_from_facade
 from .._exit import Exit
 from .._render import emit, emit_sections, table
@@ -23,9 +24,9 @@ from .._render import emit, emit_sections, table
 _log = get_logger("cli.contributions")
 
 
-def _contribs(session: Session) -> ContributionsDomain:
-    """登记项管理面（身份 = CLI 管理 token）。"""
-    return Facade(session.cli_token).contributions
+def _contribs(token: TokenLike | None) -> ContributionsDomain:
+    """登记项管理面（身份 = 入口授予的管理 token）。"""
+    return Facade(token).contributions
 
 
 def _parse_ident(text: str) -> Identifier:
@@ -55,10 +56,10 @@ def _detail_text(view: ContributionView) -> str:
     return "\n".join(lines)
 
 
-def _list_views(session: Session, layer: str, kind: str,
+def _list_views(token: TokenLike | None, layer: str, kind: str,
                 ns: str) -> list[ContributionView]:
     try:
-        views = _contribs(session).list(layer=layer, kind=kind)
+        views = _contribs(token).list(layer=layer, kind=kind)
     except FacadeError as e:
         fail_from_facade(e, what="读取贡献失败")
     if ns:
@@ -66,7 +67,7 @@ def _list_views(session: Session, layer: str, kind: str,
     return list(views or [])
 
 
-def cmd_contributions(session: Session) -> None:
+def cmd_contributions(session: Session, token: TokenLike | None) -> None:
     args = session.args
     action = str(getattr(args, "contributions_cmd", "") or "")
     layer = str(getattr(args, "layer", "all") or "all")
@@ -86,14 +87,14 @@ def cmd_contributions(session: Session) -> None:
             fail(Exit.USAGE, "remove 需要 KIND")
         ident = _parse_ident(ident_text)
         try:
-            _contribs(session).remove(kind, ident.namespace, ident.name)
+            _contribs(token).remove(kind, ident.namespace, ident.name)
         except FacadeError as e:
             fail_from_facade(e, what="删除动态贡献失败")
         console.print(f"[green]已删除动态贡献[/green]  {kind}  {ident}")
         return
 
     if action == "list":
-        views = _list_views(session, layer, kind, ns)
+        views = _list_views(token, layer, kind, ns)
         if not views:
             console.print("[dim]（没有匹配的贡献）[/dim]")
             return
@@ -116,7 +117,7 @@ def cmd_contributions(session: Session) -> None:
                 fail(Exit.USAGE, "info 指定标识时需要 KIND")
             ident = _parse_ident(ident_text)
             try:
-                view = _contribs(session).info(
+                view = _contribs(token).info(
                     kind, ident.namespace, ident.name, layer=layer)
             except FacadeError as e:
                 fail_from_facade(e, what="读取贡献失败")
@@ -124,7 +125,7 @@ def cmd_contributions(session: Session) -> None:
             console.print(_detail_text(view))
             return
 
-        views = _list_views(session, layer, kind, ns)
+        views = _list_views(token, layer, kind, ns)
         if not views:
             console.print("[dim]（没有匹配的贡献）[/dim]")
             return

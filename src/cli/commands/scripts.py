@@ -23,6 +23,7 @@ from ...plugin.contribution import (KIND_SCRIPT, Contribution,
 from ...plugin.registry import PluginRegistry
 from ...plugin.script import PluginScript, ScriptContext, derive_script_token
 from ...plugin.settings import load_settings
+from ...security import TokenLike
 from ...task import Task
 from .._exit import Exit
 from .._render import emit_sections
@@ -182,7 +183,7 @@ def _cmd_info(registry: Optional[PluginRegistry],
 # run
 # --------------------------------------------------------------------------- #
 
-def _cmd_run(session: Session) -> int:
+def _cmd_run(session: Session, token: TokenLike | None) -> int:
     args = session.args
     config = session.config
     registry = session.registry
@@ -205,21 +206,20 @@ def _cmd_run(session: Session) -> int:
     ns = contrib.ident.namespace
     argv = _script_argv(args)
 
-    # 运行环境（origin / runner / registry 就位）后由 CLI 管理身份派生**最小
-    # 权限**凭证：脚本能碰到的资源 = 它在 uri_permissions 里声明的那几条。
-    env = session
-    token = derive_script_token(env.cli_token, ns, script)
-    if token is None:
+    # 由入口授予的管理身份派生**最小权限**凭证：脚本能碰到的资源 = 它在
+    # uri_permissions 里声明的那几条。
+    script_token = derive_script_token(token, ns, script)
+    if script_token is None:
         err_console.print(
             f"[red]无法为 {contrib.qualified_name} 派生凭证："
-            f"环境缺少可用的 CLI token[/red]")
+            f"缺少可用的管理身份[/red]")
         return int(Exit.DENIED)
 
     mgr = session.tasks
     task = mgr.create("script", contrib.qualified_name,
                       title=f"脚本 {contrib.qualified_name}",
-                      token=env.cli_token, render=True)
-    task.adopt_token(token)          # 收尾统一 revoke（保留 script/<ns> 分区）
+                      token=token, render=True)
+    task.adopt_token(script_token)   # 收尾统一 revoke（保留 script/<ns> 分区）
 
     from ...facade import Facade
 
@@ -227,7 +227,7 @@ def _cmd_run(session: Session) -> int:
 
     def _run(t: Task) -> None:
         ctx = ScriptContext(
-            reader=Facade(token, registry=session.uri_registry),
+            reader=Facade(script_token, registry=session.uri_registry),
             ident=contrib.ident,
             settings=load_settings(config.data_dir, ns),
             progress=t.sink,
@@ -261,7 +261,7 @@ def _cmd_run(session: Session) -> int:
 # 分派
 # --------------------------------------------------------------------------- #
 
-def cmd_scripts(session: Session) -> None:
+def cmd_scripts(session: Session, token: TokenLike | None) -> None:
     """按子命令分派：``list`` / ``info`` / ``run``。
 
     ``run`` 的退出码 = 脚本返回的退出码（便于串联）；``list`` / ``info`` 的退出
@@ -276,7 +276,7 @@ def cmd_scripts(session: Session) -> None:
     if action == "info":
         sys.exit(_cmd_info(registry, list(getattr(args, "names", None) or [])))
     if action == "run":
-        sys.exit(_cmd_run(session))
+        sys.exit(_cmd_run(session, token))
     err_console.print(f"[red]未知 scripts 动作：{action}[/red]")
     sys.exit(int(Exit.USAGE))
 

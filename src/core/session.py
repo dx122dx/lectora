@@ -61,7 +61,8 @@ class Session(_SessionResources):
     def __init__(self, config: AppConfig, args: "argparse.Namespace | None" = None,
                  *,
                  load_plugins: bool = True,
-                 configure_logging: bool = True) -> None:
+                 configure_logging: bool = True,
+                 library_token: "TokenLike | None" = None) -> None:
         self.config: AppConfig = config
         # 目录布局由配置派生：全部路径拼写只在 Paths 里出现一次
         self.paths: Paths = Paths.from_config(config)
@@ -76,9 +77,8 @@ class Session(_SessionResources):
         self._resources: dict[str, Any] = {}
         self._ctx: Optional["AppContext"] = None
         self._registry: Any = UNSET
-        self._root_token: Any = UNSET
-        self._cli_token: Any = None
-        self._app_token: Any = None
+        # 占位符流水线的装配输入：取一次即清空，不是身份入口（见 _build_ctx）
+        self._library_token: "TokenLike | None" = library_token
         self._legacy_warned: bool = False
 
         if configure_logging:
@@ -145,9 +145,7 @@ class Session(_SessionResources):
             self._ctx = None
             self._registry = UNSET
             self._resources.clear()
-            self._root_token = UNSET
-            self._cli_token = None
-            self._app_token = None
+            self._library_token = None
             self._closing = False
             self._closed = True
 
@@ -197,59 +195,23 @@ class Session(_SessionResources):
                     self._registry = load_plugins(self.config)
             return self._registry
 
-    @property
-    def root_token(self) -> Optional["TokenLike"]:
-        """启动级 ROOT（一次性取走，随后缓存）。
-
-        **只作为派生根**：命令层不要直接读它，用 :attr:`cli_token` /
-        :attr:`app_token`。它留在 ``Session`` / ``AppContext`` 里，供
-        ``cli_token`` 与启动级操作派生。
-        """
-        self._ensure_open()
+    def set_library_token(self, token: "TokenLike | None") -> None:
+        """由启动序列注入占位符身份（环境建好后不能再注入）。"""
         with self._lock:
-            if self._root_token is UNSET:
-                self._root_token = self.security.take_root()
-            return self._root_token
+            if self._ctx is not None:
+                raise SessionError(
+                    "环境已建：占位符身份只能在建 VFS 之前注入")
+            self._library_token = token
 
-    @property
-    def cli_token(self) -> "Token":
-        """CLI 管理身份（由 ROOT 派生一次，SecurityManager 重置后重派生）。
+    def _take_library_token(self) -> Optional["TokenLike"]:
+        """取走占位符身份的装配输入（**一次**，随后清空）。
 
-        能力与 ROOT 等价（见 :data:`CLI_PERMISSIONS`），但身份独立：
-        ``runtime:cli/...``、不落盘、可吊销；命令层的写/管理路径用它。
+        它不是身份入口：不回查、不可重复读取，只在 :class:`Library` 的
+        runner 闭包里留存。ROOT 与命令身份都不在这里。
         """
-        self._ensure_open()
         with self._lock:
-            sec = self.security
-            if self._cli_token is not None and sec.lookup(self._cli_token) is not None:
-                return self._cli_token
-            from ..resource.permissions import CLI_PERMISSIONS
-            from ..security import TokenKind
-            root = self.root_token
-            if root is None:
-                raise SessionError("ROOT token 缺失：无法派生 CLI 管理身份")
-            self._cli_token = sec.derive(
-                root, CLI_PERMISSIONS, kind=TokenKind.RUNTIME,
-                prefix="cli", note="internal:cli")
-            return self._cli_token
-
-    @property
-    def app_token(self) -> "Token":
-        """CLI 只读身份（``cli_token`` 的子 token）。
-
-        读路径（read / browse / export）用它，避免整条命令链都拿管理身份。
-        """
-        self._ensure_open()
-        with self._lock:
-            sec = self.security
-            if self._app_token is not None and sec.lookup(self._app_token) is not None:
-                return self._app_token
-            from ..resource.permissions import APP_PERMISSIONS
-            from ..security import TokenKind
-            self._app_token = sec.derive(
-                self.cli_token, APP_PERMISSIONS, kind=TokenKind.RUNTIME,
-                prefix="app", note="internal:app")
-            return self._app_token
+            token, self._library_token = self._library_token, None
+            return token
 
     @property
     def plugin_registry(self) -> Optional["PluginRegistry"]:
@@ -258,7 +220,7 @@ class Session(_SessionResources):
 
     @property
     def ctx(self) -> "AppContext":
-        """运行期环境（首次访问才建 Library / VFS / 取 ROOT）。"""
+        """运行期环境（首次访问才建 Library / VFS）。"""
         self._ensure_open()
         with self._lock:
             if self._ctx is None:
@@ -273,12 +235,16 @@ class Session(_SessionResources):
         from ..pipeline.placeholder import run_placeholder
         from .app_context import AppContext
 
-        # 身份自上而下传：占位符回调捕获 CLI 身份，不在回调里回查 Session。
-        lib = Library(self.config,
-                      plugin_resolver=get_module,
-                      placeholder_runner=partial(
-                          run_placeholder, token=self.cli_token),
-                      uri_registry=self.uri_registry)
+        # 占位符回调的依赖全部在这里绑定：执行时不再回查 Session
+        placeholder_token = self._take_library_token()
+        lib = Library(
+            self.config,
+            plugin_resolver=get_module,
+            placeholder_factory=lambda vfs: partial(
+                run_placeholder, vfs=vfs, tasks=self.tasks,
+                data_dir=self.paths.data_dir, lock_dir=self.paths.lock_dir,
+                registry=self.registry, token=placeholder_token),
+            uri_registry=self.uri_registry)
         ctx = AppContext.from_config(
             self.config, lib,
             plugin_registry=self.registry,

@@ -25,6 +25,7 @@ from typing import Any, cast
 
 import pytest
 
+from src.cli._main import startup_tokens
 from src.cli._parser import build_parser
 from src.cli._reserved import extract_reserved
 from src.cli.commands.scripts import _script_argv, cmd_scripts
@@ -622,15 +623,16 @@ def _open(config: AppConfig, **fields):
     sess = Session(config, argparse.Namespace(**fields),
                    configure_logging=False)
     with session_scope(sess, global_fallback=True):
-        yield sess
+        cli_token, _app, _placeholder = startup_tokens(sess)
+        yield sess, cli_token
 
 
 def _run_code(config: AppConfig, action: str, **fields) -> int:
     """跑一次 scripts 子命令并取退出码（``reserved_tail`` 由 _main.py 注入）。"""
     fields["scripts_cmd"] = action
-    with _open(config, **fields) as sess:
+    with _open(config, **fields) as (sess, token):
         with pytest.raises(SystemExit) as e:
-            cmd_scripts(sess)
+            cmd_scripts(sess, token)
         return int(e.value.code or 0)
 
 
@@ -700,9 +702,9 @@ class TestCmdScriptsRun:
     def test_run_creates_task(self, tmp_path):
         config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
         with _open(config, scripts_cmd="run", name="plug:echo", argv=[],
-                   reserved_tail=None) as sess:
+                   reserved_tail=None) as (sess, token):
             with pytest.raises(SystemExit):
-                cmd_scripts(sess)
+                cmd_scripts(sess, token)
             task = sess.tasks.get("script", "plug:echo")
             assert task is not None
             assert task.snapshot.get("state") == "done"
@@ -717,8 +719,9 @@ class TestCmdScriptsRun:
         args.reserved_tail = reserved.tail
         sess = Session(config, args, configure_logging=False)
         with session_scope(sess, global_fallback=True):
+            cli_token, _app, _placeholder = startup_tokens(sess)
             with pytest.raises(SystemExit) as e:
-                cmd_scripts(sess)
+                cmd_scripts(sess, cli_token)
             assert int(e.value.code or 0) == 7
         assert "ARGV=-cx=y" in capsys.readouterr().out
 
@@ -766,7 +769,7 @@ class TestCmdScriptsRun:
 
         trusted = _load(AppConfig(root=tmp_path,
                                   overrides={"plugin.trusted": "true"}))
-        with _open(trusted, scripts_cmd="list") as sess:
+        with _open(trusted, scripts_cmd="list") as (sess, token):
             reg = sess.registry
             assert reg is not None
             names = [c.qualified_name for c in reg.sources]

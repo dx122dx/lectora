@@ -66,7 +66,7 @@ def _run(config: AppConfig, cmd: str, *, names=(), **extra) -> None:
     sess = Session(config, argparse.Namespace(**fields),
                    load_plugins=False, configure_logging=False)
     with session_scope(sess, global_fallback=True):
-        cmd_plugins(sess)
+        cmd_plugins(sess, None)      # 纯诊断，不需要身份
 
 
 def _run_code(config: AppConfig, cmd: str, *, names=(), **extra) -> int:

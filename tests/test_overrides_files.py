@@ -19,6 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from src.cli._main import startup_tokens
 from src.cli._overrides import _override_type
 from src.cli.commands.export import cmd_export
 from src.cli.commands.sources import cmd_sources
@@ -60,7 +61,10 @@ def _run_sources(config: AppConfig, *, names=(), cmd="info", jobs=None,
                                       jobs=jobs, override=list(override)),
                    load_plugins=False, configure_logging=False)
     with session_scope(sess, global_fallback=True):
-        cmd_sources(sess)
+        token = None
+        if cmd == "update":
+            token, _app, _placeholder = startup_tokens(sess)
+        cmd_sources(sess, token)
 
 
 def _code_sources(config: AppConfig, **kw) -> int:
@@ -180,7 +184,8 @@ def _run_export(config: AppConfig, **kw) -> None:
     sess = Session(config, _export_args(**kw),
                    load_plugins=False, configure_logging=False)
     with session_scope(sess, global_fallback=True):
-        cmd_export(sess)
+        _cli, app_token, _placeholder = startup_tokens(sess)
+        cmd_export(sess, app_token)
 
 
 def test_export_file_override(project: Path, monkeypatch):

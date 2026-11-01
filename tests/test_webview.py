@@ -236,8 +236,13 @@ def env(tmp_path, app_env, root_token):
     app_env(assets=lib.assets_dir, content=content, data=tmp_path / "data",
             tasks=tasks_dir, lib=lib, config=config)
 
-    srv = ExportServer(("127.0.0.1", 0), lib, tasks_dir,
-                       parent_token=Session.current().cli_token)
+    # 浏览器 token 的签发父身份 = 管理身份（与生产 serve 一致）
+    from src.resource.permissions import CLI_PERMISSIONS
+    from src.security import TokenKind
+    parent = Session.current().security.derive(
+        root_token, CLI_PERMISSIONS, kind=TokenKind.RUNTIME,
+        prefix="cli", note="test-cli")
+    srv = ExportServer(("127.0.0.1", 0), lib, tasks_dir, parent_token=parent)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     yield srv, lib, tmp_path

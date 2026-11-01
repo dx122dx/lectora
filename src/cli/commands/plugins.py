@@ -32,6 +32,7 @@ from ...plugin.loader import PluginInfo, _trusted_path, discover_plugins
 from ...plugin.settings import (dot_get, dot_set, dot_unset,
                                 load_settings, save_settings, settings_path)
 from ...plugin.trust import load_trusted, make_trusted_entry, save_trusted
+from ...security import TokenLike
 from ...sentinels import MISSING
 from .._exit import Exit
 from .._render import emit, emit_sections, table
@@ -324,8 +325,11 @@ def _config_unset(config: AppConfig, info: PluginInfo, key: str) -> int:
     return 0
 
 
-def cmd_plugins(session: Session) -> None:
-    """按子命令分派：list / info / check / trust / untrust / config。"""
+def cmd_plugins(session: Session, token: TokenLike | None) -> None:
+    """按子命令分派：list / info / check / trust / untrust / config。
+
+    纯诊断 + 文件读写，不需要身份（``token`` 为统一签名保留）。
+    """
     args = session.args
     config = session.config
     log = get_logger("cli.plugins")

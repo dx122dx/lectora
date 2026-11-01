@@ -590,7 +590,7 @@ def _sec_derive(rest: list[str], params: dict,
 
     由**当前调用者**的 token 派生（唯一发放入口 ``SecurityManager.derive``）：
     ``permissions`` 必须是调用者已授权的子集；``kind=root`` 禁止 —— ROOT 是
-    启动级凭证（``AppContext.root_token``），不可经 URI 复制。
+    启动级凭证，不可经 URI 复制。
     """
     from ..security import TokenKind, TokenStr
 
@@ -603,7 +603,7 @@ def _sec_derive(rest: list[str], params: dict,
         raise ResourceError(f"未知 tokenKind：{rest[0]!r}",
                             code=ERROR_CODE_MALFORMED) from None
     if kind is TokenKind.ROOT:
-        raise ResourceError("root 是启动级凭证（AppContext.root_token），"
+        raise ResourceError("root 是启动级凭证，"
                             "不可经 URI 派生",
                             code=ERROR_CODE_UNSUPPORTED)
 

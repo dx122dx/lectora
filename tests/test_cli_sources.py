@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from src.cli._main import startup_tokens
 from src.cli._overrides import _override_type
 from src.cli.commands.sources import cmd_sources
 from src.core.config import AppConfig
@@ -58,7 +59,11 @@ def _run(config: AppConfig, *, names=(), cmd="info", jobs=None, override=(),
                                       force=force),
                    load_plugins=False, configure_logging=False)
     with session_scope(sess, global_fallback=True):
-        cmd_sources(sess)
+        # 只有 update 需要身份：list / info 不建 SecurityManager
+        token = None
+        if cmd == "update":
+            token, _app, _placeholder = startup_tokens(sess)
+        cmd_sources(sess, token)
 
 
 def _code(config: AppConfig, **kw) -> int:
@@ -173,18 +178,15 @@ class TestList:
         assert "path: ." in out and "path: sub" in out
 
     def test_list_does_not_build_env(self, project, capsys):
-        """只读命令停在配置层：不建 VFS、不取 ROOT。"""
-        from src.sentinels import UNSET
-
+        """只读命令停在配置层：不建 VFS、不建安全管理器。"""
         sess = Session(AppConfig(root=project),
                        argparse.Namespace(names=[], sources_cmd="list",
                                           jobs=None, override=[]),
                        load_plugins=False, configure_logging=False)
         with session_scope(sess, global_fallback=True):
-            cmd_sources(sess)
+            cmd_sources(sess, None)
         capsys.readouterr()
         assert sess._ctx is None
-        assert sess._root_token is UNSET             # 没取 ROOT
         assert "security" not in sess._resources     # 连安全管理器都没建
         assert not (project / "content").exists()
 

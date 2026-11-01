@@ -9,6 +9,7 @@ from typing import Any
 from ...core.console import console, err_console, get_logger
 from ...core.session import Session
 from ...facade import Facade, FacadeError, FacadeNotFound
+from ...security import TokenLike
 from .._errors import fail, fail_from_facade
 from .._exit import Exit
 
@@ -16,7 +17,7 @@ from .._exit import Exit
 # browse
 # --------------------------------------------------------------------------- #
 
-def cmd_browse(session: Session) -> None:
+def cmd_browse(session: Session, token: TokenLike | None) -> None:
     args = session.args
     config = session.config
     log = get_logger("cli.browse")
@@ -29,12 +30,11 @@ def cmd_browse(session: Session) -> None:
     from ...webview.server import serve
     output = (Path(args.output).expanduser().resolve()
               if args.output else None)
-    lib = session.ctx.lib
     if (err := session.sources_error()) is not None:
         err_console.print(f"[yellow]提示：数据源配置存在问题。\n  {err}[/yellow]")
     if (err := session.formats_error()) is not None:
         err_console.print(f"[yellow]提示：导出格式配置存在问题。\n  {err}[/yellow]")
-    serve(lib, session.tasks_dir, host=host, port=port,
+    serve(session, token, host=host, port=port,
           open_browser=args.open, output_dir=output)
 
 
@@ -61,10 +61,10 @@ def _print_node(n: Any, indent: int) -> None:
         console.print(f"{pad}· {n.get('name', '')}  {n.get('title', '')}{src}")
 
 
-def cmd_list(session: Session) -> None:
+def cmd_list(session: Session, token: TokenLike | None) -> None:
     args = session.args
     get_logger("cli.list").debug("cmd_list path=%r", args.path)
-    content = Facade(session.app_token).content
+    content = Facade(token).content
     if args.path is None:
         root = content.root()
         meta = _meta_of(root)
@@ -87,13 +87,13 @@ def cmd_list(session: Session) -> None:
 # read
 # --------------------------------------------------------------------------- #
 
-def cmd_read(session: Session) -> None:
+def cmd_read(session: Session, token: TokenLike | None) -> None:
     args = session.args
     get_logger("cli.read").debug("cmd_read path=%r raw=%s",
                                  args.path, args.raw)
-    # 身份显式传：渲染正文里的图片 URI 用 CLI 自己的只读 token 鉴权
+    # 身份显式传：渲染正文里的图片 URI 用入口授予的只读身份鉴权
     try:
-        c = Facade(session.app_token).content.read(args.path.strip("/"))
+        c = Facade(token).content.read(args.path.strip("/"))
     except FacadeNotFound:
         fail(Exit.NOT_FOUND, f"未找到 {args.path}")
     except FacadeError as e:

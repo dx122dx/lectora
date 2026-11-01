@@ -22,6 +22,7 @@ from ...pipeline.source import (SourceSpec, ensure_root_index, update_sources,
 from ...pipeline.sources_lock import (failures_blocked, is_due, load, record,
                                       save)
 from ...plugin.registry import PluginRegistry
+from ...security import TokenLike
 from .._errors import fail
 from .._exit import Exit
 from .._overrides import cli_rules
@@ -236,7 +237,7 @@ def _overridden_sources(config: AppConfig,
         sources, rules, all_names=[s.qualified_name for s in sources])
 
 
-def _run_update(session: Session,
+def _run_update(session: Session, token: TokenLike | None,
                 todo: list[SourceInfo], all_sources: list[SourceInfo],
                 jobs: int) -> tuple[int, int]:
     """真正更新：override → 根索引 → update_sources → 收尾统计。
@@ -244,7 +245,7 @@ def _run_update(session: Session,
     返回 ``(成功数, 总数)``，由调用方决定退出码（部分失败 6 / 全失败 1）。
     """
     # 环境由 Session 持有：源流水线经 ``ctx.reader``（Facade）访问 assets /
-    # content，「每源身份」由 ``session.cli_token`` 派生 —— 首次取 ctx 时才建 VFS。
+    # content，「每源身份」由入口授予的管理身份派生 —— 首次取 ctx 时才建 VFS。
     args = session.args
     env = session
 
@@ -289,7 +290,7 @@ def _run_update(session: Session,
             jobs=jobs,
             lock_dir=env.lock_dir,
             registry=env.plugin_registry,
-            parent_token=session.cli_token,
+            parent_token=token,
         )
     except KeyboardInterrupt:
         err_console.print("\n[yellow]  ⊘ 已中断[/yellow]")
@@ -324,7 +325,7 @@ def _run_update(session: Session,
     return ok, len(src_dicts)
 
 
-def cmd_sources(session: Session) -> None:
+def cmd_sources(session: Session, token: TokenLike | None) -> None:
     args = session.args
     config = session.config
     log = get_logger("cli.sources")
@@ -388,7 +389,7 @@ def cmd_sources(session: Session) -> None:
         return
 
     jobs = getattr(args, "jobs", None)          # None = 用户没显式传 -j
-    ok, total = _run_update(session, todo, sources,
+    ok, total = _run_update(session, token, todo, sources,
                             2 if jobs is None else int(jobs))
     if ok == total:
         return

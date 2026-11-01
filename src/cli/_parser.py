@@ -660,7 +660,7 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
     h.add_argument("topic", nargs="?", default=None, metavar="TOPIC",
                    help="命令名或主题 slug（见根帮助末尾目录）")
     _set_help(h, "help", [])
-    h.set_defaults(func=lambda _session: None)
+    h.set_defaults(func=lambda _session, _token: None)
 
     return p
 

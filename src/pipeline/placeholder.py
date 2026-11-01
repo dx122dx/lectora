@@ -2,49 +2,54 @@
 """占位符章节的执行入口：VFS 首次读取占位章节时回调。
 
 VFS 的 ``read`` 是同步契约：任务提交后必须等到结束再返回章节，因此这里
-阻塞等待任务快照。任务挂在当前 Session 的任务管理器上，日志与产物随任务
-回收。
+阻塞等待任务快照。依赖（VFS / 任务管理器 / 目录 / 注册表 / 凭证）由装配方在
+``partial`` 里一次绑定 —— 回调可能在任意线程里跑，不回查进程环境。
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Optional
 
 from ..core.console import get_logger
-from ..core.session import current
 from .steps import load_pipeline_file, run_subpipeline
 
 if TYPE_CHECKING:
     from ..content.model import Chapter
+    from ..content.vfs import VFS
+    from ..plugin.registry import PluginRegistry
     from ..security import TokenLike
-    from ..task import Task
+    from ..task import Task, TaskManager
 
 _log = get_logger("placeholder")
 
 
 def run_placeholder(chapter: "Chapter", work_dir: str, *,
-                    token: "TokenLike") -> None:
+                    vfs: "VFS",
+                    tasks: "TaskManager",
+                    data_dir: Path,
+                    lock_dir: Path,
+                    registry: Optional["PluginRegistry"],
+                    token: Optional["TokenLike"]) -> None:
     """执行占位章节对应的 pipeline；失败即抛，由 VFS.read 向上传播。"""
-    sess = current()
-    ctx = sess.ctx
-    task = sess.tasks.create(
+    task = tasks.create(
         "placeholder", work_dir, title=f"加载 {work_dir}",
         token=token, render=True)
 
     def _run(t: "Task") -> None:
-        pf = load_pipeline_file(chapter, sess.data_dir)
+        pf = load_pipeline_file(chapter, data_dir)
         _log.debug("占位符加载 rel=%s pipeline=%s token=%s",
                    work_dir, pf.steps, bool(pf.token))
         run_subpipeline(
-            pf.steps, work_dir, ctx.vfs,
+            pf.steps, work_dir, vfs,
             sink=t.sink,
-            lock_dir=sess.lock_dir,
-            registry=ctx.plugin_registry,
+            lock_dir=lock_dir,
+            registry=registry,
             token=pf.token,
             cancel=t.check_cancel,
             temp_dir=t.temp_dir(),
         )
 
-    sess.tasks.submit(task, _run)
+    tasks.submit(task, _run)
     snap = task.wait()
     if snap.get("state") != "done":
         err = snap.get("error") or snap.get("state")

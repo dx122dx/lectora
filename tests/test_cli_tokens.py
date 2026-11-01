@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""tokens CLI：issue/list/info/revoke/prune（URI + cli_token）。"""
+"""tokens CLI：issue/list/info/revoke/prune（URI + 入口授予的管理身份）。"""
 from __future__ import annotations
 
 import argparse
@@ -7,6 +7,7 @@ import json
 
 import pytest
 
+from src.cli._main import startup_tokens
 from src.cli.commands.tokens import cmd_tokens
 from src.core.config import AppConfig
 from src.core.session import Session, session_scope
@@ -17,7 +18,8 @@ def _run(tmp_path, **kw):
     sess = Session(config, argparse.Namespace(**kw),
                    load_plugins=False, configure_logging=False)
     with session_scope(sess, global_fallback=True):
-        cmd_tokens(sess)
+        cli_token, _app, _placeholder = startup_tokens(sess)
+        cmd_tokens(sess, cli_token)
 
 
 def _issue(tmp_path, capsys, print_to="console"):

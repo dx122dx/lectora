@@ -159,14 +159,11 @@ def test_teardown_sees_live_resources(tmp_path):
 
 
 def test_lazy_attrs_do_not_resurrect_after_close(tmp_path):
-    """收尾后惰性属性一律 fail-fast：尤其不能重新铸 ROOT / cli / app。"""
+    """收尾后惰性属性一律 fail-fast：不会悄悄重建资源。"""
     sess = _make(tmp_path)
-    sess.root_token                                # 先取一次（一次性凭证）
-    sess.cli_token
-    sess.app_token
+    sess.tasks
     sess.close()
-    for name in ("ctx", "registry", "security", "root_token",
-                 "cli_token", "app_token", "tasks", "uri_registry"):
+    for name in ("ctx", "registry", "security", "tasks", "uri_registry"):
         with pytest.raises(SessionError):
             getattr(sess, name)
 
@@ -234,6 +231,22 @@ def test_tasks_close_waits_then_rejects(tmp_path):
     assert done == ["ran"]
     with pytest.raises(RuntimeError):
         mgr.create("unit", "k2", render=False)
+
+
+def test_library_token_is_one_shot(tmp_path):
+    """占位符身份只作装配输入：取一次即清空。"""
+    sess = _make(tmp_path)
+    marker = object()
+    sess.set_library_token(marker)
+    assert sess._take_library_token() is marker
+    assert sess._take_library_token() is None
+
+
+def test_library_token_rejected_after_env_built(tmp_path):
+    sess = _make(tmp_path)
+    sess.ctx
+    with pytest.raises(SessionError):
+        sess.set_library_token(object())
 
 
 def test_resources_build_once_and_cache(tmp_path):
