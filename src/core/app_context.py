@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from .config import (ConfigError, FormatItem, SourceInfo, collect_formats,
                      find_format)
+from .paths import Paths
 from .source_catalog import SourceCatalog
 
 if TYPE_CHECKING:  # 仅类型：避免 core → content 的循环导入
@@ -95,7 +96,7 @@ class AppContext:
         return cls(
             data_dir=config.data_dir,
             assets_dir=lib.assets_dir,
-            lock_dir=config.data_dir / "lock",
+            lock_dir=Paths.from_config(config).lock_dir,
             tasks_dir=config.snapshot.tasks.dir,
             vfs=lib.vfs,
             lib=lib,

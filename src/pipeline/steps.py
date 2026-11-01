@@ -45,6 +45,7 @@ class PipelineFileRaw(TypedDict, total=False):
 from ..core.http import default_http
 from ..core.identifier import BUILTIN_NAMESPACE
 from ..core.log_scope import tag_scope
+from ..core.paths import lock_dir
 from ..content.model import Chapter
 from ..module import bundle as B
 from ..module.bundle import Bundle, BundleGroup
@@ -436,11 +437,17 @@ def _load_raw(ph_file: Path) -> Any:
 
 
 def _overrides_dir(data_dir: Path) -> Path:
-    """覆盖目录：``config.snapshot.overrides``；无环境退回默认位置。"""
-    ctx = Session.maybe_current()
-    if ctx is None:
+    """覆盖目录：``Paths.overrides_dir``；无环境退回 ``data/overrides``。"""
+    env = Session.maybe_current()
+    if env is None:
         return Path(data_dir) / DEFAULT_DIRNAME
-    return Path(ctx.config.snapshot.overrides)
+    return env.paths.overrides_dir
+
+
+def _lock_dir(data_dir: Path) -> Path:
+    """锁目录：``Paths.lock_dir``；无环境退回 ``<data>/lock``。"""
+    env = Session.maybe_current()
+    return env.paths.lock_dir if env is not None else lock_dir(data_dir)
 
 
 def _pipeline_name(rel: str) -> str:
@@ -495,7 +502,7 @@ def load_pipeline_file(chapter: Chapter, data_dir: Path) -> PipelineFile:
         pipeline_def = apply_pipeline_rules(
             pipeline_def, rules,
             pipeline_name=_pipeline_name(rel),
-            all_names=pipeline_names(data_root / "lock"))
+            all_names=pipeline_names(_lock_dir(data_root)))
 
     _log.debug("load_pipeline_file rel=%s steps=%d token=%s patch=%s",
                rel, len(pipeline_def), bool(token), patch)

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Optional
 
 from ..core.config import AppConfig
 from ..core.console import get_logger
+from ..core.paths import Paths
 from .deps import check_requirements
 from .kinds import KIND_SPECS
 from .manifest import PluginManifest, parse_manifest
@@ -33,7 +34,7 @@ class _Skip(Exception):
 # --------------------------------------------------------------------------- #
 
 def _trusted_path(config: "AppConfig") -> Path:
-    return config.data_dir / "lock" / "plugin-lock.json"
+    return Paths.from_config(config).plugin_trust
 
 
 # --------------------------------------------------------------------------- #

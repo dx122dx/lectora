@@ -25,6 +25,7 @@ from src.core.app_context import AppContext  # noqa: E402
 from src.core.config import AppConfig  # noqa: E402
 from src.core.console import NullSink  # noqa: E402
 from src.core.http import default_http  # noqa: E402
+from src.core.paths import Paths  # noqa: E402
 from src.module.policy import RetryPolicy  # noqa: E402
 from src.core.session import (Session, install_session,  # noqa: E402
                               reset_session)
@@ -85,6 +86,7 @@ def patch_env(session: Session):
     def patch(**fields: Any) -> Session:
         if "config" in fields:
             session.config = fields.pop("config")
+            session.paths = Paths.from_config(session.config)
             session._ctx = None
         if "registry" in fields:
             session._registry = fields.pop("registry")
@@ -151,13 +153,27 @@ def app_env(tmp_path: Path, root_token, session: Session):
             d.mkdir(parents=True, exist_ok=True)
         # lib 只是环境容器：默认给空壳（需要时用 patch_env(lib=...) 换）
         stub_lib = cast("Library", SimpleNamespace())
-        cfg = config if config is not None else AppConfig(root=tmp_path)
+        if config is not None:
+            cfg = config
+        else:
+            # 显式给了目录就落成配置覆盖：Session 的目录一律来自 Paths
+            ov: dict[str, str] = {"data": str(data_dir)}
+            if assets is not None:
+                ov["assets"] = str(assets_dir)
+            if content is not None:
+                ov["content"] = str(content_dir)
+            if tasks is not None:
+                ov["tasks.dir"] = str(tasks_dir)
+            cfg = AppConfig(root=tmp_path, overrides=ov)
         session.config = cfg
+        session.paths = Paths.from_config(cfg)
         session._root_token = root_token
         session._registry = plugin_registry
         session._ctx = AppContext(
-            data_dir=data_dir, assets_dir=assets_dir,
-            lock_dir=data_dir / "lock", tasks_dir=tasks_dir,
+            data_dir=session.paths.data_dir,
+            assets_dir=session.paths.assets_dir,
+            lock_dir=session.paths.lock_dir,
+            tasks_dir=session.paths.tasks_dir,
             vfs=VFS(content_dir), lib=lib or stub_lib, config=cfg,
             plugin_registry=plugin_registry,
         )

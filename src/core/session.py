@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Callable, Generator, Optional
 from ..sentinels import UNSET
 from .config import AppConfig, report_problems
 from .console import get_logger, setup_logging, shutdown_logging
+from .paths import Paths
 
 if TYPE_CHECKING:  # 仅类型：避免 core ↔ content / resource 的循环导入
     from ..content.library import Library
@@ -61,6 +62,8 @@ class Session:
                  load_plugins: bool = True,
                  configure_logging: bool = True) -> None:
         self.config: AppConfig = config
+        # 目录布局由配置派生：全部路径拼写只在 Paths 里出现一次
+        self.paths: Paths = Paths.from_config(config)
         # args 常驻：命令层直接 session.args.xxx，不给 Optional
         self.args: "argparse.Namespace" = (
             args if args is not None else _empty_args())
@@ -162,27 +165,23 @@ class Session:
 
     @property
     def project_root(self) -> Path:
-        return self.config.project_root
+        return self.paths.project_root
 
     @property
     def data_dir(self) -> Path:
-        ctx = self._ctx
-        return ctx.data_dir if ctx is not None else self.config.data_dir
+        return self.paths.data_dir
 
     @property
     def assets_dir(self) -> Path:
-        ctx = self._ctx
-        return ctx.assets_dir if ctx is not None else self.config.snapshot.assets
+        return self.paths.assets_dir
 
     @property
     def lock_dir(self) -> Path:
-        ctx = self._ctx
-        return ctx.lock_dir if ctx is not None else self.config.data_dir / "lock"
+        return self.paths.lock_dir
 
     @property
     def tasks_dir(self) -> Path:
-        ctx = self._ctx
-        return ctx.tasks_dir if ctx is not None else self.config.snapshot.tasks.dir
+        return self.paths.tasks_dir
 
     # ------------------------------------------------------------------ #
     # 惰性资源
@@ -209,7 +208,7 @@ class Session:
             if self._security is UNSET:
                 from ..security import SecurityManager
                 self._security = SecurityManager(
-                    persist_path=self.config.data_dir / "lock" / "tokens.json")
+                    persist_path=self.paths.token_store)
             return self._security
 
     @property

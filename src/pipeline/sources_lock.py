@@ -27,8 +27,6 @@ from ..core.console import get_logger
 
 _log = get_logger("pipeline.sources_lock")
 
-FILENAME = "sources-lock.json"
-
 
 class LockedAttempt(TypedDict):
     """一次尝试的落盘记录。"""
@@ -44,11 +42,6 @@ class LockEntry(TypedDict, total=False):
     last_success: LockedAttempt
     last_attempt: LockedAttempt
     failures: int
-
-
-def lock_path(data_dir: str | Path) -> Path:
-    """锁文件位置：``<data>/lock/sources-lock.json``。"""
-    return Path(data_dir) / "lock" / FILENAME
 
 
 def now_iso() -> str:
@@ -152,6 +145,6 @@ def record(table: dict[str, LockEntry], name: str, version: int,
 
 
 __all__ = [
-    "FILENAME", "LockedAttempt", "LockEntry", "failures_blocked", "is_due",
-    "load", "lock_path", "now_iso", "parse_time", "record", "save",
+    "LockedAttempt", "LockEntry", "failures_blocked", "is_due",
+    "load", "now_iso", "parse_time", "record", "save",
 ]

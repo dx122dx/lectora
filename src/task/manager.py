@@ -32,8 +32,8 @@ class TaskManager:
     def __init__(self, root: str | Path | None = None, *,
                  policy: Optional[TaskPolicy] = None,
                  render: bool = True) -> None:
-        self._root: Optional[Path] = (Path(root).expanduser()
-                                      if root is not None else None)
+        self._root: Path = (Path(root).expanduser()
+                            if root is not None else tasks_root())
         self._render_default: bool = bool(render)
         self._tasks: dict[tuple[str, str], Task] = {}
         self._finished_at: dict[tuple[str, str], float] = {}
@@ -61,7 +61,8 @@ class TaskManager:
     # ---- 基础 ----
 
     def _root_path(self) -> Path:
-        return self._root if self._root is not None else tasks_root()
+        """任务根目录：构造期已固化，运行期不再回查环境。"""
+        return self._root
 
     @property
     def root(self) -> Path:

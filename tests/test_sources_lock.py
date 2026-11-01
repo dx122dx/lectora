@@ -12,8 +12,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from src.core.config import UpdatePolicy
-from src.pipeline.sources_lock import (LockEntry, is_due, load, lock_path,
-                                       parse_time, record, save)
+from src.pipeline.sources_lock import (LockEntry, is_due, load, parse_time,
+                                       record, save)
 
 NOW = datetime(2026, 11, 1, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -63,10 +63,6 @@ def test_save_roundtrip(tmp_path):
     save(p, table)
     assert json.loads(p.read_text(encoding="utf-8")) == table
     assert load(p) == table
-
-
-def test_lock_path(tmp_path):
-    assert lock_path(tmp_path) == tmp_path / "lock" / "sources-lock.json"
 
 
 def test_parse_time_naive_is_utc():

@@ -14,9 +14,10 @@ _ZONES = ("temp", "product")
 
 
 def tasks_root() -> Path:
-    """任务根目录：``Session.tasks_dir``（配置 ``tasks.dir``）。
+    """任务根目录：``Session.paths.tasks_dir``（配置 ``tasks.dir``）。
 
-    完全没有 Session（单测）时退回系统临时目录。
+    ``TaskManager`` 在构造期调用一次并固化；完全没有 Session（单测）时退回
+    系统临时目录。
     """
     try:
         from ..core.session import current
@@ -24,7 +25,7 @@ def tasks_root() -> Path:
     except Exception:
         return Path(tempfile.gettempdir()) / "reader-tasks"
 
-    return Path(sess.tasks_dir)
+    return Path(sess.paths.tasks_dir)
 
 
 def task_root(zone: str, kind: str, task_id: str) -> Path:

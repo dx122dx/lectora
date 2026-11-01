@@ -19,8 +19,8 @@ from ...core.source_catalog import SourceCatalog
 from ...pipeline.overrides import apply_source_rules, load_rules
 from ...pipeline.source import (SourceSpec, ensure_root_index, update_sources,
                                 write_index_if_missing)
-from ...pipeline.sources_lock import (failures_blocked, is_due, load,
-                                      lock_path, record, save)
+from ...pipeline.sources_lock import (failures_blocked, is_due, load, record,
+                                      save)
 from ...plugin.registry import PluginRegistry
 from .._errors import fail
 from .._exit import Exit
@@ -296,7 +296,7 @@ def _run_update(session: Session,
         raise
 
     # 状态写入集中在汇总阶段：并行线程不碰文件，整表读一次、写一次。
-    lock_file = lock_path(session.config.data_dir)
+    lock_file = session.paths.sources_lock
     table = load(lock_file)
     versions = {s.qualified_name: s.version for s in todo}
 
@@ -338,7 +338,7 @@ def cmd_sources(session: Session) -> None:
     catalog = _load_catalog(config, session.registry)
     sources = _overridden_sources(config, catalog.sources())
     domain = catalog.tags()
-    table = load(lock_path(config.data_dir))       # 只读：不建文件
+    table = load(session.paths.sources_lock)       # 只读：不建文件
 
     cmd = str(getattr(args, "sources_cmd", "") or "")
     wanted = list(getattr(args, "names", None) or [])
