@@ -13,7 +13,6 @@ import sys
 from typing_extensions import Sentinel
 
 import src.core.config.fields as fields
-import src.core.session as session
 import src.module.context as context
 import src.plugin.settings as settings
 from src.sentinels import MISSING, UNSET
@@ -22,7 +21,6 @@ from src.sentinels import MISSING, UNSET
 class TestUniqueness:
     def test_everywhere_is_the_same_object(self):
         """各模块用的是同一枚哨兵。"""
-        assert session.UNSET is UNSET
         assert context.UNSET is UNSET
         assert fields.MISSING is MISSING
         assert settings.MISSING is MISSING

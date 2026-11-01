@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
-"""插件系统：发现、校验、加载、注册。
+"""插件系统：视图（发现 / 信任）+ 加载（导入代码 / 登记贡献）。
 
-Phase 1：仅支持文件夹形式的插件；zip 形式留待 Phase 2。
+两段式：``PluginView`` 只读盘（不 import 插件代码），``load_plugins`` 基于同一
+份视图导入代码。诊断命令只用视图，因此「不执行插件代码」是结构性的。
 """
 from .manifest import PluginManifest, parse_manifest, SUPPORTED_API_VERSIONS
 from .root import PluginRoot
 from .registry import PluginRegistry
-from .loader import load_plugins, discover_plugins, PluginInfo
+from .view import PluginInfo, PluginView
+from .loader import load_plugins
 from .trust import (
     compute_hash, load_trusted, save_trusted, is_trusted, ask_user,
     make_trusted_entry,
@@ -17,7 +19,8 @@ __all__ = [
     "PluginManifest", "parse_manifest", "SUPPORTED_API_VERSIONS",
     "PluginRoot",
     "PluginRegistry",
-    "load_plugins", "discover_plugins", "PluginInfo",
+    "PluginView", "PluginInfo",
+    "load_plugins",
     "compute_hash", "load_trusted", "save_trusted", "is_trusted",
     "ask_user", "make_trusted_entry",
     "check_requirements",

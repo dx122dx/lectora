@@ -37,7 +37,6 @@ from src.module.module import ModuleManifest
 from src.module.permissions import resolve_placeholders
 from src.plugin.contribution import KIND_SCRIPT, KIND_SOURCE
 from src.plugin.kinds import KIND_SPECS, parse_provides
-from src.plugin.loader import load_plugins
 from src.plugin.script import (PluginScript, ScriptContext, ScriptManifest,
                                derive_script_token)
 from src.plugin.settings import load_settings, save_settings
@@ -770,7 +769,7 @@ class TestCmdScriptsRun:
         trusted = _load(AppConfig(root=tmp_path,
                                   overrides={"plugin.trusted": "true"}))
         with _open(trusted, scripts_cmd="list") as (sess, token):
-            reg = sess.registry
+            reg = sess.plugin_registry
             assert reg is not None
             names = [c.qualified_name for c in reg.sources]
             assert names == ["plug:book-1"]

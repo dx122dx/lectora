@@ -16,7 +16,7 @@ from src.core.session import Session, session_scope
 def _run(tmp_path, **kw):
     config = AppConfig(root=tmp_path)
     sess = Session(config, argparse.Namespace(**kw),
-                   load_plugins=False, configure_logging=False)
+                   configure_logging=False)
     with session_scope(sess, global_fallback=True):
         cli_token, _app, _placeholder = startup_tokens(sess)
         cmd_tokens(sess, cli_token)

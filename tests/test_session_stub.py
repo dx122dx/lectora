@@ -54,7 +54,8 @@ def test_stub_imports_its_annotation_types():
     """注解里出现的类型必须在存根里可解析，否则类型检查器只能看到 Unknown。"""
     names = _imported_names(_module())
     for spec in RESOURCES:
-        assert spec.py_type in names, f"{spec.name}: {spec.py_type} 未导入"
+        head = spec.py_type.split("|")[0].strip()
+        assert head in names, f"{spec.name}: {spec.py_type} 未导入"
 
 
 def test_stub_imports_match_declaration():

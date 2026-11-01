@@ -31,7 +31,7 @@ def _write(tmp_path: Path) -> Path:
 def _run(tmp_path, **kw):
     config = AppConfig(root=tmp_path)
     sess = Session(config, argparse.Namespace(**kw),
-                   load_plugins=False, configure_logging=False)
+                   configure_logging=False)
     with session_scope(sess, global_fallback=True):
         token, _app, _placeholder = startup_tokens(sess)
         cmd_contributions(sess, token)

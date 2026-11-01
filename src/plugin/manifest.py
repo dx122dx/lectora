@@ -28,7 +28,7 @@
   **明确报错**并给出迁移写法：``check_meta`` 是「已知键宽容」（未知键放行），
   不显式拦就会静默失效、极难排查；
 - 本模块只做「读 JSON + 校验 + 产出声明列表」，**不 import 插件代码**
-  （``discover_plugins`` 的「只读发现」性质由此保持）。
+  （``plugin.view`` 的「只读发现」性质由此保持）。
 """
 from __future__ import annotations
 

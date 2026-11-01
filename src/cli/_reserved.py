@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
-"""CLI 启动期的**保留参数**统一解析（``-c`` / ``-D`` / ``--config`` / ``--no-plugins``）。
+"""CLI 启动期的**保留参数**统一解析（``-c`` / ``-D`` / ``--config``）。
 
-为什么要统一：这四个开关都必须在 argparse **之前**剥离 —— ``-D`` 决定 hook
-安装与项目根、``-c`` 决定 AppConfig 怎么装配、``--config`` 决定读哪份配置、
-``--no-plugins`` 是应急开关。分成多个 ``_extract_*`` 各扫一遍原始 argv 时，
-优先级只能靠调用点的排列顺序表达；只有一个入口 :func:`extract_reserved`，
-优先级在函数体里一眼可见。
+为什么要统一：这三个开关都必须在 argparse **之前**剥离 —— ``-D`` 决定 hook
+安装与项目根、``-c`` 决定 AppConfig 怎么装配、``--config`` 决定读哪份配置。
+分成多个 ``_extract_*`` 各扫一遍原始 argv 时，优先级只能靠调用点的排列顺序
+表达；只有一个入口 :func:`extract_reserved`，优先级在函数体里一眼可见。
 
 终止符 ``--``：首个**裸** ``--``（token 恰好等于 ``"--"``）之后的 token
 **一律不再解析**保留参数，而是原样交给消费者 —— ``scripts run`` 的脚本参数
@@ -20,8 +19,6 @@ token 流里，让 argparse 自己的 ``--`` 语义（其后按位置参数处�
   ``-XKEY`` + 下一 token ``.SUB=VALUE``（Windows PowerShell 在点号处断词，
   ``-Dtype.mode=trace`` 到达进程时就是 ``-Dtype`` ``.mode=trace``）；
 - ``--config`` 缺值时把 ``--config`` 留在 token 流里（交给 argparse 报错）；
-- ``--no-plugins`` 在**头段**任意位置生效，且**覆盖** ``-cplugin.enabled=true``
-  （先建字典、最后再赋值，故开关胜出）；
 - ``-cplugin:<ns>:<key>=<value>``：**本次运行**覆盖该插件的配置（不落盘、不进
   ``plugins config`` 的读写），键支持点分路径、值按标量解析（与 ``plugins config
   set`` 同一份实现）；形态不合法 → 打印用法并 ``sys.exit(2)``。
@@ -44,7 +41,6 @@ from ._exit import Exit
 BOOT_KEYS = ("root", "data", "type.mode", "type.strict", "config.fail-fast")
 
 _TERMINATOR = "--"
-_NO_PLUGINS = "--no-plugins"
 _CONFIG = "--config"
 _CONFIG_EQ = _CONFIG + "="
 #: 插件配置覆盖的键前缀（``-cplugin:<ns>:<key>=<value>``）。
@@ -104,8 +100,7 @@ def _flag_key_value(token: str, nxt: Optional[str]
 class ReservedArgs:
     """一次保留参数解析的结果。
 
-    - ``overrides``：``-c`` 配置覆盖；``--no-plugins`` 折算成
-      ``plugin.enabled=false`` 且覆盖同名的 ``-c``；
+    - ``overrides``：``-c`` 配置覆盖；
     - ``defines``：``-D`` 引导键（只可能是 :data:`BOOT_KEYS` 之一）；
     - ``plugin_settings``：``-cplugin:<ns>:<key>=<value>``（**本次运行**的插件
       配置覆盖，键 → 值；值已按标量解析）；
@@ -145,7 +140,6 @@ def extract_reserved(argv: Sequence[str]) -> ReservedArgs:
     plugin_settings: dict[str, dict[str, Any]] = {}
     config_file: Optional[str] = None
     rest: list[str] = []
-    no_plugins = False
 
     i = 0
     n = len(head)
@@ -163,12 +157,6 @@ def extract_reserved(argv: Sequence[str]) -> ReservedArgs:
             continue
         if a.startswith(_CONFIG_EQ):
             config_file = a[len(_CONFIG_EQ):]
-            i += 1
-            continue
-
-        # ---- --no-plugins（头段任意位置） ---- #
-        if a == _NO_PLUGINS:
-            no_plugins = True
             i += 1
             continue
 
@@ -209,10 +197,6 @@ def extract_reserved(argv: Sequence[str]) -> ReservedArgs:
 
         rest.append(a)
         i += 1
-
-    if no_plugins:
-        # 最后再赋：--no-plugins 必须盖住 -cplugin.enabled=true
-        overrides["plugin.enabled"] = "false"
 
     if tail is None:
         argv_out = rest

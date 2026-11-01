@@ -89,7 +89,7 @@ def patch_env(session: Session):
             session.paths = Paths.from_config(session.config)
             session._ctx = None
         if "registry" in fields:
-            session._registry = fields.pop("registry")
+            session._resources["plugin_registry"] = fields.pop("registry")
         if fields:
             if session._ctx is None:
                 session._ctx = session._build_ctx()
@@ -182,7 +182,7 @@ def app_env(tmp_path: Path, session: Session):
             cfg = AppConfig(root=tmp_path, overrides=ov)
         session.config = cfg
         session.paths = Paths.from_config(cfg)
-        session._registry = plugin_registry
+        session._resources["plugin_registry"] = plugin_registry
         session._ctx = AppContext(
             data_dir=session.paths.data_dir,
             assets_dir=session.paths.assets_dir,

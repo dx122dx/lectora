@@ -66,7 +66,7 @@ def test_task_manager_root_does_not_follow_session_swap(tmp_path: Path,
 
     other = tmp_path / "other-tasks"
     cfg = AppConfig(root=tmp_path, overrides={"tasks.dir": str(other)})
-    swapped = Session(cfg, load_plugins=False, configure_logging=False)
+    swapped = Session(cfg, configure_logging=False)
     try:
         install_session(swapped)
         assert TaskManager().root == other

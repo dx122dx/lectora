@@ -19,9 +19,9 @@ import pytest
 
 from src.cli.commands.plugins import cmd_plugins
 from src.core.config import AppConfig
-from src.plugin.loader import _trusted_path, discover_plugins
 from src.plugin.settings import load_settings
 from src.plugin.trust import load_trusted
+from src.plugin.view import PluginView
 from src.core.session import Session, session_scope
 
 
@@ -64,7 +64,7 @@ def _run(config: AppConfig, cmd: str, *, names=(), **extra) -> None:
     fields = {"plugins_cmd": cmd, "names": list(names)}
     fields.update(extra)
     sess = Session(config, argparse.Namespace(**fields),
-                   load_plugins=False, configure_logging=False)
+                   configure_logging=False)
     with session_scope(sess, global_fallback=True):
         cmd_plugins(sess, None)      # 纯诊断，不需要身份
 
@@ -76,13 +76,17 @@ def _run_code(config: AppConfig, cmd: str, *, names=(), **extra) -> int:
     return int(e.value.code or 0)
 
 
+def _view(config: AppConfig) -> PluginView:
+    return PluginView.from_config(config)
+
+
 def _table(config: AppConfig) -> dict:
-    return load_trusted(_trusted_path(config))
+    return load_trusted(_view(config).trust_path)
 
 
 def _info(config: AppConfig, name: str):
     """按 **id** 取发现结果（身份是 id，不是目录名）。"""
-    return next(i for i in discover_plugins(config) if i.id == name)
+    return next(i for i in _view(config).infos() if i.id == name)
 
 
 class TestHandleIsIdOnly:

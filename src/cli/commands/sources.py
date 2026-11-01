@@ -336,7 +336,7 @@ def cmd_sources(session: Session, token: TokenLike | None) -> None:
               getattr(args, "override", None))
 
     # 覆盖表先于命令行 --override 生效（三条路径都看覆盖后的最终值）
-    catalog = _load_catalog(config, session.registry)
+    catalog = _load_catalog(config, session.plugin_registry)
     sources = _overridden_sources(config, catalog.sources())
     domain = catalog.tags()
     table = load(session.paths.sources_lock)       # 只读：不建文件

@@ -57,7 +57,7 @@ def _run(config: AppConfig, *, names=(), cmd="info", jobs=None, override=(),
                                       jobs=jobs, override=list(override),
                                       tag=tag, out_of_date=out_of_date,
                                       force=force),
-                   load_plugins=False, configure_logging=False)
+                   configure_logging=False)
     with session_scope(sess, global_fallback=True):
         # 只有 update 需要身份：list / info 不建 SecurityManager
         token = None
@@ -182,7 +182,7 @@ class TestList:
         sess = Session(AppConfig(root=project),
                        argparse.Namespace(names=[], sources_cmd="list",
                                           jobs=None, override=[]),
-                       load_plugins=False, configure_logging=False)
+                       configure_logging=False)
         with session_scope(sess, global_fallback=True):
             cmd_sources(sess, None)
         capsys.readouterr()
@@ -210,7 +210,9 @@ class TestUpdate:
         assert [s["id"] for s in calls["src_dicts"]] == ["builtin:demo-on"]
         assert calls["jobs"] == 2                      # 未显式传 → 回落默认
         assert calls["lock_dir"] == config.data_dir / "lock"
-        assert calls["registry"] is None
+        # 没有插件目录 → 空注册表（不是 None：插件开关默认打开）
+        assert calls["registry"] is not None
+        assert calls["registry"].manifests == {}
 
     def test_src_dict_keys_and_values(self, project, monkeypatch):
         calls: dict = {}

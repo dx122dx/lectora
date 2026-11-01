@@ -123,15 +123,14 @@ def _build_epilog() -> str:
         "（同时写全量 DEBUG）",
         "  配置文件 [cyan]--config FILE[/cyan]"
         "（存在时忽略 data/config.json）",
-        "  应急开关 [cyan]--no-plugins[/cyan]"
-        "（等价 -cplugin.enabled=false）",
+        "  停用插件 [cyan]-cplugin.enabled=false[/cyan]"
+        "（插件代码与贡献都不加载）",
         "  插件配置 [cyan]-cplugin:NS:KEY=VALUE[/cyan]"
         "（本次运行覆盖，不落盘）",
         "",
         "[bold cyan]保留参数与终止符[/bold cyan]：",
         "  上面这些开关（[cyan]-c[/cyan] / [cyan]-D[/cyan] /"
-        " [cyan]--config[/cyan] / [cyan]--no-plugins[/cyan]）在 argparse"
-        " 之前剥离；",
+        " [cyan]--config[/cyan]）在 argparse 之前剥离；",
         "  首个 [cyan]--[/cyan] 之后[bold]不再解析[/bold]，原样交给命令"
         "（参数里要用 -c/-D 时写在这里）。",
         "",
@@ -229,7 +228,6 @@ _GLOBAL_OPTIONS_TEXT = (
     "  [cyan]-cKEY=VALUE[/cyan]        配置覆盖（子命令前后均可）\n"
     "  [cyan]-DKEY=VALUE[/cyan]        引导键（root/data/type.*）\n"
     "  [cyan]--config FILE[/cyan]      指定配置文件\n"
-    "  [cyan]--no-plugins[/cyan]       等价 -cplugin.enabled=false\n"
     "  [cyan]--[/cyan]                 其后原样交给命令，不再解析保留参数"
 )
 

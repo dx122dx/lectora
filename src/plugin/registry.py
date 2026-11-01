@@ -17,12 +17,16 @@ manifest，后者按 ns 存加载状态串，仍是普通字典。
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Optional
 
 from ..core.config import FormatItem, SourceInfo
 from ..module import Module
 from .contribution import (KIND_FORMAT, KIND_MODULE, KIND_SOURCE,
                            ContributionRegistry)
 from .manifest import PluginManifest
+
+if TYPE_CHECKING:  # 仅类型：view 与 registry 互相引用的是同一个装配方
+    from .view import PluginView
 
 
 @dataclass
@@ -33,6 +37,8 @@ class PluginRegistry:
         default_factory=ContributionRegistry)
     manifests: dict[str, PluginManifest] = field(default_factory=dict)
     status: dict[str, str] = field(default_factory=dict)
+    #: 本次加载所用的视图（发现结果 / 信任表）：诊断命令据此复用同一份快照
+    view: Optional["PluginView"] = None
 
     # ------------------------------------------------------------------ #
     # 只读投影（从登记表派生；改动不影响登记表）

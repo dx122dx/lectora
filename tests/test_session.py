@@ -22,8 +22,7 @@ from src.core.session import (Session, SessionError, install_session, reset_sess
 def _make(tmp_path: Path, name: str = "c1") -> Session:
     root = tmp_path / name
     root.mkdir(parents=True, exist_ok=True)
-    return Session(AppConfig(root=root), load_plugins=False,
-                   configure_logging=False)
+    return Session(AppConfig(root=root), configure_logging=False)
 
 
 def test_current_without_injection_raises(tmp_path):
@@ -163,7 +162,7 @@ def test_lazy_attrs_do_not_resurrect_after_close(tmp_path):
     sess = _make(tmp_path)
     sess.tasks
     sess.close()
-    for name in ("ctx", "registry", "security", "tasks", "uri_registry"):
+    for name in ("ctx", "security", "tasks", "uri_registry", "plugin_view"):
         with pytest.raises(SessionError):
             getattr(sess, name)
 

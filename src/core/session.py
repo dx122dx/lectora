@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Session：进程级唯一入口（懒加载 + LIFO 收尾）。
+"""Session：进程级唯一入口（资源表 + 懒加载 + LIFO 收尾）。
 
-除 ``config`` / ``args`` 外，一切按调用栈惰性创建：谁先访问谁触发构建，
-构建即登记收尾；``close()`` 逆序执行。因此只读命令只碰 ``session.config``
-与 ``session.registry``，不会建 VFS、不会取 ROOT token。
+``config`` / ``paths`` / ``args`` 在构造时确定；其余资源由
+:data:`core.resources.RESOURCES` 声明，首次访问才创建并登记收尾，``close()``
+逆序执行。因此只读命令只碰配置与轻量资源，不会建 VFS。
 
 安装语义沿用 ``contextvar + 进程级回退``：``ThreadingHTTPServer`` 的请求
 线程不继承 contextvar，靠 ``_fallback`` 取到同一个 Session。
@@ -17,7 +17,6 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Generator, Optional
 
-from ..sentinels import UNSET
 from . import resources
 from .config import AppConfig, report_problems
 from .console import get_logger, setup_logging, shutdown_logging
@@ -26,8 +25,7 @@ from .paths import Paths
 if TYPE_CHECKING:  # 仅类型：避免 core ↔ content / resource 的循环导入
     from ..content.library import Library
     from ..content.vfs import VFS
-    from ..plugin.registry import PluginRegistry
-    from ..security import Token, TokenLike
+    from ..security import TokenLike
     from ._session_resources import SessionResources as _SessionResources
     from .app_context import AppContext
     from .config import ConfigError, FormatItem, SourceInfo
@@ -60,7 +58,6 @@ class Session(_SessionResources):
 
     def __init__(self, config: AppConfig, args: "argparse.Namespace | None" = None,
                  *,
-                 load_plugins: bool = True,
                  configure_logging: bool = True,
                  library_token: "TokenLike | None" = None) -> None:
         self.config: AppConfig = config
@@ -69,14 +66,12 @@ class Session(_SessionResources):
         # args 常驻：命令层直接 session.args.xxx，不给 Optional
         self.args: "argparse.Namespace" = (
             args if args is not None else _empty_args())
-        self._load_plugins: bool = bool(load_plugins)
         self._lock: threading.RLock = threading.RLock()
         self._stack: list[tuple[str, Callable[[], None]]] = []
         self._closed: bool = False
         self._closing: bool = False
         self._resources: dict[str, Any] = {}
         self._ctx: Optional["AppContext"] = None
-        self._registry: Any = UNSET
         # 占位符流水线的装配输入：取一次即清空，不是身份入口（见 _build_ctx）
         self._library_token: "TokenLike | None" = library_token
         self._legacy_warned: bool = False
@@ -143,7 +138,6 @@ class Session(_SessionResources):
             if self._ctx is not None:
                 self._ctx.reload()
             self._ctx = None
-            self._registry = UNSET
             self._resources.clear()
             self._library_token = None
             self._closing = False
@@ -181,20 +175,6 @@ class Session(_SessionResources):
     # 惰性资源
     # ------------------------------------------------------------------ #
 
-    @property
-    def registry(self) -> Optional["PluginRegistry"]:
-        """插件注册表（``load_plugins=False`` 的会话给 ``None``）。"""
-        self._ensure_open()
-        with self._lock:
-            if self._registry is UNSET:
-                if (not self._load_plugins
-                        or not self.config.snapshot.plugin.enabled):
-                    self._registry = None
-                else:
-                    from ..plugin import load_plugins
-                    self._registry = load_plugins(self.config)
-            return self._registry
-
     def set_library_token(self, token: "TokenLike | None") -> None:
         """由启动序列注入占位符身份（环境建好后不能再注入）。"""
         with self._lock:
@@ -212,11 +192,6 @@ class Session(_SessionResources):
         with self._lock:
             token, self._library_token = self._library_token, None
             return token
-
-    @property
-    def plugin_registry(self) -> Optional["PluginRegistry"]:
-        """``session.registry`` 的语境别名（源流水线 / 渲染侧读它）。"""
-        return self.registry
 
     @property
     def ctx(self) -> "AppContext":
@@ -243,11 +218,11 @@ class Session(_SessionResources):
             placeholder_factory=lambda vfs: partial(
                 run_placeholder, vfs=vfs, tasks=self.tasks,
                 data_dir=self.paths.data_dir, lock_dir=self.paths.lock_dir,
-                registry=self.registry, token=placeholder_token),
+                registry=self.plugin_registry, token=placeholder_token),
             uri_registry=self.uri_registry)
         ctx = AppContext.from_config(
             self.config, lib,
-            plugin_registry=self.registry,
+            plugin_registry=self.plugin_registry,
         )
         # 下载线程随 Library 一起收尾：收尾后不再有后台线程往 assets/cache 写
         self.register("library", lib.close)

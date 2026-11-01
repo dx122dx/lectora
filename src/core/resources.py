@@ -53,6 +53,21 @@ def _uri_registry(sess: "Session") -> Any:
     return registry
 
 
+def _plugin_view(sess: "Session") -> Any:
+    from ..plugin.view import PluginView
+
+    return PluginView.from_config(sess.config)
+
+
+def _plugin_registry(sess: "Session") -> Any:
+    """插件代码的加载结果；``plugin.enabled=false`` 时给 ``None``。"""
+    if not sess.config.snapshot.plugin.enabled:
+        return None
+    from ..plugin import load_plugins
+
+    return load_plugins(sess.plugin_view)
+
+
 def _tasks(sess: "Session") -> Any:
     from ..task import (TaskManager, default_task_policy,
                         task_policy_from_config)
@@ -65,14 +80,23 @@ def _close_tasks(manager: Any) -> None:
     manager.close()
 
 
+def _reload_plugin_view(view: Any) -> None:
+    view.reload()
+
+
 RESOURCES: tuple[ResourceSpec, ...] = (
     ResourceSpec("security", "SecurityManager", _security),
     ResourceSpec("uri_registry", "UriRegistry", _uri_registry),
+    ResourceSpec("plugin_view", "PluginView", _plugin_view,
+                 reload=_reload_plugin_view),
+    ResourceSpec("plugin_registry", "PluginRegistry | None", _plugin_registry),
     ResourceSpec("tasks", "TaskManager", _tasks, close=_close_tasks),
 )
 
 #: 生成 pyi 时的 import 行（注解文本里出现的类型必须在这里可解析）。
 STUB_IMPORTS: tuple[str, ...] = (
+    "from ..plugin.registry import PluginRegistry",
+    "from ..plugin.view import PluginView",
     "from ..resource.uri import UriRegistry",
     "from ..security import SecurityManager",
     "from ..task import TaskManager",

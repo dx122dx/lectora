@@ -68,18 +68,6 @@ def startup_tokens(session: Session) -> Tuple[Token, Token, Token]:
     return cli_token, app_token, placeholder_token
 
 
-def _needs_plugins(args: Any) -> bool:
-    """该命令是否需要加载插件代码（表驱动，别在调用点硬编码）。"""
-    cmd = str(getattr(args, "cmd", "") or "")
-    if cmd in ("plugins", "tokens", "tasks", "help"):
-        return False
-    if cmd == "contributions":
-        layer = str(getattr(args, "layer", "all") or "all")
-        action = str(getattr(args, "contributions_cmd", "") or "")
-        return not (layer == "dynamic" or action in ("remove", "path"))
-    return True
-
-
 def _set_pending_errors(parser: Any, errors: list[str]) -> None:
     """把启动期错误注入根与全部子 parser（含嵌套）。"""
     parser.pending_errors = list(errors)
@@ -94,8 +82,8 @@ def main(argv: Optional[list[str]] = None) -> None:
     if argv is None:
         argv = sys.argv[1:]
 
-    # 保留参数统一剥离（-c / -D / --config / --no-plugins 都独立于 argparse，
-    # -D 只收引导键）。首个裸 -- 之后的 token 原样保留 —— 见 cli/_reserved.py。
+    # 保留参数统一剥离（-c / -D / --config 都独立于 argparse，-D 只收引导键）。
+    # 首个裸 -- 之后的 token 原样保留 —— 见 cli/_reserved.py。
     reserved = extract_reserved(list(argv))
     overrides = {**reserved.defines, **reserved.overrides}
     config_file = reserved.config_file
@@ -139,9 +127,7 @@ def main(argv: Optional[list[str]] = None) -> None:
         fail(Exit.CONFIG, f"配置错误：{config_error}")
 
     # Session 拥有进程环境：日志立即配置，其余资源按调用栈懒加载。
-    session = Session(
-        config, args,
-        load_plugins=(config.snapshot.plugin.enabled and _needs_plugins(args)))
+    session = Session(config, args)
 
     # -cplugin:<ns>:<key>=<v>：本次运行的插件配置覆盖（不落盘），
     # 只影响插件侧读到的 ctx.settings；plugins config 读写的是文件本身。
@@ -152,16 +138,6 @@ def main(argv: Optional[list[str]] = None) -> None:
                config.project_root, config.data_dir,
                config.snapshot.content, config.snapshot.log.level,
                config.snapshot.log.file)
-
-    # 插件加载失败在派发前报错（懒加载属性，这里显式触发一次）。
-    if _needs_plugins(args):
-        try:
-            session.registry
-        except Exception as e:  # noqa: BLE001 —— 启动期统一转依赖错误
-            err_console.print(
-                f"[red]插件加载失败：{type(e).__name__}: {e}[/red]")
-            session.close()              # 日志 handler 要 flush / 摘掉再退出
-            sys.exit(int(Exit.DEPENDENCY))
 
     try:
         with session_scope(session, global_fallback=True):

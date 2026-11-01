@@ -59,7 +59,7 @@ def _run_sources(config: AppConfig, *, names=(), cmd="info", jobs=None,
     sess = Session(config,
                    argparse.Namespace(names=list(names), sources_cmd=cmd,
                                       jobs=jobs, override=list(override)),
-                   load_plugins=False, configure_logging=False)
+                   configure_logging=False)
     with session_scope(sess, global_fallback=True):
         token = None
         if cmd == "update":
@@ -182,7 +182,7 @@ def _export_args(**kw) -> argparse.Namespace:
 
 def _run_export(config: AppConfig, **kw) -> None:
     sess = Session(config, _export_args(**kw),
-                   load_plugins=False, configure_logging=False)
+                   configure_logging=False)
     with session_scope(sess, global_fallback=True):
         _cli, app_token, _placeholder = startup_tokens(sess)
         cmd_export(sess, app_token)

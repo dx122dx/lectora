@@ -269,8 +269,8 @@ class TestConfigOverride:
         r = _run("list", "-cno.such.key=1")
         assert r.returncode != 0
 
-    def test_no_plugins_flag(self):
-        r = _run("--no-plugins", "list")
+    def test_plugin_disable_via_config_key(self):
+        r = _run("-cplugin.enabled=false", "list")
         assert r.returncode == 0
 
     def test_config_missing_file(self):

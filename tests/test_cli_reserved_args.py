@@ -151,15 +151,11 @@ class TestExtractHead:
         assert r.config_file is None
         assert r.argv == ["list", "--config"]
 
-    def test_no_plugins_anywhere_in_head(self):
-        r = extract_reserved(["list", "--no-plugins"])
-        assert r.overrides == {"plugin.enabled": "false"}
-        assert r.argv == ["list"]
-
-    def test_no_plugins_wins_over_c(self):
-        """--no-plugins 后置赋值，故覆盖 -cplugin.enabled=true。"""
-        r = extract_reserved(["-cplugin.enabled=true", "--no-plugins", "list"])
-        assert r.overrides["plugin.enabled"] == "false"
+    def test_unknown_flag_stays_for_argparse(self):
+        """不是保留参数的 token 一律留在流里（交给 argparse 报错）。"""
+        r = extract_reserved(["list", "--nope"])
+        assert r.overrides == {}
+        assert r.argv == ["list", "--nope"]
 
 
 # --------------------------------------------------------------------------- #
@@ -167,7 +163,7 @@ class TestExtractHead:
 # --------------------------------------------------------------------------- #
 
 _TAIL = ["-clog.level=WARNING", "-Droot=.", "--config", "x.json",
-         "--no-plugins", "-Dlog.level=DEBUG"]
+         "-Ddata=.", "-Dlog.level=DEBUG"]
 
 
 class TestTerminatorIsolation:
@@ -185,9 +181,9 @@ class TestTerminatorIsolation:
 
     def test_head_still_parsed(self):
         r = extract_reserved(
-            ["-cplugin.enabled=false", "list", "--", "--no-plugins"])
+            ["-cplugin.enabled=false", "list", "--", "-Droot=."])
         assert r.overrides == {"plugin.enabled": "false"}
-        assert r.tail == ["--no-plugins"]
+        assert r.tail == ["-Droot=."]
 
     def test_two_token_form_does_not_reach_into_tail(self):
         """``-cKEY`` 的配对 token 只在头段里找，不会越过分隔符。"""
@@ -339,13 +335,14 @@ class TestTerminatorEndToEnd:
         assert r.returncode == 4
         assert "-D 只接受引导键" not in r.stdout + r.stderr
 
-    def test_no_plugins_smoke(self):
-        assert _run("--no-plugins", "list").returncode == 0
+    def test_plugin_disable_is_a_config_key(self):
+        """停用插件是配置键，不是保留参数。"""
+        assert _run("-cplugin.enabled=false", "list").returncode == 0
 
     def test_terminator_keeps_argparse_semantics(self):
         """``--`` 只停**保留参数解析**，不改变 argparse 自己的结构语义。
 
         分隔符原样进入 argparse 流，所以 ``-- list`` 依旧被分派到 list 子命令
-        —— 被停掉的只有保留参数：``--no-plugins`` 在头段，照常生效。
+        —— 被停掉的只有保留参数：头段的 ``-c`` 照常生效。
         """
-        assert _run("--no-plugins", "--", "list").returncode == 0
+        assert _run("-cplugin.enabled=false", "--", "list").returncode == 0

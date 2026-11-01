@@ -33,7 +33,7 @@ def _seed(tmp_path):
 
 def _run(config, **kw):
     sess = Session(config, argparse.Namespace(**kw),
-                   load_plugins=False, configure_logging=False)
+                   configure_logging=False)
     with session_scope(sess, global_fallback=True):
         cmd_tasks(sess, None)
 

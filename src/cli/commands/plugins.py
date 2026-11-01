@@ -5,10 +5,9 @@
 untrust NAME… | config …``——不再使用 ``--list/--info/…`` 选项，也不做
 首位词特判（见 ``cli/_parser.py`` 的注册）。
 
-信任表读写复用 ``plugin.loader`` / ``plugin.trust`` 的既有入口（路径与
-loader 的查找键都取自那里），全程不 import 插件代码、不询问信任 ——
-显式执行 ``plugins trust`` 即为确认。插件配置同理：只读写
-``data/plugins/<id>/config.json``，不加载插件代码。
+发现与信任表都走 ``session.plugin_view``（``plugin.view.PluginView``），全程
+不 import 插件代码、不询问信任 —— 显式执行 ``plugins trust`` 即为确认。插件
+配置同理：只读写 ``data/plugins/<id>/config.json``，不加载插件代码。
 
 ``NAME`` **只会按插件 id 解析**（``plugin.json`` 的 ``id``：命名空间 / 唯一身份）。
 目录名只是文件夹名，与身份无关，不能当别名 —— 否则同一插件会有两个"名字"。
@@ -28,44 +27,21 @@ from ...core.console import console, err_console, get_logger
 from ...core.session import Session
 from ...pipeline.overrides import parse_scalar
 from ...plugin.kinds import summarize
-from ...plugin.loader import PluginInfo, _trusted_path, discover_plugins
 from ...plugin.settings import (dot_get, dot_set, dot_unset,
                                 load_settings, save_settings, settings_path)
-from ...plugin.trust import load_trusted, make_trusted_entry, save_trusted
+from ...plugin.view import PluginInfo, PluginView
 from ...security import TokenLike
 from ...sentinels import MISSING
 from .._exit import Exit
 from .._render import emit, emit_sections, table
 
 
-def _filter(infos: list[PluginInfo],
-            names: list[str]) -> tuple[list[PluginInfo], list[str]]:
-    """按 names 过滤；返回 (命中列表, 未找到名列表)。
-
-    handle **只认插件 id**（``plugin.json`` 的 ``id``）：目录名只是文件夹名，
-    与身份无关 —— 拿目录名当别名会让同一插件有两个"名字"，身份就不唯一了。
-    想按目录名找，用 ``plugins list`` 看它对应的 id。
-    """
-    if not names:
-        return list(infos), []
-    by_id = {i.id: i for i in infos}
-    out: list[PluginInfo] = []
-    missing: list[str] = []
-    for n in names:
-        info = by_id.get(n)
-        if info is None:
-            missing.append(n)
-        else:
-            out.append(info)
-    return out, missing
-
-
 def _trust_key(info: PluginInfo) -> str:
-    """信任表的键 = loader 的查找键（``manifest.id``）。
+    """信任表的键 = 视图的查找键（``manifest.id``）。
 
-    目录名（``info.id``）与 manifest 里的 name 可以不同，而
-    ``is_trusted(manifest.id, …)`` 是 loader 唯一的判定入口 —— 键写错了
-    就永远读不回来（表现为"信任了但每次都还问"）。
+    目录名（``info.id`` 解析失败时的回落值）与 manifest 里的 id 可以不同，而
+    ``PluginView.is_trusted`` 是唯一的判定入口 —— 键写错了就永远读不回来
+    （表现为"信任了但每次都还问"）。
     """
     return info.manifest.id if info.manifest is not None else info.id
 
@@ -157,10 +133,8 @@ def _cmd_check(targets: list[PluginInfo]) -> int:
     return int(Exit.DEPENDENCY) if bad else int(Exit.OK)
 
 
-def _cmd_trust(config: AppConfig, targets: list[PluginInfo]) -> int:
+def _cmd_trust(view: PluginView, targets: list[PluginInfo]) -> int:
     """信任指定插件：0 = 全部写入，6 = 部分，5 = 全部不可用。"""
-    trusted_path = _trusted_path(config)
-    table = load_trusted(trusted_path)
     changed = False
     bad = 0
     for info in targets:
@@ -175,37 +149,27 @@ def _cmd_trust(config: AppConfig, targets: list[PluginInfo]) -> int:
         # 写记录前先把插件信息完整摆出来：
         # 这一步是用户的确认动作，不该只留一行"已信任"。
         _display(info)
-        table[_trust_key(info)] = make_trusted_entry(info.digest,
-                                                     info.manifest.version)
+        view.mark_trusted(info)
         changed = True
         console.print(
             f"[green]已信任 {info.id}[/green]  "
             f"[dim]指纹 {info.digest}[/dim]")
-    if changed:
-        save_trusted(trusted_path, table)
     if not bad:
         return int(Exit.OK)
     return int(Exit.PARTIAL if changed else Exit.DEPENDENCY)
 
 
-def _cmd_untrust(config: AppConfig, names: list[str],
+def _cmd_untrust(view: PluginView, names: list[str],
                  targets: list[PluginInfo]) -> int:
     """取消信任，返回退出码（0 = 有记录被撤或本就不在表中）。"""
-    trusted_path = _trusted_path(config)
-    table = load_trusted(trusted_path)
-    # 键一律是插件 id —— 与 loader 的 is_trusted 同一处口径（表里存的就是它）。
+    # 键一律是插件 id —— 与视图的 is_trusted 同一处口径（表里存的就是它）。
     # 只认 id 就不能再"目录名与 id 两边都撤"：那等于承认两个名字都能指同一个插件。
-    keys = {info.id for info in targets} or set(names)
+    keys = {_trust_key(info) for info in targets} or set(names)
 
-    hit = 0
-    for key in sorted(keys):
-        if key in table:
-            del table[key]
-            hit += 1
-            console.print(f"[green]已取消信任 {key}[/green]")
-    if hit:
-        save_trusted(trusted_path, table)
-    else:
+    removed = view.untrust(keys)
+    for key in removed:
+        console.print(f"[green]已取消信任 {key}[/green]")
+    if not removed:
         console.print("[yellow]这些插件本就不在信任表中[/yellow]")
     return 0
 
@@ -333,15 +297,16 @@ def cmd_plugins(session: Session, token: TokenLike | None) -> None:
     args = session.args
     config = session.config
     log = get_logger("cli.plugins")
-    infos = discover_plugins(config)
+    view = session.plugin_view
+    code_dir = session.paths.plugin_code_dir
     action = str(getattr(args, "plugins_cmd", "") or "")
     names = list(getattr(args, "names", None) or [])
     log.debug("plugins action=%s names=%r", action, names)
 
     if action == "config":
-        sys.exit(_cmd_config(config, infos, args))
+        sys.exit(_cmd_config(config, view.infos(), args))
 
-    targets, missing = _filter(infos, names)
+    targets, missing = view.find(names)
     for m in missing:
         err_console.print(f"[red]未找到插件：{m}[/red]")
 
@@ -351,16 +316,16 @@ def cmd_plugins(session: Session, token: TokenLike | None) -> None:
         sys.exit(int(Exit.NOT_FOUND))
 
     if action == "trust":
-        sys.exit(_cmd_trust(config, targets))
+        sys.exit(_cmd_trust(view, targets))
     if action == "untrust":
-        sys.exit(_cmd_untrust(config, names, targets))
+        sys.exit(_cmd_untrust(view, names, targets))
 
     if not targets:
-        console.print(f"[dim]插件目录：{config.snapshot.plugins}（空）[/dim]")
+        console.print(f"[dim]插件目录：{code_dir}（空）[/dim]")
         return
 
     if action == "list":
-        console.print(f"[bold]插件目录：{config.snapshot.plugins}"
+        console.print(f"[bold]插件目录：{code_dir}"
                       f"（{len(targets)} 个）[/bold]")
         emit(_list_table(targets))
         return

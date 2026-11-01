@@ -44,7 +44,7 @@ def _contributions(
 
 def _disabled_hint() -> None:
     err_console.print(
-        "[yellow]插件未启用（--no-plugins / -cplugin.enabled=false）："
+        "[yellow]插件未启用（-cplugin.enabled=false）："
         "脚本都由插件提供，没有可用的脚本。[/yellow]")
 
 
@@ -186,7 +186,7 @@ def _cmd_info(registry: Optional[PluginRegistry],
 def _cmd_run(session: Session, token: TokenLike | None) -> int:
     args = session.args
     config = session.config
-    registry = session.registry
+    registry = session.plugin_registry
     table = _contributions(registry)
     if table is None:
         _disabled_hint()
@@ -270,7 +270,7 @@ def cmd_scripts(session: Session, token: TokenLike | None) -> None:
     args = session.args
     action = str(getattr(args, "scripts_cmd", "") or "")
     _log.debug("cmd_scripts action=%s", action)
-    registry = session.registry
+    registry = session.plugin_registry
     if action == "list":
         sys.exit(_cmd_list(registry))
     if action == "info":

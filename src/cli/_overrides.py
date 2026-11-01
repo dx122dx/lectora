@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """``--override`` 的解析 / 类别收敛（覆盖引擎的命令行入口）。
 
-保留参数（``-c`` / ``-D`` / ``--config`` / ``--no-plugins``）的启动期剥离
+保留参数（``-c`` / ``-D`` / ``--config``）的启动期剥离
 **不在这里** —— 见 :mod:`src.cli._reserved`；本模块只负责「argparse 口径」：
 
 - 解析失败 → ``argparse.ArgumentTypeError``（用法错误，退出 2）；

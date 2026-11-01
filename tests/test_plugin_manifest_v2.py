@@ -8,7 +8,7 @@
 - 旧顶层字段（``modules`` / ``bundles`` / ``sources`` / ``export_configs``）
   **报错**并给出迁移写法 —— 键校验是「已知键宽容」，不显式拦会静默失效；
 - 未知类别 / 单数类别名 / 非法引用 / 路径越界都要早失败；
-- 解析**不 import 插件代码**（``discover_plugins`` 的只读发现性质）。
+- 解析**不 import 插件代码**（``PluginView`` 的只读发现性质）。
 """
 from __future__ import annotations
 
