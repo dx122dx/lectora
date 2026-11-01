@@ -131,8 +131,9 @@ def test_fetch_api_downloads_matching_blobs(monkeypatch, tmp_path: Path):
                                    "other/c.md"))        # 不在 content/ 下
     ctx = _ApiCtx({"a.md": b"A", "b.md": b"B"})
     target = tmp_path / "out"
-    n = F._fetch_api({"repo": "x/y", "branch": "main"}, "content", target,
-                     2, ctx)  # type: ignore[arg-type]
+    n = F._fetch_api("content", target, 2,
+                     ctx,  # type: ignore[arg-type]
+                     repo="x/y", branch="main")
     assert n == 2
     assert (target / "a.md").read_bytes() == b"A"
     assert (target / "sub" / "b.md").read_bytes() == b"B"
@@ -143,8 +144,9 @@ def test_fetch_api_downloads_matching_blobs(monkeypatch, tmp_path: Path):
 def test_fetch_api_partial_failure_ignored(monkeypatch, tmp_path: Path):
     _patch_tree(monkeypatch, _tree("content/a.md", "content/bad.md"))
     ctx = _ApiCtx({"a.md": b"A"})
-    n = F._fetch_api({"repo": "x/y", "branch": "main"}, "content",
-                     tmp_path / "out", 2, ctx)  # type: ignore[arg-type]
+    n = F._fetch_api("content", tmp_path / "out", 2,
+                     ctx,  # type: ignore[arg-type]
+                     repo="x/y", branch="main")
     assert n == 1
     assert any("失败" in m for m in ctx.msgs)
 
@@ -152,15 +154,17 @@ def test_fetch_api_partial_failure_ignored(monkeypatch, tmp_path: Path):
 def test_fetch_api_all_failed_raises(monkeypatch, tmp_path: Path):
     _patch_tree(monkeypatch, _tree("content/a.md"))
     with pytest.raises(RuntimeError, match="全部失败"):
-        F._fetch_api({"repo": "x/y", "branch": "main"}, "content",
-                     tmp_path / "out", 1, _ApiCtx({}))  # type: ignore[arg-type]
+        F._fetch_api("content", tmp_path / "out", 1,
+                     _ApiCtx({}),  # type: ignore[arg-type]
+                     repo="x/y", branch="main")
 
 
 def test_fetch_api_no_match_raises(monkeypatch, tmp_path: Path):
     _patch_tree(monkeypatch, _tree("other/c.md"))
     with pytest.raises(RuntimeError, match="未找到"):
-        F._fetch_api({"repo": "x/y", "branch": "main"}, "content",
-                     tmp_path / "out", 1, _ApiCtx({}))  # type: ignore[arg-type]
+        F._fetch_api("content", tmp_path / "out", 1,
+                     _ApiCtx({}),  # type: ignore[arg-type]
+                     repo="x/y", branch="main")
 
 
 # --------------------------------------------------------------------------- #

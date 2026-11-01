@@ -19,7 +19,9 @@ from src.module.registry import get_module
 
 
 def _props(name: str) -> dict:
-    return get_module(name).manifest.params_schema["properties"]
+    schema = get_module(name).manifest.params_schema
+    assert "properties" in schema
+    return schema["properties"]
 
 
 class TestTxtRenderSchema:
@@ -49,13 +51,13 @@ class TestDocxRenderSchema:
 
     def test_schema_covers_user_params(self):
         m = get_module("docx-render").manifest
-        assert set(m.user_params) <= set(m.params_schema["properties"])
+        assert set(m.user_params) <= set(_props("docx-render"))
 
 
 class TestPdfRenderSchema:
     def test_schema_covers_user_params(self):
         m = get_module("pdf-render").manifest
-        assert set(m.user_params) <= set(m.params_schema["properties"])
+        assert set(m.user_params) <= set(_props("pdf-render"))
 
     def test_page_size_is_closed_enum(self):
         assert _props("pdf-render")["page_size"]["enum"] == \

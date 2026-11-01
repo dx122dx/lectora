@@ -2,11 +2,26 @@
 """``module.params``：TypedDict → ``params_schema`` 的编译形状与元数据解包。"""
 from __future__ import annotations
 
-from typing import Annotated, Literal, NotRequired, Required, TypedDict
+from typing import (Annotated, Literal, NotRequired, Required, TypedDict,
+                    cast)
 
 import pytest
 
-from src.module.params import Param, schema_from_typeddict
+from src._typing import TypedDictType
+from src.module.params import (Param, ParamProperty, ParamsSchema,
+                               schema_from_typeddict)
+
+
+def _props(schema: ParamsSchema) -> dict[str, ParamProperty]:
+    """``properties`` 是可选键，先断言存在再下标。"""
+    assert "properties" in schema
+    return schema["properties"]
+
+
+def _type(prop: ParamProperty) -> str:
+    """``type`` 是可选键，先断言存在再下标。"""
+    assert "type" in prop
+    return prop["type"]
 
 
 class _TxtParams(TypedDict, total=False):
@@ -38,13 +53,14 @@ def test_txt_schema_matches_manifest_shape():
 
 def test_basic_type_mapping():
     schema = schema_from_typeddict(_Basic)
-    props = schema["properties"]
-    assert props["name"]["type"] == "string"
-    assert props["count"]["type"] == "integer"
-    assert props["ratio"]["type"] == "number"
-    assert props["enabled"]["type"] == "boolean"
-    assert props["tags"]["type"] == "array"
-    assert props["extra"]["type"] == "object"
+    props = _props(schema)
+    assert _type(props["name"]) == "string"
+    assert _type(props["count"]) == "integer"
+    assert _type(props["ratio"]) == "number"
+    assert _type(props["enabled"]) == "boolean"
+    assert _type(props["tags"]) == "array"
+    assert _type(props["extra"]) == "object"
+    assert "required" in schema
     assert set(schema["required"]) == {
         "name", "count", "ratio", "enabled", "tags", "extra"}
 
@@ -56,11 +72,13 @@ def test_param_metadata():
         font: Annotated[str, Param(examples_from="get://fonts/local")]
         empty: Annotated[str, Param(default=None)]
 
-    props = schema_from_typeddict(_Params)["properties"]
+    props = _props(schema_from_typeddict(_Params))
     assert props["mode"] == {
         "type": "string", "description": "选择模式",
         "enum": ["a", "b"], "default": "a"}
+    assert "examples_from" in props["font"]
     assert props["font"]["examples_from"] == "get://fonts/local"
+    assert "default" in props["empty"]
     assert props["empty"]["default"] is None
 
 
@@ -69,8 +87,8 @@ def test_optional_and_literal():
         maybe: str | None
         pick: Literal["x", "y"]
 
-    props = schema_from_typeddict(_Params)["properties"]
-    assert props["maybe"]["type"] == "string"
+    props = _props(schema_from_typeddict(_Params))
+    assert _type(props["maybe"]) == "string"
     assert props["pick"] == {"type": "string", "enum": ["x", "y"]}
 
 
@@ -80,9 +98,10 @@ def test_total_false_uses_required_marker():
         needed: Required[str]
 
     schema = schema_from_typeddict(_Params)
+    assert "required" in schema
     assert schema["required"] == ["needed"]
 
 
 def test_rejects_non_typeddict():
     with pytest.raises(TypeError):
-        schema_from_typeddict(dict)
+        schema_from_typeddict(cast(TypedDictType, dict))

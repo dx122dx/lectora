@@ -149,7 +149,10 @@ class ModuleManifest:
 
 
 #: 模块的入参 / 产出：单个 Bundle、复合 Bundle（组）或 None。
-Payload = Bundle[Any] | BundleGroup[Any] | None
+#: ``meta`` 不参与约束：``_MetaT`` 落在可变字段上因而不变，裸写
+#: ``Bundle[Any]`` 会展开成 ``Bundle[Any, Mapping[str, Any]]``，而各模块返回的
+#: meta 是自己的 TypedDict / ``dict``，收窄只会挡住赋值。
+Payload = Bundle[Any, Any] | BundleGroup[Any, Any] | None
 
 
 _ParamsT = TypeVar("_ParamsT", default=Any)

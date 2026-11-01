@@ -14,9 +14,9 @@ import tempfile
 import threading
 import time
 import urllib.parse
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Required, TypedDict
+from typing import Any, Required, TypedDict, Unpack
 
 from ..content.text import resolve_url, strip_tags
 from ..core.console import get_logger, stage
@@ -380,11 +380,23 @@ def _fetch_tree(repo: str, branch: str, ctx: ModuleContext) -> list[TreeEntry]:
     return tree
 
 
-def _fetch_api(params: '_GetRepoParams', content_subdir: str, target: Path,
-               workers: int, ctx: ModuleContext) -> int:
-    archive_url = str(params.get("archive_url") or "")
-    repo = str(params.get("repo") or "")
-    branch = str(params.get("branch") or "")
+class _FetchApiKwargs(TypedDict, total=False):
+    """``_fetch_api`` 的可选入参：``repo`` / ``branch`` 缺省时从 ``archive_url`` 解析。
+
+    ``archive_url`` 在 api 策略里是可选的来源，只有 tarball 策略必须显式给。
+    """
+
+    archive_url: str
+    repo: str
+    branch: str
+
+
+def _fetch_api(content_subdir: str, target: Path, workers: int,
+               ctx: ModuleContext,
+               **kw: Unpack[_FetchApiKwargs]) -> int:
+    archive_url = kw.get("archive_url") or ""
+    repo = kw.get("repo") or ""
+    branch = kw.get("branch") or ""
     if not repo or not branch:
         m = _ARCHIVE_RE.match(archive_url)
         if m:
@@ -450,7 +462,11 @@ def _run_get_repo(group: BundleGroup[Any] | None,
     target = tmp / "_content"
     try:
         if strategy == "api":
-            n_md = _fetch_api(params, content_subdir, target, workers, ctx)
+            n_md = _fetch_api(
+                content_subdir, target, workers, ctx,
+                archive_url=archive_url,
+                repo=params.get("repo") or "",
+                branch=params.get("branch") or "")
         else:
             tarball = tmp / "src.tar.gz"
             if not (mirror_url and _try_multipart(
