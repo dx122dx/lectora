@@ -185,7 +185,7 @@ class TestList:
         capsys.readouterr()
         assert sess._ctx is None
         assert sess._root_token is UNSET             # 没取 ROOT
-        assert sess._security is UNSET               # 连安全管理器都没建
+        assert "security" not in sess._resources     # 连安全管理器都没建
         assert not (project / "content").exists()
 
 

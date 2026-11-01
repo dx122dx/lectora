@@ -234,3 +234,20 @@ def test_tasks_close_waits_then_rejects(tmp_path):
     assert done == ["ran"]
     with pytest.raises(RuntimeError):
         mgr.create("unit", "k2", render=False)
+
+
+def test_resources_build_once_and_cache(tmp_path):
+    """资源表：首次访问才建，之后命中同一对象。"""
+    sess = _make(tmp_path)
+    assert sess._resources == {}
+    mgr = sess.tasks
+    assert sess.tasks is mgr
+    assert list(sess._resources) == ["tasks"]
+    assert "security" not in sess._resources
+
+
+def test_reload_does_not_build_resources(tmp_path):
+    """reload 只作用在已建资源上，不触发构建。"""
+    sess = _make(tmp_path)
+    sess.reload()
+    assert sess._resources == {}

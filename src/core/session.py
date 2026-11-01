@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Generator, Optional
 
 from ..sentinels import UNSET
+from . import resources
 from .config import AppConfig, report_problems
 from .console import get_logger, setup_logging, shutdown_logging
 from .paths import Paths
@@ -26,11 +27,12 @@ if TYPE_CHECKING:  # 仅类型：避免 core ↔ content / resource 的循环导
     from ..content.library import Library
     from ..content.vfs import VFS
     from ..plugin.registry import PluginRegistry
-    from ..resource.uri import UriRegistry
-    from ..security import SecurityManager, Token, TokenLike
-    from ..task import Task, TaskManager
+    from ..security import Token, TokenLike
+    from ._session_resources import SessionResources as _SessionResources
     from .app_context import AppContext
     from .config import ConfigError, FormatItem, SourceInfo
+else:
+    _SessionResources = object
 
 
 def _empty_args() -> argparse.Namespace:
@@ -49,12 +51,11 @@ class SessionError(RuntimeError):
     """未安装 Session 时读取 ``Session.current()``。"""
 
 
-class Session:
+class Session(_SessionResources):
     """进程环境：配置 + 惰性资源 + 收尾栈。
 
-    ``config`` / ``args`` 必建；``registry`` / ``ctx`` / ``tasks`` /
-    ``security`` / ``uri_registry`` / ``root_token`` / ``cli_token`` /
-    ``app_token`` 全是惰性属性。
+    ``config`` / ``paths`` / ``args`` 在构造时确定；其余资源由
+    :data:`core.resources.RESOURCES` 声明，首次访问才创建并登记收尾。
     """
 
     def __init__(self, config: AppConfig, args: "argparse.Namespace | None" = None,
@@ -72,11 +73,9 @@ class Session:
         self._stack: list[tuple[str, Callable[[], None]]] = []
         self._closed: bool = False
         self._closing: bool = False
+        self._resources: dict[str, Any] = {}
         self._ctx: Optional["AppContext"] = None
         self._registry: Any = UNSET
-        self._tasks: Any = UNSET
-        self._security: Any = UNSET
-        self._uri_registry: Any = UNSET
         self._root_token: Any = UNSET
         self._cli_token: Any = None
         self._app_token: Any = None
@@ -139,16 +138,13 @@ class Session:
                 fn()
             except Exception as e:  # noqa: BLE001 —— 收尾逐项兜底，不掩盖其它项
                 _log.warning("收尾 %s 失败：%s", name, e)
-        # 环境本身没有 close（VFS / Library / UriRegistry 都是纯内存结构）：
-        # 丢掉引用即释放；顺手清掉 sources/formats 缓存。
+        # 资源自己的 clean 已在收尾栈里执行；这里只丢引用并清缓存。
         with self._lock:
             if self._ctx is not None:
                 self._ctx.reload()
             self._ctx = None
             self._registry = UNSET
-            self._tasks = UNSET
-            self._security = UNSET
-            self._uri_registry = UNSET
+            self._resources.clear()
             self._root_token = UNSET
             self._cli_token = None
             self._app_token = None
@@ -200,16 +196,6 @@ class Session:
                     from ..plugin import load_plugins
                     self._registry = load_plugins(self.config)
             return self._registry
-
-    @property
-    def security(self) -> "SecurityManager":
-        self._ensure_open()
-        with self._lock:
-            if self._security is UNSET:
-                from ..security import SecurityManager
-                self._security = SecurityManager(
-                    persist_path=self.paths.token_store)
-            return self._security
 
     @property
     def root_token(self) -> Optional["TokenLike"]:
@@ -266,32 +252,6 @@ class Session:
             return self._app_token
 
     @property
-    def tasks(self) -> "TaskManager":
-        self._ensure_open()
-        with self._lock:
-            if self._tasks is UNSET:
-                from ..task import (TaskManager, default_task_policy,
-                                    task_policy_from_config)
-                policy = (task_policy_from_config(self.config)
-                          or default_task_policy())
-                mgr = TaskManager(policy=policy)
-                self._tasks = mgr
-                self.register("tasks", mgr.close)
-            return self._tasks
-
-    @property
-    def uri_registry(self) -> "UriRegistry":
-        self._ensure_open()
-        with self._lock:
-            if self._uri_registry is UNSET:
-                from ..resource.runners import register_builtin_runners
-                from ..resource.uri import UriRegistry
-                reg = UriRegistry()
-                register_builtin_runners(reg)
-                self._uri_registry = reg
-            return self._uri_registry
-
-    @property
     def plugin_registry(self) -> Optional["PluginRegistry"]:
         """``session.registry`` 的语境别名（源流水线 / 渲染侧读它）。"""
         return self.registry
@@ -323,6 +283,8 @@ class Session:
             self.config, lib,
             plugin_registry=self.registry,
         )
+        # 下载线程随 Library 一起收尾：收尾后不再有后台线程往 assets/cache 写
+        self.register("library", lib.close)
         self._warn_legacy_exports()
         return ctx
 
@@ -366,6 +328,8 @@ class Session:
         return self.ctx.find_format(name)
 
     def reload(self) -> None:
+        """丢弃已建资源的缓存（不触发未建资源）。"""
+        resources.reload_all(self)
         if self._ctx is not None:
             self._ctx.reload()
 
@@ -373,6 +337,8 @@ class Session:
 # --------------------------------------------------------------------------- #
 # 安装 / 读取
 # --------------------------------------------------------------------------- #
+
+resources.install(Session)
 
 def install_session(session: Session) -> Optional[Session]:
     """进程级安装（同时写 contextvar 与回退）。返回被替换的 Session。"""

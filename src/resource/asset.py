@@ -418,6 +418,27 @@ class AssetStore:
         self.submit(urls)
         self.wait(urls)
 
+    def close(self, *, timeout: float = 1.0) -> None:
+        """停掉常驻下载线程（幂等）。
+
+        向队列投递与 worker 等量的哨兵后 join；超时只记 WARNING —— 收尾不能被
+        一次卡住的下载拖死（线程本身是 daemon，进程退出不受影响）。
+        """
+        with self._dl_lock:
+            if not self._workers_started:
+                return
+            self._workers_started = False
+            workers = list(self._workers)
+            self._workers.clear()
+        for _ in workers:
+            self._dl_q.put(None)
+        deadline = time.monotonic() + max(0.0, timeout)
+        for worker in workers:
+            worker.join(max(0.0, deadline - time.monotonic()))
+        alive = [w.name for w in workers if w.is_alive()]
+        if alive:
+            _log.warning("图片下载线程未在 %.1fs 内退出：%s", timeout, alive)
+
     # ------------------------------------------------------------------ #
     # 常驻下载器：内部
     # ------------------------------------------------------------------ #
