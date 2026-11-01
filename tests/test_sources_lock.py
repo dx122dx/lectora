@@ -12,8 +12,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from src.core.config import UpdatePolicy
-from src.pipeline.sources_lock import (is_due, load, lock_path, parse_time,
-                                       record, save)
+from src.pipeline.sources_lock import (LockEntry, is_due, load, lock_path,
+                                       parse_time, record, save)
 
 NOW = datetime(2026, 11, 1, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -24,8 +24,8 @@ def _ago(seconds: float) -> str:
 
 def _entry(*, version: int = 1, success_ago: float | None = 60,
            attempt_ago: float | None = 60, succeeded: bool = True,
-           failures: int = 0) -> dict:
-    entry: dict = {"failures": failures}
+           failures: int = 0) -> LockEntry:
+    entry: LockEntry = {"failures": failures}
     if attempt_ago is not None:
         entry["last_attempt"] = {"version": version,
                                  "time": _ago(attempt_ago),
@@ -59,7 +59,7 @@ def test_load_skips_non_object_entries(tmp_path):
 
 def test_save_roundtrip(tmp_path):
     p = tmp_path / "lock" / "sources-lock.json"
-    table = {"builtin:a": {"failures": 1}}
+    table: dict[str, LockEntry] = {"builtin:a": {"failures": 1}}
     save(p, table)
     assert json.loads(p.read_text(encoding="utf-8")) == table
     assert load(p) == table
@@ -128,7 +128,8 @@ def test_max_failures_skips_until_version_changes():
 
 
 def test_broken_time_counts_as_due():
-    entry = {"last_success": {"version": 1, "time": "nope", "succeeded": True}}
+    entry: LockEntry = {"last_success": {"version": 1, "time": "nope",
+                                         "succeeded": True}}
     assert is_due(1, UpdatePolicy(interval=3600), entry, now=NOW) is True
 
 
@@ -137,34 +138,39 @@ def test_broken_time_counts_as_due():
 # --------------------------------------------------------------------------- #
 
 def test_record_success_resets_failures():
-    table: dict = {"builtin:a": _entry(failures=2, attempt_ago=10,
-                                       succeeded=False)}
+    table: dict[str, LockEntry] = {
+        "builtin:a": _entry(failures=2, attempt_ago=10, succeeded=False)}
     record(table, "builtin:a", 1, True, now=NOW)
     entry = table["builtin:a"]
-    assert entry["failures"] == 0
-    assert entry["last_success"]["time"] == NOW.isoformat(timespec="seconds")
-    assert entry["last_attempt"]["succeeded"] is True
+    success = entry.get("last_success")
+    attempt = entry.get("last_attempt")
+    assert entry.get("failures") == 0
+    assert success is not None
+    assert success["time"] == NOW.isoformat(timespec="seconds")
+    assert attempt is not None and attempt["succeeded"] is True
 
 
 def test_record_failure_increments():
-    table: dict = {}
+    table: dict[str, LockEntry] = {}
     record(table, "builtin:a", 1, False, now=NOW)
     record(table, "builtin:a", 1, False, now=NOW)
-    assert table["builtin:a"]["failures"] == 2
+    assert table["builtin:a"].get("failures") == 2
     assert "last_success" not in table["builtin:a"]
 
 
 def test_record_version_change_resets_failures():
-    table: dict = {"builtin:a": _entry(version=1, failures=5, succeeded=False,
-                                       success_ago=9999, attempt_ago=9999)}
+    table: dict[str, LockEntry] = {
+        "builtin:a": _entry(version=1, failures=5, succeeded=False,
+                            success_ago=9999, attempt_ago=9999)}
     record(table, "builtin:a", 2, False, now=NOW)
-    assert table["builtin:a"]["failures"] == 1
+    assert table["builtin:a"].get("failures") == 1
 
 
 def test_record_keeps_last_success_on_failure():
-    table: dict = {"builtin:a": _entry(version=1, failures=0)}
+    table: dict[str, LockEntry] = {"builtin:a": _entry(version=1, failures=0)}
     record(table, "builtin:a", 1, False, now=NOW)
-    assert table["builtin:a"]["last_success"]["succeeded"] is True
+    success = table["builtin:a"].get("last_success")
+    assert success is not None and success["succeeded"] is True
 
 
 @pytest.mark.parametrize("payload", ["[]", "{}", "null"])
