@@ -18,6 +18,7 @@ from ...core.source_catalog import SourceCatalog
 from ...pipeline.overrides import apply_source_rules, load_rules
 from ...pipeline.source import (SourceSpec, ensure_root_index, update_sources,
                                 write_index_if_missing)
+from ...pipeline.sources_lock import load, lock_path, record, save
 from ...plugin.registry import PluginRegistry
 from .._errors import fail
 from .._exit import Exit
@@ -221,10 +222,17 @@ def _run_update(session: Session,
         err_console.print("\n[yellow]  ⊘ 已中断[/yellow]")
         raise
 
+    # 状态写入集中在汇总阶段：并行线程不碰文件，整表读一次、写一次。
+    lock_file = lock_path(session.config.data_dir)
+    table = load(lock_file)
+    versions = {s.qualified_name: s.version for s in todo}
+
     ok = 0
     for s in src_dicts:
         r = results.get(s["id"], (0, 0, "未运行"))
         n_dir, n_md, err = r
+        if s["id"] in results:
+            record(table, s["id"], versions.get(s["id"], 0), err is None)
         if err is not None:
             err_console.print(
                 f"  [red]✘ {s['id']} 更新失败: {err}[/red]")
@@ -233,6 +241,7 @@ def _run_update(session: Session,
         console.print(
             f"  [green]✔ {s['id']}：{n_dir} 目录、{n_md} 篇章节[/green]")
         ok += 1
+    save(lock_file, table)
 
     lib2 = session.ctx.lib
     total = len(lib2.collect([{"path": "", "kind": "dir"}]))
