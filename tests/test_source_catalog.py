@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""SourceCatalog：惰性加载、缓存、错误语义、reset，以及与 AppContext 的委托关系。
+"""SourceCatalog / Catalog：惰性加载、缓存、错误语义、reset。
 
 关注点：缓存只读一次文件、坏配置不抛而是记在 ``error()``、``reset()`` 后重新
 加载、只读路径不建 ``content/``。
@@ -8,11 +8,8 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any, cast
 
-from src.content.vfs import VFS
-from src.core.app_context import AppContext
+from src.core.catalog import Catalog
 from src.core.config import AppConfig
 from src.core.source_catalog import SourceCatalog
 
@@ -60,23 +57,17 @@ def test_bad_config_recorded_not_raised(tmp_path):
     assert cat.error() is None
 
 
-def test_app_context_delegates(tmp_path):
+def test_catalog_delegates_and_reloads(tmp_path):
     _write(tmp_path, [{"id": "a"}])
-    config = AppConfig(root=tmp_path)
-    ctx = AppContext(
-        data_dir=tmp_path / "data", assets_dir=tmp_path / "assets",
-        lock_dir=tmp_path / "data" / "lock", tasks_dir=tmp_path / "tasks",
-        vfs=VFS(tmp_path / "content"), lib=cast(Any, SimpleNamespace()),
-        config=config,
-    )
-    assert [s.id for s in ctx.sources()] == ["a"]
-    assert ctx.sources_error() is None
-    assert ctx.require_sources()[0].id == "a"
+    cat = Catalog(AppConfig(root=tmp_path))
+    assert [s.id for s in cat.sources()] == ["a"]
+    assert cat.sources_error() is None
+    assert cat.require_sources()[0].id == "a"
 
     _write(tmp_path, [{"id": "b"}])
-    assert [s.id for s in ctx.sources()] == ["a"]      # 命中缓存
-    ctx.reload()
-    assert [s.id for s in ctx.sources()] == ["b"]
+    assert [s.id for s in cat.sources()] == ["a"]      # 命中缓存
+    cat.reload()
+    assert [s.id for s in cat.sources()] == ["b"]
 
 
 def test_readonly_does_not_create_content(tmp_path):

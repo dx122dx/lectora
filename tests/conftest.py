@@ -21,7 +21,6 @@ if str(_ROOT) not in sys.path:
 import pytest  # noqa: E402
 
 from src.content.vfs import VFS  # noqa: E402
-from src.core.app_context import AppContext  # noqa: E402
 from src.core.config import AppConfig  # noqa: E402
 from src.core.console import NullSink  # noqa: E402
 from src.core.http import default_http  # noqa: E402
@@ -79,21 +78,25 @@ def session(tmp_path: Path) -> Iterator[Session]:
 
 @pytest.fixture
 def patch_env(session: Session):
-    """修补**当前 Session** 的环境（替换 ctx / config / registry）。
+    """修补**当前 Session** 的资源（替换 library / config / 插件注册表）。
 
     ``patch_env(lib=..., config=...)``；要求之前已装好环境（``app_env``）。
     """
+    #: 换了配置就得重建的配置派生资源（否则读到的是旧目录 / 旧插件表）
+    config_bound = ("catalog", "plugin_view", "plugin_registry", "library")
+
     def patch(**fields: Any) -> Session:
         if "config" in fields:
             session.config = fields.pop("config")
             session.paths = Paths.from_config(session.config)
-            session._ctx = None
+            for name in config_bound:
+                session._resources.pop(name, None)
         if "registry" in fields:
             session._resources["plugin_registry"] = fields.pop("registry")
+        if "lib" in fields:
+            session._resources["library"] = fields.pop("lib")
         if fields:
-            if session._ctx is None:
-                session._ctx = session._build_ctx()
-            session._ctx = session._ctx.replace(**fields)
+            raise TypeError(f"patch_env 不支持的字段：{sorted(fields)}")
         return session
 
     return patch
@@ -166,8 +169,8 @@ def app_env(tmp_path: Path, session: Session):
         tasks_dir = Path(tasks or tmp_path / "tasks")
         for d in (assets_dir, content_dir, data_dir, tasks_dir):
             d.mkdir(parents=True, exist_ok=True)
-        # lib 只是环境容器：默认给空壳（需要时用 patch_env(lib=...) 换）
-        stub_lib = cast("Library", SimpleNamespace())
+        # library 只是环境容器：默认给带 VFS 的空壳（可用 patch_env(lib=...) 换）
+        stub_lib = cast("Library", SimpleNamespace(vfs=VFS(content_dir)))
         if config is not None:
             cfg = config
         else:
@@ -183,14 +186,9 @@ def app_env(tmp_path: Path, session: Session):
         session.config = cfg
         session.paths = Paths.from_config(cfg)
         session._resources["plugin_registry"] = plugin_registry
-        session._ctx = AppContext(
-            data_dir=session.paths.data_dir,
-            assets_dir=session.paths.assets_dir,
-            lock_dir=session.paths.lock_dir,
-            tasks_dir=session.paths.tasks_dir,
-            vfs=VFS(content_dir), lib=lib or stub_lib, config=cfg,
-            plugin_registry=plugin_registry,
-        )
+        session._resources["library"] = lib or stub_lib
+        for name in ("catalog", "plugin_view"):
+            session._resources.pop(name, None)
         return session
 
     return build

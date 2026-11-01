@@ -2,8 +2,8 @@
 """资源仓库：URI 解析 + 常驻下载队列 + 缓存 + data URI 解码。
 
 对外主入口：``AssetStore.local(src, token=None, ...) -> Asset | None``。
-（``token`` = 本次调用的调用者身份，``TokenLike | None``；环境由
-AppContext 提供。）
+（``token`` = 本次调用的调用者身份，``TokenLike | None``；环境由 ``Library``
+的 assets 根与 URI 注册表提供。）
 所有 scheme 分派集中在此——其余模块不判断 scheme。
 
 物理路径：

@@ -122,7 +122,7 @@ class LibraryRunner:
                 f"library 只接受 Chapter：{type(content).__name__}",
                 origin=ORIGIN_RUNNER)
         try:
-            lib = Session.current().lib
+            lib = Session.current().library
         except Exception as e:  # noqa: BLE001（环境缺失 → internal）
             return Response.fail(ERROR_CODE_INTERNAL,
                                  f"library 需要 Session：{e}",

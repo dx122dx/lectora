@@ -18,7 +18,7 @@
 任何生命周期数值，缺失配置时经 :func:`default_task_policy` 惰性读取。
 
 **分层约束**：本包只能依赖标准库与 ``src.core.console``。
-``AppContext`` / ``SecurityManager`` / ``core.config`` 一律在方法内惰性导入，
+``SecurityManager`` / ``core.config`` 一律在方法内惰性导入，
 避免与 ``pipeline`` / ``content`` / ``module`` 形成循环。
 """
 from .index import TaskMeta

@@ -317,7 +317,7 @@ def _run_update(session: Session, token: TokenLike | None,
         ok += 1
     save(lock_file, table)
 
-    lib2 = session.ctx.lib
+    lib2 = session.library
     total = len(lib2.collect([{"path": "", "kind": "dir"}]))
     console.print(
         f"[bold]更新完成（{ok}/{len(src_dicts)}）："

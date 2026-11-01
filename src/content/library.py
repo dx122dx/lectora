@@ -7,9 +7,9 @@ VFS 与 Library 的分工：
     VFS      —— 章节存储、placeholder 执行、单层列表
     Library  —— 渲染 HTML、搜索、导航、collect
 
-``Library`` **不是 ctx，也不持有身份**：它只是 content/ 的视图，环境由
-core 层的 ``AppContext`` 提供；渲染时解析图片 URI 所需的身份由调用方以
-``token`` 参数显式传入（谁调用就用谁的 token）。
+``Library`` **不持有调用者身份**：它只是 content/ 的视图，目录与 URI 注册表
+在构造时注入；渲染时解析图片 URI 所需的身份由调用方以 ``token`` 参数显式传入
+（谁调用就用谁的 token）。
 """
 from __future__ import annotations
 

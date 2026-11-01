@@ -224,7 +224,7 @@ def cmd_export(session: Session, token: TokenLike | None) -> None:
     log.debug("cmd_export warm_images=%s", opts["warm_images"])
 
     task, snap = _submit_and_wait(
-        session=session, args=args, lib=session.ctx.lib, targets=targets,
+        session=session, args=args, lib=session.library, targets=targets,
         opts=opts, fmt=fmt, overridden=overridden, token=token)
 
     product = task.product_dir()

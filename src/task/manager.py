@@ -2,7 +2,7 @@
 """进程级任务表：创建 / 执行 / 进度 / 收尾 / 淘汰 / 元数据持久化。
 
 **分层约束**：只能依赖标准库、``src.core.console`` 与同包模块。
-``AppContext`` / ``SecurityManager`` / ``core.config`` 一律在方法内惰性导入，
+``SecurityManager`` / ``core.config`` 一律在方法内惰性导入，
 避免与 ``pipeline`` / ``content`` / ``module`` 形成循环。
 """
 from __future__ import annotations

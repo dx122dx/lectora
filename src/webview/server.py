@@ -197,7 +197,7 @@ class ExportHandler(BaseHTTPRequestHandler):
     def _token(self) -> Optional[TokenLike]:
         """本次请求的**调用者身份** = cookie 里的 token（缺失 / 非法 → None）。
 
-        handler **不构造 ctx**：环境由 core 层的 AppContext 提供，这里只
+        handler **不构造环境**：Library / 目录由 core 层的 Session 提供，这里只
         把「谁在请求」交给 resolve，并负责**文本边界**：cookie 裸串经
         ``TokenStr.of`` 转成 token 类型（这是唯一的 str → token 入口）。
         鉴权仍是 ``UriRegistry.resolve`` 内部的 ``SecurityManager.check``
@@ -353,7 +353,7 @@ def serve(session: Session, token: TokenLike | None,
     manager = session.tasks
     manager.cleanup(force_sweep=True)
     manager.start_sweeper()
-    server = ExportServer((host, port), session.lib, tasks_dir,
+    server = ExportServer((host, port), session.library, tasks_dir,
                           Path(output_dir) if output_dir else None,
                           parent_token=token)
     url = server.url

@@ -23,11 +23,9 @@ from .console import get_logger, setup_logging, shutdown_logging
 from .paths import Paths
 
 if TYPE_CHECKING:  # 仅类型：避免 core ↔ content / resource 的循环导入
-    from ..content.library import Library
     from ..content.vfs import VFS
     from ..security import TokenLike
     from ._session_resources import SessionResources as _SessionResources
-    from .app_context import AppContext
     from .config import ConfigError, FormatItem, SourceInfo
 else:
     _SessionResources = object
@@ -71,8 +69,7 @@ class Session(_SessionResources):
         self._closed: bool = False
         self._closing: bool = False
         self._resources: dict[str, Any] = {}
-        self._ctx: Optional["AppContext"] = None
-        # 占位符流水线的装配输入：取一次即清空，不是身份入口（见 _build_ctx）
+        # 占位符流水线的装配输入：取一次即清空，不是身份入口（见 resources）
         self._library_token: "TokenLike | None" = library_token
         self._legacy_warned: bool = False
 
@@ -135,9 +132,6 @@ class Session(_SessionResources):
                 _log.warning("收尾 %s 失败：%s", name, e)
         # 资源自己的 clean 已在收尾栈里执行；这里只丢引用并清缓存。
         with self._lock:
-            if self._ctx is not None:
-                self._ctx.reload()
-            self._ctx = None
             self._resources.clear()
             self._library_token = None
             self._closing = False
@@ -176,11 +170,11 @@ class Session(_SessionResources):
     # ------------------------------------------------------------------ #
 
     def set_library_token(self, token: "TokenLike | None") -> None:
-        """由启动序列注入占位符身份（环境建好后不能再注入）。"""
+        """由启动序列注入占位符身份（内容库建好后不能再注入）。"""
         with self._lock:
-            if self._ctx is not None:
+            if "library" in self._resources:
                 raise SessionError(
-                    "环境已建：占位符身份只能在建 VFS 之前注入")
+                    "内容库已建：占位符身份只能在建 VFS 之前注入")
             self._library_token = token
 
     def _take_library_token(self) -> Optional["TokenLike"]:
@@ -194,85 +188,34 @@ class Session(_SessionResources):
             return token
 
     @property
-    def ctx(self) -> "AppContext":
-        """运行期环境（首次访问才建 Library / VFS）。"""
-        self._ensure_open()
-        with self._lock:
-            if self._ctx is None:
-                self._ctx = self._build_ctx()
-            return self._ctx
-
-    def _build_ctx(self) -> "AppContext":
-        from functools import partial
-
-        from ..content.library import Library
-        from ..module.registry import get_module
-        from ..pipeline.placeholder import run_placeholder
-        from .app_context import AppContext
-
-        # 占位符回调的依赖全部在这里绑定：执行时不再回查 Session
-        placeholder_token = self._take_library_token()
-        lib = Library(
-            self.config,
-            plugin_resolver=get_module,
-            placeholder_factory=lambda vfs: partial(
-                run_placeholder, vfs=vfs, tasks=self.tasks,
-                data_dir=self.paths.data_dir, lock_dir=self.paths.lock_dir,
-                registry=self.plugin_registry, token=placeholder_token),
-            uri_registry=self.uri_registry)
-        ctx = AppContext.from_config(
-            self.config, lib,
-            plugin_registry=self.plugin_registry,
-        )
-        # 下载线程随 Library 一起收尾：收尾后不再有后台线程往 assets/cache 写
-        self.register("library", lib.close)
-        self._warn_legacy_exports()
-        return ctx
-
-    def _warn_legacy_exports(self) -> None:
-        if self._legacy_warned:
-            return
-        self._legacy_warned = True
-        legacy = self.project_root / "exports"
-        if legacy.is_dir():
-            _log.info("检测到旧导出目录 %s；已改用 %s，可手动删除旧目录",
-                      legacy, self.tasks_dir / "product")
-
-    # ctx 访问器代理（懒惰指向 ctx；不复制状态）
-    @property
     def vfs(self) -> "VFS":
-        return self.ctx.vfs
-
-    @property
-    def lib(self) -> "Library":
-        return self.ctx.lib
+        """内容库的 VFS（首次访问才建 Library / VFS）。"""
+        return self.library.vfs
 
     def sources(self) -> list["SourceInfo"]:
-        return self.ctx.sources()
+        return self.catalog.sources()
 
     def sources_error(self) -> Optional["ConfigError"]:
-        return self.ctx.sources_error()
+        return self.catalog.sources_error()
 
     def require_sources(self) -> list["SourceInfo"]:
-        return self.ctx.require_sources()
+        return self.catalog.require_sources()
 
     def formats(self) -> list["FormatItem"]:
-        return self.ctx.formats()
+        return self.catalog.formats()
 
     def formats_error(self) -> Optional["ConfigError"]:
-        return self.ctx.formats_error()
+        return self.catalog.formats_error()
 
     def require_formats(self) -> list["FormatItem"]:
-        return self.ctx.require_formats()
+        return self.catalog.require_formats()
 
     def find_format(self, name: str) -> Optional["FormatItem"]:
-        return self.ctx.find_format(name)
+        return self.catalog.find_format(name)
 
     def reload(self) -> None:
         """丢弃已建资源的缓存（不触发未建资源）。"""
         resources.reload_all(self)
-        if self._ctx is not None:
-            self._ctx.reload()
 
 
 # --------------------------------------------------------------------------- #

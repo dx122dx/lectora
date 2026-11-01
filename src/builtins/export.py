@@ -130,7 +130,7 @@ def _lib() -> "Library":
 
     模块不持有 lib —— 环境由 Session 提供（internal 层不碰 ctx）。
     """
-    return Session.current().lib
+    return Session.current().library
 
 
 def _tok(ctx: Optional["ModuleContext"]) -> Optional["TokenLike"]:

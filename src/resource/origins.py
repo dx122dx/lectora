@@ -310,7 +310,7 @@ def _resolve_content(path: str, params: dict,
     展开**），供 CLI 读与导出目标枚举这类"要原文、不要副作用"的调用方。
     """
     rel = (path or "").strip("/")
-    lib = _env().lib
+    lib = _env().library
     if to_bool(params.get("raw")):
         ch = lib.vfs.read(rel, load=False)
         if ch is None:
@@ -518,7 +518,7 @@ def _task_new(segs: list[str], params: dict,
     output = str(params.get("output") or "")
 
     def _run(t: Any) -> None:
-        export_task(t, env.lib, targets, fmt,
+        export_task(t, env.library, targets, fmt,
                     params.get("options") or {},
                     name=str(params.get("name") or ""), token=child)
         if output:

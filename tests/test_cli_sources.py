@@ -186,7 +186,7 @@ class TestList:
         with session_scope(sess, global_fallback=True):
             cmd_sources(sess, None)
         capsys.readouterr()
-        assert sess._ctx is None
+        assert "library" not in sess._resources      # 没建 VFS
         assert "security" not in sess._resources     # 连安全管理器都没建
         assert not (project / "content").exists()
 

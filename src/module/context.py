@@ -3,8 +3,8 @@
 
 **只有执行现场 + 身份**：vfs / http / 进度 / 重试 / 参数 / 输出目录 /
 ``access_token``。环境级的东西（assets 根、Library、config、导出目录）不
-在这里 —— 它们属于 core 层的 :class:`~src.core.app_context.AppContext`，
-模块要访问资源一律走 ``ctx.reader``（公开 API），不直接拼路径、不碰 Library。
+在这里 —— 它们属于 core 层的 ``Session`` 资源，模块要访问资源一律走
+``ctx.reader``（公开 API），不直接拼路径、不碰 Library。
 """
 from __future__ import annotations
 
@@ -72,7 +72,7 @@ class ModuleContext(Generic[_ParamsT]):
         if self._uri_cache is None:
             from ..facade import Facade
 
-            # facade **只有身份**（调用者 token），环境由 AppContext 提供
+            # facade **只有身份**（调用者 token），环境由 Session 资源提供
             self._uri_cache = Facade(self.access_token,
                                      registry=Session.current().uri_registry)
         return self._uri_cache

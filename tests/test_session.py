@@ -91,34 +91,32 @@ def test_global_fallback_visible_to_thread(tmp_path):
     assert seen == [sess]
 
 
-def test_lazy_ctx_not_built_by_dir_access(tmp_path):
+def test_dir_access_does_not_build_library(tmp_path):
     sess = _make(tmp_path)
-    assert sess._ctx is None
     assert sess.assets_dir == sess.config.snapshot.assets
     assert sess.tasks_dir == sess.config.snapshot.tasks.dir
     assert sess.lock_dir == sess.config.data_dir / "lock"
-    assert sess._ctx is None                      # 目录代理不建 VFS
+    assert "library" not in sess._resources       # 目录代理不建 VFS
 
 
-def test_ctx_built_on_first_access(tmp_path):
+def test_library_built_on_first_access(tmp_path):
     sess = _make(tmp_path)
-    assert sess._ctx is None
-    ctx = sess.ctx
-    assert ctx is sess.ctx                        # 只建一次
-    assert ctx.vfs is sess.vfs
-    assert ctx.lib is sess.lib
+    assert "library" not in sess._resources
+    lib = sess.library
+    assert lib is sess.library                    # 只建一次
+    assert lib.vfs is sess.vfs
 
 
 def test_close_is_idempotent_and_clears(tmp_path):
     sess = _make(tmp_path)
-    sess.ctx
+    sess.library
     calls: list[str] = []
     sess.register("a", lambda: calls.append("a"))
     sess.register("b", lambda: calls.append("b"))
     sess.close()
     sess.close()
     assert calls == ["b", "a"]                    # LIFO
-    assert sess._ctx is None
+    assert sess._resources == {}
 
 
 def test_close_stops_sweeper_thread(tmp_path):
@@ -148,12 +146,12 @@ def test_close_runs_even_if_one_teardown_fails(tmp_path):
 def test_teardown_sees_live_resources(tmp_path):
     """收尾期间资源仍可读：提前置空会让 teardown 在半关闭的 Session 上重建。"""
     sess = _make(tmp_path)
-    ctx = sess.ctx
+    lib = sess.library
     seen: dict = {}
-    sess.register("peek", lambda: seen.update(ctx=sess.ctx,
+    sess.register("peek", lambda: seen.update(lib=sess.library,
                                               sec=sess.security))
     sess.close()
-    assert seen["ctx"] is ctx
+    assert seen["lib"] is lib
     assert seen["sec"] is not None
 
 
@@ -162,7 +160,8 @@ def test_lazy_attrs_do_not_resurrect_after_close(tmp_path):
     sess = _make(tmp_path)
     sess.tasks
     sess.close()
-    for name in ("ctx", "security", "tasks", "uri_registry", "plugin_view"):
+    for name in ("security", "tasks", "uri_registry", "plugin_view",
+                 "catalog", "library"):
         with pytest.raises(SessionError):
             getattr(sess, name)
 
@@ -201,23 +200,6 @@ def test_formats_error_cached_until_reload(tmp_path):
         assert fmt is not None and fmt["id"] == "builtin:txt"
 
 
-def test_ctx_replace_does_not_copy_cache(tmp_path):
-    """``AppContext.replace()`` 派生新环境时缓存不跟着复制。"""
-    sess = _make(tmp_path)
-    data = sess.config.data_dir
-    data.mkdir(parents=True, exist_ok=True)
-    src = data / "sources.json"
-    src.write_text('[{"id": "s1", "path": "A/"}]', encoding="utf-8")
-    with session_scope(sess):
-        ctx = sess.ctx
-        assert [s.id for s in ctx.sources()] == ["s1"]
-        src.write_text('[{"id": "s1", "path": "A/"}, '
-                       '{"id": "s2", "path": "B/"}]', encoding="utf-8")
-        derived = ctx.replace()
-        assert [s.id for s in derived.sources()] == ["s1", "s2"]
-        assert [s.id for s in ctx.sources()] == ["s1"]        # 原环境不受影响
-
-
 def test_tasks_close_waits_then_rejects(tmp_path):
     """停机：等在跑任务结束；之后 create 一律拒绝。"""
     sess = _make(tmp_path)
@@ -243,7 +225,7 @@ def test_library_token_is_one_shot(tmp_path):
 
 def test_library_token_rejected_after_env_built(tmp_path):
     sess = _make(tmp_path)
-    sess.ctx
+    sess.library
     with pytest.raises(SessionError):
         sess.set_library_token(object())
 

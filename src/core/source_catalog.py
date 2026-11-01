@@ -2,8 +2,9 @@
 """配置层数据源加载：本地配置 + 插件贡献，惰性缓存、单一错误语义。
 
 只依赖 ``AppConfig`` 与插件注册表；不建 VFS / Library、不取身份。只读命令
-（``sources list`` / ``info``）与运行期环境因此共用同一条加载路径——缓存与
-错误口径只有一份，命令层与 ``AppContext`` 都不再自己调 ``collect_sources``。
+（``sources list`` / ``info``）与运行期环境因此共用同一条加载路径 —— 缓存与
+错误口径只有一份，命令层与 :class:`~src.core.catalog.Catalog` 都不再自己调
+``collect_sources``。
 """
 from __future__ import annotations
 

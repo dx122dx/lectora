@@ -206,8 +206,8 @@ class UriRegistry:
           ``TokenLike | None``；裸文本必须在边界经 ``TokenStr.of()`` 转换
           （cookie / pipeline JSON / URI path），这里不再接受 str。
           ``None`` 由 ``SecurityManager.check`` 判为未认证。
-        - 环境（assets_dir / lib / tasks_dir ...）不在这里传 —— 由 core 层
-          的 ``AppContext`` 提供，origin 解析器按需取。
+        - 环境（assets_dir / library / tasks_dir ...）不在这里传 —— 由 core 层
+          的 ``Session`` 资源提供，origin 解析器按需取。
 
         未授权时**不解析 path**（连 origin 都不碰），避免给未授权请求
         透露任何布局信息。失败一律经 ``Response.fail`` 构造（data 为

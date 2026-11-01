@@ -68,6 +68,12 @@ def _plugin_registry(sess: "Session") -> Any:
     return load_plugins(sess.plugin_view)
 
 
+def _catalog(sess: "Session") -> Any:
+    from .catalog import Catalog
+
+    return Catalog(sess.config, sess.plugin_registry)
+
+
 def _tasks(sess: "Session") -> Any:
     from ..task import (TaskManager, default_task_policy,
                         task_policy_from_config)
@@ -76,12 +82,54 @@ def _tasks(sess: "Session") -> Any:
     return TaskManager(policy=policy)
 
 
+def _library(sess: "Session") -> Any:
+    """内容库（含 VFS / AssetStore / 占位符执行器）。"""
+    from functools import partial
+
+    from ..content.library import Library
+    from ..pipeline.placeholder import run_placeholder
+
+    token = sess._take_library_token()
+    lib = Library(
+        sess.config,
+        placeholder_factory=lambda vfs: partial(
+            run_placeholder, vfs=vfs, tasks=sess.tasks,
+            data_dir=sess.paths.data_dir, lock_dir=sess.paths.lock_dir,
+            registry=sess.plugin_registry, token=token),
+        uri_registry=sess.uri_registry,
+    )
+    _warn_legacy_exports(sess)
+    return lib
+
+
+def _warn_legacy_exports(sess: "Session") -> None:
+    """旧导出目录提醒（每个 Session 只报一次）。"""
+    if sess._legacy_warned:
+        return
+    sess._legacy_warned = True
+    legacy = sess.paths.project_root / "exports"
+    if legacy.is_dir():
+        from ..core.console import get_logger
+
+        get_logger("core.session").info(
+            "检测到旧导出目录 %s；已改用 %s，可手动删除旧目录",
+            legacy, sess.paths.tasks_dir / "product")
+
+
 def _close_tasks(manager: Any) -> None:
     manager.close()
 
 
+def _close_library(lib: Any) -> None:
+    lib.close()
+
+
 def _reload_plugin_view(view: Any) -> None:
     view.reload()
+
+
+def _reload_catalog(catalog: Any) -> None:
+    catalog.reload()
 
 
 RESOURCES: tuple[ResourceSpec, ...] = (
@@ -90,16 +138,20 @@ RESOURCES: tuple[ResourceSpec, ...] = (
     ResourceSpec("plugin_view", "PluginView", _plugin_view,
                  reload=_reload_plugin_view),
     ResourceSpec("plugin_registry", "PluginRegistry | None", _plugin_registry),
+    ResourceSpec("catalog", "Catalog", _catalog, reload=_reload_catalog),
     ResourceSpec("tasks", "TaskManager", _tasks, close=_close_tasks),
+    ResourceSpec("library", "Library", _library, close=_close_library),
 )
 
 #: 生成 pyi 时的 import 行（注解文本里出现的类型必须在这里可解析）。
 STUB_IMPORTS: tuple[str, ...] = (
+    "from ..content.library import Library",
     "from ..plugin.registry import PluginRegistry",
     "from ..plugin.view import PluginView",
     "from ..resource.uri import UriRegistry",
     "from ..security import SecurityManager",
     "from ..task import TaskManager",
+    "from .catalog import Catalog",
 )
 
 RESOURCE_BY_NAME: dict[str, ResourceSpec] = {
