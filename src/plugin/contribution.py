@@ -27,6 +27,7 @@ from typing import Any, Optional, TypedDict
 from ..core.console import get_logger
 from ..core.identifier import Identifier, IdentifierError
 from ..core.identifier import resolve as resolve_ident
+from ..core.registry_domain import RegistryDomain
 
 _log = get_logger("plugin.contribution")
 
@@ -120,14 +121,23 @@ class ContributionView(TypedDict, total=False):
 
 
 class ContributionRegistry:
-    """``kind`` → ``{namespace: {bare: Contribution}}``。
+    """``kind`` → 一个 :class:`~src.core.registry_domain.RegistryDomain`。
 
-    写入只发生在加载期（命令行启动时单线程），读取遍布运行期；因此读侧一律
-    返回**快照**（``list`` / 浅拷贝的 dict），不把内部容器暴露出去。
+    每个类别一个域（键是 ``ns:bare``），域负责存取与快照；本类只做 kind 分派与
+    三件套包装。写入只发生在加载期（命令行启动时单线程），读取遍布运行期，因此
+    读侧一律返回**快照**，不把域内部容器暴露出去。
     """
 
     def __init__(self) -> None:
-        self._items: dict[str, dict[str, dict[str, Contribution]]] = {}
+        self._domains: dict[str, RegistryDomain[Contribution]] = {}
+
+    def domain(self, kind: str) -> RegistryDomain[Contribution]:
+        """该 kind 的域（首次访问时创建）。"""
+        domain = self._domains.get(kind)
+        if domain is None:
+            domain = RegistryDomain(kind)
+            self._domains[kind] = domain
+        return domain
 
     # ---- 写 ---- #
 
@@ -142,8 +152,7 @@ class ContributionRegistry:
         """
         item = Contribution(kind=kind, ident=ident, data=data, name=name,
                             description=description, source=source)
-        self._items.setdefault(kind, {}).setdefault(
-            ident.namespace, {})[ident.name] = item
+        self.domain(kind).register(ident, item)
         _log.debug("contribute kind=%s ident=%s source=%s",
                    kind, ident.qualified, source or "-")
         return item
@@ -173,25 +182,21 @@ class ContributionRegistry:
         按 ``(ns, bare)`` 稳定排序 —— 插入顺序取决于插件加载顺序（
         ``priority`` 可配），不排序会让同一份配置两次运行拿到不同顺序。
         """
-        out = [c for ns, items in (self._items.get(kind) or {}).items()
-               if namespace is None or ns == namespace
-               for c in items.values()]
-        out.sort(key=lambda c: (c.ident.namespace, c.ident.name))
-        return out
+        return [c for ident, c in self.domain(kind).items()
+                if namespace is None or ident.namespace == namespace]
 
     def kinds(self) -> tuple[str, ...]:
         """已登记贡献的类别（字典序）。"""
-        return tuple(sorted(self._items))
+        return tuple(sorted(self._domains))
 
     def tables(self, kind: str) -> dict[str, dict[str, Contribution]]:
         """``{ns: {bare: Contribution}}`` 快照（交 ``Identifier.resolve`` 下钻）。"""
-        return {ns: dict(items)
-                for ns, items in (self._items.get(kind) or {}).items()}
+        return self.domain(kind).table()
 
     def data_tables(self, kind: str) -> dict[str, dict[str, Any]]:
         """``{ns: {bare: data}}`` 快照（只读投影用，如模块表）。"""
         return {ns: {bare: c.data for bare, c in items.items()}
-                for ns, items in (self._items.get(kind) or {}).items()}
+                for ns, items in self.tables(kind).items()}
 
 
 __all__ = [

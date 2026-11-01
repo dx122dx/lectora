@@ -496,7 +496,11 @@ def _pattern_overlaps(n_pattern: str, w_pattern: str) -> bool:
 
 
 class SecurityManager:
-    """Token 管理 + 通配符权限匹配（fail-closed）。"""
+    """Token 管理 + 通配符权限匹配（fail-closed）。
+
+    token 表的键是 digest、条目带 TTL 且需要落盘与去重清理，与「按标识查找」
+    的注册域不是一类，因此不并入 ``RegistryDomain``。
+    """
 
     def __init__(self, persist_path: Optional[Path] = None) -> None:
         self._tokens: dict[TokenDigest, TokenInfo] = {}   # digest -> TokenInfo

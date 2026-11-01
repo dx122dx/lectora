@@ -158,7 +158,11 @@ class Parser:
 # =========================================================================== #
 
 class UriRegistry:
-    """(runner, origin_type) → runner impl。"""
+    """(runner, origin_type) → runner impl。
+
+    键是两段自由字符串而不是 ``Identifier``，且运行期可注册 / 注销（热替换），
+    因此不并入 :class:`~src.core.registry_domain.RegistryDomain`。
+    """
 
     def __init__(self) -> None:
         self._runners: dict[tuple[str, str], Any] = {}

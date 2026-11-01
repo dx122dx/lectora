@@ -3,17 +3,26 @@
 from __future__ import annotations
 
 import importlib
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from ..core.identifier import (BUILTIN_NAMESPACE, Identifier, IdentifierError,
                                resolve)
+from ..core.registry_domain import RegistryDomain
 from .module import Module
 
 if TYPE_CHECKING:
     from ..plugin.registry import PluginRegistry
 
 
-_BUILTIN: dict[str, str] = {
+def _make_builtins(specs: dict[str, str]) -> RegistryDomain[str]:
+    """内置模块表：bare → import 路径；实例化与缓存见 :func:`_load_builtin`。"""
+    domain: RegistryDomain[str] = RegistryDomain("module")
+    for name, ref in specs.items():
+        domain.register(Identifier.builtin(name), ref)
+    return domain
+
+
+_BUILTIN = _make_builtins({
     # fetch
     "get-repo":           "src.builtins.fetch:GET_REPO",
     "get-web":            "src.builtins.fetch:GET_WEB",
@@ -31,7 +40,7 @@ _BUILTIN: dict[str, str] = {
     "pdf-render":         "src.builtins.export:PDF_RENDER",
     "epub-render":        "src.builtins.export:EPUB_RENDER",
     "txt-render":         "src.builtins.export:TXT_RENDER",
-}
+})
 
 _CACHE: dict[str, Module] = {}
 
@@ -44,9 +53,9 @@ def get_module(name: str, *,
         raise KeyError(str(e)) from e
 
     if ident.is_bare or ident.is_builtin:
-        entry = _BUILTIN.get(ident.name)
+        entry = _BUILTIN.get(Identifier.builtin(ident.name))
         if entry is not None:
-            return _load_builtin(ident.name, entry)
+            return _load_builtin(ident.name, cast(str, entry))
         if ident.is_builtin:
             raise KeyError(f"未知内置模块: {ident.name!r}")
 
@@ -62,7 +71,7 @@ def get_module(name: str, *,
 
 
 def list_builtin() -> dict[str, str]:
-    return dict(_BUILTIN)
+    return dict(_BUILTIN.table().get(BUILTIN_NAMESPACE) or {})
 
 
 def clear_cache() -> None:

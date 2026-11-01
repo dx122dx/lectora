@@ -32,7 +32,9 @@ from typing_extensions import TypeVar, TypedDict
 
 from ..content.model import Chapter
 from ..core.console import get_logger
-from ..core.identifier import BUILTIN_NAMESPACE, Identifier, IdentifierError, resolve
+from ..core.identifier import (BUILTIN_NAMESPACE, Identifier, IdentifierError,
+                               resolve)
+from ..core.registry_domain import RegistryDomain
 
 _log = get_logger("module.bundle")
 
@@ -185,32 +187,34 @@ class BundleManifest:
 # 注册表
 # =========================================================================== #
 
-_BUILTIN: dict[str, BundleManifest] = {}
-_PLUGIN: dict[str, dict[str, BundleManifest]] = {}
+_DOMAIN: RegistryDomain[BundleManifest] = RegistryDomain("bundle")
 
 
 def _tables() -> dict[str, dict[str, BundleManifest]]:
-    t: dict[str, dict[str, BundleManifest]] = {BUILTIN_NAMESPACE: _BUILTIN}
-    t.update(_PLUGIN)
-    return t
+    return _DOMAIN.table()
 
 
 def register(manifest: BundleManifest, *,
              namespace: str = BUILTIN_NAMESPACE,
              override: bool = False) -> None:
+    """登记 bundle kind。
+
+    冲突口径与内置表一致：内置重复注册需 ``override=True``，插件撞内置一律报错；
+    插件之间同 kind 后写覆盖（加载顺序即优先级）。
+    """
     _log.debug("register kind=%s ns=%s override=%s",
                manifest.kind, namespace, override)
     if namespace == BUILTIN_NAMESPACE:
-        if manifest.kind in _BUILTIN and not override:
+        if _DOMAIN.has(Identifier.builtin(manifest.kind)) and not override:
             raise ValueError(f"内置 bundle kind 已存在: {manifest.kind}")
         manifest.namespace = BUILTIN_NAMESPACE
-        _BUILTIN[manifest.kind] = manifest
+        _DOMAIN.register(Identifier.builtin(manifest.kind), manifest)
         return
-    if manifest.kind in _BUILTIN:
+    if _DOMAIN.has(Identifier.builtin(manifest.kind)):
         raise ValueError(
             f"插件 bundle kind {manifest.kind!r} 与内置冲突；请换个名字")
     manifest.namespace = namespace
-    _PLUGIN.setdefault(namespace, {})[manifest.kind] = manifest
+    _DOMAIN.register(Identifier(namespace, manifest.kind), manifest)
 
 
 def get(kind: str) -> Optional[BundleManifest]:
@@ -253,17 +257,13 @@ def describe(kind: Optional[str]) -> str:
 
 
 def all_manifests() -> dict[str, BundleManifest]:
-    out: dict[str, BundleManifest] = {}
-    for k, m in _BUILTIN.items():
-        out[m.qualified_name] = m
-    for ns, table in _PLUGIN.items():
-        for k, m in table.items():
-            out[m.qualified_name] = m
-    return out
+    return {m.qualified_name: m for _, m in _DOMAIN.items()}
 
 
 def clear_plugins() -> None:
-    _PLUGIN.clear()
+    for ns in list(_DOMAIN.table()):
+        if ns != BUILTIN_NAMESPACE:
+            _DOMAIN.clear(ns)
 
 
 # =========================================================================== #
