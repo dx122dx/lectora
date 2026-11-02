@@ -336,7 +336,7 @@ def _namespace() -> dict[str, Any]:
     session = Session.current()
     return {
         "session": session,
-        "lib": session.ctx.lib,
+        "lib": session.library,
         "tasks": session.tasks,
         "config": session.config,
         "args": session.args,
