@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from src.cli._reserved import BOOT_KEYS, extract_reserved, split_terminator
-from src.typecheck import Mode, resolve_mode, resolve_strict
+from src.typecheck import Mode, resolve_mode, resolve_strict, split_flag
 
 ROOT = Path(__file__).resolve().parent.parent
 _PY = sys.executable
@@ -156,6 +156,24 @@ class TestExtractHead:
         r = extract_reserved(["list", "--nope"])
         assert r.overrides == {}
         assert r.argv == ["list", "--nope"]
+
+    def test_split_flag_is_the_single_parser(self):
+        """取值口径只有一份：``typecheck.split_flag`` 与保留参数解析同源。"""
+        assert split_flag("-Dtype.mode=trace") == ("-D", "type.mode", "trace", 1)
+        assert split_flag("-Dtype", ".mode=trace") == ("-D", "type.mode",
+                                                     "trace", 2)
+        assert split_flag("-cplugin.enabled=false") == ("-c", "plugin.enabled",
+                                                      "false", 1)
+        # 形态不合法 → 一个 token 都不消费
+        assert split_flag("-Dtype") is None
+        assert split_flag("-Dtype", "mode=trace") is None
+        assert split_flag("-x") is None
+
+    def test_two_token_form_reaches_both_consumers(self):
+        """断词形态在保留参数解析与启动预扫描里得到同一个值。"""
+        r = extract_reserved(["-Dtype", ".mode=trace", "list"])
+        assert r.defines == {"type.mode": "trace"}
+        assert resolve_mode(["-Dtype", ".mode=trace"]) is Mode.TRACE
 
 
 # --------------------------------------------------------------------------- #

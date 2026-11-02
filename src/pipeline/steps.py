@@ -30,7 +30,7 @@ from typing import (TYPE_CHECKING, Any, Callable, Iterable, NotRequired,
 
 from ..content.vfs import VFS
 from ..core.console import (Progress, ProgressSink, default_sink, get_logger,
-                            stage)
+                            stage, warn_once)
 
 
 class PipelineFileRaw(TypedDict, total=False):
@@ -439,6 +439,8 @@ def _overrides_dir(data_dir: Path) -> Path:
     """覆盖目录：``Paths.overrides_dir``；无环境退回 ``data/overrides``。"""
     env = Session.maybe_current()
     if env is None:
+        warn_once(_log, "steps.no-session.overrides",
+                  "环境缺失：覆盖目录退回 %s", Path(data_dir) / DEFAULT_DIRNAME)
         return Path(data_dir) / DEFAULT_DIRNAME
     return env.paths.overrides_dir
 
@@ -446,7 +448,11 @@ def _overrides_dir(data_dir: Path) -> Path:
 def _lock_dir(data_dir: Path) -> Path:
     """锁目录：``Paths.lock_dir``；无环境退回 ``<data>/lock``。"""
     env = Session.maybe_current()
-    return env.paths.lock_dir if env is not None else lock_dir(data_dir)
+    if env is None:
+        warn_once(_log, "steps.no-session.lock",
+                  "环境缺失：锁目录退回 %s", lock_dir(data_dir))
+        return lock_dir(data_dir)
+    return env.paths.lock_dir
 
 
 def _pipeline_name(rel: str) -> str:

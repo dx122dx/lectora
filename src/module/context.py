@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Generic, Optional, TypeVar, cast
 
 from ..content.vfs import VFS
-from ..core.console import NullSink, ProgressSink, get_logger
+from ..core.console import NullSink, ProgressSink, get_logger, warn_once
 from ..core.http import HttpHelper
 from ..core.session import Session, SessionError
 from ..json_file import JsonFile
@@ -98,6 +98,8 @@ class ModuleContext(Generic[_ParamsT]):
         try:
             return self.reader.assets.json(rel)
         except SessionError:          # 只容忍「环境缺失」，不吞解析期错误
+            warn_once(self.log, "module.context.no-session",
+                      "环境缺失：模块常量读不到（本次不提供常量）")
             return None
         except FacadeError:           # 常量文件读不到 = 本模块没有常量
             return None

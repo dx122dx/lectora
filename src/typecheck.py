@@ -59,7 +59,7 @@ __all__ = [
     "ENV_MODE", "ENV_STRICT", "CLI_MODE_KEY", "CLI_STRICT_KEY",
     "current_mode", "set_mode", "is_strict", "set_strict",
     "configure", "apply_config", "autoinstall", "reset",
-    "resolve_mode", "resolve_strict",
+    "resolve_mode", "resolve_strict", "split_flag",
     # 内部运行时检查
     "install", "uninstall", "hook_installed",
     # 边界校验
@@ -171,24 +171,33 @@ DEFAULT_STRICT = False
 _TRUE = ("1", "true", "yes", "on")
 
 
-def _split_flag(token: str,
-                nxt: Optional[str]) -> Optional[tuple[str, str]]:
-    """``-D`` / ``-c`` 的键值：连写 ``-XKEY=V`` 或断词 ``-XKEY`` + ``.SUB=V``。
+def split_flag(token: str,
+               nxt: Optional[str] = None) -> Optional[tuple[str, str, str, int]]:
+    """``-D`` / ``-c`` 的键值：返回 ``(前缀, 键, 值, 消费的 token 数)``。
 
-    与 ``cli/_reserved._flag_key_value`` 同一份口径（本模块只能依赖标准库、
-    且早于任何 ``src`` 子模块导入，只能就地实现；改动时两处需同步）。
+    只认两种形态：
+
+    - 连写 ``-XKEY=VALUE``（消费 1 个 token）；
+    - 断词 ``-XKEY`` + 下一 token ``.SUB=VALUE`` → 键拼回 ``KEY.SUB``
+      （消费 2 个 token）。Windows PowerShell 会把 ``-Dtype.mode=trace`` 拆成
+      ``-Dtype`` + ``.mode=trace``，所以两 token 形态必须收。
+
+    不是这两种形态（含空子键、缺 ``=``）→ ``None``，一个 token 都不消费。
+
+    **这是全仓唯一实现**：CLI 保留参数解析（``cli/_reserved``）与本模块的启动
+    预扫描共用它，两边不再各写一份。
     """
     if token[:2] not in ("-D", "-c") or token[2:3] in ("", "-"):
         return None
     body = token[2:]
     if "=" in body:
-        k, _, v = body.partition("=")
-        return k, v
+        key, _, value = body.partition("=")
+        return token[:2], key, value, 1
     nxt = nxt or ""
-    sub, sep, v = nxt[1:].partition("=")
+    sub, sep, value = nxt[1:].partition("=")
     if not (nxt.startswith(".") and sep and sub.strip()):
         return None
-    return f"{body}.{sub}", v
+    return token[:2], f"{body}.{sub}", value, 2
 
 
 def _scan_cli(argv: Sequence[str], key: str, long_name: str) -> Optional[str]:
@@ -201,16 +210,14 @@ def _scan_cli(argv: Sequence[str], key: str, long_name: str) -> Optional[str]:
 
     **终止符**与 CLI 口径一致（见 ``cli/_reserved.extract_reserved``）：首个
     裸 ``--`` 之后不再解析 —— 否则脚本参数里的 ``-Dtype.mode=…`` 会在这里
-    意外改掉启动行为。本模块只能依赖标准库、且必须早于任何 ``src`` 子模块
-    导入（见 ``src/__init__.py`` 的两条硬约束），因此**不能**复用那份实现，
-    只能就地截断；改动时两处契约需同步。
+    意外改掉启动行为。
     """
     for i, arg in enumerate(argv):
         if arg == "--":                 # 保留参数终止符：其后一律不再解析
             return None
-        pair = _split_flag(arg, argv[i + 1] if i + 1 < len(argv) else None)
+        pair = split_flag(arg, argv[i + 1] if i + 1 < len(argv) else None)
         if pair is not None:
-            k, v = pair
+            _prefix, k, v, _step = pair
             if k.strip() == key:
                 return v.strip()
             continue

@@ -20,7 +20,7 @@ import threading
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import (TYPE_CHECKING, Callable, Generator, Optional, Protocol,
+from typing import (TYPE_CHECKING, Any, Callable, Generator, Optional, Protocol,
                     Sequence, TypedDict, Unpack)
 
 from rich.console import Console
@@ -288,6 +288,25 @@ def shutdown_logging() -> None:
 
 def get_logger(name: str) -> logging.Logger:
     return logging.getLogger(_PREFIX + name)
+
+
+_warned_once: set[str] = set()
+_warned_lock = threading.Lock()
+
+
+def warn_once(logger: logging.Logger, key: str, message: str,
+              *args: Any) -> None:
+    """同一个 ``key`` 只警告一次。
+
+    「环境缺失 → 退回默认」这类回退会被逐请求触发，不加限制就刷屏；完全
+    不打又会被当成「本来就是这样」。``key`` 由调用点给出（一般是模块名 +
+    场景），保证同一处只提醒一次。
+    """
+    with _warned_lock:
+        if key in _warned_once:
+            return
+        _warned_once.add(key)
+    logger.warning(message, *args)
 
 
 # ---- 语义化便捷输出（用户可见） ---- #
@@ -1220,7 +1239,7 @@ __all__ = [
     # console
     "console", "err_console",
     # 日志
-    "setup_logging", "shutdown_logging", "get_logger",
+    "setup_logging", "shutdown_logging", "get_logger", "warn_once",
     "set_output_stream", "get_output_console",
     "out", "ok", "info", "warn", "error",
     "markup_escape", "tree_marker",

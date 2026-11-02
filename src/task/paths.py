@@ -6,7 +6,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from ..core.console import get_logger
+from ..core.console import get_logger, warn_once
 
 _log = get_logger("tasks")
 
@@ -23,6 +23,8 @@ def tasks_root() -> Path:
         from ..core.session import current
         sess = current()
     except Exception:
+        warn_once(_log, "task.paths.no-session",
+                  "环境缺失：任务根目录退回系统临时目录")
         return Path(tempfile.gettempdir()) / "reader-tasks"
 
     return Path(sess.paths.tasks_dir)

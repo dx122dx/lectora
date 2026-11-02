@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict, cast
 
 from ..core.config.adapters import to_bool
-from ..core.console import get_logger
+from ..core.console import get_logger, warn_once
 from ..core.identifier import BUILTIN_NAMESPACE, Identifier
 from ..core.paths import has_dotdot, is_contained
 from ..core.session import Session, SessionError
@@ -892,7 +892,11 @@ def _contrib_view(c: Any, **extra: Any) -> dict:
 def _contrib_registry() -> Any:
     """插件登记表；没环境 / 插件未启用 → ``None``（静态层退化为「只有内置」）。"""
     env = Session.maybe_current()
-    return env.plugin_registry if env is not None else None
+    if env is None:
+        warn_once(_log, "origins.no-session",
+                  "环境缺失：贡献登记表退化为「只有内置贡献」")
+        return None
+    return env.plugin_registry
 
 
 def _contrib_data_dir() -> Path:

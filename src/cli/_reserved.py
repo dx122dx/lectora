@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from typing import Any, Optional, Sequence
 
 from ..core.console import err_console
+from ..typecheck import split_flag
 from ._exit import Exit
 
 #: 引导键：必须早于 src 子模块加载 / 配置装配生效，只能经 ``-D`` 传入
@@ -45,10 +46,9 @@ _CONFIG = "--config"
 _CONFIG_EQ = _CONFIG + "="
 #: 插件配置覆盖的键前缀（``-cplugin:<ns>:<key>=<value>``）。
 _PLUGIN_OVERRIDE = "-cplugin:"
-#: 引导键开关（``-D``）与运行期配置键开关（``-c``）：取值口径完全一致，
-#: 差别只在「哪些键允许」。
+#: 引导键开关（``-D``）与运行期配置键开关（``-c``）：取值口径完全一致
+#: （:func:`src.typecheck.split_flag` 是唯一实现），差别只在「哪些键允许」。
 _DEFINE_FLAG = "-D"
-_OVERRIDE_FLAG = "-c"
 
 
 def _plugin_usage_error(arg: str) -> None:
@@ -67,33 +67,6 @@ def _boot_key(key: str) -> str:
             f"（{key} 是运行期配置，请用 -c）[/red]")
         sys.exit(int(Exit.CONFIG))
     return key
-
-
-def _flag_key_value(token: str, nxt: Optional[str]
-                    ) -> Optional[tuple[str, str, str, int]]:
-    """``-D`` / ``-c`` 的键值：返回 ``(前缀, 键, 值, 消费的 token 数)``。
-
-    只认两种形态（``-cplugin:`` 由调用方先行处理，走不到这里）：
-
-    - 连写 ``-XKEY=VALUE``；
-    - 断词 ``-XKEY`` + 下一 token ``.SUB=VALUE`` → 键拼回 ``KEY.SUB``。
-      Windows PowerShell 会把 ``-Dtype.mode=trace`` 拆成 ``-Dtype`` +
-      ``.mode=trace``，所以两 token 形态必须收。
-
-    不是这两种形态（含空子键、缺 ``=``）→ ``None``，一个 token 都不消费。
-    """
-    if (token[:2] not in (_DEFINE_FLAG, _OVERRIDE_FLAG)
-            or token[2:3] in ("", "-")):
-        return None
-    body = token[2:]
-    if "=" in body:
-        key, _, value = body.partition("=")
-        return token[:2], key, value, 1
-    nxt = nxt or ""
-    sub, sep, value = nxt[1:].partition("=")
-    if not (nxt.startswith(".") and sep and sub.strip()):
-        return None
-    return token[:2], f"{body}.{sub}", value, 2
 
 
 @dataclass(frozen=True)
@@ -178,7 +151,7 @@ def extract_reserved(argv: Sequence[str]) -> ReservedArgs:
         # ---- -D / -c：同一份取值口径，差别只在「哪些键允许」 ---- #
         # -D 只收引导键；-c 不收引导键（原样留给 argparse 报未知选项）。
         # ``-cplugin:`` 全部形态（含缺 ``=`` 的）都在上面就地报错，走不到这里。
-        kv = _flag_key_value(a, head[i + 1] if i + 1 < n else None)
+        kv = split_flag(a, head[i + 1] if i + 1 < n else None)
         if kv is not None:
             flag, key, value, step = kv
             if flag == _DEFINE_FLAG:

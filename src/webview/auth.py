@@ -9,7 +9,7 @@ from typing import Any, Iterable, Optional, cast
 from ..core.config import (ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS,
                            AuthGroupSpec)
 from ..core.console import (ask_code, ask_confirm, get_logger, markup_escape,
-                            tree_marker)
+                            tree_marker, warn_once)
 from ..core.session import Session
 from ..security import RenewPolicy, TokenKind, TokenLike
 from .contracts import AuthMenuEntry
@@ -53,7 +53,11 @@ _AUTH_PROBE = "get://security/tokens/query/@self"
 def _auth_settings() -> Any:
     """进程环境里的 ``config.snapshot.server.auth`` 段（环境缺失 → None）。"""
     env = Session.maybe_current()
-    return env.config.snapshot.server.auth if env is not None else None
+    if env is None:
+        warn_once(_log, "auth.no-session",
+                  "环境缺失：网页授权退回内置默认权限组")
+        return None
+    return env.config.snapshot.server.auth
 
 
 def _auth_groups() -> dict[str, AuthGroupSpec]:
