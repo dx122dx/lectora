@@ -516,7 +516,7 @@ class TestCountPaths:
 
 
 class TestReadonlyToken:
-    """只读身份：Library **不持有身份**（环境归 AppContext，身份归调用链）。
+    """只读身份：Library **不持有身份**（环境在 Session 资源里，身份归调用链）。
 
     token 是调用链级的（由调用方传入），放进进程级容器就是把两层身份混成一件；
     只读能力体现在 token 的权限集（DEFAULT_PERMISSIONS）里。
@@ -536,7 +536,7 @@ class TestReadonlyToken:
         assert "url-bases://assets/**" in info.permissions
 
     def test_can_read_assets(self, lib, app_env, patch_env, default_token):
-        """复现 userdata 日志里 export 失败的路径：环境由 AppContext 提供，
+        """复现 userdata 日志里 export 失败的路径：环境由 Session 资源提供，
         身份由调用方传入，必须放行。"""
         app_env(assets=lib.assets_dir)
         patch_env(lib=lib)

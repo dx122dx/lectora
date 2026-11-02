@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""SecurityManager token 契约测试（2026-09-27 改约）。
+"""SecurityManager token 契约测试。
 
 覆盖：TokenStr 格式与 TokenDigest 口径、四类语义、派生子集约束
 （唯一发放入口 ``derive``，**所有 token 都从 ROOT 派生**）、TTL 不晚于父、

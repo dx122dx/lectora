@@ -1,6 +1,6 @@
 # 命令行参考
 
-`python main.py <命令> [选项]`。保留参数 `-c/-D/--config/--no-plugins` 在
+`python main.py <命令> [选项]`。保留参数 `-c/-D/--config` 在
 argparse 之前剥离，可出现在子命令前后任意位置；首个裸 `--` 之后原样交给命令。
 
 ## 命令树
@@ -10,7 +10,7 @@ argparse 之前剥离，可出现在子命令前后任意位置；首个裸 `--`
 | `browse` | — | 启动 Web 阅读器；`--host/--port/--open/-o` |
 | `list [PATH]` | — | 列目录；`PATH` 不存在 → 退出 4 |
 | `read PATH` | — | 终端阅读单章；`--raw` 只输出正文 |
-| `export [SPEC …]` | — | 导出；**`-f/--format` 必填**；`-o/--name/--override` |
+| `export [SPEC …]` | — | 导出；**`-f/--format` 必填**；`--list` 列可用格式；`-o/--name/--override` |
 | `sources` | `list` / `info` / `update` | 三者共用 NAME / 标签 / 到期筛选；`update` 才触网/写盘 |
 | `contributions` | `list` / `info` / `remove` / `path` | 查看登记项；`remove <KIND> <NS:NAME>` 只删 dynamic 层 |
 | `plugins` | `list` / `info` / `check` / `trust` / `untrust` / `config` | 不加载插件代码；`info` 省略名 = 全部 |
@@ -119,12 +119,16 @@ python main.py tasks info ID|KIND:KEY [--logs N]
 python main.py tasks prune
 ```
 
-- `list/info` 构造 `TaskManager` 但**不清理**；超期项在 `将清理` 列标记。
+- `list/info` 只读；超期项在 `将清理` 列标记。
 - `prune` 按 `tasks.*` 策略删除过期任务/产物/孤儿目录，打印清理条数。
 - 不提供 `cancel`（跨进程无 IPC）、`--dry-run`、`--all`。
 
 ## 身份
 
-CLI 命令层使用 `cli_token`（runtime、prefix=`cli`，能力与 ROOT 等价但身份独立）；
-`read/browse/export` 使用其只读子 token `app_token`。ROOT 只作为派生根，
-命令层不直接使用。
+启动时由 ROOT 一次性派生三枚 token：cli（管理能力）、app（cli 的只读子集）、
+placeholder（占位符流水线的最小权限）。ROOT 派生完即丢，运行期没有途径再造。
+
+每条命令拿哪一枚由入口决定（`src/cli/_main.py` 的 `_GRANTS` 表）：
+`read/list/export` 拿 app，`browse/tokens/contributions/scripts` 与
+`sources update` 拿 cli，其余命令不需要身份。命令自己只收到一枚 `token`，
+不派生、不挑选。

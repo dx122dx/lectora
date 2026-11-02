@@ -82,7 +82,7 @@ python tools/debug_repl_client.py repl1 --timeout 30
 
 ```python
 session          # 当前 Session
-lib              # session.ctx.lib，章节库
+lib              # session.library，章节库
 tasks            # 任务管理器
 config           # 运行配置
 args             # 命令行参数
@@ -91,7 +91,7 @@ args             # 命令行参数
 示例：
 
 ```python
->>> session.ctx.lib
+>>> session.library
 >>> config.snapshot.server.port
 >>> tasks.list()
 >>> help(lib)

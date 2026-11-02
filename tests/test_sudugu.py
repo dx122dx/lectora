@@ -211,7 +211,7 @@ _SOURCE_PERMISSIONS = list(source_permissions("sudugu", "sudugu-51"))
 
 @pytest.fixture
 def sdg_ctx(tmp_path, app_env, root_token) -> ModuleContext:
-    """本源执行上下文：AppContext 环境 + 每源 token（get-txt 的缓存读写靠它）。"""
+    """本源执行上下文：Session 资源环境 + 每源 token（get-txt 的缓存读写靠它）。"""
     from src.security import TokenKind
 
     app_env(assets=tmp_path / "assets")

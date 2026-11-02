@@ -285,7 +285,7 @@ class TestRegistry:
 # =========================================================================== #
 
 class TestFacade:
-    """facade **只带身份**（token），环境由 AppContext 提供。"""
+    """facade **只带身份**（token），环境由 Session 资源提供。"""
 
     def test_invoke(self, default_token, app_env):
         reg = UriRegistry()
@@ -400,7 +400,7 @@ class TestDefaultRegistry:
 
 
 # =========================================================================== #
-# ORIGIN_RESOLVERS：path + params + token → 内容（环境取 AppContext）
+# ORIGIN_RESOLVERS：path + params + token → 内容（环境取 Session 资源）
 # =========================================================================== #
 
 class TestOriginResolvers:

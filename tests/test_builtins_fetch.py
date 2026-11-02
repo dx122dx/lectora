@@ -232,7 +232,7 @@ def test_download_once_streams_to_disk(file_server, tmp_path: Path):
 
 
 def test_download_single_retries_http_error(file_server, tmp_path: Path):
-    """500 也属"传输失败"：curl 侧的异常已并入 retry_on（transport_errors）。"""
+    """500 也属"传输失败"：curl 侧的异常同样走 retry_on（transport_errors）。"""
     from src.module.policy import RetryPolicy
     dest = tmp_path / "out.bin"
     ctx = _HttpCtx(retry=RetryPolicy(max_times=3, delay=0.0))

@@ -46,7 +46,7 @@ python3 main.py plugins trust sudugu     # 信任插件（写入 data/lock/plugi
 - 正文按 Markdown 结构渲染：标题 / 列表 / 引用 / 代码块 / 表格 / 脚注（文末注区）/ 任务列表；原始 HTML 只放行基本行内标签，其余按字面文本显示。网页与导出（docx / pdf / epub / txt）读同一套解析结果。
 - TXT 渲染：`builtin:txt-render`（结构化：列表标记、表格转制表符、脚注注区），由 `data/exports.json` 的格式条目决定是否启用（示例见下）。
 - 数据源 / 格式 / 模块名统一 `命名空间:名字`；本地配置默认 `builtin:`，裸名等价（内置优先 + 插件唯一匹配）。
-- 全局选项（子命令前后均可）：`-cKEY=VALUE` 配置覆盖、`-DKEY=VALUE` 引导键、`--config FILE`、`--no-plugins`。
+- 全局选项（子命令前后均可）：`-cKEY=VALUE` 配置覆盖、`-DKEY=VALUE` 引导键、`--config FILE`；停用插件用 `-cplugin.enabled=false`。
 - 引导键（`-D` 专用，须早于任何 src 子模块加载）：`-Droot=PATH`、`-Ddata=PATH`、`-Dtype.mode=trace`、`-Dtype.strict=true`；`-c` 不接受引导键（会报未知选项）。类型检查模式也可用环境变量 `READER_TYPE_MODE`、`READER_TYPE_STRICT`。
 - `python main.py --help` 打印全部键位表与更多示例；完整命令 / 退出码 / 分页说明见 [`docs/cli.md`](docs/cli.md)。
 
@@ -92,7 +92,7 @@ python3 main.py -cserver.host=0.0.0.0 -cserver.port=9000 browse   # 局域网访
 | `lgqm.halu.lu` | 临高启明公开图书馆（正文 33 卷）、北朝旧贴 | `lzjluzijie`、`sc` |
 | `sudugu` | 速读谷单本小说（一条源 = 一本书） | 空数组，加书见 `plugins/sudugu/README.md` |
 
-- `python3 main.py sources list` / `sources info [源名]` 只读查看；`sources update` 更新（不带名字也不带 `-t` = 更新 `builtin:default` 组里**到期**的源）；三者共用 `NAME` / `-t` / `--out-of-date` 筛选，结果取交集。插件自带的 `sources.json` 无需配置。旧名 `update` 已改名：跑它会给出提示并以退出码 2 结束，不再执行更新。
+- `python3 main.py sources list` / `sources info [源名]` 只读查看；`sources update` 更新（不带名字也不带 `-t` = 更新 `builtin:default` 组里**到期**的源）；三者共用 `NAME` / `-t` / `--out-of-date` 筛选，结果取交集。插件自带的 `sources.json` 无需配置。裸命令 `update` 不再执行更新：跑它会给出提示并以退出码 2 结束。
 - 源的 `tags` 决定它属于哪些组，`update_policy`（`interval` / `minimal_interval` / `timeout` / `max_failures`）决定多久更新一次；上次更新时间记在 `data/lock/sources-lock.json`。字段表见 `docs/config.md`。
 - 本地新增源写 `data/sources.json`（`config.snapshot.sources` 支持多文件）。
 - 插件首次加载需确认信任（记入 `data/lock/plugin-lock.json`）；无人值守可用 `-cplugin.trusted=true` 跳过询问，也可先用 `python3 main.py plugins trust <插件>` 提前信任（显式命令即确认，不再询问）。

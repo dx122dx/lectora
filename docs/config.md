@@ -194,8 +194,8 @@ config.snapshot.export.warm_images         # export.warm-images
 - 快照是配置值的**唯一存储**；
 - 运行时是 `types.SimpleNamespace`；静态类型在 `src/core/config/snapshot.pyi`，
   由 `tools/gen_snapshot_stub.py` 从 `FIELDS` 生成（生成物入库，勿手改）；
-- 数据源 / 导出格式的加载与缓存属于运行期环境（`AppContext.sources()` /
-  `formats()` / `find_format()`），不在 `AppConfig` 上。
+- 数据源 / 导出格式的加载与缓存属于运行期环境（`session.sources()` /
+  `session.formats()`），不在 `AppConfig` 上。
 
 ## 数据源条目（sources.json）
 
@@ -699,27 +699,37 @@ main(argv)
   ├── build_parser(config) / parse_args(argv)      # 只读文件，无需环境
   └── Session(config, args)
         ├── 日志（立即配置）                       # 收尾：flush + 移除 handler
-        ├── registry / ctx / tasks / security / uri_registry   # 惰性
+        ├── 资源表（惰性）：security / uri_registry / plugin_view /
+        │   plugin_registry / modules / catalog / tasks / library
+        ├── startup_tokens(session) → cli / app / placeholder
         └── session.close()                        # LIFO 逆序
 ```
 
 **停机顺序**（`Session.close()`，逆序执行）：
 
-1. 任务管理器：拒绝新任务 → 等在跑任务（默认 30s）→ 超时协作式取消 → 停清理线程；
-2. 环境：丢弃 VFS / Library / 注册表引用，清 sources / formats 缓存；
-3. 日志：flush 并摘掉 handler。
+1. 内容库：停常驻下载线程（AssetStore）；
+2. 任务管理器：拒绝新任务 → 等在跑任务（默认 30s）→ 超时协作式取消 → 停清理线程；
+3. 插件注册表 / URI 注册表 / 安全管理器：丢弃引用；
+4. 日志：flush 并摘掉 handler。
 
 收尾**期间**资源仍可读（任务取消要用 security / tasks），全部跑完才置
-「已收尾」；此后任何惰性属性都直接抛错，不会再悄悄重建资源（包括 ROOT 凭证）。
+「已收尾」；此后任何惰性属性都直接抛错，不会再悄悄重建资源。
+
+**资源表**（`src/core/resources.py`）是资源的**唯一声明处**：每项写明属性名、
+类型、惰性 init、可选的 reload 与 close。类型侧由 `tools/gen_session_stub.py`
+生成 `src/core/_session_resources.pyi`（生成物入库，勿手改），
+`tests/test_session_stub.py` 守着它与声明表一致。
+
+**分级由调用栈决定**：命令不声明"要哪一级环境"——`sources list` 只碰
+`session.config` 与 `session.catalog`，不会建 VFS；`export` / `list` / `read`
+走到 `session.library` 的那一刻才构建 Library 与 VFS。
+
+**身份由入口授予**：启动时由 ROOT 一次性派生 cli / app / placeholder 三枚
+（ROOT 派生完即丢，运行期没有途径再造）；每个命令拿哪一枚由
+`src/cli/_main.py` 的 `_GRANTS` 表决定，命令自己只收到一枚 `token`。
 
 `load_config` 按「`data/config.json` → `--config` → `-c`」的顺序合并，再把合并
 结果交给 `ALL_FIELDS` 逐项取值与校验，最后组装成 `config.snapshot`。
-
-**分级由调用栈决定**：命令不声明"要哪一级环境"——`sources list` 只碰
-`session.config` 与 `session.registry`，不会建 VFS、不会取 ROOT token；
-`export` / `list` / `read` 走到 `session.ctx` 的那一刻才构建 Library 与 VFS。
-`AppContext` 只是环境值对象（字段 + `sources()` / `formats()` 访问器），
-不再有自己的 `current` / `install` / `reset`。
 
 ## 使用示例
 

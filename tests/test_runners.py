@@ -49,7 +49,7 @@ def ctx(tmp_path, runner_token, app_env):
     content = tmp_path / "content"
     assets.mkdir()
     content.mkdir()
-    # 环境（assets 根 / vfs / lib / config）由 core 层的 AppContext 提供；
+    # 环境（assets 根 / vfs / lib / config）由 Session 资源提供；
     # 本夹具保留的只是「身份 + 便于写文件的目录引用」。
     app_env(assets=assets, content=content, tasks=assets)
     return SimpleNamespace(
@@ -443,8 +443,7 @@ class TestFontsOrigin:
 class TestContributionAllLayer:
     """``contribution/all/info/module/<ns>/<id>[/<字段>]``：登记项合并读。
 
-    承接退役的 ``get://modules/<ns>:<bare>`` —— 模块能力视图现在是登记项视图的
-    ``data`` 字段，字段下钻也钻它。
+    模块能力视图是登记项视图的 ``data`` 字段，字段下钻也钻它。
     """
 
     @pytest.fixture

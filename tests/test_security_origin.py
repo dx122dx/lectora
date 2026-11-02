@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""security origin：URI 化 token 管理（2026-09-27 改约）。
+"""security origin：URI 化 token 管理。
 
 覆盖：derive（派生 + kind/zone 在 path 中）、query / test / revoke、@self
 锁定调用者、kind=root 禁止（ROOT 是启动级凭证）、DEFAULT_PERMISSIONS 无
@@ -119,7 +119,7 @@ class TestDerive:
         assert "超出父" in r.data["message"]
 
     def test_derive_root_forbidden(self, reg, admin_factory):
-        """ROOT 是启动级凭证（AppContext.root_token），不可经 URI 复制。"""
+        """ROOT 是启动级凭证（take_root 一次性取走），不可经 URI 复制。"""
         admin = admin_factory(["get://security/tokens/derive/**"])
         r = reg.resolve(
             _derive_uri("root", "app", "get://assets/**"),

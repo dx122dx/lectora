@@ -176,7 +176,7 @@ def test_stream_resume_dedupe_and_count_wiring():
 def test_tree_reveal_renders_rows_before_target():
     """定位章节时**不能**靠跳 ``shown`` 抵达目标。
 
-    旧写法 ``feed.shown=idx+1`` 把「已渲染到第几条」直接跳到目标，但渲染
+    若直接 ``feed.shown=idx+1``（把「已渲染到第几条」直接跳到目标），渲染
     只从 ``shown`` 往后追加 → 目标之前的条目永远不会被渲染出来。现象：树
     还没展开就打开 1001/0005，左侧只剩 1001/0006 之后的章节。
     """

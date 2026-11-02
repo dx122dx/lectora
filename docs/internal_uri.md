@@ -82,7 +82,7 @@
 
 ### content
 
-`<rel>`（无 `sources/` 前缀）：origin 调 `ctx.lib.get_md(rel)`，产出 **Chapter**（dict）。
+`<rel>`（无 `sources/` 前缀）：origin 调 `env.library.get_md(rel)`，产出 **Chapter**（dict）。
 目录与章节**同类型**（用 `is_dir` 区分），空 rel → 根。
 
 `?raw=1`：不渲染 HTML / 纯文本，也**不触发占位符展开**（`vfs.read(rel, load=False)`），
@@ -179,8 +179,9 @@ value，都由 origin 决定；Runner 不认识 origin-type 与 path。文件类
 - 鉴权通过后才解析 path（未授权请求不透露任何布局信息）。
 
 **ROOT** 由 `SecurityManager.take_root()` **一次性取走**（第二次调用抛错；
-manager 手里只剩 digest+元数据，**无法重建**该 token），随
-`Session.root_token` 注入 —— 它是启动级凭证，只存在于环境里。
+manager 手里只剩 digest+元数据，**无法重建**该 token）。启动时由它一次性派生
+cli / app / placeholder 三枚，ROOT 随即丢弃 —— 它是启动级凭证，运行期没有
+途径再造。
 它只是持有通配符授权的**普通 token**（没有 kind 特判，可直接使用）；
 **其余所有 token 都由它派生**：`kind=root` 不可派生（没有"再造一枚 root"的
 途径），也不存在"无父签发"的入口。
@@ -216,13 +217,13 @@ manager 手里只剩 digest+元数据，**无法重建**该 token），随
 token → 文本只在出界时 `str(token)`；digest 一律 `TokenDigest`
 （`TokenDigest.of` / `.digest()`，`blake2b(完整 token 原始字节)`）。
 
-### CLI 身份（Session.cli_token / app_token）
+### CLI 身份（cli / app / placeholder）
 
 ROOT 只作为派生根；命令层不再直接使用 ROOT：
 
-- `Session.cli_token`：`runtime`、prefix=`cli`，能力与 ROOT 等价（CLI 是进程
+- `cli`：`runtime`、prefix=`cli`，能力与 ROOT 等价（CLI 是进程
   所有者，需覆盖任意源/脚本/导出模块声明的权限）；管理/写路径用它。
-- `Session.app_token`：由 `cli_token` 派生的只读子 token（prefix=`app`），
+- `app`：由 `cli` 派生的只读子 token（prefix=`app`），
   沿调用链显式传给 `Library.get_md` / `export`：
 
       get://assets/
@@ -231,9 +232,12 @@ ROOT 只作为派生根；命令层不再直接使用 ROOT：
       library://content/
       get://config/
 
+- `placeholder`：由 ROOT 派生的最小权限 token（prefix=`placeholder`），
+  只随内容库装配交给占位符流水线（建任务、派生子 token）。
+
 **不含** `open://` / `json://` / `read://` —— 那些是写路径，由 source /
-placeholder / scripts 从 `cli_token` 另行派生。`AppContext` 不含任何 token；
-身份一律由调用方显式传参。
+placeholder / scripts 从 `cli` 另行派生。运行期环境不含任何 token；
+身份一律由调用方显式传参（每条命令一枚 `token`，由入口授予）。
 
 ### security origin（URI 化 token 管理）
 
@@ -294,7 +298,7 @@ handler **不做任何授权判定**：只构造 `uri + token` → `resolve` →
 `_is_authed` / token 比较之类的分支。
 
 浏览器 cookie 里的 token 由 `POST /api/auth/request` 在控制台确认（人工核对
-码，见下）后**从 `Session.root_token` 派生**（persistent，prefix=`browse`）
+码，见下）后**从入口授予的 `cli` 身份派生**（persistent，prefix=`browse`）
 并 `Set-Cookie` 下发；非 TTY 场景 fail-closed，前端提示"授权失败"。
 persistent token 落盘在 `data/lock/tokens.json`（只存 digest + 元数据），
 cookie 带 `Max-Age`（`server.auth.cookie-days`，0 = 会话级）—— 服务端 /
@@ -363,8 +367,8 @@ cookie 带 `Max-Age`（`server.auth.cookie-days`，0 = 会话级）—— 服务
 
 ### source token
 
-每个 source 一份（`pipeline/source.py::download_source`），**由 `Session.root_token`
-派生**（ephemeral + TTL，执行结束即吊销）：
+每个 source 一份（`pipeline/source.py::download_source`），**由入口授予的 `cli`
+身份派生**（ephemeral + TTL，执行结束即吊销）：
 
     get://assets/
     get://content/
@@ -502,4 +506,4 @@ builtin`）执行时经 `run_steps` 收到 **`PluginContext` 收窄门面**，�
 | SecurityManager / TokenInfo | `src/security.py` |
 | 归一化策略 | `plugins/lgqm.halu.lu/modules/pick_content.py` |
 | Web 代理端点 | `src/webview/routes.py::/api/internal` |
-| CLI 应用身份（app_token） | `Session.app_token` |
+| CLI 应用身份（app） | `src/cli/_main.py::startup_tokens` |

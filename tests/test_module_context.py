@@ -54,7 +54,7 @@ class TestReader:
 
 
 class TestConstants:
-    """constants 走 URI：布局归 core（AppContext），身份是显式 token。
+    """constants 走 URI：布局归 core（Session 资源），身份是显式 token。
 
     ModuleContext **不再持有 assets_dir**：环境未注入 / 未授权 → ``None``，
     不抛异常、不自己拼路径。

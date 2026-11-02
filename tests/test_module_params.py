@@ -41,7 +41,7 @@ class _Basic(TypedDict):
 
 
 def test_txt_schema_matches_manifest_shape():
-    """编译结果与改造前的 JSON 形状逐键一致（对外契约不变）。"""
+    """编译结果的 JSON 形状是对外契约，逐键一致。"""
     from src.builtins.export import TXT_RENDER
 
     assert schema_from_typeddict(_TxtParams) == {

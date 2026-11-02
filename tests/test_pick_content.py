@@ -147,7 +147,7 @@ _PNG_1PX = bytes.fromhex(
 )
 @pytest.fixture
 def saver(tmp_path, app_env, root_token):
-    """图片落盘器（``ctx.save_image``）：环境由 AppContext 提供。
+    """图片落盘器（``ctx.save_image``）：环境由 Session 资源提供。
 
     插件不再接触 assets_dir —— 落盘走 ``open://assets/cache/...``，
     身份是本次执行显式签发的 token。

@@ -40,7 +40,7 @@ def _reg() -> PluginRegistry:
 
 @pytest.fixture
 def env(app_env):
-    """装好的环境；``AppContext.plugin_registry`` 里放一份静态贡献。"""
+    """装好的环境；``session.plugin_registry`` 里放一份静态贡献。"""
     return app_env(plugin_registry=_reg())
 
 
@@ -274,7 +274,7 @@ class TestDynamic:
 class TestAllLayer:
     """``all`` = 静态 + 动态**合并读**（同 id 动态覆盖静态），并支持字段下钻。
 
-    承接退役的 ``get://modules/<ns>:<bare>``：模块清单与能力视图都在这里。
+    模块清单与能力视图都在这里。
     """
 
     def test_merges_static_and_dynamic(self, env, root_token):

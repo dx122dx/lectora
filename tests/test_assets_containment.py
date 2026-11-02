@@ -45,7 +45,7 @@ def env(tmp_path, token, app_env):
     secret.write_text(_SECRET_TEXT, encoding="utf-8")
     reg = UriRegistry()
     register_builtin_runners(reg)
-    # 环境（assets 根）由 core 层的 AppContext 提供；身份显式传参
+    # 环境（assets 根）由 Session 资源提供；身份显式传参
     app_env(assets=assets, content=content, tasks=content)
     return SimpleNamespace(assets=assets, content=content, reg=reg,
                            token=token)
