@@ -38,7 +38,6 @@ from .vfs import VFS
 if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
     from ..security import TokenLike
 
-PluginResolver = Callable[[str], Optional[Any]]
 #: 占位符执行器工厂：入参是 Library 自己的 VFS（执行结果要写回同一个 VFS）。
 PlaceholderFactory = Callable[[VFS], PlaceholderRunner]
 
@@ -209,7 +208,6 @@ class Library:
     """content/ 的视图层。"""
 
     def __init__(self, config: AppConfig, *,
-                 plugin_resolver: Optional[PluginResolver] = None,
                  placeholder_factory: Optional[PlaceholderFactory] = None,
                  uri_registry: Optional[UriRegistry] = None) -> None:
         self.vfs: VFS = VFS(config.snapshot.content)
@@ -218,7 +216,6 @@ class Library:
         # registry 由装配方传入：Library 不再靠全局 Session 反查自己的依赖
         self.asset_store: AssetStore = AssetStore(self.assets_dir,
                                                   registry=uri_registry)
-        self._plugin_resolver: Optional[PluginResolver] = plugin_resolver
         if placeholder_factory is not None:
             # 工厂拿得到 VFS：占位符执行要往同一个 VFS 写回章节
             self.vfs.set_runner(placeholder_factory(self.vfs))

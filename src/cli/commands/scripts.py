@@ -229,7 +229,7 @@ def _cmd_run(session: Session, token: TokenLike | None) -> int:
         ctx = ScriptContext(
             reader=Facade(script_token, registry=session.uri_registry),
             ident=contrib.ident,
-            settings=load_settings(config.data_dir, ns),
+            settings=load_settings(session.paths.data_dir, ns),
             progress=t.sink,
         )
         _log.info("脚本执行 %s argv=%r", contrib.qualified_name, argv)

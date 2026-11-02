@@ -16,6 +16,7 @@ from ...facade import Facade, FacadeError
 from ...facade.contributions import ContributionsDomain
 from ...plugin.contribution import ContributionView
 from ...plugin.overlay import FILENAME, overlay_path
+from ...plugin.settings import plugins_root
 from ...security import TokenLike
 from .._errors import fail, fail_from_facade
 from .._exit import Exit
@@ -147,7 +148,7 @@ def cmd_contributions(session: Session, token: TokenLike | None) -> None:
 
 
 def _cmd_path(session: Session, ns: str) -> None:
-    data_dir = session.data_dir
+    data_dir = session.paths.data_dir
     if ns:
         try:
             path = overlay_path(data_dir, ns)
@@ -158,7 +159,7 @@ def _cmd_path(session: Session, ns: str) -> None:
         else:
             console.print(f"[dim]（不存在）{path}[/dim]", soft_wrap=True)
         return
-    root = data_dir / "plugins"
+    root = plugins_root(data_dir)
     files = sorted(root.glob(f"*/{FILENAME}"))
     if not files:
         console.print(f"[dim]（没有动态贡献文件）{root}[/dim]")

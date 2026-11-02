@@ -12,8 +12,7 @@ from rich.console import Group
 from rich.table import Table
 from rich.text import Text
 
-from ..core.config import (ALL_FIELDS, AppConfig, FormatItem,
-                           load_formats)
+from ..core.config import ALL_FIELDS, AppConfig
 from ..content.text import validate_encoding
 from ._exit import EXIT_TEXT, Exit
 from ._help import RichArgumentParser
@@ -83,19 +82,6 @@ def _build_exit_table() -> Table:
     table.add_column("含义", overflow="fold")
     for code in Exit:
         table.add_row(Text(str(int(code))), Text(EXIT_TEXT[code]))
-    return table
-
-
-def _build_format_table(rows: list[FormatItem]) -> Table:
-    table = Table(box=box.SIMPLE_HEAD, show_edge=False, padding=(0, 1),
-                  expand=False)
-    table.add_column("ID", style="cyan", no_wrap=True)
-    table.add_column("名称", no_wrap=True)
-    table.add_column("说明", overflow="fold")
-    for row in rows:
-        table.add_row(Text(str(row.get("id") or "")),
-                      Text(str(row.get("name") or "")),
-                      Text(str(row.get("description") or "")))
     return table
 
 
@@ -258,7 +244,7 @@ def _set_help(parser: RichArgumentParser, cmd: str,
 
 
 def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
-    """构造解析器；``config`` 仅用于帮助文本（``-f`` 的格式名列表）。
+    """构造解析器；``config`` 只用于默认值（browse 的监听地址 / 端口）。
 
     配置由调用方（``cli/_main.py``）构造一次后传入——解析器不再自己读配置
     （那会重复构造 AppConfig，触发重复告警）。
@@ -324,32 +310,23 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
     r.set_defaults(func=cmd_read)
 
     # ---- export ----
-    # 只读文件里的格式（插件贡献不在帮助文本里；此时 Session 尚未装配）
-    fmt_rows: list[FormatItem] = []
-    if config is not None:
-        try:
-            fmt_rows = list(load_formats(config.snapshot.export_config))
-        except Exception:
-            fmt_rows = []
-    fmt_names = ("、".join(str(f.get("id") or "") for f in fmt_rows)
-                 or "（见 data/exports.json）")
-
     e = sub.add_parser(
         "export", help="导出章节为指定格式",
-        description="把章节导出为指定格式；-f 必填，插件提供的格式见 "
-                    "`main.py contributions list --kind format`。")
+        description="把章节导出为指定格式；-f 必填（--list 可先看可用格式）。")
     _set_help(e, "export", [
         HelpSection("导出格式", "export-formats",
-                    _build_format_table(fmt_rows) if fmt_rows
-                    else "未读到格式配置；请检查 data/exports.json。"),
+                    "可用格式见 [cyan]main.py export --list[/cyan]"
+                    "（含插件提供的格式）。"),
         HelpSection("覆盖规则", "override-rule", _OVERRIDE_HELP),
     ])
     e.add_argument("spec", nargs="*", default=[],
                    help="目标（rel / 范围 / 逗号分隔）；空 = 全部")
 
     g_out = e.add_argument_group("输出")
-    g_out.add_argument("-f", "--format", required=True,
-                       help=f"格式 id（可用: {fmt_names}）")
+    g_out.add_argument("-f", "--format", default=None,
+                       help="格式 id（--list 查看可用格式）")
+    g_out.add_argument("--list", action="store_true",
+                       help="列出可用格式（含插件贡献）后退出")
     g_out.add_argument("-o", "--output", default=None,
                        help="导出完成后从 tasks/product 复制到的位置")
     g_out.add_argument("--name", default="", help="输出文件名（不含扩展名）")

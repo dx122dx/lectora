@@ -7,18 +7,10 @@ from typing import Optional
 from ...core.console import console, get_logger
 from ...core.session import Session
 from ...security import TokenLike
-from ...task import (TaskManager, TaskSnapshot, default_task_policy,
-                      task_policy_from_config)
+from ...task import TaskSnapshot
 from .._errors import fail
 from .._exit import Exit
 from .._render import emit, table
-
-
-def _manager(session: Session) -> TaskManager:
-    policy = (task_policy_from_config(session.config)
-              or default_task_policy())
-    # 关键：不在构造时 cleanup；list/info 必须只读。
-    return TaskManager(policy=policy)
 
 
 def _fmt_elapsed(seconds: float) -> str:
@@ -51,7 +43,7 @@ def cmd_tasks(session: Session, token: TokenLike | None) -> None:
     action = str(getattr(args, "tasks_cmd", "") or "")
     log = get_logger("cli.tasks")
     log.debug("tasks action=%s", action)
-    mgr = _manager(session)
+    mgr = session.tasks
 
     if action == "list":
         snaps = mgr.list(kind=str(getattr(args, "kind", "") or ""),

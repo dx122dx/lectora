@@ -8,20 +8,19 @@ from __future__ import annotations
 
 import sys
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import TYPE_CHECKING, Optional, cast
 
-from ...core.config import AppConfig, ConfigError, SourceInfo, UpdatePolicy
+from ...core.config import ConfigError, SourceInfo, UpdatePolicy
 from ...core.console import console, err_console, get_logger
 from ...core.identifier import (Identifier, IdentifierError, match_names,
                                 resolve)
 from ...core.session import Session
-from ...core.source_catalog import SourceCatalog
 from ...pipeline.overrides import apply_source_rules, load_rules
 from ...pipeline.source import (SourceSpec, ensure_root_index, update_sources,
                                 write_index_if_missing)
 from ...pipeline.sources_lock import (failures_blocked, is_due, load, record,
                                       save)
-from ...plugin.registry import PluginRegistry
 from ...security import TokenLike
 from .._errors import fail
 from .._exit import Exit
@@ -138,25 +137,6 @@ def _show_info(sources: list[SourceInfo]) -> None:
         toc_hint=lambda _name, i: f"main.py sources info {sources[i - 1].qualified_name}")
 
 
-def _load_catalog(config: AppConfig,
-                  registry: Optional[PluginRegistry] = None) -> SourceCatalog:
-    """配置层加载器：错误直接按配置错误退出（只读文件，不建环境）。"""
-    catalog = SourceCatalog(config, registry)
-    err = catalog.error()
-    if err is not None:
-        files = ", ".join(str(p) for p in config.snapshot.sources) \
-            or "(未配置)"
-        fail(Exit.CONFIG, f"数据源配置错误：{err}",
-             detail=f"请检查配置文件：{files}")
-    return catalog
-
-
-def _load_sources(config: AppConfig,
-                  registry: Optional[PluginRegistry] = None) -> list[SourceInfo]:
-    """读数据源：本地配置 + 插件贡献（只读文件，不建环境、不写盘）。"""
-    return _load_catalog(config, registry).sources()
-
-
 def _tag_groups(raw: Optional[list[str]]) -> list[list[str]]:
     """``-t`` 的每个值是一组：组内逗号 = 或，组间 = 且。"""
     groups: list[list[str]] = []
@@ -219,13 +199,12 @@ def _select(sources: list[SourceInfo], *,
     return todo, missing, blocked, stale
 
 
-def _overridden_sources(config: AppConfig,
+def _overridden_sources(overrides_dir: Path,
                         sources: list[SourceInfo]) -> list[SourceInfo]:
     """源的最终列表：本地 / 插件配置 ← 覆盖表（命令行 ``--override`` 更晚应用）。
 
     覆盖表语法错 = 配置错误（退出 1）；写错目标名由引擎记 WARNING，不中断。
     """
-    overrides_dir = config.snapshot.overrides
     try:
         rules = load_rules(overrides_dir)
     except ConfigError as e:
@@ -336,9 +315,14 @@ def cmd_sources(session: Session, token: TokenLike | None) -> None:
               getattr(args, "override", None))
 
     # 覆盖表先于命令行 --override 生效（三条路径都看覆盖后的最终值）
-    catalog = _load_catalog(config, session.plugin_registry)
-    sources = _overridden_sources(config, catalog.sources())
-    domain = catalog.tags()
+    err = session.sources_error()
+    if err is not None:
+        files = ", ".join(str(p) for p in config.snapshot.sources) \
+            or "(未配置)"
+        fail(Exit.CONFIG, f"数据源配置错误：{err}",
+             detail=f"请检查配置文件：{files}")
+    sources = _overridden_sources(session.paths.overrides_dir, session.sources())
+    domain = session.catalog.tags()
     table = load(session.paths.sources_lock)       # 只读：不建文件
 
     cmd = str(getattr(args, "sources_cmd", "") or "")

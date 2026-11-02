@@ -20,6 +20,7 @@ from ...pipeline.overrides import apply_format_rules, load_rules
 from .._errors import fail
 from .._exit import Exit
 from .._overrides import cli_rules
+from .._render import emit, format_table
 from ...core.session import Session
 from ...facade import Facade, FacadeNotFound
 from ...facade.content import ContentDomain
@@ -104,6 +105,17 @@ def _check_formats(session: Session, config: AppConfig) -> None:
          detail=f"请检查配置文件：{files}")
 
 
+def _list_formats(session: Session) -> None:
+    """列出可用格式（本地配置 + 插件贡献）。"""
+    rows = [{"id": f.get("id"), "name": f.get("name"),
+             "description": f.get("description")}
+            for f in session.formats()]
+    if not rows:
+        console.print("[dim]（没有可用格式）[/dim]")
+        return
+    emit(format_table(rows))
+
+
 def _resolve_format(session: Session, args: argparse.Namespace,
                     config: AppConfig) -> tuple[FormatItem, bool]:
     """定格式：文件覆盖表 → 命令行 --override 依次叠加。
@@ -118,11 +130,12 @@ def _resolve_format(session: Session, args: argparse.Namespace,
              detail=f"可用: {names}")
 
     fmt_names = [str(f.get("id") or "") for f in session.formats()]
+    overrides_dir = session.paths.overrides_dir
     try:
-        file_rules = load_rules(config.snapshot.overrides)
+        file_rules = load_rules(overrides_dir)
     except ConfigError as e:
         fail(Exit.CONFIG, f"覆盖表错误：{e}",
-             detail=f"请检查覆盖目录：{config.snapshot.overrides}")
+             detail=f"请检查覆盖目录：{overrides_dir}")
     overridden = bool(file_rules)
     if file_rules:
         fmt = apply_format_rules(fmt, file_rules, all_names=fmt_names)
@@ -218,6 +231,13 @@ def cmd_export(session: Session, token: TokenLike | None) -> None:
               getattr(args, "override", None))
 
     _check_formats(session, config)
+    if getattr(args, "list", False):
+        _list_formats(session)
+        return
+    if not getattr(args, "format", None):
+        fail(Exit.USAGE, "导出需要 -f 格式 id",
+             detail="可用格式见 main.py export --list")
+
     fmt, overridden = _resolve_format(session, args, config)
     targets = _resolve_targets(args, token)
     opts, output = _build_opts(args, config)

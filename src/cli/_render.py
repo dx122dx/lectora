@@ -114,5 +114,22 @@ def emit_sections(title: str, sections: Sequence[tuple[str, Any]], *,
     emit_text(text)
 
 
+def format_table(rows: Sequence[dict]) -> Table:
+    """导出格式表（id / 名称 / 说明）。"""
+    from rich import box
+    from rich.text import Text
+
+    t = Table(box=box.SIMPLE_HEAD, show_edge=False, padding=(0, 1),
+              expand=False)
+    t.add_column("ID", style="cyan", no_wrap=True)
+    t.add_column("名称", no_wrap=True)
+    t.add_column("说明", overflow="fold")
+    for row in rows:
+        t.add_row(Text(str(row.get("id") or "")),
+                  Text(str(row.get("name") or "")),
+                  Text(str(row.get("description") or "")))
+    return t
+
+
 __all__ = ["HelpSection", "render_to_text", "emit", "emit_text",
-           "print_toc", "table", "emit_sections"]
+           "print_toc", "table", "emit_sections", "format_table"]

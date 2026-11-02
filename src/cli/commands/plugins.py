@@ -18,17 +18,19 @@ import argparse
 import io
 import json
 import sys
+from pathlib import Path
 from typing import Any, Optional
 
 from rich.console import Console
 
-from ...core.config import AppConfig, ConfigError
+from ...core.config import ConfigError
 from ...core.console import console, err_console, get_logger
 from ...core.session import Session
 from ...pipeline.overrides import parse_scalar
 from ...plugin.kinds import summarize
 from ...plugin.settings import (dot_get, dot_set, dot_unset,
-                                load_settings, save_settings, settings_path)
+                                load_settings, plugins_root, save_settings,
+                                settings_path)
 from ...plugin.view import PluginInfo, PluginView
 from ...security import TokenLike
 from ...sentinels import MISSING
@@ -196,19 +198,19 @@ def _hint_user_params(info: PluginInfo, key: str) -> None:
         f"（{', '.join(declared)}）[/yellow]")
 
 
-def _cmd_config(config: AppConfig, infos: list[PluginInfo],
+def _cmd_config(data_dir: Path, code_dir: Path, infos: list[PluginInfo],
                 args: argparse.Namespace) -> int:
     """``plugins config [list] | get | set | unset``。"""
     action = str(getattr(args, "config_cmd", None) or "list")
 
     if action == "list":
         if not infos:
-            console.print(f"[dim]插件目录：{config.snapshot.plugins}（无插件）[/dim]")
+            console.print(f"[dim]插件目录：{code_dir}（无插件）[/dim]")
             return 0
-        console.print(f"[bold]插件配置（{config.data_dir / 'plugins'}）[/bold]")
+        console.print(f"[bold]插件配置（{plugins_root(data_dir)}）[/bold]")
         for info in infos:
-            path = settings_path(config.data_dir, info.id)
-            keys = ", ".join(sorted(load_settings(config.data_dir, info.id,
+            path = settings_path(data_dir, info.id)
+            keys = ", ".join(sorted(load_settings(data_dir, info.id,
                                                   with_overrides=False))) \
                 or "（空）"
             mark = "" if path.is_file() else "[dim]（未创建）[/dim]"
@@ -223,12 +225,12 @@ def _cmd_config(config: AppConfig, infos: list[PluginInfo],
 
     try:
         if action == "get":
-            return _config_get(config, info, getattr(args, "key", None))
+            return _config_get(data_dir, info, getattr(args, "key", None))
         if action == "set":
-            return _config_set(config, info,
+            return _config_set(data_dir, info,
                                str(getattr(args, "item", "") or ""))
         if action == "unset":
-            return _config_unset(config, info,
+            return _config_unset(data_dir, info,
                                  str(getattr(args, "key", "") or ""))
     except ConfigError as e:
         err_console.print(f"[red]插件配置错误：{e}[/red]")
@@ -240,9 +242,9 @@ def _cmd_config(config: AppConfig, infos: list[PluginInfo],
     return int(Exit.USAGE)
 
 
-def _config_get(config: AppConfig, info: PluginInfo,
+def _config_get(data_dir: Path, info: PluginInfo,
                 key: Optional[str]) -> int:
-    data = load_settings(config.data_dir, info.id, with_overrides=False)
+    data = load_settings(data_dir, info.id, with_overrides=False)
     if key:
         value = dot_get(data, key)
         if value is MISSING:
@@ -257,7 +259,7 @@ def _config_get(config: AppConfig, info: PluginInfo,
     return 0
 
 
-def _config_set(config: AppConfig, info: PluginInfo, item: str) -> int:
+def _config_set(data_dir: Path, info: PluginInfo, item: str) -> int:
     key, sep, raw = item.partition("=")
     if not sep:
         err_console.print("[red]set 需要 KEY=VALUE[/red]")
@@ -269,21 +271,21 @@ def _config_set(config: AppConfig, info: PluginInfo, item: str) -> int:
 
     value = parse_scalar(raw)
     # 读**文件本身**（不带 -cplugin: 覆盖）：否则一次临时覆盖会被固化进盘
-    data = load_settings(config.data_dir, info.id, with_overrides=False)
+    data = load_settings(data_dir, info.id, with_overrides=False)
     dot_set(data, key, value)
-    path = save_settings(config.data_dir, info.id, data)
+    path = save_settings(data_dir, info.id, data)
     console.print(f"[green]已写入 {info.id}：{key} = {value!r}[/green]")
     console.print(f"[dim]{path}[/dim]")
     _hint_user_params(info, key)
     return 0
 
 
-def _config_unset(config: AppConfig, info: PluginInfo, key: str) -> int:
-    data = load_settings(config.data_dir, info.id, with_overrides=False)
+def _config_unset(data_dir: Path, info: PluginInfo, key: str) -> int:
+    data = load_settings(data_dir, info.id, with_overrides=False)
     if not dot_unset(data, key):
         console.print(f"[yellow]未设置：{info.id}.{key}[/yellow]")
         return 0
-    path = save_settings(config.data_dir, info.id, data)
+    path = save_settings(data_dir, info.id, data)
     console.print(f"[green]已删除 {info.id}：{key}[/green]")
     console.print(f"[dim]{path}[/dim]")
     return 0
@@ -295,7 +297,6 @@ def cmd_plugins(session: Session, token: TokenLike | None) -> None:
     纯诊断 + 文件读写，不需要身份（``token`` 为统一签名保留）。
     """
     args = session.args
-    config = session.config
     log = get_logger("cli.plugins")
     view = session.plugin_view
     code_dir = session.paths.plugin_code_dir
@@ -304,7 +305,8 @@ def cmd_plugins(session: Session, token: TokenLike | None) -> None:
     log.debug("plugins action=%s names=%r", action, names)
 
     if action == "config":
-        sys.exit(_cmd_config(config, view.infos(), args))
+        sys.exit(_cmd_config(session.paths.data_dir, code_dir,
+                             view.infos(), args))
 
     targets, missing = view.find(names)
     for m in missing:
