@@ -184,7 +184,7 @@ def download_source(source: SourceSpec,
             source_ns=ns,
             source_name=name,
             access_token=token,
-            settings=load_settings(sess.data_dir, ns),
+            settings=load_settings(sess.paths.data_dir, ns),
         )
         initial = Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST})
         target = str(source.get("path") or "")

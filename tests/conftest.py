@@ -28,6 +28,18 @@ from src.core.paths import Paths  # noqa: E402
 from src.module.policy import RetryPolicy  # noqa: E402
 from src.core.session import (Session, install_session,  # noqa: E402
                               reset_session)
+
+# 导入 = 注册：Session 本体不导入任何组件（否则 core 反向依赖上层），
+# 由入口负责。测试入口在这里，清单与 src/cli/_components.py 一致。
+import src.content.library  # noqa: E402,F401
+import src.core.config.catalog  # noqa: E402,F401
+import src.module.registry  # noqa: E402,F401
+import src.plugin.registry  # noqa: E402,F401
+import src.plugin.view  # noqa: E402,F401
+import src.resource.uri  # noqa: E402,F401
+import src.security  # noqa: E402,F401
+import src.task.manager  # noqa: E402,F401
+
 from src.module.context import ModuleContext  # noqa: E402
 
 if TYPE_CHECKING:  # 仅类型：这些模块在运行期懒 import（避免循环）
@@ -83,7 +95,8 @@ def patch_env(session: Session):
     ``patch_env(lib=..., config=...)``；要求之前已装好环境（``app_env``）。
     """
     #: 换了配置就得重建的配置派生资源（否则读到的是旧目录 / 旧插件表）
-    config_bound = ("catalog", "plugin_view", "plugin_registry", "library")
+    config_bound = ("sources", "formats", "plugin_view", "plugin_registry",
+                    "library")
 
     def patch(**fields: Any) -> Session:
         if "config" in fields:
@@ -91,6 +104,7 @@ def patch_env(session: Session):
             session.paths = Paths.from_config(session.config)
             for name in config_bound:
                 session._resources.pop(name, None)
+                session._components.pop(name, None)
         if "registry" in fields:
             session._resources["plugin_registry"] = fields.pop("registry")
         if "lib" in fields:
@@ -187,8 +201,9 @@ def app_env(tmp_path: Path, session: Session):
         session.paths = Paths.from_config(cfg)
         session._resources["plugin_registry"] = plugin_registry
         session._resources["library"] = lib or stub_lib
-        for name in ("catalog", "plugin_view"):
+        for name in ("sources", "formats", "plugin_view"):
             session._resources.pop(name, None)
+            session._components.pop(name, None)
         return session
 
     return build

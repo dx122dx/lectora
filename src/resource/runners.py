@@ -287,7 +287,7 @@ class DeleteRunner:
             return Response.fail(ERROR_CODE_MALFORMED, "delete 只接受文件",
                                  origin=ORIGIN_RUNNER)
         try:
-            assets = Path(Session.current().assets_dir)
+            assets = Path(Session.current().paths.assets_dir)
         except Exception as e:  # noqa: BLE001（环境缺失 → internal）
             return Response.fail(ERROR_CODE_INTERNAL,
                                  f"delete 需要 Session：{e}",

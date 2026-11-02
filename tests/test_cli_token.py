@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""启动期身份：入口从 ROOT 派生 cli / app / placeholder，命令只收一枚 ``token``。
+"""启动期身份：入口从 ROOT 派生 cli / app，占位符身份由组件按需派生。
 
-不变式：ROOT 是启动级凭证，派生完即丢；``Session`` 不提供任何 token 读取入口，
-命令拿到的身份由入口按表授予。
+不变式：ROOT 由 ``Session`` 持有（``set_root_token``），声明了
+``@acquire_token`` 的组件在装配时按自己的权限需求从它派生；命令只收一枚
+``token``，身份由入口按表授予。``SecurityManager`` 本身只留 digest。
 """
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from src.cli._main import startup_tokens
-from src.core.session import Session
+from src.core.session import Session, install, marks
 from src.resource.permissions import (APP_PERMISSIONS, CLI_PERMISSIONS,
                                       PLACEHOLDER_PERMISSIONS)
 from src.security import TokenKind
@@ -20,7 +21,7 @@ from src.security import TokenKind
 class TestStartupTokens:
     def test_cli_is_management_identity(self, app_env):
         env = app_env()
-        cli, _app, _placeholder = startup_tokens(env)
+        cli, _app = startup_tokens(env)
 
         assert str(cli).startswith("runtime:cli/")
         info = env.security.lookup(cli)
@@ -34,7 +35,7 @@ class TestStartupTokens:
 
     def test_app_is_readonly_child(self, app_env):
         env = app_env()
-        cli, app, _placeholder = startup_tokens(env)
+        cli, app = startup_tokens(env)
 
         assert str(app).startswith("runtime:app/")
         info = env.security.lookup(app)
@@ -47,16 +48,32 @@ class TestStartupTokens:
         assert not r.ok
         assert r.data["code"] == "unauthorized"
 
-    def test_placeholder_is_separate_identity(self, app_env):
+    def test_placeholder_derived_by_component(self, app_env):
+        """占位符身份不再由入口预先派生，而是组件按 ``@acquire_token`` 声明。"""
         env = app_env()
-        cli, app, placeholder = startup_tokens(env)
+        startup_tokens(env)                     # 先注入 ROOT
+        seen: dict = {}
 
-        assert str(placeholder).startswith("runtime:placeholder/")
-        info = env.security.lookup(placeholder)
+        @marks.field("probe", "Any")
+        @marks.acquire_token(PLACEHOLDER_PERMISSIONS)
+        class _Probe:
+            def __init__(self, session, *, token=None):
+                seen["token"] = token
+                self.value = token
+
+        try:
+            install(Session)
+            env.probe
+        finally:
+            marks._REGISTRY.pop("probe", None)
+            if "probe" in vars(Session):
+                delattr(Session, "probe")
+
+        token = seen["token"]
+        assert token is not None
+        info = env.security.lookup(token)
         assert info is not None
         assert set(info.permissions) == set(PLACEHOLDER_PERMISSIONS)
-        assert info.parent != env.security.lookup(cli).digest
-        assert len({str(cli), str(app), str(placeholder)}) == 3
 
     def test_root_is_gone_after_startup(self, app_env):
         env = app_env()
@@ -64,7 +81,7 @@ class TestStartupTokens:
         with pytest.raises(RuntimeError):
             env.security.take_root()
 
-    def test_session_exposes_no_identity(self, app_env):
+    def test_session_exposes_no_public_identity(self, app_env):
         env = app_env()
         startup_tokens(env)
         for name in ("root_token", "cli_token", "app_token"):
@@ -75,7 +92,7 @@ class TestAppIdentityCanRead:
     def test_can_read_content(self, app_env, patch_env):
         """只读身份读真实资源必须放行（CLI read / export 的前提）。"""
         env = app_env()
-        _cli, app, _placeholder = startup_tokens(env)
+        _cli, app = startup_tokens(env)
         patch_env(lib=SimpleNamespace(
             get_md=lambda rel, token=None: {"path": rel, "title": "T",
                                             "body": "x", "meta": {},

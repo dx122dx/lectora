@@ -24,6 +24,7 @@ import urllib.parse
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Optional
 
+from ..core import session
 from ..core.session import Session
 from .origins import (ORIGIN_RESOLVERS, AssetRef, parse_resource,
                       register_origin)
@@ -285,9 +286,32 @@ class UriRegistry:
         return resp
 
 
+# --------------------------------------------------------------------------- #
+# Session 组件
+# --------------------------------------------------------------------------- #
+
+
+@session.marks.field("uri_registry", "UriRegistry")
+@session.marks.stub_import(["from src.resource.uri import UriRegistry"])
+class UriRegistryComponent:
+    """Session 的 URI 注册表（``session.uri_registry``）。
+
+    内置 runner × origin 矩阵在构造时注册；runner 实现经函数体内导入，
+    避免 ``uri`` ↔ ``runners`` 的模块级循环。
+    """
+
+    def __init__(self, session: "Session") -> None:
+        from .runners import register_builtin_runners
+
+        self.session: "Session" = session
+        registry = UriRegistry()
+        register_builtin_runners(registry)
+        self.value: UriRegistry = registry
+
+
 __all__ = [
     "AssetRef", "ORIGIN_RESOLVERS", "register_origin", "parse_resource",
     "ParsedURI", "Response", "Parser",
-    "UriRegistry",
+    "UriRegistry", "UriRegistryComponent",
     "is_anchor", "is_external",
 ]

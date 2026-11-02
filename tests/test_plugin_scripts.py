@@ -276,7 +276,7 @@ class TestScriptContextContribute:
 
     @staticmethod
     def _raw(env) -> dict:
-        p = env.data_dir / "plugins" / "plug" / "contributions.json"
+        p = env.paths.data_dir / "plugins" / "plug" / "contributions.json"
         return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
 
     def test_writes_via_uri(self, app_env, root_token):
@@ -622,7 +622,7 @@ def _open(config: AppConfig, **fields):
     sess = Session(config, argparse.Namespace(**fields),
                    configure_logging=False)
     with session_scope(sess, global_fallback=True):
-        cli_token, _app, _placeholder = startup_tokens(sess)
+        cli_token, _app = startup_tokens(sess)
         yield sess, cli_token
 
 
@@ -718,7 +718,7 @@ class TestCmdScriptsRun:
         args.reserved_tail = reserved.tail
         sess = Session(config, args, configure_logging=False)
         with session_scope(sess, global_fallback=True):
-            cli_token, _app, _placeholder = startup_tokens(sess)
+            cli_token, _app = startup_tokens(sess)
             with pytest.raises(SystemExit) as e:
                 cmd_scripts(sess, cli_token)
             assert int(e.value.code or 0) == 7

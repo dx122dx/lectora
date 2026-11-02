@@ -168,4 +168,4 @@ def test_update_sources_timeout_reports_failure(app_env, fake_pipeline,
 def _vfs():
     """content 目录（app_env 已建）对应的 VFS。"""
     
-    return Session.current().vfs
+    return Session.current().library.vfs

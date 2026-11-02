@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
+from ..core import session
 from ..core.console import get_logger
 from ..core.paths import Paths
 from .deps import check_requirements
@@ -24,6 +25,7 @@ from .trust import (compute_hash, is_trusted, load_trusted, make_trusted_entry,
 
 if TYPE_CHECKING:
     from ..core.config import AppConfig
+    from ..core.session import Session
 
 _log = get_logger("plugin.view")
 
@@ -251,4 +253,26 @@ def detect_zip_inner(zip_path: Path) -> str:
         return ""
 
 
-__all__ = ["PluginInfo", "PluginView", "detect_zip_inner", "discover"]
+# --------------------------------------------------------------------------- #
+# Session 组件
+# --------------------------------------------------------------------------- #
+
+
+@session.marks.field("plugin_view", "PluginView")
+@session.marks.stub_import(["from src.plugin.view import PluginView"])
+class PluginViewComponent:
+    """Session 的插件视图（``session.plugin_view``）。
+
+    只读盘发现 / 信任表；``reload()`` 丢弃缓存，下次访问重新读盘。
+    """
+
+    def __init__(self, session: "Session") -> None:
+        self.session: "Session" = session
+        self.value: PluginView = PluginView.from_config(session.config)
+
+    def reload(self) -> None:
+        self.value.reload()
+
+
+__all__ = ["PluginInfo", "PluginView", "PluginViewComponent",
+           "detect_zip_inner", "discover"]

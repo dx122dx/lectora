@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Optional
 
+from ..core import session
 from ..core.config import FormatItem, SourceInfo
 from ..module import Module
 from .contribution import (KIND_FORMAT, KIND_MODULE, KIND_SOURCE,
@@ -26,6 +27,7 @@ from .contribution import (KIND_FORMAT, KIND_MODULE, KIND_SOURCE,
 from .manifest import PluginManifest
 
 if TYPE_CHECKING:  # 仅类型：view 与 registry 互相引用的是同一个装配方
+    from ..core.session import Session
     from .view import PluginView
 
 
@@ -64,4 +66,26 @@ class PluginRegistry:
         return [c.data for c in self.contributions.list(KIND_FORMAT)]
 
 
-__all__ = ["PluginRegistry"]
+# --------------------------------------------------------------------------- #
+# Session 组件
+# --------------------------------------------------------------------------- #
+
+
+@session.marks.field("plugin_registry", "PluginRegistry")
+@session.marks.enable_if(lambda s: s.config.snapshot.plugin.enabled)
+@session.marks.stub_import(["from src.plugin.registry import PluginRegistry"])
+class PluginRegistryComponent:
+    """Session 的插件加载结果（``session.plugin_registry``）。
+
+    ``plugin.enabled=false`` 时不创建：访问直接报 ``SessionError``，不再
+    返回 ``None`` —— 插件关闭是「没有这个资源」，不是「资源为空」。
+    """
+
+    def __init__(self, session: "Session") -> None:
+        from .loader import load_plugins
+
+        self.session: "Session" = session
+        self.value: PluginRegistry = load_plugins(session.plugin_view)
+
+
+__all__ = ["PluginRegistry", "PluginRegistryComponent"]

@@ -79,9 +79,14 @@ import time
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
-from typing import Any, Iterable, NotRequired, Optional, Protocol, TypedDict
+from typing import (TYPE_CHECKING, Any, Iterable, NotRequired, Optional,
+                    Protocol, TypedDict)
 
+from .core import session
 from .resource.types import ERROR_CODE_UNAUTHENTICATED, ERROR_CODE_UNAUTHORIZED
+
+if TYPE_CHECKING:  # 仅类型：core.session 运行期不依赖本模块
+    from .core.session import Session
 
 # 默认权限：只读 —— 读 assets / content，展开 base 列表，浏览视图与任务。
 # 一律**显式通配符**（``xxx/**`` = 其后代；没有隐式目录语义）。
@@ -1020,9 +1025,29 @@ class SecurityManager:
         self.purge_expired()
 
 
+# --------------------------------------------------------------------------- #
+# Session 组件
+# --------------------------------------------------------------------------- #
+
+
+@session.marks.field("security", "SecurityManager")
+@session.marks.stub_import(["from src.security import SecurityManager"])
+class SecurityComponent:
+    """Session 的 token 管理器（``session.security``）。
+
+    令牌存储落在 ``paths.token_store``；本组件不声明 ``acquire_token`` ——
+    它是所有派生的根，自己不需要令牌。
+    """
+
+    def __init__(self, session: "Session") -> None:
+        self.session: "Session" = session
+        self.value: SecurityManager = SecurityManager(
+            persist_path=session.paths.token_store)
+
+
 __all__ = [
     "TokenKind", "Token", "TokenStr", "TokenDigest", "TokenLike",
     "TokenInfo", "RenewPolicy", "Denial",
     "DEFAULT_PERMISSIONS", "DEFAULT_TOKEN_PREFIX", "ROOT_PERMISSIONS",
-    "SecurityManager",
+    "SecurityManager", "SecurityComponent",
 ]

@@ -1,66 +1,58 @@
 # -*- coding: utf-8 -*-
-"""``_session_resources.pyi`` 守护：存根必须与 ``RESOURCES`` 同步。
+"""``Session`` 字段声明守护：``if TYPE_CHECKING`` 生成区必须与 ``_REGISTRY`` 同步。
 
 测试不调用生成器（``tools/`` 是开发期脚本），只按结构比对生成物。
+
+为什么不是 ``.pyi``：``session.pyi`` 会遮蔽 ``session.py``，让实现自身对
+``self.security`` 等属性的访问失去类型。字段注解因此内嵌在类体内。
 """
 from __future__ import annotations
 
-import ast
+import re
 from pathlib import Path
 
-from src.core.resources import RESOURCES, STUB_IMPORTS
+# 导入 = 注册：与入口一致，模块被导入时 @field 才写入 _REGISTRY
+import src.content.library  # noqa: F401
+import src.core.config.catalog  # noqa: F401
+import src.module.registry  # noqa: F401
+import src.plugin.registry  # noqa: F401
+import src.plugin.view  # noqa: F401
+import src.resource.uri  # noqa: F401
+import src.security  # noqa: F401
+import src.task.manager  # noqa: F401
+from src.core.session import marks
 
-STUB = Path(__file__).resolve().parent.parent / "src" / "core" / \
-    "_session_resources.pyi"
+SOURCE = Path(__file__).resolve().parent.parent / "src" / "core" / "session" / \
+    "session.py"
+
+FIELD_RE = re.compile(r'^\s+(\w+): "(.+)"$')
 
 
-def _module() -> ast.Module:
-    return ast.parse(STUB.read_text(encoding="utf-8"))
-
-
-def _attrs(cls: ast.ClassDef) -> dict[str, str]:
+def _declared() -> dict[str, str]:
+    """解析 ``session.py`` 生成区里的字段注解。"""
+    text = SOURCE.read_text(encoding="utf-8")
+    start = text.index("# >>> BEGIN >>>")
+    end = text.index("# <<< END <<<", start)
     out: dict[str, str] = {}
-    for node in cls.body:
-        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            out[node.target.id] = ast.unparse(node.annotation)
+    for line in text[start:end].splitlines():
+        match = FIELD_RE.match(line)
+        if match:
+            out[match.group(1)] = match.group(2)
     return out
 
 
-def _imported_names(module: ast.Module) -> set[str]:
-    names: set[str] = set()
-    for node in module.body:
-        if isinstance(node, ast.ImportFrom):
-            names.update(alias.name for alias in node.names)
-    return names
+def test_declares_every_registered_field():
+    declared = _declared()
+    assert set(declared) == set(marks._REGISTRY)
 
 
-def test_stub_lists_every_resource_in_order():
-    classes = {node.name: node for node in _module().body
-               if isinstance(node, ast.ClassDef)}
-    cls = classes.get("SessionResources")
-    assert cls is not None
-    assert list(_attrs(cls)) == [spec.name for spec in RESOURCES]
+def test_declarations_match_registry_types():
+    declared = _declared()
+    for name, spec in marks._REGISTRY.items():
+        assert declared[name] == spec.py_type, name
 
 
-def test_stub_annotations_match_resources():
-    cls = next(node for node in _module().body
-               if isinstance(node, ast.ClassDef))
-    attrs = _attrs(cls)
-    for spec in RESOURCES:
-        assert attrs[spec.name] == spec.py_type, spec.name
-
-
-def test_stub_imports_its_annotation_types():
-    """注解里出现的类型必须在存根里可解析，否则类型检查器只能看到 Unknown。"""
-    names = _imported_names(_module())
-    for spec in RESOURCES:
-        head = spec.py_type.split("|")[0].strip()
-        assert head in names, f"{spec.name}: {spec.py_type} 未导入"
-
-
-def test_stub_imports_match_declaration():
-    module = _module()
-    declared = {ast.unparse(node) for node in module.body
-                if isinstance(node, ast.ImportFrom)
-                and node.module != "__future__"}
-    assert declared == set(STUB_IMPORTS)
+def test_stub_imports_are_absolute_and_collected():
+    """``stub_import`` 声明一律写绝对路径，生成器才不用猜包层级。"""
+    for line in marks.collected_stub_imports():
+        assert line.startswith("from src."), line

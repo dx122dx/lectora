@@ -229,7 +229,7 @@ def _run_update(session: Session, token: TokenLike | None,
     env = session
 
     # 更新会往 content 里写源目录 / 章节：根卷要先存在（只读动作不碰它）。
-    ensure_root_index(env.vfs)
+    ensure_root_index(env.library.vfs)
 
     # --override：命令行层（类别由命令上下文补；只作用于本次更新的源）
     rules = cli_rules(list(getattr(args, "override", None) or []), "source")
@@ -265,9 +265,9 @@ def _run_update(session: Session, token: TokenLike | None,
 
     try:
         results = update_sources(
-            src_dicts, env.vfs,
+            src_dicts, env.library.vfs,
             jobs=jobs,
-            lock_dir=env.lock_dir,
+            lock_dir=env.paths.lock_dir,
             modules=env.modules,
             parent_token=token,
         )
@@ -290,7 +290,7 @@ def _run_update(session: Session, token: TokenLike | None,
             err_console.print(
                 f"  [red]✘ {s['id']} 更新失败: {err}[/red]")
             continue
-        write_index_if_missing(s, env.vfs)
+        write_index_if_missing(s, env.library.vfs)
         console.print(
             f"  [green]✔ {s['id']}：{n_dir} 目录、{n_md} 篇章节[/green]")
         ok += 1
@@ -315,14 +315,15 @@ def cmd_sources(session: Session, token: TokenLike | None) -> None:
               getattr(args, "override", None))
 
     # 覆盖表先于命令行 --override 生效（三条路径都看覆盖后的最终值）
-    err = session.sources_error()
+    err = session.sources.error()
     if err is not None:
         files = ", ".join(str(p) for p in config.snapshot.sources) \
             or "(未配置)"
         fail(Exit.CONFIG, f"数据源配置错误：{err}",
              detail=f"请检查配置文件：{files}")
-    sources = _overridden_sources(session.paths.overrides_dir, session.sources())
-    domain = session.catalog.tags()
+    sources = _overridden_sources(session.paths.overrides_dir,
+                                  session.sources.sources())
+    domain = session.sources.tags()
     table = load(session.paths.sources_lock)       # 只读：不建文件
 
     cmd = str(getattr(args, "sources_cmd", "") or "")

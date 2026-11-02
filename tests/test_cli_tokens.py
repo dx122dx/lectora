@@ -18,7 +18,7 @@ def _run(tmp_path, **kw):
     sess = Session(config, argparse.Namespace(**kw),
                    configure_logging=False)
     with session_scope(sess, global_fallback=True):
-        cli_token, _app, _placeholder = startup_tokens(sess)
+        cli_token, _app = startup_tokens(sess)
         cmd_tokens(sess, cli_token)
 
 

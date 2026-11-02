@@ -30,9 +30,9 @@ def cmd_browse(session: Session, token: TokenLike | None) -> None:
     from ...webview.server import serve
     output = (Path(args.output).expanduser().resolve()
               if args.output else None)
-    if (err := session.sources_error()) is not None:
+    if (err := session.sources.error()) is not None:
         err_console.print(f"[yellow]提示：数据源配置存在问题。\n  {err}[/yellow]")
-    if (err := session.formats_error()) is not None:
+    if (err := session.formats.error()) is not None:
         err_console.print(f"[yellow]提示：导出格式配置存在问题。\n  {err}[/yellow]")
     serve(session, token, host=host, port=port,
           open_browser=args.open, output_dir=output)

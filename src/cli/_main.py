@@ -9,8 +9,7 @@ from ..core.config import AppConfig, ConfigError
 from ..core.console import err_console, get_logger
 from ..core.session import Session, session_scope
 from ..plugin.settings import set_cli_overrides
-from ..resource.permissions import (APP_PERMISSIONS, CLI_PERMISSIONS,
-                                    PLACEHOLDER_PERMISSIONS)
+from ..resource.permissions import APP_PERMISSIONS, CLI_PERMISSIONS
 from ..resource.types import ResourceError
 from ..security import Token, TokenKind
 from ._errors import exit_for_code, fail
@@ -50,22 +49,20 @@ def _grant_for(args: Any) -> Grant:
     return rule(args)
 
 
-def startup_tokens(session: Session) -> Tuple[Token, Token, Token]:
-    """``ROOT → cli → app``，另加占位符专用身份。
+def startup_tokens(session: Session) -> Tuple[Token, Token]:
+    """``ROOT → cli → app``。
 
-    ROOT 是启动级凭证：派生完就不再被任何结构持有（``SecurityManager`` 只留
-    digest），因此运行期没有任何途径再造一枚。
+    ROOT 交给 Session 持有（``set_root_token``）：声明了 ``@acquire_token``
+    的组件在装配时按自己的权限需求从它派生，占位符身份不再由入口预先派生。
     """
     sec = session.security
     root = sec.take_root()
+    session.set_root_token(root)
     cli_token = sec.derive(root, CLI_PERMISSIONS, kind=TokenKind.RUNTIME,
                            prefix="cli", note="internal:cli")
     app_token = sec.derive(cli_token, APP_PERMISSIONS, kind=TokenKind.RUNTIME,
                            prefix="app", note="internal:app")
-    placeholder_token = sec.derive(
-        root, PLACEHOLDER_PERMISSIONS, kind=TokenKind.RUNTIME,
-        prefix="placeholder", note="internal:placeholder")
-    return cli_token, app_token, placeholder_token
+    return cli_token, app_token
 
 
 def _set_pending_errors(parser: Any, errors: list[str]) -> None:
@@ -126,6 +123,9 @@ def main(argv: Optional[list[str]] = None) -> None:
     if config is None:
         fail(Exit.CONFIG, f"配置错误：{config_error}")
 
+    # 入口负责把组件注册进 _REGISTRY（Session 本体不导入任何组件）。
+    from . import _components  # noqa: F401
+
     # Session 拥有进程环境：日志立即配置，其余资源按调用栈懒加载。
     session = Session(config, args)
 
@@ -145,8 +145,7 @@ def main(argv: Optional[list[str]] = None) -> None:
             grant = _grant_for(args)
             token = None
             if grant is not None:
-                cli_token, app_token, placeholder_token = startup_tokens(session)
-                session.set_library_token(placeholder_token)
+                cli_token, app_token = startup_tokens(session)
                 token = cli_token if grant == "cli" else app_token
             args.func(session, token)
     except KeyboardInterrupt:

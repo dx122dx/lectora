@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""SourceCatalog / Catalog：惰性加载、缓存、错误语义、reset。
+"""SourceCatalog：惰性加载、缓存、错误语义、reset。
 
 关注点：缓存只读一次文件、坏配置不抛而是记在 ``error()``、``reset()`` 后重新
 加载、只读路径不建 ``content/``。
@@ -9,9 +9,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from src.core.catalog import Catalog
 from src.core.config import AppConfig
-from src.core.source_catalog import SourceCatalog
+from src.core.config.catalog import SourceCatalog
 
 
 def _write(root: Path, items) -> Path:
@@ -24,7 +23,7 @@ def _write(root: Path, items) -> Path:
 
 def test_loads_once_and_caches(tmp_path, monkeypatch):
     _write(tmp_path, [{"id": "a"}])
-    import src.core.source_catalog as mod
+    import src.core.config.catalog as mod
 
     real = mod.collect_sources
     calls: list[int] = []
@@ -57,16 +56,14 @@ def test_bad_config_recorded_not_raised(tmp_path):
     assert cat.error() is None
 
 
-def test_catalog_delegates_and_reloads(tmp_path):
+def test_reset_reloads_sources(tmp_path):
     _write(tmp_path, [{"id": "a"}])
-    cat = Catalog(AppConfig(root=tmp_path))
+    cat = SourceCatalog(AppConfig(root=tmp_path))
     assert [s.id for s in cat.sources()] == ["a"]
-    assert cat.sources_error() is None
-    assert cat.require_sources()[0].id == "a"
 
     _write(tmp_path, [{"id": "b"}])
     assert [s.id for s in cat.sources()] == ["a"]      # 命中缓存
-    cat.reload()
+    cat.reset()
     assert [s.id for s in cat.sources()] == ["b"]
 
 

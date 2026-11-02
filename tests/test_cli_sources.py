@@ -62,7 +62,7 @@ def _run(config: AppConfig, *, names=(), cmd="info", jobs=None, override=(),
         # 只有 update 需要身份：list / info 不建 SecurityManager
         token = None
         if cmd == "update":
-            token, _app, _placeholder = startup_tokens(sess)
+            token, _app = startup_tokens(sess)
         cmd_sources(sess, token)
 
 

@@ -11,10 +11,10 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional
 
+from ..core import session
 from ..core.console import Progress, ProgressSink, get_logger, get_rich_hub
-from ..core.session import Session
 from .index import (_INDEX_FILE, TaskMeta, meta_from_task, read_records,
                     should_persist, wall_to_mono, write_records)
 from .model import Task, TaskCancelled, TaskSnapshot, TaskState
@@ -24,6 +24,9 @@ from .retention import (prune_product_orphans, prune_temp_orphans,
                         select_expired, select_overflow, select_oversize)
 
 _log = get_logger("tasks")
+
+if TYPE_CHECKING:  # 仅类型：core.session 运行期不依赖任务层
+    from ..core.session import Session
 
 
 class TaskManager:
@@ -398,7 +401,7 @@ class TaskManager:
                 pass
         for tok in tokens:
             try:
-                Session.current().security.revoke(tok)
+                session.Session.current().security.revoke(tok)
             except Exception:
                 pass
         _rmtree(temp_dir)
@@ -595,3 +598,26 @@ def _append_log(task: Task, message: str, limit: int) -> None:
     task.logs.append(f"{stamp} {message}")
     if len(task.logs) > limit:
         del task.logs[:len(task.logs) - limit]
+
+
+# --------------------------------------------------------------------------- #
+# Session 组件
+# --------------------------------------------------------------------------- #
+
+
+@session.marks.field("tasks", "TaskManager")
+@session.marks.stub_import(["from src.task.manager import TaskManager"])
+class TaskComponent:
+    """Session 的任务表（``session.tasks``）。
+
+    生命周期策略来自配置（缺失时回落到默认）；``cleanup`` 停机会等在跑
+    任务结束再停 sweeper —— 收尾栈按创建顺序逆序调用它。
+    """
+
+    def __init__(self, session: "Session") -> None:
+        policy = task_policy_from_config(session.config) or default_task_policy()
+        self.session: "Session" = session
+        self.value: TaskManager = TaskManager(policy=policy)
+
+    def cleanup(self) -> None:
+        self.value.close()

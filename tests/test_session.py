@@ -93,10 +93,10 @@ def test_global_fallback_visible_to_thread(tmp_path):
 
 def test_dir_access_does_not_build_library(tmp_path):
     sess = _make(tmp_path)
-    assert sess.assets_dir == sess.config.snapshot.assets
-    assert sess.tasks_dir == sess.config.snapshot.tasks.dir
-    assert sess.lock_dir == sess.config.data_dir / "lock"
-    assert "library" not in sess._resources       # 目录代理不建 VFS
+    assert sess.paths.assets_dir == sess.config.snapshot.assets
+    assert sess.paths.tasks_dir == sess.config.snapshot.tasks.dir
+    assert sess.paths.lock_dir == sess.config.data_dir / "lock"
+    assert "library" not in sess._resources       # 目录访问不建 VFS
 
 
 def test_library_built_on_first_access(tmp_path):
@@ -104,7 +104,7 @@ def test_library_built_on_first_access(tmp_path):
     assert "library" not in sess._resources
     lib = sess.library
     assert lib is sess.library                    # 只建一次
-    assert lib.vfs is sess.vfs
+    assert lib.vfs is sess.library.vfs
 
 
 def test_close_is_idempotent_and_clears(tmp_path):
@@ -161,7 +161,7 @@ def test_lazy_attrs_do_not_resurrect_after_close(tmp_path):
     sess.tasks
     sess.close()
     for name in ("security", "tasks", "uri_registry", "plugin_view",
-                 "catalog", "library"):
+                 "sources", "formats", "library"):
         with pytest.raises(SessionError):
             getattr(sess, name)
 
@@ -174,12 +174,12 @@ def test_sources_cached_until_reload(tmp_path):
     src = data / "sources.json"
     src.write_text('[{"id": "s1", "path": "A/"}]', encoding="utf-8")
     with session_scope(sess):
-        assert [s.id for s in sess.sources()] == ["s1"]
+        assert [s.id for s in sess.sources.sources()] == ["s1"]
         src.write_text('[{"id": "s1", "path": "A/"}, '
                        '{"id": "s2", "path": "B/"}]', encoding="utf-8")
-        assert [s.id for s in sess.sources()] == ["s1"]       # 命中缓存
+        assert [s.id for s in sess.sources.sources()] == ["s1"]       # 命中缓存
         sess.reload()
-        assert [s.id for s in sess.sources()] == ["s1", "s2"]
+        assert [s.id for s in sess.sources.sources()] == ["s1", "s2"]
 
 
 def test_formats_error_cached_until_reload(tmp_path):
@@ -190,13 +190,13 @@ def test_formats_error_cached_until_reload(tmp_path):
     target = data / "exports.json"
     target.write_text("{", encoding="utf-8")
     with session_scope(sess):
-        assert sess.formats_error() is not None
-        assert sess.formats() == []
+        assert sess.formats.error() is not None
+        assert sess.formats.formats() == []
         target.write_text('[{"id": "txt"}]', encoding="utf-8")
-        assert sess.formats_error() is not None                # 仍命中缓存
+        assert sess.formats.error() is not None                # 仍命中缓存
         sess.reload()
-        assert sess.formats_error() is None
-        fmt = sess.find_format("txt")
+        assert sess.formats.error() is None
+        fmt = sess.formats.find("txt")
         assert fmt is not None and fmt["id"] == "builtin:txt"
 
 
@@ -214,20 +214,41 @@ def test_tasks_close_waits_then_rejects(tmp_path):
         mgr.create("unit", "k2", render=False)
 
 
-def test_library_token_is_one_shot(tmp_path):
-    """占位符身份只作装配输入：取一次即清空。"""
+def test_root_token_released_on_close(tmp_path):
+    """ROOT 由 Session 持有，收尾时丢弃引用（不清 SecurityManager 的 digest）。"""
     sess = _make(tmp_path)
     marker = object()
-    sess.set_library_token(marker)
-    assert sess._take_library_token() is marker
-    assert sess._take_library_token() is None
+    sess.set_root_token(marker)
+    assert sess._root_token is marker
+    sess.close()
+    assert sess._root_token is None
 
 
-def test_library_token_rejected_after_env_built(tmp_path):
+def test_disabled_component_raises_and_maybe_is_none(tmp_path):
+    """``enable_if`` 为假：直接访问报错，``maybe`` 给 ``None``。"""
+    root = tmp_path / "noplugin"
+    root.mkdir(parents=True, exist_ok=True)
+    cfg = AppConfig(root=root, overrides={"plugin.enabled": "false"})
+    sess = Session(cfg, configure_logging=False)
+    try:
+        with pytest.raises(SessionError):
+            sess.plugin_registry
+        assert sess.maybe("plugin_registry") is None
+        # 依赖插件贡献的组件仍可构建：插件关闭 = 贡献为空，不是硬依赖
+        assert sess.modules.plugins is None
+        assert sess.sources.tags() is not None
+    finally:
+        sess.close()
+
+
+def test_maybe_returns_live_component(tmp_path):
+    """启用的组件经 ``maybe`` 拿到的是同一份对象（不复制、不重建）。"""
     sess = _make(tmp_path)
-    sess.library
-    with pytest.raises(SessionError):
-        sess.set_library_token(object())
+    try:
+        assert sess.maybe("tasks") is sess.tasks
+        assert sess.maybe("security") is sess.security
+    finally:
+        sess.close()
 
 
 def test_resources_build_once_and_cache(tmp_path):

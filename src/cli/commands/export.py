@@ -96,7 +96,7 @@ def _spec_target(content: ContentDomain, spec: str) -> dict:
 
 def _check_formats(session: Session, config: AppConfig) -> None:
     """导出格式配置有误就按 CONFIG 退出，不进入任务。"""
-    err = session.formats_error()
+    err = session.formats.error()
     if err is None:
         return
     files = ", ".join(str(p) for p in config.snapshot.export_config) \
@@ -109,7 +109,7 @@ def _list_formats(session: Session) -> None:
     """列出可用格式（本地配置 + 插件贡献）。"""
     rows = [{"id": f.get("id"), "name": f.get("name"),
              "description": f.get("description")}
-            for f in session.formats()]
+            for f in session.formats.formats()]
     if not rows:
         console.print("[dim]（没有可用格式）[/dim]")
         return
@@ -123,13 +123,13 @@ def _resolve_format(session: Session, args: argparse.Namespace,
     返回 ``(格式, 是否被覆盖)``；只有被覆盖时才需要把格式传进导出链。
     覆盖链只作用于 ``-f`` 指定的格式，其它格式走自身的默认导出。
     """
-    fmt = session.find_format(args.format)
+    fmt = session.formats.find(args.format)
     if fmt is None:
-        names = ", ".join(f["id"] for f in session.formats())
+        names = ", ".join(f["id"] for f in session.formats.formats())
         fail(Exit.NOT_FOUND, f"未知格式: {args.format}",
              detail=f"可用: {names}")
 
-    fmt_names = [str(f.get("id") or "") for f in session.formats()]
+    fmt_names = [str(f.get("id") or "") for f in session.formats.formats()]
     overrides_dir = session.paths.overrides_dir
     try:
         file_rules = load_rules(overrides_dir)

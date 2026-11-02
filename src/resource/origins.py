@@ -291,7 +291,7 @@ def _resolve_assets(path: str, params: dict,
                     token: "TokenLike | None" = None) -> Any:
     """``assets/...`` -> ``Path``；带 ``$`` / ``@`` -> 字段值。"""
     ref = _parse_assets_path(path)
-    assets_dir = _env().assets_dir
+    assets_dir = _env().paths.assets_dir
     p = ref.locate(Path(assets_dir))
     if ref.dot_path:
         return _read_json_field(p, ref.dot_path)
@@ -352,7 +352,7 @@ def _config_data(name: str) -> tuple[dict, Path]:
     env = _env()
     if name in ("exports", "export", "formats"):
         files = list(env.config.snapshot.export_config)
-        return ({"formats": env.require_formats()},
+        return ({"formats": env.formats.require()},
                 Path(files[0]) if files else Path("config/exports.json"))
     raise ResourceError(f"未知 config：{name}", code=ERROR_CODE_NOT_FOUND)
 
@@ -411,7 +411,7 @@ def _dig(data: Any, parts: tuple[str, ...]) -> Any:
 
 def _task_file(label: str) -> Path:
     """任务数据的落盘位置（仅作 JsonFile 的 path；不实际写盘）。"""
-    return Path(_env().tasks_dir) / f"{label}.json"
+    return Path(_env().paths.tasks_dir) / f"{label}.json"
 
 
 def _task_manager() -> Any:
@@ -896,7 +896,7 @@ def _contrib_registry() -> Any:
         warn_once(_log, "origins.no-session",
                   "环境缺失：贡献登记表退化为「只有内置贡献」")
         return None
-    return env.plugin_registry
+    return env.maybe("plugin_registry")
 
 
 def _contrib_data_dir() -> Path:
@@ -905,7 +905,7 @@ def _contrib_data_dir() -> Path:
     if env is None:
         raise ResourceError("contribution 需要 Session（data 目录）",
                             code=ERROR_CODE_INTERNAL)
-    return Path(env.data_dir)
+    return Path(env.paths.data_dir)
 
 
 def _builtin_contribs(kind: str) -> list[Any]:

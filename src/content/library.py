@@ -22,9 +22,11 @@ from pathlib import Path
 from typing import (TYPE_CHECKING, Any, Callable, Iterator, Optional,
                     TypedDict, cast)
 
+from ..core import session
 from ..core.config import AppConfig
 from ..core.console import get_logger
 from ..core.paths import is_hidden_name, norm_rel
+from ..resource.permissions import PLACEHOLDER_PERMISSIONS
 from .model import Node, PlaceholderRunner
 from ..markdown import (LibraryLinks, parse_safe, render_html,
                         render_with_notes, stream_image)
@@ -36,6 +38,7 @@ from .frontmatter import natural_key, norm_tags
 from .vfs import VFS
 
 if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
+    from ..core.session import Session
     from ..security import TokenLike
 
 #: 占位符执行器工厂：入参是 Library 自己的 VFS（执行结果要写回同一个 VFS）。
@@ -637,3 +640,53 @@ class Library:
                     seen.add(rel)
                     out.append({"path": rel, "src_target": None})
         return out
+
+
+# --------------------------------------------------------------------------- #
+# Session 组件
+# --------------------------------------------------------------------------- #
+
+
+@session.marks.field("library", "Library")
+@session.marks.acquire_token(PLACEHOLDER_PERMISSIONS)
+@session.marks.stub_import(["from src.content.library import Library"])
+class LibraryComponent:
+    """内容库（``session.library``）：VFS / AssetStore / 占位符执行器。
+
+    ``token`` 由注册器按 :data:`PLACEHOLDER_PERMISSIONS` 派生后注入 —— 它是
+    占位符流水线的装配输入，不是身份入口（身份是调用链级的）。
+    """
+
+    _legacy_warned: bool = False
+
+    def __init__(self, session: "Session", *,
+                 token: "TokenLike | None" = None) -> None:
+        from functools import partial
+
+        from ..pipeline.placeholder import run_placeholder
+
+        self.session: "Session" = session
+        self.value: Library = Library(
+            session.config,
+            placeholder_factory=lambda vfs: partial(
+                run_placeholder, vfs=vfs, tasks=session.tasks,
+                data_dir=session.paths.data_dir,
+                lock_dir=session.paths.lock_dir,
+                modules=session.modules, token=token),
+            uri_registry=session.uri_registry,
+        )
+        self._warn_legacy_exports()
+
+    def _warn_legacy_exports(self) -> None:
+        """旧导出目录提醒（每个 Session 只报一次）。"""
+        if LibraryComponent._legacy_warned:
+            return
+        LibraryComponent._legacy_warned = True
+        legacy = self.session.paths.project_root / "exports"
+        if legacy.is_dir():
+            get_logger("core.session").info(
+                "检测到旧导出目录 %s；已改用 %s，可手动删除旧目录",
+                legacy, self.session.paths.tasks_dir / "product")
+
+    def cleanup(self) -> None:
+        self.value.close()

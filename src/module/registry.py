@@ -10,11 +10,13 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING, Optional
 
+from ..core import session
 from ..core.identifier import (BUILTIN_NAMESPACE, Identifier, IdentifierError,
                                resolve)
 from .module import Module
 
 if TYPE_CHECKING:  # 仅类型：module 层不依赖 plugin 层的实现
+    from ..core.session import Session
     from ..plugin.registry import PluginRegistry
 
 _BUILTIN: dict[str, str] = {
@@ -101,4 +103,25 @@ class ModuleRegistry:
         return m
 
 
-__all__ = ["ModuleRegistry"]
+# --------------------------------------------------------------------------- #
+# Session 组件
+# --------------------------------------------------------------------------- #
+
+
+@session.marks.field("modules", "ModuleRegistry")
+@session.marks.stub_import(["from src.module.registry import ModuleRegistry"])
+class ModulesComponent:
+    """Session 的模块注册表（``session.modules``）。
+
+    插件贡献为空时仍可解析内置模块：``plugin_registry`` 在插件关闭时
+    不存在，这里按「插件表可为空」处理而不是让它成为硬依赖。
+    """
+
+    def __init__(self, session: "Session") -> None:
+        self.session: "Session" = session
+        # 插件未启用时只解析内置模块
+        self.value: ModuleRegistry = ModuleRegistry(
+            session.maybe("plugin_registry"))
+
+
+__all__ = ["ModuleRegistry", "ModulesComponent"]

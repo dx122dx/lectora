@@ -63,7 +63,7 @@ def _run_sources(config: AppConfig, *, names=(), cmd="info", jobs=None,
     with session_scope(sess, global_fallback=True):
         token = None
         if cmd == "update":
-            token, _app, _placeholder = startup_tokens(sess)
+            token, _app = startup_tokens(sess)
         cmd_sources(sess, token)
 
 
@@ -184,7 +184,7 @@ def _run_export(config: AppConfig, **kw) -> None:
     sess = Session(config, _export_args(**kw),
                    configure_logging=False)
     with session_scope(sess, global_fallback=True):
-        _cli, app_token, _placeholder = startup_tokens(sess)
+        _cli, app_token = startup_tokens(sess)
         cmd_export(sess, app_token)
 
 

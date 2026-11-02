@@ -56,7 +56,7 @@ def _token(root, perms=("get://contribution/dynamic/new/source/plug/*",),
 
 
 def _raw(env) -> dict:
-    p = env.data_dir / "plugins" / "plug" / "contributions.json"
+    p = env.paths.data_dir / "plugins" / "plug" / "contributions.json"
     return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
 
 
