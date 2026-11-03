@@ -180,4 +180,4 @@ except FacadeNotFound as e:
 | Web 阅读器（`src/lectora/webview/`） | 全部端点经 Facade；`/api/internal` 资源代理仍走 `AssetStore`（SSRF 白名单是它自己的边界） |
 | CLI（`src/lectora/cli/commands/`） | `browse` / `list` / `read` / `export` 目标枚举 / `tokens` / `contributions` / `scripts` |
 | 插件模块与脚本 | `ctx.reader`（模块） / `ctx.reader`（脚本）即 Facade，是插件**唯一**的资源通道 |
-| 内置模块（`src/lectora/builtins/`） | 内部实现，可直接用 `ctx.vfs` / `ctx.http`，不经 Facade |
+| 内置模块（`src/lectora/components/module/builtins/`） | 内部实现，可直接用 `ctx.vfs` / `ctx.http`，不经 Facade |

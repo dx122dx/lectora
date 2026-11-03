@@ -134,20 +134,26 @@ main.py             入口
 agent.py            入口（可挂 --agent: 组件，见 docs/agents.md）
 tools/              调试控制台 agent 与客户端
 src/lectora/        包（源码根 src/ 只上 sys.path，本身不是包）
+  __init__.py       typeguard hook 唯一安装点
+  typecheck.py      类型模式与边界校验（只能依赖标准库 + trycast）
   cli/              命令行与参数
-  core/             进程入口 Session / 引导期 / 日志 / HTTP / 通用工具
-  config/           配置装载与 ConfigComponent
-  paths/            目录布局与 PathsComponent
-  runtime/          运行期视图（数据源 / 导出格式）
-  content/          章节库（VFS / Library）
-  resource/         内部 URI（origins / uri / runners）与资源缓存
-  security.py       权限与 token
+  facade/           插件侧对外契约（Facade）
   webview/          Web 阅读器服务端（浏览器请求 → 内部 URI）
-  builtins/         内置 pipeline 模块（抓取 / 渲染 / 导出）
-  pipeline/         数据源 pipeline 执行
-  plugin/           插件加载与信任
-  module/           模块注册与 manifest
-  static/           前端页面
+    static/         前端页面
+  core/             生命周期机制：session/（组件表 / 惰性创建 / 收尾）、bootstrap/
+  utils/            通用工具：console、http、identifier、json、paths、config/ 引擎等
+  lib/              非组件库：markdown/
+  components/       组件域，一个子项一个 XxxComponent：
+    config/         配置装载与 ConfigComponent
+    paths/          目录布局与 PathsComponent
+    security.py     权限与 token
+    content/        章节库（VFS / Library）
+    module/         模块注册与 manifest（builtins/ 里是内置 pipeline 模块）
+    plugin/         插件加载与信任
+    resource/       内部 URI（origins / uri / runners）与资源缓存
+    catalog/        数据源 / 导出格式：模型、加载与运行期视图
+    task/           任务状态与淘汰
+    pipeline/       pipeline 装配、执行与导出
 plugins/            站点插件（各带 sources.json 与模块）
 docs/               配置 / 内部 URI / Agent 规范
 tests/              pytest 测试

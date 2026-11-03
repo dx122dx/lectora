@@ -116,7 +116,7 @@
 
 ## 完整字段表
 
-见 `src/lectora/config/structure.py` 的 `FIELDS`（唯一来源）。引导键（`root` / `data` /
+见 `src/lectora/components/config/structure.py` 的 `FIELDS`（唯一来源）。引导键（`root` / `data` /
 `config.file` / `type.mode` / `type.strict` / `config.fail-fast`）不在表里：
 它们只由 `-D` 传，写进 `config.json` 不生效（会被当未知键告警）。
 
@@ -211,8 +211,8 @@ config.snapshot.export.warm_images         # export.warm-images
 ```
 
 - 快照是配置值的**唯一存储**；
-- 运行时是 `types.SimpleNamespace`；静态类型在 `src/lectora/config/schema.pyi`，由
-  `tools/gen_schema_stub.py` 从 `src/lectora/config/structure.py` 的 `FIELDS` 生成
+- 运行时是 `types.SimpleNamespace`；静态类型在 `src/lectora/components/config/schema.pyi`，由
+  `tools/gen_schema_stub.py` 从 `src/lectora/components/config/structure.py` 的 `FIELDS` 生成
   （生成物入库，勿手改；`--check` 校验）；
 - 引导期事实同构：`Boot.snapshot` 的类型在 `src/lectora/core/bootstrap/schema.pyi`，
   由同一生成器从 `BOOT_FIELDS` 生成；
@@ -276,7 +276,7 @@ config.snapshot.export.warm_images         # export.warm-images
 ## 数据源 / 导出格式的命名（ns:bare）
 
 `data/sources.json` 与 `data/exports.json` 的 `name`、以及 pipeline 里的
-`module` 引用，用**同一套命名**（`src/lectora/core/identifier.py` 的 `Identifier`）：
+`module` 引用，用**同一套命名**（`src/lectora/utils/identifier.py` 的 `Identifier`）：
 
 - 本地配置默认命名空间 `builtin`：写 `{"name": "builtin:txt"}`、
   `{"module": "builtin:txt-render"}`；**裸名等价**（`"txt"` / `"txt-render"`），
@@ -404,7 +404,7 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 ## 插件声明（plugin.json，api_version 2）
 
 插件的贡献项统一写在 `provides` 块里：**类别 → 声明**，由一张类别表驱动解析与
-登记（新增类别只加一行，见 `src/lectora/plugin/kinds.py`）。
+登记（新增类别只加一行，见 `src/lectora/components/plugin/kinds.py`）。
 
 | 类别 | 形态 | 说明 |
 |---|---|---|
@@ -753,7 +753,7 @@ main(argv)
 
 `load_config` 只回答「配置文件里写了什么」（`data/config.json`，或 `-Dconfig.file`
 指定的文件）。键校验、`-c` 合并、逐项适配与诊断都在
-`src/lectora/core/util/config` 的 `ConfigSchema.load` 里，两边共用同一张声明表；引导期
+`src/lectora/utils/config` 的 `ConfigSchema.load` 里，两边共用同一张声明表；引导期
 的 `Boot` 走同一套机制，表是 `src/lectora/core/bootstrap/structure.py` 的 `BOOT_FIELDS`。
 
 ## 使用示例

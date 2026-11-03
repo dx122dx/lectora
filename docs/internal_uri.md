@@ -50,7 +50,7 @@
 
 判定是**白名单**——只有 `assets` / `content` 会被后端解引用；其余（未知 origin / 无 scheme / `data:` / `mailto:` / `#`）一律不代理。
 
-`http` / `https` 不是 origin，也不是内部协议；用户 md 里的 `http://...` 由 `is_external` 判定（`src/lectora/resource/uri.py`）→ 浏览器原样加载。
+`http` / `https` 不是 origin，也不是内部协议；用户 md 里的 `http://...` 由 `is_external` 判定（`src/lectora/components/resource/uri.py`）→ 浏览器原样加载。
 
 ## Runner × origin_type 矩阵
 
@@ -68,7 +68,7 @@
 
 ### assets
 
-物理布局由 `AssetRef.category` 决定（`src/lectora/resource/origins.py::AssetRef.locate`）：
+物理布局由 `AssetRef.category` 决定（`src/lectora/components/resource/origins.py::AssetRef.locate`）：
 
 | path 首段 | category | 物理路径 |
 |---|---|---|
@@ -103,7 +103,7 @@ URL 整体（已 unquote）：origin 产出 `Url`（`str` 子类），`get` 返�
 |---|---|
 | `config/exports` | `JsonFile` |
 | `config/exports$formats` | value（格式定义原文，`name` 为 `ns:bare`） |
-| `fonts/local` | `list[FontFace]`（本机字体清单，见 `src/lectora/resource/fonts.py`） |
+| `fonts/local` | `list[FontFace]`（本机字体清单，见 `src/lectora/components/resource/fonts.py`） |
 | `contribution/all/list[/<kind>[/<ns>]]` | `list[ContributionView]`（静态 + 动态**合并读**，动态层覆盖同 id） |
 | `contribution/all/info/<kind>/<ns>/<id>` | `ContributionView`（`data` = 类别载荷，模块即 `ModuleView`） |
 | `contribution/all/info/…/<id>/<字段>` | value（逐段下钻**载荷**；`$<点路径>` 同义） |
@@ -117,7 +117,7 @@ URL 整体（已 unquote）：origin 产出 `Url`（`str` 子类），`get` 返�
 | `task/new/export/<fmt>` | `Url`（origin 创建任务，返回其 URI） |
 
 任务 key 段一律 `quote(safe="")`（章节 rel 含 `/`）；快照字段见
-`src/lectora/task/model.py::TaskSnapshot`（state / phase / done / total / current /
+`src/lectora/components/task/model.py::TaskSnapshot`（state / phase / done / total / current /
 message / logs / error / files / elapsed / persistent）。
 
 任务元数据写入 `tasks/index.json`：进程重启后已结束任务仍可查询与下载；
@@ -399,7 +399,7 @@ cookie 带 `Max-Age`（`server.auth.cookie-days`，0 = 会话级）—— 服务
 
 **data URI**：解码 → 落盘 `assets/cache/<hash>.<ext>` → 改写为 `get://assets/cache/<name>`。
 
-**归一化策略由插件决定**（`plugins/lgqm.halu.lu/modules/pick_content.py` 的 `_URL_BASES_PREFIX` / `_CONSTANTS_KEY`），基础设施只提供 `find_urls` / `is_headless` / `join_urls`（`src/lectora/resource/links.py`）。
+**归一化策略由插件决定**（`plugins/lgqm.halu.lu/modules/pick_content.py` 的 `_URL_BASES_PREFIX` / `_CONSTANTS_KEY`），基础设施只提供 `find_urls` / `is_headless` / `join_urls`（`src/lectora/components/resource/links.py`）。
 
 ## 渲染（两种模式）
 
@@ -498,12 +498,12 @@ builtin`）执行时经 `run_steps` 收到 **`PluginContext` 收窄门面**，�
 | 组件 | 文件 |
 |---|---|
 | 公开 API（Facade / 子域 / FacadeError） | `src/lectora/facade/` |
-| Parser / Registry / Runner / parse_resource / AssetRef | `src/lectora/resource/uri.py` |
-| 内置 Runner（get / read / open / json / url-bases） | `src/lectora/resource/runners.py` |
-| AssetStore（origin 分派 + 下载 + 缓存） | `src/lectora/resource/asset.py` |
-| render_markdown / links | `src/lectora/resource/render.py` / `src/lectora/resource/links.py` |
-| JsonFile | `src/lectora/json_file.py` |
-| SecurityManager / TokenInfo | `src/lectora/security.py` |
+| Parser / Registry / Runner / parse_resource / AssetRef | `src/lectora/components/resource/uri.py` |
+| 内置 Runner（get / read / open / json / url-bases） | `src/lectora/components/resource/runners.py` |
+| AssetStore（origin 分派 + 下载 + 缓存） | `src/lectora/components/resource/asset.py` |
+| render_markdown / links | `src/lectora/components/resource/render.py` / `src/lectora/components/resource/links.py` |
+| JsonFile | `src/lectora/utils/json_file.py` |
+| SecurityManager / TokenInfo | `src/lectora/components/security.py` |
 | 归一化策略 | `plugins/lgqm.halu.lu/modules/pick_content.py` |
 | Web 代理端点 | `src/lectora/webview/routes.py::/api/internal` |
 | CLI 应用身份（app） | `src/lectora/cli/_main.py::startup_tokens` |
