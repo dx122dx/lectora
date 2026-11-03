@@ -158,7 +158,7 @@ def export(lib: Library, targets: list[dict], fmt_name: str,
     if fmt_override is not None:
         fmt = fmt_override
     else:
-        fmt = env.find_format(fmt_name)
+        fmt = env.formats.find(fmt_name)
         if fmt is None:
             raise ConfigError(
                 f"未知导出格式: {fmt_name}（请检查 data/exports.json）")
