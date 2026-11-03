@@ -17,7 +17,7 @@ from lectora.core.session import Session
 
 
 def _split(root: str | Path, overrides: dict[str, str] | None, *,
-           config_file: str | None) -> tuple[Boot, dict[str, str]]:
+           config_file: str | Path | None) -> tuple[Boot, dict[str, str]]:
     """把混合 overrides 拆成（Boot, 剩余 -c 键）。"""
     values = dict(overrides or {})
     defines = {key: values.pop(key) for key in BOOT_KEYS if key in values}
@@ -27,14 +27,14 @@ def _split(root: str | Path, overrides: dict[str, str] | None, *,
 
 
 def make_boot(root: str | Path, overrides: dict[str, str] | None = None, *,
-              config_file: str | None = None) -> Boot:
+              config_file: str | Path | None = None) -> Boot:
     """引导期事实（引导键从混合 overrides 里拆出）。"""
     return _split(root, overrides, config_file=config_file)[0]
 
 
 def make_config(root: str | Path | None = None,
                 overrides: dict[str, str] | None = None, *,
-                config_file: str | None = None) -> AppConfig:
+                config_file: str | Path | None = None) -> AppConfig:
     """按引导期事实装载配置（测试的默认配置入口）。
 
     附带 ``boot`` / ``overrides`` 两个**测试元数据**属性：测试常把同一个

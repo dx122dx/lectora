@@ -56,7 +56,7 @@ from .errors import (ConfigAdaptFallback, ConfigError, ConfigProblem,
                      FormatConfigError, SourceConfigError)
 from .io import parse_json_list
 from .loader import load_config, report_problems
-from .schema import schema
+from .schema import schema as _schema
 from .sources import (SourceInfo, UpdatePolicy, collect_formats,
                       collect_sources, find_format, format_identifier,
                       load_formats, normalize_formats, source_from_item)
@@ -65,10 +65,10 @@ from .validation import (ASKING_CODE_MAX_LEN, AUTH_GROUP_TYPES,
                          DEFAULT_AUTH_GROUPS, normalize_auth_groups)
 
 #: ``((键路径, Field), ...)``：声明顺序。
-ALL_FIELDS: tuple[tuple[tuple[str, ...], Field], ...] = schema.fields
+ALL_FIELDS: tuple[tuple[tuple[str, ...], Field], ...] = _schema.fields
 
 #: ``{键路径: Field}``。
-FIELD_BY_PATH: dict[tuple[str, ...], Field] = schema.field_by_path
+FIELD_BY_PATH: dict[tuple[str, ...], Field] = _schema.field_by_path
 
 __all__ = [
     # 错误
@@ -76,7 +76,7 @@ __all__ = [
     "ConfigAdaptFallback", "ConfigProblem",
     # 字段 / schema
     "Field", "FIELDS", "ALL_FIELDS", "FIELD_BY_PATH", "split_key",
-    "ConfigSchema", "Problem", "schema",
+    "ConfigSchema", "Problem",
     # 数据源 / 格式
     "SourceInfo", "UpdatePolicy", "source_from_item",
     "normalize_formats", "load_formats",

@@ -51,6 +51,7 @@ def test_every_command_declares_a_grant():
     parser = build_parser()
     sub = next(a for a in parser._actions
                if isinstance(getattr(a, "choices", None), dict))
+    assert sub.choices is not None
     assert set(sub.choices) == set(_GRANTS)
 
 

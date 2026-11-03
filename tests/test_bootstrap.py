@@ -58,6 +58,7 @@ class TestSnapshot:
         boot = _boot(tmp_path, {"data": "rel", "config.file": "cfg.json"})
         assert boot.snapshot.root.is_absolute()
         assert boot.snapshot.data.is_absolute()
+        assert boot.snapshot.config_file is not None
         assert boot.snapshot.config_file.is_absolute()
 
 

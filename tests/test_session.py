@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
@@ -18,6 +19,9 @@ from tests.support import make_config, make_session
 from lectora.config import AppConfig
 from lectora.core.session import (Session, SessionError, install_session, reset_session,
                               session_scope)
+
+if TYPE_CHECKING:
+    from lectora.security import TokenLike
 
 
 def _make(tmp_path: Path, name: str = "c1") -> Session:
@@ -218,7 +222,7 @@ def test_tasks_close_waits_then_rejects(tmp_path):
 def test_root_token_released_on_close(tmp_path):
     """ROOT 由 Session 持有，收尾时丢弃引用（不清 SecurityManager 的 digest）。"""
     sess = _make(tmp_path)
-    marker = object()
+    marker = cast("TokenLike", object())
     sess.set_root_token(marker)
     assert sess._root_token is marker
     sess.close()
