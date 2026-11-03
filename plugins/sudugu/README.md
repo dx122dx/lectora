@@ -65,7 +65,7 @@ python main.py sources update sudugu-51
 
   可用键：`min_interval` / `jitter` / `read_timeout` / `html_fallback` /
   `title_fetch` / `base_url`（见 `plugin.json` 的 `user_params`）；
-- 脚本参数原样转交，遇到想写给脚本的 `-c…` / `--config` 这类保留参数时，
+- 脚本参数原样转交，遇到想写给脚本的 `-c…` / `-D…` 这类保留参数时，
   在首个 `--` 之后写（`--` 之后不再被 CLI 解析）。
 
 ## 手动加书（不推荐）

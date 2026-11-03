@@ -5,14 +5,16 @@ from __future__ import annotations
 import argparse
 import time
 
+from tests.support import make_config
+from tests.support import make_session_from
 from src.cli.commands.tasks import cmd_tasks
-from src.core.config import AppConfig
+from src.config import AppConfig
 from src.core.session import Session, session_scope
 from src.task import TaskManager, TaskState, task_policy_from_config
 
 
 def _config(tmp_path) -> AppConfig:
-    return AppConfig(root=tmp_path,
+    return make_config(root=tmp_path,
                      overrides={"tasks.task-ttl": "1"})
 
 
@@ -32,8 +34,7 @@ def _seed(tmp_path):
 
 
 def _run(config, **kw):
-    sess = Session(config, argparse.Namespace(**kw),
-                   configure_logging=False)
+    sess = make_session_from(config, args=argparse.Namespace(**kw))
     with session_scope(sess, global_fallback=True):
         cmd_tasks(sess, None)
 

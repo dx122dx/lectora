@@ -6,7 +6,7 @@
 - **直调**：``extract_reserved`` / ``split_terminator`` 的解析结果（快，
   覆盖边界形态与优先级）；
 - **端到端**：以子进程跑 ``main.py``，验证终止符真的让保留参数失效
-  （``--config`` / ``-c`` / ``-D`` 写在 ``--`` 之后就不再影响启动）。
+  （``-c`` / ``-D`` 写在 ``--`` 之后就不再影响启动）。
 
 终止符的核心不变式：**首个裸 ``--`` 之后的 token 一个都不解析**，逐字进
 尾段；分隔符本身仍留在交给 argparse 的流里，让 argparse 自己的 ``--``
@@ -102,11 +102,11 @@ class TestExtractHead:
         assert r.defines == {"type.mode": "debug"}
         assert r.argv == ["list"]
 
-    def test_c_boot_key_rejected(self):
-        """``-c`` 不接受引导键：直接报错并提示改用 ``-D``。"""
-        with pytest.raises(SystemExit) as ei:
-            extract_reserved(["list", "-croot=."])
-        assert ei.value.code == 3
+    def test_c_boot_key_is_plain_override(self):
+        """引导键不属于配置键：``-c`` 原样收下，由配置层按未知键拒绝。"""
+        r = extract_reserved(["list", "-croot=."])
+        assert r.overrides == {"root": "."}
+        assert r.defines == {}
 
     def test_d_boot_key(self):
         r = extract_reserved(["-Dtype.mode=debug", "list"])
@@ -135,21 +135,10 @@ class TestExtractHead:
         assert r.overrides == {"plugin.enabled": "true"}
         assert r.defines == {"root": "."}
 
-    def test_config_two_token(self):
-        r = extract_reserved(["list", "--config", "cfg.json"])
-        assert r.config_file == "cfg.json"
+    def test_config_file_is_boot_key(self):
+        r = extract_reserved(["list", "-Dconfig.file=cfg.json"])
+        assert r.defines == {"config.file": "cfg.json"}
         assert r.argv == ["list"]
-
-    def test_config_eq_form(self):
-        r = extract_reserved(["--config=cfg.json", "list"])
-        assert r.config_file == "cfg.json"
-        assert r.argv == ["list"]
-
-    def test_config_missing_value_stays(self):
-        """缺值不在剥离期报错：留在流里交给 argparse。"""
-        r = extract_reserved(["list", "--config"])
-        assert r.config_file is None
-        assert r.argv == ["list", "--config"]
 
     def test_unknown_flag_stays_for_argparse(self):
         """不是保留参数的 token 一律留在流里（交给 argparse 报错）。"""
@@ -180,7 +169,7 @@ class TestExtractHead:
 # 尾段：一个都不解析
 # --------------------------------------------------------------------------- #
 
-_TAIL = ["-clog.level=WARNING", "-Droot=.", "--config", "x.json",
+_TAIL = ["-clog.level=WARNING", "-Droot=.", "-Dconfig.file=x.json",
          "-Ddata=.", "-Dlog.level=DEBUG"]
 
 
@@ -189,7 +178,6 @@ class TestTerminatorIsolation:
         r = extract_reserved(["list", "--", *_TAIL])
         assert r.overrides == {}
         assert r.defines == {}
-        assert r.config_file is None
         assert r.tail == _TAIL
 
     def test_argv_keeps_separator_and_tail(self):
@@ -312,15 +300,15 @@ class TestTerminatorEndToEnd:
     """``list`` 子命令带可选位置参数：``--`` 之后的 token 会被它吸收。
 
     因此「保留参数是否仍被剥离」可以直接用退出码观察：
-    被剥离 → 影响启动（``--config`` 指向不存在的文件 → 非 0）；
+    被剥离 → 影响启动（``-Dconfig.file`` 指向不存在的文件 → 非 0）；
     不被剥离 → 只是普通位置参数（exit 0）。
     """
 
-    def test_config_missing_file_fails(self):
-        assert _run("list", "--config=no-such.json").returncode != 0
+    def test_config_file_missing_fails(self):
+        assert _run("list", "-Dconfig.file=no-such.json").returncode != 0
 
-    def test_config_after_terminator_is_positional(self):
-        assert _run("list", "--", "--config=no-such.json").returncode == 4
+    def test_boot_flag_after_terminator_is_positional(self):
+        assert _run("list", "--", "-Dconfig.file=no-such.json").returncode == 4
 
     def test_unknown_override_key_fails(self):
         assert _run("list", "-cno.such.key=1").returncode != 0

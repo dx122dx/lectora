@@ -9,8 +9,9 @@ from datetime import datetime
 
 import pytest
 
+from tests.support import make_config
 from src.content.library import Library, TreeNode
-from src.core.config import AppConfig
+from src.config import AppConfig
 from src.typecheck import is_shape
 from src.core.session import Session
 
@@ -64,7 +65,7 @@ def content_root(tmp_path):
 
 @pytest.fixture
 def lib(tmp_path, content_root):
-    config = AppConfig(root=tmp_path)
+    config = make_config(root=tmp_path)
     return Library(config)
 
 
@@ -89,7 +90,7 @@ class TestDirWithoutIndex:
 
     def test_get_md_returns_browsable_volume(self, tmp_path, content_root):
         rel = self._bare_dir(content_root)
-        c = Library(AppConfig(root=tmp_path)).get_md(rel)
+        c = Library(make_config(root=tmp_path)).get_md(rel)
         assert c is not None
         assert c["is_dir"] is True
         assert c["title"] == "Sudugu"
@@ -98,19 +99,19 @@ class TestDirWithoutIndex:
 
     def test_children_of_indexless_dir(self, tmp_path, content_root):
         rel = self._bare_dir(content_root)
-        lib = Library(AppConfig(root=tmp_path))
+        lib = Library(make_config(root=tmp_path))
         got = lib.children(rel)
         assert [x["name"] for x in got["children"]] == ["某书"]
 
     def test_nav_does_not_break(self, tmp_path, content_root):
         """``/api/chapter`` 对目录也调 ``nav()``：不能抛也不能错位。"""
         rel = self._bare_dir(content_root)
-        nav = Library(AppConfig(root=tmp_path)).nav(rel)
+        nav = Library(make_config(root=tmp_path)).nav(rel)
         assert (nav["prev"], nav["next"]) == (None, None)
 
     def test_render_html_is_empty_body(self, tmp_path, content_root):
         rel = self._bare_dir(content_root)
-        c = Library(AppConfig(root=tmp_path)).get_md(rel)
+        c = Library(make_config(root=tmp_path)).get_md(rel)
         assert c is not None and c["html"] == ""
 
 
@@ -195,7 +196,7 @@ class TestNodeMetaProjection:
         rel = self._write(content_root, "0003",
                           "title: 数字字段\nauthor: 123\n"
                           "date: 2011-09-09 20:09:38")
-        meta = self._node(Library(AppConfig(root=tmp_path)), rel, "0003")["meta"]
+        meta = self._node(Library(make_config(root=tmp_path)), rel, "0003")["meta"]
         assert meta["author"] == "123"
         assert meta["date"] == datetime(2011, 9, 9, 20, 9, 38)
 
@@ -203,7 +204,7 @@ class TestNodeMetaProjection:
         rel = self._write(content_root, "0003",
                           "title: 旧布局\nvolume: '0001'\nchapter: '0003'\n"
                           "zid: 2285\naid: 9025")
-        meta = self._node(Library(AppConfig(root=tmp_path)), rel, "0003")["meta"]
+        meta = self._node(Library(make_config(root=tmp_path)), rel, "0003")["meta"]
         assert set(meta) == {"author", "tags", "extra"}
         assert "date" not in meta
         assert meta["extra"] == {}
@@ -211,14 +212,14 @@ class TestNodeMetaProjection:
     def test_extra_passthrough(self, tmp_path, content_root):
         rel = self._write(content_root, "0003",
                           "title: 新布局\nextra:\n  zid: 2285\n  aid: 9025")
-        meta = self._node(Library(AppConfig(root=tmp_path)), rel, "0003")["meta"]
+        meta = self._node(Library(make_config(root=tmp_path)), rel, "0003")["meta"]
         assert meta["extra"] == {"zid": 2285, "aid": 9025}
 
     def test_shape_matches_contract(self, tmp_path, content_root):
         rel = self._write(content_root, "0003",
                           "title: 契约\nauthor: 张三\n"
                           "date: 2011-09-09 20:09:38\nextra:\n  zid: 1")
-        lib = Library(AppConfig(root=tmp_path))
+        lib = Library(make_config(root=tmp_path))
         for item in (lib.children("Halu")["children"]
                      + lib.children(rel)["children"]):
             assert is_shape(item, TreeNode)
@@ -296,7 +297,7 @@ def link_lib(tmp_path, content_root):
     """追加一章：正文含四类链接 + 一张内部图片（front matter 配了 wiki_path）。"""
     _write_chapter(content_root, "Halu/0001/0003",
                    "---\ntitle: 第三章\nwiki_path: /wiki/书\n---\n" + _LINK_BODY)
-    return Library(AppConfig(root=tmp_path))
+    return Library(make_config(root=tmp_path))
 
 
 def _chapter_html(lib, rel: str) -> str:
@@ -328,7 +329,7 @@ class TestGetMdHtml:
         _write_chapter(content_root, "Halu/0001/0003",
                        "---\ntitle: 第三章\nwiki_path: /wiki/书\n---\n"
                        "[未命中](词条)\n")
-        lib = Library(AppConfig(root=tmp_path))
+        lib = Library(make_config(root=tmp_path))
         html = _chapter_html(lib, "Halu/0001/0003")
         assert 'href="词条"' in html
         assert "wiki/词条" not in html
@@ -337,7 +338,7 @@ class TestGetMdHtml:
         _write_chapter(content_root, "Halu/0001/0003",
                        "---\ntitle: 第三章\nwiki_base: https://wiki.example\n"
                        "wiki_path: /w/书\n---\n[未命中](词条)\n")
-        lib = Library(AppConfig(root=tmp_path))
+        lib = Library(make_config(root=tmp_path))
         html = _chapter_html(lib, "Halu/0001/0003")
         assert 'href="https://wiki.example/w/词条"' in html
 
@@ -345,7 +346,7 @@ class TestGetMdHtml:
                                                      content_root):
         _write_chapter(content_root, "Halu/0001/0003",
                        "---\ntitle: 第三章\n---\n[未命中](词条)\n")
-        lib = Library(AppConfig(root=tmp_path))
+        lib = Library(make_config(root=tmp_path))
         html = _chapter_html(lib, "Halu/0001/0003")
         assert 'href="词条"' in html
         assert "data-vfs-path" not in html
@@ -419,7 +420,7 @@ class TestTitleIndexCache:
                                           monkeypatch):
         from src.content.vfs import VFS
 
-        assert Library(AppConfig(root=tmp_path)).search("章")["total"] == 3
+        assert Library(make_config(root=tmp_path)).search("章")["total"] == 3
         assert (tmp_path / "assets" / "cache"
                 / "content-index.json").exists()
 
@@ -429,13 +430,13 @@ class TestTitleIndexCache:
             VFS, "read_meta",
             lambda self, rel: (reads.append(rel), real(self, rel))[1])
 
-        assert Library(AppConfig(root=tmp_path)).search("章")["total"] == 3
+        assert Library(make_config(root=tmp_path)).search("章")["total"] == 3
         assert reads == []                      # 全部命中缓存，一次没读
 
     def test_changed_file_is_reread(self, tmp_path, content_root, monkeypatch):
         from src.content.vfs import VFS
 
-        assert Library(AppConfig(root=tmp_path)).search("章")["total"] == 3
+        assert Library(make_config(root=tmp_path)).search("章")["total"] == 3
         (content_root / "Halu" / "0001" / "0002.md").write_text(
             "---\ntitle: 新章\n---\n正文\n", encoding="utf-8")
 
@@ -445,7 +446,7 @@ class TestTitleIndexCache:
             VFS, "read_meta",
             lambda self, rel: (reads.append(rel), real(self, rel))[1])
 
-        lib = Library(AppConfig(root=tmp_path))
+        lib = Library(make_config(root=tmp_path))
         assert lib.search("新章")["total"] == 1
         assert reads == ["Halu/0001/0002"]      # 只重读变了的那一章
 

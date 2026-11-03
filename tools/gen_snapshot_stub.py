@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""生成配置快照的类型存根：src/core/config/snapshot.pyi。
+"""生成配置快照的类型存根：src/config/snapshot.pyi。
 
 运行时快照是 ``types.SimpleNamespace``（不需要生成 .py）；存根只提供静态
 类型，让 ``config.snapshot.server.auth.token_ttl`` 在编辑器里可补全、可检查。
 
-唯一来源是 ``src/core/config/fields.py`` 的 ``FIELDS``：字段名、层级、
+唯一来源是 ``src/config/fields.py`` 的 ``FIELDS``：字段名、层级、
 适配器类型都从那里派生。生成物入库；``--check`` 只比较不写入。
 
 用法：
@@ -20,9 +20,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from src.core.config.fields import FIELDS, Field  # noqa: E402
+from src.config.fields import FIELDS, Field  # noqa: E402
 
-TARGET = ROOT / "src" / "core" / "config" / "snapshot.pyi"
+TARGET = ROOT / "src" / "config" / "snapshot.pyi"
 
 HEADER = "# 由 tools/gen_snapshot_stub.py 生成，勿手改。\n"
 

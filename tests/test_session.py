@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from src.core.config import AppConfig
+from tests.support import make_config, make_session
+from src.config import AppConfig
 from src.core.session import (Session, SessionError, install_session, reset_session,
                               session_scope)
 
@@ -22,7 +23,7 @@ from src.core.session import (Session, SessionError, install_session, reset_sess
 def _make(tmp_path: Path, name: str = "c1") -> Session:
     root = tmp_path / name
     root.mkdir(parents=True, exist_ok=True)
-    return Session(AppConfig(root=root), configure_logging=False)
+    return make_session(root)
 
 
 def test_current_without_injection_raises(tmp_path):
@@ -95,7 +96,7 @@ def test_dir_access_does_not_build_library(tmp_path):
     sess = _make(tmp_path)
     assert sess.paths.assets_dir == sess.config.snapshot.assets
     assert sess.paths.tasks_dir == sess.config.snapshot.tasks.dir
-    assert sess.paths.lock_dir == sess.config.data_dir / "lock"
+    assert sess.paths.lock_dir == sess.paths.data_dir / "lock"
     assert "library" not in sess._resources       # 目录访问不建 VFS
 
 
@@ -169,7 +170,7 @@ def test_lazy_attrs_do_not_resurrect_after_close(tmp_path):
 def test_sources_cached_until_reload(tmp_path):
     """sources 惰性加载并缓存；reload() 后重新读文件。"""
     sess = _make(tmp_path)
-    data = sess.config.data_dir
+    data = sess.paths.data_dir
     data.mkdir(parents=True, exist_ok=True)
     src = data / "sources.json"
     src.write_text('[{"id": "s1", "path": "A/"}]', encoding="utf-8")
@@ -185,7 +186,7 @@ def test_sources_cached_until_reload(tmp_path):
 def test_formats_error_cached_until_reload(tmp_path):
     """坏配置的 error 也被缓存；reload() 后恢复。"""
     sess = _make(tmp_path)
-    data = sess.config.data_dir
+    data = sess.paths.data_dir
     data.mkdir(parents=True, exist_ok=True)
     target = data / "exports.json"
     target.write_text("{", encoding="utf-8")
@@ -228,8 +229,7 @@ def test_disabled_component_raises_and_maybe_is_none(tmp_path):
     """``enable_if`` 为假：直接访问报错，``maybe`` 给 ``None``。"""
     root = tmp_path / "noplugin"
     root.mkdir(parents=True, exist_ok=True)
-    cfg = AppConfig(root=root, overrides={"plugin.enabled": "false"})
-    sess = Session(cfg, configure_logging=False)
+    sess = make_session(root, {"plugin.enabled": "false"})
     try:
         with pytest.raises(SessionError):
             sess.plugin_registry
@@ -252,12 +252,12 @@ def test_maybe_returns_live_component(tmp_path):
 
 
 def test_resources_build_once_and_cache(tmp_path):
-    """资源表：首次访问才建，之后命中同一对象。"""
+    """资源表：bootstrap 组件构造期建好，其余首次访问才建并缓存。"""
     sess = _make(tmp_path)
-    assert sess._resources == {}
+    assert set(sess._resources) == {"config"}
     mgr = sess.tasks
     assert sess.tasks is mgr
-    assert list(sess._resources) == ["tasks"]
+    assert set(sess._resources) == {"config", "tasks"}
     assert "security" not in sess._resources
 
 
@@ -265,4 +265,4 @@ def test_reload_does_not_build_resources(tmp_path):
     """reload 只作用在已建资源上，不触发构建。"""
     sess = _make(tmp_path)
     sess.reload()
-    assert sess._resources == {}
+    assert set(sess._resources) == {"config"}

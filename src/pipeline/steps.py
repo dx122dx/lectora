@@ -38,14 +38,14 @@ class PipelineFileRaw(TypedDict, total=False):
 
     与 dataclass ``PipelineFile`` 并行：本类用于 ``load_pipeline_file`` 读取 /
     ``write_pipeline_file`` 写出的**裸 JSON**，``steps`` 项即
-    :class:`~src.core.config.PipelineStepDef`。
+    :class:`~src.config.contracts.PipelineStepDef`。
     """
     steps: list[Any]
     token: str
 from ..core.http import default_http
 from ..core.identifier import BUILTIN_NAMESPACE
 from ..core.log_scope import tag_scope
-from ..core.paths import lock_dir
+from ..paths import lock_dir
 from ..content.model import Chapter
 from ..module import bundle as B
 from ..module.bundle import Bundle, BundleGroup
@@ -531,7 +531,7 @@ def write_pipeline_file(path: Path, steps: list,
     if token:
         payload = {"steps": list(steps), "token": str(token)}
     # 原子写：半写的 pipeline 文件会让 load_pipeline_file 直接报错
-    from ..core.config import write_json_atomic
+    from ..core.util.json import write_json_atomic
     write_json_atomic(path, payload)
     return token
 

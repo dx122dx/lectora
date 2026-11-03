@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from src.core.paths import is_valid_rel_path
+from src.core.util.paths import is_valid_rel_path
 from src.resource.types import (ERROR_CODE_INTERNAL,
                                 ERROR_CODE_MALFORMED,
                                 ERROR_CODE_UNAUTHENTICATED,
@@ -174,7 +174,7 @@ class TestAuthProbe:
         旧探针用 ``config`` 组 —— 那是可取消的 default 组：用户不勾选
         config 时 ``authed`` 恒为 False，前端会反复弹授权面板。
         """
-        from src.core.config import DEFAULT_AUTH_GROUPS
+        from src.config import DEFAULT_AUTH_GROUPS
         from src.security import SecurityManager
         req = SecurityManager._norm_request(auth._AUTH_PROBE)
         required = [p for spec in DEFAULT_AUTH_GROUPS.values()
@@ -185,7 +185,7 @@ class TestAuthProbe:
 
 
 class TestSafePathCharset:
-    """rel 路径口径已收敛到 ``core.paths.is_valid_rel_path``（唯一实现）：
+    """rel 路径口径已收敛到 ``core.util.paths.is_valid_rel_path``（唯一实现）：
     只禁危险字符，正常中文标点不能被判"路径不合法"。"""
 
     @pytest.mark.parametrize("rel", [

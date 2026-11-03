@@ -300,7 +300,8 @@ class UriRegistryComponent:
     避免 ``uri`` ↔ ``runners`` 的模块级循环。
     """
 
-    def __init__(self, session: "Session") -> None:
+    def __init__(self, session: "Session", params: dict,
+                 *, token: object = None) -> None:
         from .runners import register_builtin_runners
 
         self.session: "Session" = session

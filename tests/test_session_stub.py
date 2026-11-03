@@ -12,12 +12,14 @@ import re
 from pathlib import Path
 
 # 导入 = 注册：与入口一致，模块被导入时 @field 才写入 _REGISTRY
+import src.config.component  # noqa: F401
 import src.content.library  # noqa: F401
-import src.core.config.catalog  # noqa: F401
 import src.module.registry  # noqa: F401
+import src.paths.component  # noqa: F401
 import src.plugin.registry  # noqa: F401
 import src.plugin.view  # noqa: F401
 import src.resource.uri  # noqa: F401
+import src.runtime.catalog  # noqa: F401
 import src.security  # noqa: F401
 import src.task.manager  # noqa: F401
 from src.core.session import marks

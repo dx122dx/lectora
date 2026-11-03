@@ -23,7 +23,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
-from ..core.config import ConfigError
+from ..config import ConfigError
 from ..core.console import Progress, get_logger
 from ..core.identifier import Identifier
 from ..module.permissions import resolve_placeholders

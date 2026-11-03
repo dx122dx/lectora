@@ -6,14 +6,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable, Optional, cast
 
-from ..identifier import BUILTIN_NAMESPACE, Identifier
+from ..core.identifier import BUILTIN_NAMESPACE, Identifier
 from .adapters import to_bool
 from .contracts import FormatItem, MethodSpec, SourceItem
 from .errors import ConfigError, FormatConfigError, SourceConfigError
 from .io import _as_path_list, _load_json_list
 
-if TYPE_CHECKING:  # 仅类型：plugin 侧运行时依赖 core.config
-    from ...plugin.registry import PluginRegistry
+if TYPE_CHECKING:  # 仅类型：plugin 侧运行期依赖 src.config
+    from ..plugin.registry import PluginRegistry
 
 
 @dataclass(frozen=True)

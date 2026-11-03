@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from src.core.config import (ConfigError, deep_merge, load_config, read_json,
-                             write_json_atomic)
+from src.config import ConfigError, load_config
+from src.core.util.json import deep_merge, read_json, write_json_atomic
 
 # --------------------------------------------------------------------------- #
 # deep_merge
@@ -211,7 +211,7 @@ class TestLoadConfig:
 
     def test_config_file_ignores_data_config_extra_keys(
             self, tmp_path: Path):
-        # data/config.json 有额外 key；--config 存在时应被完全忽略
+        # data/config.json 有额外 key；-Dconfig.file 存在时应被完全忽略
         (tmp_path / "config.json").write_text(
             '{"extra": "should-be-ignored"}', encoding="utf-8")
         cfg_file = tmp_path / "custom.json"

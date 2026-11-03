@@ -70,7 +70,7 @@ def normalize_auth_groups(raw: Any) -> dict[str, AuthGroupSpec]:
             "必须是非空对象："
             '{"<组名>": {"label": "...", "permission": ["..."], '
             '"type": "required|default|optional"}}')
-    from ...typecheck import check_meta
+    from ..typecheck import check_meta
 
     out: dict[str, AuthGroupSpec] = {}
     for gid, spec in raw.items():
@@ -107,7 +107,7 @@ def normalize_auth_groups(raw: Any) -> dict[str, AuthGroupSpec]:
 
 def type_mode_value(value: Any) -> Any:
     """校验类型检查模式；合法即原样返回（值仍以字符串保存）。"""
-    from ...typecheck import Mode
+    from ..typecheck import Mode
 
     try:
         Mode.parse(value)

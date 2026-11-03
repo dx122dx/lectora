@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from src.content.vfs import VFS
-from src.core.config import ConfigError
+from src.config import ConfigError
 from src.core.http import default_http
 from src.module.context import ModuleContext, PluginContext
 from src.pipeline.source import SourceSpec, download_source

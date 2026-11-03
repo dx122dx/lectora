@@ -57,7 +57,7 @@ class TestStartupTokens:
         @marks.field("probe", "Any")
         @marks.acquire_token(PLACEHOLDER_PERMISSIONS)
         class _Probe:
-            def __init__(self, session, *, token=None):
+            def __init__(self, session, params, *, token=None):
                 seen["token"] = token
                 self.value = token
 

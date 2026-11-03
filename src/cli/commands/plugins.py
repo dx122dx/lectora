@@ -23,7 +23,7 @@ from typing import Any, Optional
 
 from rich.console import Console
 
-from ...core.config import ConfigError
+from ...config import ConfigError
 from ...core.console import console, err_console, get_logger
 from ...core.session import Session
 from ...pipeline.overrides import parse_scalar

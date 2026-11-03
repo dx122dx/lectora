@@ -35,10 +35,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict, cast
 
-from ..core.config.adapters import to_bool
+from ..config.adapters import to_bool
 from ..core.console import get_logger, warn_once
 from ..core.identifier import BUILTIN_NAMESPACE, Identifier
-from ..core.paths import has_dotdot, is_contained
+from ..core.util.paths import has_dotdot, is_contained
 from ..core.session import Session, SessionError
 from ..json_file import JsonFile
 from .types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL, ERROR_CODE_MALFORMED,

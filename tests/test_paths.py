@@ -5,15 +5,17 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
-from src.core.config import AppConfig
-from src.core.paths import (PLUGIN_TRUST_FILENAME, SOURCES_LOCK_FILENAME,
-                            TOKENS_FILENAME, Paths, lock_dir)
+from tests.support import make_boot, make_config, make_session_from
+from src.config import AppConfig
 from src.core.session import Session, install_session, reset_session
+from src.paths import (PLUGIN_TRUST_FILENAME, SOURCES_LOCK_FILENAME,
+                       TOKENS_FILENAME, Paths, lock_dir)
 from src.task import TaskManager
 
 
 def test_layout_from_config(tmp_path: Path):
-    paths = Paths.from_config(AppConfig(root=tmp_path))
+    paths = Paths.from_boot(make_boot(tmp_path),
+                            make_config(root=tmp_path).snapshot)
 
     assert paths.project_root == tmp_path
     assert paths.data_dir == tmp_path / "data"
@@ -25,7 +27,8 @@ def test_layout_from_config(tmp_path: Path):
 
 
 def test_lock_layout(tmp_path: Path):
-    paths = Paths.from_config(AppConfig(root=tmp_path))
+    paths = Paths.from_boot(make_boot(tmp_path),
+                            make_config(root=tmp_path).snapshot)
     lock = tmp_path / "data" / "lock"
 
     assert paths.lock_dir == lock
@@ -41,11 +44,11 @@ def test_overrides_flow_into_paths(tmp_path: Path):
     content = tmp_path / "c"
     tasks = tmp_path / "t"
     overrides = tmp_path / "o"
-    cfg = AppConfig(root=tmp_path, overrides={
+    cfg = make_config(root=tmp_path, overrides={
         "assets": str(assets), "content": str(content),
         "tasks.dir": str(tasks), "overrides": str(overrides)})
 
-    paths = Paths.from_config(cfg)
+    paths = Paths.from_boot(make_boot(tmp_path), cfg.snapshot)
     assert paths.assets_dir == assets
     assert paths.content_dir == content
     assert paths.tasks_dir == tasks
@@ -65,8 +68,8 @@ def test_task_manager_root_does_not_follow_session_swap(tmp_path: Path,
     root = mgr.root
 
     other = tmp_path / "other-tasks"
-    cfg = AppConfig(root=tmp_path, overrides={"tasks.dir": str(other)})
-    swapped = Session(cfg, configure_logging=False)
+    cfg = make_config(root=tmp_path, overrides={"tasks.dir": str(other)})
+    swapped = make_session_from(cfg)
     try:
         install_session(swapped)
         assert TaskManager().root == other

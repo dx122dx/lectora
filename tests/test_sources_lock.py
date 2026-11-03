@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from src.core.config import UpdatePolicy
+from src.config import UpdatePolicy
 from src.pipeline.sources_lock import (LockEntry, is_due, load, parse_time,
                                        record, save)
 

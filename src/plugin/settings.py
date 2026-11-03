@@ -9,7 +9,7 @@
 
 - 一个插件一个独立目录：插件自己的一切可写数据只落在一处，便于备份与整体删除；
 - ``load_settings`` 带 mtime 缓存、返回**副本**（改返回值不影响缓存）；
-- ``save_settings`` 原子写（``core.config.write_json_atomic``，父目录自动创建）；
+- ``save_settings`` 原子写（``core.util.json.write_json_atomic``，父目录自动创建）；
 - 插件侧只读：``ctx.settings``（见 ``module.context``）。
 
 与「覆盖表」的分工：覆盖表改的是 **pipeline 内容**（模块参数）；
@@ -22,8 +22,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-from ..core.config import ConfigError, read_text_smart, write_json_atomic
+from ..config import ConfigError
 from ..core.console import get_logger
+from ..core.util.json import read_text_smart, write_json_atomic
 from ..sentinels import MISSING
 
 _log = get_logger("plugin.settings")

@@ -24,7 +24,7 @@ from typing import Any, Optional
 
 from dotty_dict import dotty
 
-from .core.config import read_json, write_json_atomic
+from .core.util.json import read_json, write_json_atomic
 
 __all__ = ["JsonFile"]
 

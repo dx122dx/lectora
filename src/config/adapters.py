@@ -4,7 +4,7 @@
 两条输入通道分开：
 
 - ``adapt(raw, *, root)``：**JSON 形态**（配置文件里的值）。严格——类型不对
-  就抛 :class:`~src.core.config.errors.ConfigAdaptFallback`，不静默强转
+  就抛 :class:`~src.config.errors.ConfigAdaptFallback`，不静默强转
   （``"content": 123`` 以前会被 ``str()`` 吞成路径 ``123``）。
 - ``from_cli(text)``：**命令行文本**（``-c`` / ``-D``）。宽容解析只留在这里
   （``"true"`` / ``"YES"`` / ``"on"``），因为命令行里本来只有字符串。
@@ -30,7 +30,7 @@ class ConfigType(Protocol):
     ``label`` 是帮助表 / 文档里的类型名（与旧字符串 type 完全一致）；
     ``py_type`` 是存根里用的 Python 注解文本；``adapt`` 把 JSON 形态的原始值
     转成该字段的 Python 值，非法输入抛
-    :class:`~src.core.config.errors.ConfigAdaptFallback`；``from_cli`` 把命令行
+    :class:`~src.config.errors.ConfigAdaptFallback`；``from_cli`` 把命令行
     文本转成 ``adapt`` 能接受的形态。
 
     ``label`` / ``py_type`` 声明为**只读**成员：实现侧两种写法都有 ——

@@ -8,9 +8,9 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from src.core.config import FIELDS
+from src.config import FIELDS
 
-CONFIG_DIR = Path(__file__).resolve().parent.parent / "src" / "core" / "config"
+CONFIG_DIR = Path(__file__).resolve().parent.parent / "src" / "config"
 SNAPSHOT_PYI = CONFIG_DIR / "snapshot.pyi"
 
 

@@ -6,12 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from src.core.config import ALL_FIELDS, AppConfig
+from tests.support import make_config
+from src.config import ALL_FIELDS, AppConfig
 
 
 @pytest.fixture
 def cfg(tmp_path: Path) -> AppConfig:
-    return AppConfig(root=tmp_path)
+    return make_config(root=tmp_path)
 
 
 def _walk(snapshot, path):
@@ -27,18 +28,18 @@ class TestSnapshotShape:
         for path, _ in ALL_FIELDS:
             _walk(cfg.snapshot, path)
 
-    def test_kebab_to_underscore(self, cfg: AppConfig):
+    def test_kebab_to_underscore(self, cfg: AppConfig, tmp_path: Path):
         assert cfg.snapshot.export_config == [
-            (cfg.project_root / "data" / "exports.json").resolve()]
+            (tmp_path / "data" / "exports.json").resolve()]
         assert cfg.snapshot.tasks.product_ttl == 86400.0
         assert cfg.snapshot.export.warm_images is True
         assert cfg.snapshot.server.auth.asking_code.shown_in_console is True
 
-    def test_top_level_leaves(self, cfg: AppConfig):
-        assert cfg.snapshot.content == (cfg.project_root / "content").resolve()
-        assert cfg.snapshot.assets == (cfg.project_root / "assets").resolve()
+    def test_top_level_leaves(self, cfg: AppConfig, tmp_path: Path):
+        assert cfg.snapshot.content == (tmp_path / "content").resolve()
+        assert cfg.snapshot.assets == (tmp_path / "assets").resolve()
         assert cfg.snapshot.sources == [
-            (cfg.project_root / "data" / "sources.json").resolve()]
+            (tmp_path / "data" / "sources.json").resolve()]
 
     def test_section_names_are_underscored(self, cfg: AppConfig):
         assert not hasattr(cfg.snapshot, "export-config")

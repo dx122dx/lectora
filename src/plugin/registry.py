@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Optional
 
 from ..core import session
-from ..core.config import FormatItem, SourceInfo
+from ..config import FormatItem, SourceInfo
 from ..module import Module
 from .contribution import (KIND_FORMAT, KIND_MODULE, KIND_SOURCE,
                            ContributionRegistry)
@@ -81,7 +81,8 @@ class PluginRegistryComponent:
     返回 ``None`` —— 插件关闭是「没有这个资源」，不是「资源为空」。
     """
 
-    def __init__(self, session: "Session") -> None:
+    def __init__(self, session: "Session", params: dict,
+                 *, token: object = None) -> None:
         from .loader import load_plugins
 
         self.session: "Session" = session

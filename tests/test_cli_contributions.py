@@ -8,9 +8,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.support import make_config, make_session
 from src.cli._main import startup_tokens
 from src.cli.commands.contributions import cmd_contributions
-from src.core.config import AppConfig
+from src.config import AppConfig
 from src.core.session import Session, session_scope
 
 
@@ -29,9 +30,7 @@ def _write(tmp_path: Path) -> Path:
 
 
 def _run(tmp_path, **kw):
-    config = AppConfig(root=tmp_path)
-    sess = Session(config, argparse.Namespace(**kw),
-                   configure_logging=False)
+    sess = make_session(tmp_path, args=argparse.Namespace(**kw))
     with session_scope(sess, global_fallback=True):
         token, _app = startup_tokens(sess)
         cmd_contributions(sess, token)

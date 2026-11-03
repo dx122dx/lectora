@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from src.core.config import ConfigError
+from src.config import ConfigError
 from src.plugin.contribution import KIND_MODULE, KIND_SOURCE
 from src.plugin.kinds import (KIND_SPECS, KIND_SPECS_BY_KEY, parse_provides,
                               summarize)

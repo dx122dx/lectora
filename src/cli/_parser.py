@@ -12,7 +12,7 @@ from rich.console import Group
 from rich.table import Table
 from rich.text import Text
 
-from ..core.config import ALL_FIELDS, AppConfig
+from ..config import ALL_FIELDS, AppConfig
 from ..content.text import validate_encoding
 from ._exit import EXIT_TEXT, Exit
 from ._help import RichArgumentParser
@@ -107,7 +107,7 @@ def _build_epilog() -> str:
         "  分模块   [cyan]-clog.level=INFO,content.vfs=DEBUG[/cyan]",
         "  文件     [cyan]-clog.file=logs/debug.log[/cyan]"
         "（同时写全量 DEBUG）",
-        "  配置文件 [cyan]--config FILE[/cyan]"
+        "  配置文件 [cyan]-Dconfig.file=FILE[/cyan]"
         "（存在时忽略 data/config.json）",
         "  停用插件 [cyan]-cplugin.enabled=false[/cyan]"
         "（插件代码与贡献都不加载）",
@@ -115,8 +115,8 @@ def _build_epilog() -> str:
         "（本次运行覆盖，不落盘）",
         "",
         "[bold cyan]保留参数与终止符[/bold cyan]：",
-        "  上面这些开关（[cyan]-c[/cyan] / [cyan]-D[/cyan] /"
-        " [cyan]--config[/cyan]）在 argparse 之前剥离；",
+        "  上面这些开关（[cyan]-c[/cyan] / [cyan]-D[/cyan]）"
+        "在 argparse 之前剥离；",
         "  首个 [cyan]--[/cyan] 之后[bold]不再解析[/bold]，原样交给命令"
         "（参数里要用 -c/-D 时写在这里）。",
         "",
@@ -189,7 +189,7 @@ def _build_epilog() -> str:
         "   [dim]# 执行；退出码即脚本退出码[/dim]",
         "  [dim]  名称 / 标识 / 描述三件套；名称可省，缺省显示 id[/dim]",
         "  [dim]  脚本参数原样转交；首个[/dim] [cyan]--[/cyan]"
-        " [dim]之后不再解析保留参数（-c / -D / --config）[/dim]",
+        " [dim]之后不再解析保留参数（-c / -D）[/dim]",
     ]
     return "\n".join(lines)
 
@@ -212,8 +212,7 @@ _OVERRIDE_HELP = (
 
 _GLOBAL_OPTIONS_TEXT = (
     "  [cyan]-cKEY=VALUE[/cyan]        配置覆盖（子命令前后均可）\n"
-    "  [cyan]-DKEY=VALUE[/cyan]        引导键（root/data/type.*）\n"
-    "  [cyan]--config FILE[/cyan]      指定配置文件\n"
+    "  [cyan]-DKEY=VALUE[/cyan]        引导键（root/data/type.*/config.file）\n"
     "  [cyan]--[/cyan]                 其后原样交给命令，不再解析保留参数"
 )
 

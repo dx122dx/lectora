@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Optional
 
 from ..core import session
 from ..core.console import get_logger
-from ..core.paths import Paths
+from ..paths.layout import Paths
 from .deps import check_requirements
 from .manifest import PluginManifest, parse_manifest
 from .root import PluginRoot
@@ -24,7 +24,8 @@ from .trust import (compute_hash, is_trusted, load_trusted, make_trusted_entry,
                     save_trusted)
 
 if TYPE_CHECKING:
-    from ..core.config import AppConfig
+    from ..config import AppConfig
+    from ..core.bootstrap import Boot
     from ..core.session import Session
 
 _log = get_logger("plugin.view")
@@ -86,9 +87,9 @@ class PluginView:
         self._trusted: Optional[dict] = None
 
     @classmethod
-    def from_config(cls, config: "AppConfig") -> "PluginView":
+    def from_boot(cls, boot: "Boot", config: "AppConfig") -> "PluginView":
         snap = config.snapshot
-        return cls(Paths.from_config(config),
+        return cls(Paths.from_boot(boot, snap),
                    strict=bool(snap.plugin.strict),
                    assume_trusted=bool(snap.plugin.trusted))
 
@@ -266,9 +267,11 @@ class PluginViewComponent:
     只读盘发现 / 信任表；``reload()`` 丢弃缓存，下次访问重新读盘。
     """
 
-    def __init__(self, session: "Session") -> None:
+    def __init__(self, session: "Session", params: dict,
+                 *, token: object = None) -> None:
         self.session: "Session" = session
-        self.value: PluginView = PluginView.from_config(session.config)
+        self.value: PluginView = PluginView.from_boot(session.boot,
+                                                      session.config)
 
     def reload(self) -> None:
         self.value.reload()

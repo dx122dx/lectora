@@ -39,9 +39,10 @@ from typing import Any, NotRequired, TypedDict
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
-from ..core.config import ConfigError, read_text_smart
+from ..config import ConfigError
 from ..core.identifier import Identifier
-from ..core.paths import has_dotdot
+from ..core.util.json import read_text_smart
+from ..core.util.paths import has_dotdot
 from .kinds import ContributionDecl, parse_provides
 from .root import PluginRoot
 
@@ -204,7 +205,7 @@ def parse_manifest(root: PluginRoot) -> PluginManifest:
 
     # ---- enabled / priority ---- #
     _enabled_raw = raw.get("enabled", True)
-    # 裸 bool("false") == True：与 core.config 的布尔解析同口径
+    # 裸 bool("false") == True：与 src.config 的布尔解析同口径
     enabled = (_enabled_raw if isinstance(_enabled_raw, bool)
                else str(_enabled_raw).strip().lower()
                in ("1", "true", "yes", "on"))

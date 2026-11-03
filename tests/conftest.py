@@ -20,25 +20,24 @@ if str(_ROOT) not in sys.path:
 
 import pytest  # noqa: E402
 
+from src.config import AppConfig  # noqa: E402
+from src.config.component import ConfigComponent  # noqa: E402,F401
+from src.content.library import LibraryComponent  # noqa: E402,F401
 from src.content.vfs import VFS  # noqa: E402
-from src.core.config import AppConfig  # noqa: E402
 from src.core.console import NullSink  # noqa: E402
 from src.core.http import default_http  # noqa: E402
-from src.core.paths import Paths  # noqa: E402
-from src.module.policy import RetryPolicy  # noqa: E402
 from src.core.session import (Session, install_session,  # noqa: E402
                               reset_session)
-
-# 导入 = 注册：Session 本体不导入任何组件（否则 core 反向依赖上层），
-# 由入口负责。测试入口在这里，清单与 src/cli/_components.py 一致。
-import src.content.library  # noqa: E402,F401
-import src.core.config.catalog  # noqa: E402,F401
-import src.module.registry  # noqa: E402,F401
-import src.plugin.registry  # noqa: E402,F401
-import src.plugin.view  # noqa: E402,F401
-import src.resource.uri  # noqa: E402,F401
-import src.security  # noqa: E402,F401
-import src.task.manager  # noqa: E402,F401
+from src.module.policy import RetryPolicy  # noqa: E402
+from src.module.registry import ModulesComponent  # noqa: E402,F401
+from src.paths.component import PathsComponent  # noqa: E402,F401
+from src.plugin.registry import PluginRegistryComponent  # noqa: E402,F401
+from src.plugin.view import PluginViewComponent  # noqa: E402,F401
+from src.resource.uri import UriRegistryComponent  # noqa: E402,F401
+from src.runtime.catalog import FormatsComponent, SourcesComponent  # noqa: E402,F401
+from src.security import SecurityComponent  # noqa: E402,F401
+from src.task.manager import TaskComponent  # noqa: E402,F401
+from tests.support import make_config, make_session  # noqa: E402
 
 from src.module.context import ModuleContext  # noqa: E402
 
@@ -79,7 +78,7 @@ def ctx(vfs: VFS, default_token: "TokenLike") -> ModuleContext:
 @pytest.fixture(autouse=True)
 def session(tmp_path: Path) -> Iterator[Session]:
     """每个测试一个默认 Session（不配日志，避免污染捕获）。"""
-    sess = Session(AppConfig(root=tmp_path), configure_logging=False)
+    sess = make_session(tmp_path)
     install_session(sess)
     try:
         yield sess
@@ -96,12 +95,11 @@ def patch_env(session: Session):
     """
     #: 换了配置就得重建的配置派生资源（否则读到的是旧目录 / 旧插件表）
     config_bound = ("sources", "formats", "plugin_view", "plugin_registry",
-                    "library")
+                    "library", "paths")
 
     def patch(**fields: Any) -> Session:
         if "config" in fields:
-            session.config = fields.pop("config")
-            session.paths = Paths.from_config(session.config)
+            session._resources["config"] = fields.pop("config")
             for name in config_bound:
                 session._resources.pop(name, None)
                 session._components.pop(name, None)
@@ -163,7 +161,7 @@ def app_token(make_token):
 @pytest.fixture
 def config(tmp_path: Path) -> AppConfig:
     """以 ``tmp_path`` 为根的 AppConfig（sources.json 不存在也不报错）。"""
-    return AppConfig(root=tmp_path)
+    return make_config(tmp_path)
 
 
 @pytest.fixture
@@ -196,14 +194,13 @@ def app_env(tmp_path: Path, session: Session):
                 ov["content"] = str(content_dir)
             if tasks is not None:
                 ov["tasks.dir"] = str(tasks_dir)
-            cfg = AppConfig(root=tmp_path, overrides=ov)
-        session.config = cfg
-        session.paths = Paths.from_config(cfg)
-        session._resources["plugin_registry"] = plugin_registry
-        session._resources["library"] = lib or stub_lib
-        for name in ("sources", "formats", "plugin_view"):
+            cfg = make_config(tmp_path, ov)
+        session._resources["config"] = cfg
+        for name in ("sources", "formats", "plugin_view", "paths"):
             session._resources.pop(name, None)
             session._components.pop(name, None)
+        session._resources["plugin_registry"] = plugin_registry
+        session._resources["library"] = lib or stub_lib
         return session
 
     return build

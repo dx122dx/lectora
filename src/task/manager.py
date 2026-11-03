@@ -2,7 +2,7 @@
 """进程级任务表：创建 / 执行 / 进度 / 收尾 / 淘汰 / 元数据持久化。
 
 **分层约束**：只能依赖标准库、``src.core.console`` 与同包模块。
-``SecurityManager`` / ``core.config`` 一律在方法内惰性导入，
+``SecurityManager`` / ``src.config`` 一律在方法内惰性导入，
 避免与 ``pipeline`` / ``content`` / ``module`` 形成循环。
 """
 from __future__ import annotations
@@ -614,7 +614,8 @@ class TaskComponent:
     任务结束再停 sweeper —— 收尾栈按创建顺序逆序调用它。
     """
 
-    def __init__(self, session: "Session") -> None:
+    def __init__(self, session: "Session", params: dict,
+                 *, token: object = None) -> None:
         policy = task_policy_from_config(session.config) or default_task_policy()
         self.session: "Session" = session
         self.value: TaskManager = TaskManager(policy=policy)

@@ -14,11 +14,11 @@
 - 淘汰：结束态 TTL + 容量；运行中心跳判僵尸；``persistent`` 任务豁免。
 
 所有可调策略来自 :class:`TaskPolicy`（TTL / 容量 / 心跳 / 日志上限 / 体积 /
-宽限 / 清理周期）。默认值只存在于 ``src.core.config.FIELDS``：本包不写死
+宽限 / 清理周期）。默认值只存在于 ``src.config.FIELDS``：本包不写死
 任何生命周期数值，缺失配置时经 :func:`default_task_policy` 惰性读取。
 
 **分层约束**：本包只能依赖标准库与 ``src.core.console``。
-``SecurityManager`` / ``core.config`` 一律在方法内惰性导入，
+``SecurityManager`` / ``src.config`` 一律在方法内惰性导入，
 避免与 ``pipeline`` / ``content`` / ``module`` 形成循环。
 """
 from .index import TaskMeta

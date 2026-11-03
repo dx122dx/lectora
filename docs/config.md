@@ -3,16 +3,16 @@
 ## 优先级
 
 ```
--cKEY=VALUE  >  --config FILE  >  data/config.json  >  内置默认
-                ↑ 存在时忽略 data/config.json
+-cKEY=VALUE  >  -Dconfig.file=FILE  >  data/config.json  >  内置默认
+                  ↑ 存在时忽略 data/config.json
 ```
 
-`--config FILE` 是**显式指定**，语义上**完全替代**默认路径；
+`-Dconfig.file=FILE` 是**显式指定**，语义上**完全替代**默认路径；
 不叠加、不回落到 `data/config.json`。
 
 ## JSON 结构
 
-`data/config.json` 与 `--config FILE` 共用同一格式：
+`data/config.json` 与 `-Dconfig.file` 指定的文件共用同一格式：
 
 ```json
 {
@@ -92,14 +92,14 @@
 
 - **没有 kebab 别名**：`-clog-level=…` 不等于 `log.level`，会报「未知的 -c 键」并给出就近建议；
 - 顶层 key 本身含 `-` 的原样保留（`-cexport-config=…`）；
-- 引导键（**`-D` 专用**，`-c` 不接受）：`-Droot=PATH`（项目根）、`-Ddata=PATH`（data 目录，含 config.json）、`-Dtype.mode=…`、`-Dtype.strict=…`、`-Dconfig.fail-fast=…`（配置问题汇总后报错退出）。
+- 引导键（**`-D` 专用**，不属于配置键）：`-Droot=PATH`（项目根）、`-Ddata=PATH`（data 目录，含 config.json）、`-Dconfig.file=FILE`（配置文件）、`-Dtype.mode=…`、`-Dtype.strict=…`、`-Dconfig.fail-fast=…`（配置问题汇总后报错退出）。`-c` 写出引导键会按「未知的 -c 键」拒绝。
 - **Windows PowerShell 断词**：`-Dtype.mode=trace` 会被 PowerShell 拆成 `-Dtype` + `.mode=trace` 两个参数，CLI 两种形态都收（`-c` 同理）。
 
 ## 完整字段表
 
-见 `src/core/config/fields.py` 的 `FIELDS`（唯一来源）。引导键（`root` / `data` /
-`type.mode` / `type.strict` / `config.fail-fast`）不在表里：它们只由 `-D` 传，
-写进 `config.json` 不生效（会被当未知键告警）。
+见 `src/config/fields.py` 的 `FIELDS`（唯一来源）。引导键（`root` / `data` /
+`config.file` / `type.mode` / `type.strict` / `config.fail-fast`）不在表里：
+它们只由 `-D` 传，写进 `config.json` 不生效（会被当未知键告警）。
 
 | KEY | 类型 | 默认 | 说明 |
 |---|---|---|---|
@@ -134,8 +134,6 @@
 | `tasks.product-max-size` | int | `2147483648` | 产物总量上限（字节）；`0` = 不限 |
 | `tasks.orphan-grace` | float | `3600` | 无索引归属的产物目录宽限秒数 |
 | `tasks.sweep-interval` | float | `600` | 后台清理周期秒数；`0` = 不启动后台清理 |
-| `type.mode` | str | `productive` | 类型安全模式：`trace` / `debug` / `productive` / `optimized`（见下） |
-| `type.strict` | bool | `false` | 边界校验失败是否抛错（默认仅记录告警） |
 
 ### 任务产物生命周期（tasks.*）
 
@@ -668,9 +666,8 @@ python main.py -Dtype.mode=trace browse
 python main.py -Dtype.mode=debug -Dtype.strict=true browse
 ```
 
-> 注意：`type.mode` 来自**配置文件**时，因 hook 已在 `src/__init__.py` 按
-> env / CLI 安装完毕，无法追溯已导入的模块——此时内部运行时检查不会生效，
-> 仅边界校验立即生效。请改用 `-Dtype.mode=` 或环境变量开启 `trace` / `debug`。
+> `type.mode` / `type.strict` 只来自引导期（`-D` 或环境变量），配置字段里
+> 没有 `type` 段；写进 `config.json` 会被当未知键告警。
 
 ## 值解析
 
@@ -728,8 +725,8 @@ main(argv)
 （ROOT 派生完即丢，运行期没有途径再造）；每个命令拿哪一枚由
 `src/cli/_main.py` 的 `_GRANTS` 表决定，命令自己只收到一枚 `token`。
 
-`load_config` 按「`data/config.json` → `--config` → `-c`」的顺序合并，再把合并
-结果交给 `ALL_FIELDS` 逐项取值与校验，最后组装成 `config.snapshot`。
+`load_config` 按「`data/config.json` → `-Dconfig.file` → `-c`」的顺序合并，再把
+合并结果交给 `ALL_FIELDS` 逐项取值与校验，最后组装成 `config.snapshot`。
 
 ## 使用示例
 
@@ -738,7 +735,7 @@ main(argv)
 python main.py -cplugin.trusted=true sources update
 
 # 指定配置文件（忽略 data/config.json）
-python main.py --config my-config.json list
+python main.py -Dconfig.file=my-config.json list
 
 # 分模块日志
 python main.py -clog.level=INFO,content.vfs=DEBUG sources update

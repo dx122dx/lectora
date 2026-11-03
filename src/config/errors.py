@@ -3,19 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
-from ...sentinels import UNSET
-
-
-class ConfigError(ValueError):
-    """配置无法使用：解析失败 / 诊断汇总 / 默认值不可用。"""
-
-    def __init__(self, message: str, *,
-                 path: Optional[Path] = None) -> None:
-        super().__init__(message)
-        self.path: Optional[Path] = path
+from ..core.util.errors import ConfigError
+from ..sentinels import UNSET
 
 
 class ConfigAdaptFallback(Exception):

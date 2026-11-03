@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """任务生命周期策略：TTL / 容量 / 心跳 / 日志上限 / 体积 / 宽限 / 清理周期。
 
-默认值只存在于 ``src.core.config.FIELDS``：本模块不写死任何生命周期数值，
+默认值只存在于 ``src.config.FIELDS``：本模块不写死任何生命周期数值，
 缺失配置时经 :func:`default_task_policy` 惰性读取。
 """
 from __future__ import annotations
@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Optional
 
 if TYPE_CHECKING:
-    from ..core.config import AppConfig
+    from ..config import AppConfig
 
 
 @dataclass(frozen=True)
@@ -29,8 +29,8 @@ class TaskPolicy:
 
 
 def default_task_policy() -> TaskPolicy:
-    """从配置字段默认值组装策略（唯一来源：``core.config.FIELDS``）。"""
-    from ..core.config import FIELD_BY_PATH
+    """从配置字段默认值组装策略（唯一来源：``src.config.FIELDS``）。"""
+    from ..config import FIELD_BY_PATH
 
     def default(key: str) -> Any:
         return FIELD_BY_PATH[("tasks", key)].default

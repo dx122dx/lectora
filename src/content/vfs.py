@@ -25,7 +25,8 @@ from pathlib import Path
 from typing import Generator, Iterator, Optional
 
 from ..core.console import get_logger
-from ..core.paths import (has_dotdot, is_contained, is_hidden_name, norm_rel)
+from ..core.util.paths import (has_dotdot, is_contained, is_hidden_name,
+                               norm_rel)
 from .frontmatter import (natural_key as _natural_key, parse_front_matter,
                           strip_front_matter)
 from .model import Chapter, Node, PlaceholderRunner
@@ -33,7 +34,7 @@ from .model import Chapter, Node, PlaceholderRunner
 _log = get_logger("content.vfs")
 
 def _norm(rel: str) -> str:
-    """rel 归一（唯一实现在 ``core.paths.norm_rel``；此处补 ``.md`` 语义）。"""
+    """rel 归一（唯一实现在 ``core.util.paths.norm_rel``；此处补 ``.md`` 语义）。"""
     return norm_rel(rel, strip_md=True)
 
 
@@ -374,7 +375,7 @@ class VFS:
             return None
         p = (self._root.joinpath(*parts)).resolve()
         # 字符串前缀比较会让 ``content-backup`` 这类同名前缀的兄弟目录被
-        # 误判为「在根内」，这里走 core.paths 的路径包含语义。
+        # 误判为「在根内」，这里走 core.util.paths 的路径包含语义。
         if not is_contained(p, self._root):
             return None
         return p

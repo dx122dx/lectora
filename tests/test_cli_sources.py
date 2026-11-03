@@ -15,10 +15,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support import make_config
+from tests.support import make_session_from
 from src.cli._main import startup_tokens
 from src.cli._overrides import _override_type
 from src.cli.commands.sources import cmd_sources
-from src.core.config import AppConfig
+from src.config import AppConfig
 from src.core.session import Session, session_scope
 
 
@@ -52,12 +54,10 @@ def _boom(*_a, **_kw):
 def _run(config: AppConfig, *, names=(), cmd="info", jobs=None, override=(),
          tag=None, out_of_date=False, force=False):
     """每次调用一个**新** Session：配置换了就是新环境，不复用上一份 ctx。"""
-    sess = Session(config,
-                   argparse.Namespace(names=list(names), sources_cmd=cmd,
-                                      jobs=jobs, override=list(override),
-                                      tag=tag, out_of_date=out_of_date,
-                                      force=force),
-                   configure_logging=False)
+    sess = make_session_from(config, args=argparse.Namespace(
+        names=list(names), sources_cmd=cmd, jobs=jobs,
+        override=list(override), tag=tag, out_of_date=out_of_date,
+        force=force))
     with session_scope(sess, global_fallback=True):
         # 只有 update 需要身份：list / info 不建 SecurityManager
         token = None
@@ -104,7 +104,7 @@ class TestInfo:
         monkeypatch.setattr(mod, "update_sources", _boom)
         monkeypatch.setattr(mod, "ensure_root_index", _boom)
 
-        _run(AppConfig(root=project), cmd="info")
+        _run(make_config(root=project), cmd="info")
         out = capsys.readouterr().out
         # 三件套：标题用**名称**（缺省回落 id 的裸名），限定名单独一行
         assert "▸ demo-on" in out and "▸ demo-off" in out
@@ -112,13 +112,13 @@ class TestInfo:
         assert not (project / "content").exists()      # 没有顺手建目录
 
     def test_info_filters_by_name(self, project, capsys):
-        _run(AppConfig(root=project), names=["demo-off"])
+        _run(make_config(root=project), names=["demo-off"])
         out = capsys.readouterr().out
         assert "▸ demo-off" in out
         assert "demo-on" not in out
 
     def test_info_accepts_qualified_name(self, project, capsys):
-        _run(AppConfig(root=project), names=["builtin:demo-on"])
+        _run(make_config(root=project), names=["builtin:demo-on"])
         out = capsys.readouterr().out
         assert "▸ demo-on" in out
         assert "标识    : builtin:demo-on" in out
@@ -128,24 +128,24 @@ class TestInfo:
         _write_sources(project, [
             {"id": "with-name", "name": "书名甲", "description": "有人读名"},
             {"id": "no-name", "description": "只有标识"}])
-        _run(AppConfig(root=project), cmd="list")
+        _run(make_config(root=project), cmd="list")
         out = capsys.readouterr().out
         assert "书名甲" in out and "builtin:with-name" in out
         assert "no-name" in out            # 无 name → 回落 id
 
     def test_info_shows_pipeline_and_parallel(self, project, capsys):
-        _run(AppConfig(root=project), names=["demo-off"])
+        _run(make_config(root=project), names=["demo-off"])
         out = capsys.readouterr().out
         assert "pipeline" in out and "get-repo" in out
         assert "并行    : 否" in out               # 显式 false
 
     def test_info_parallel_unset_is_auto(self, project, capsys):
         """未写 parallel = 交给 pipeline 判定，不能显示成「否」。"""
-        _run(AppConfig(root=project), names=["demo-on"])
+        _run(make_config(root=project), names=["demo-on"])
         assert "并行    : 自动" in capsys.readouterr().out
 
     def test_unknown_name_exits_4(self, project, capsys):
-        assert _code(AppConfig(root=project), names=["nope"]) == 4
+        assert _code(make_config(root=project), names=["nope"]) == 4
         err = capsys.readouterr().err
         assert "未找到数据源: nope" in err
         assert err.count("未找到") == 1        # 原因与前缀重复，不再多印一遍
@@ -153,14 +153,14 @@ class TestInfo:
     def test_ambiguous_bare_name_shows_reason(self, tmp_path, capsys):
         """裸名撞多个命名空间：真正有信息量的原因要照常给出。"""
         _write_sources(tmp_path, [{"id": "ns1:dup"}, {"id": "ns2:dup"}])
-        assert _code(AppConfig(root=tmp_path), names=["dup"]) == 4
+        assert _code(make_config(root=tmp_path), names=["dup"]) == 4
         err = capsys.readouterr().err
         assert "未找到数据源: dup" in err
         assert "多个命名空间" in err
 
     def test_no_sources_configured(self, tmp_path):
         (tmp_path / "data").mkdir()
-        _run(AppConfig(root=tmp_path), cmd="info")       # no-op，不退出
+        _run(make_config(root=tmp_path), cmd="info")       # no-op，不退出
 
 
 # --------------------------------------------------------------------------- #
@@ -169,7 +169,7 @@ class TestInfo:
 
 class TestList:
     def test_lists_all_with_marks(self, project, capsys):
-        _run(AppConfig(root=project), cmd="list")
+        _run(make_config(root=project), cmd="list")
         out = capsys.readouterr().out
         assert "已配置数据源（2 个）" in out
         assert "builtin:demo-on" in out and "builtin:demo-off" in out
@@ -179,10 +179,10 @@ class TestList:
 
     def test_list_does_not_build_env(self, project, capsys):
         """只读命令停在配置层：不建 VFS、不建安全管理器。"""
-        sess = Session(AppConfig(root=project),
-                       argparse.Namespace(names=[], sources_cmd="list",
-                                          jobs=None, override=[]),
-                       configure_logging=False)
+        sess = make_session_from(
+            make_config(root=project),
+            args=argparse.Namespace(names=[], sources_cmd="list",
+                                    jobs=None, override=[]))
         with session_scope(sess, global_fallback=True):
             cmd_sources(sess, None)
         capsys.readouterr()
@@ -204,12 +204,12 @@ class TestUpdate:
         calls: dict = {}
         _patch_update(monkeypatch, calls)
 
-        config = AppConfig(root=project)
+        config = make_config(root=project)
         _run(config, cmd="update")
         assert calls["root_index"] is True
         assert [s["id"] for s in calls["src_dicts"]] == ["builtin:demo-on"]
         assert calls["jobs"] == 2                      # 未显式传 → 回落默认
-        assert calls["lock_dir"] == config.data_dir / "lock"
+        assert calls["lock_dir"] == (project / "data") / "lock"
         # 没有插件目录 → 模块注册表里只有内置（插件开关默认打开）
         assert calls["modules"] is not None
         assert calls["modules"].plugins is not None
@@ -219,7 +219,7 @@ class TestUpdate:
         calls: dict = {}
         _patch_update(monkeypatch, calls)
 
-        _run(AppConfig(root=project), names=["demo-off"], cmd="update",
+        _run(make_config(root=project), names=["demo-off"], cmd="update",
              jobs=4)
         (d,) = calls["src_dicts"]
         assert set(d) == {"id", "_bare_name", "description", "path",
@@ -235,7 +235,7 @@ class TestUpdate:
         calls: dict = {}
         _patch_update(monkeypatch, calls)
 
-        _run(AppConfig(root=project), names=["demo-off"], cmd="update",
+        _run(make_config(root=project), names=["demo-off"], cmd="update",
              override=[_override_type(
                  "demo-off@builtin:get-repo$strategy=tarball")])
         (d,) = calls["src_dicts"]
@@ -245,13 +245,13 @@ class TestUpdate:
 
     def test_unknown_name_exits_4(self, project, monkeypatch):
         _patch_update(monkeypatch, {})
-        assert _code(AppConfig(root=project), names=["nope"],
+        assert _code(make_config(root=project), names=["nope"],
                      cmd="update") == 4
 
     def test_all_non_default_is_noop(self, tmp_path, monkeypatch):
         _write_sources(tmp_path, [{"id": "off"}])
         _patch_update(monkeypatch, {})
-        _run(AppConfig(root=tmp_path), cmd="update")     # no-op，不退出
+        _run(make_config(root=tmp_path), cmd="update")     # no-op，不退出
 
     def test_reports_failure_per_source(self, project, monkeypatch, capsys):
         calls: dict = {}
@@ -263,7 +263,7 @@ class TestUpdate:
                                     for s in src})
 
         with pytest.raises(SystemExit) as e:
-            _run(AppConfig(root=project), cmd="update")
+            _run(make_config(root=project), cmd="update")
         assert e.value.code == 1                  # 全部失败 → 通用失败
         err = capsys.readouterr().err
         assert "更新失败" in err and "网络错误" in err
@@ -297,27 +297,27 @@ class TestFilters:
     def test_tag_group_is_or(self, tagged, monkeypatch):
         calls: dict = {}
         _patch_update(monkeypatch, calls)
-        _run(AppConfig(root=tagged), cmd="update", tag=["daily,weekly"])
+        _run(make_config(root=tagged), cmd="update", tag=["daily,weekly"])
         assert [s["id"] for s in calls["src_dicts"]] == [
             "builtin:a", "builtin:b", "builtin:c"]
 
     def test_multiple_tags_are_and(self, tagged, monkeypatch):
         calls: dict = {}
         _patch_update(monkeypatch, calls)
-        _run(AppConfig(root=tagged), cmd="update", tag=["daily", "default"])
+        _run(make_config(root=tagged), cmd="update", tag=["daily", "default"])
         assert [s["id"] for s in calls["src_dicts"]] == ["builtin:a"]
 
     def test_name_and_tag_intersect(self, tagged, monkeypatch):
         calls: dict = {}
         _patch_update(monkeypatch, calls)
-        _run(AppConfig(root=tagged), cmd="update", names=["a", "c"],
+        _run(make_config(root=tagged), cmd="update", names=["a", "c"],
              tag=["weekly"])
         assert [s["id"] for s in calls["src_dicts"]] == ["builtin:c"]
 
     def test_bare_update_uses_default_tag(self, tagged, monkeypatch):
         calls: dict = {}
         _patch_update(monkeypatch, calls)
-        _run(AppConfig(root=tagged), cmd="update")
+        _run(make_config(root=tagged), cmd="update")
         assert [s["id"] for s in calls["src_dicts"]] == ["builtin:a"]
 
     def test_out_of_date_skips_fresh(self, tmp_path, monkeypatch):
@@ -330,10 +330,10 @@ class TestFilters:
         calls: dict = {}
         _patch_update(monkeypatch, calls)
 
-        _run(AppConfig(root=tmp_path), cmd="update", out_of_date=True)
+        _run(make_config(root=tmp_path), cmd="update", out_of_date=True)
         assert "src_dicts" not in calls                 # 未到期 → 不更新
 
-        _run(AppConfig(root=tmp_path), cmd="update", tag=["builtin:default"])
+        _run(make_config(root=tmp_path), cmd="update", tag=["builtin:default"])
         assert [s["id"] for s in calls["src_dicts"]] == ["builtin:fresh"]
 
     def test_version_bump_is_due(self, tmp_path, monkeypatch):
@@ -345,7 +345,7 @@ class TestFilters:
             "last_success": stamp, "last_attempt": stamp, "failures": 0}})
         calls: dict = {}
         _patch_update(monkeypatch, calls)
-        _run(AppConfig(root=tmp_path), cmd="update", out_of_date=True)
+        _run(make_config(root=tmp_path), cmd="update", out_of_date=True)
         assert [s["id"] for s in calls["src_dicts"]] == ["builtin:bumped"]
 
     def test_force_ignores_max_failures(self, tmp_path, monkeypatch):
@@ -359,15 +359,15 @@ class TestFilters:
         calls: dict = {}
         _patch_update(monkeypatch, calls)
 
-        _run(AppConfig(root=tmp_path), cmd="update", tag=["builtin:default"])
+        _run(make_config(root=tmp_path), cmd="update", tag=["builtin:default"])
         assert "src_dicts" not in calls                 # 连续失败封顶
 
-        _run(AppConfig(root=tmp_path), cmd="update", tag=["builtin:default"],
+        _run(make_config(root=tmp_path), cmd="update", tag=["builtin:default"],
              force=True)
         assert [s["id"] for s in calls["src_dicts"]] == ["builtin:bad"]
 
     def test_list_filters_by_tag(self, tagged, capsys):
-        _run(AppConfig(root=tagged), cmd="list", tag=["daily"])
+        _run(make_config(root=tagged), cmd="list", tag=["daily"])
         out = capsys.readouterr().out
         assert "  a  builtin:a" in out and "  b  builtin:b" in out
         assert "  c  builtin:c" not in out and "  d  builtin:d" not in out

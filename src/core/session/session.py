@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """Session：进程级唯一入口（组件注册表 + 懒加载 + LIFO 收尾）。
 
-``config`` / ``paths`` / ``args`` 在构造时确定；其余组件由
-:mod:`.marks` 的 ``@field`` 声明，首次访问才创建并登记收尾，``close()``
-逆序执行。因此只读命令只碰配置与轻量组件，不会建 VFS。
+``boot`` / ``params`` / ``args`` 在构造时确定；组件由 :mod:`.marks` 的
+``@field`` 声明，首次访问才创建并登记收尾，``close()`` 逆序执行。声明了
+``@marks.bootstrap`` 的组件在构造期立即创建，因此只读命令也只碰配置这类
+必需资源，不会建 VFS。
 
 组件由**入口**（CLI / 测试夹具）提前导入完成注册，``Session.__init__``
 只把「当前已注册的字段」装成惰性属性 —— 本模块不导入任何 Component，
@@ -22,9 +23,8 @@ from functools import partial
 from typing import (TYPE_CHECKING, Any, Callable, Generator, Literal, Optional,
                     overload)
 
-from ..config import AppConfig, report_problems
-from ..console import get_logger, setup_logging, shutdown_logging
-from ..paths import Paths
+from ..bootstrap import Boot, ComponentParams
+from ..console import get_logger
 from . import marks
 
 if TYPE_CHECKING:  # 仅类型：模块内签名自用，组件类型见类内生成区
@@ -79,7 +79,8 @@ def _lookup(spec: marks.FieldSpec, sess: "Session") -> Any:
         kwargs: dict[str, Any] = {}
         if spec.token_permissions is not None:
             kwargs["token"] = _derive_token(sess, spec.token_permissions)
-        component = spec.cls(sess, **kwargs)
+        params = getattr(sess._params, spec.name, None) or {}
+        component = spec.cls(sess, params, **kwargs)
         built[spec.name] = component.value
         sess._components[spec.name] = component
         cleanup = getattr(component, "cleanup", None)
@@ -89,27 +90,31 @@ def _lookup(spec: marks.FieldSpec, sess: "Session") -> Any:
 
 
 class Session:
-    """进程环境：配置 + 惰性组件 + 收尾栈。
+    """进程环境：引导参数 + 惰性组件 + 收尾栈。
 
-    ``config`` / ``paths`` / ``args`` 在构造时确定；其余组件由 ``@field``
-    声明，首次访问才创建并登记收尾。
+    ``boot`` / ``params`` 在构造时确定；组件由 ``@field`` 声明，首次访问
+    才创建并登记收尾；``@marks.bootstrap`` 组件在构造期立即创建。
     """
 
     # 由 tools/gen_session_stub.py 自动维护的注解。
     # >>> BEGIN >>>
     if TYPE_CHECKING:
+        from ...config.app import AppConfig
         from ...content.library import Library
         from ...module.registry import ModuleRegistry
+        from ...paths.layout import Paths
         from ...plugin.registry import PluginRegistry
         from ...plugin.view import PluginView
         from ...resource.uri import UriRegistry
+        from ...runtime.catalog import FormatCatalog, SourceCatalog
         from ...security import SecurityManager
         from ...task.manager import TaskManager
-        from ..config.catalog import FormatCatalog, SourceCatalog
 
+    config: "AppConfig"
     formats: "FormatCatalog"
     library: "Library"
     modules: "ModuleRegistry"
+    paths: "Paths"
     plugin_registry: "PluginRegistry"
     plugin_view: "PluginView"
     security: "SecurityManager"
@@ -118,11 +123,15 @@ class Session:
     uri_registry: "UriRegistry"
 
     @overload
+    def maybe(self, name: Literal["config"]) -> Optional["AppConfig"]: ...
+    @overload
     def maybe(self, name: Literal["formats"]) -> Optional["FormatCatalog"]: ...
     @overload
     def maybe(self, name: Literal["library"]) -> Optional["Library"]: ...
     @overload
     def maybe(self, name: Literal["modules"]) -> Optional["ModuleRegistry"]: ...
+    @overload
+    def maybe(self, name: Literal["paths"]) -> Optional["Paths"]: ...
     @overload
     def maybe(self, name: Literal["plugin_registry"]) -> Optional["PluginRegistry"]: ...
     @overload
@@ -137,15 +146,13 @@ class Session:
     def maybe(self, name: Literal["uri_registry"]) -> Optional["UriRegistry"]: ...
     # <<< END <<<
 
-    def __init__(self, config: AppConfig,
-                 args: "argparse.Namespace | None" = None, *,
-                 configure_logging: bool = True) -> None:
-        self.config: AppConfig = config
-        # 目录布局由配置派生：全部路径拼写只在 Paths 里出现一次
-        self.paths: Paths = Paths.from_config(config)
-        # args 常驻：命令层直接 session.args.xxx，不给 Optional
-        self.args: "argparse.Namespace" = (
-            args if args is not None else _empty_args())
+    def __init__(self, boot: Boot,
+                 params: ComponentParams | None = None) -> None:
+        self.boot: Boot = boot
+        self._params: ComponentParams = (
+            params if params is not None else ComponentParams())
+        # args 由 parser 解析后注入：命令层直接 session.args.xxx，不给 Optional
+        self.args: "argparse.Namespace" = _empty_args()
         self._lock: threading.RLock = threading.RLock()
         self._stack: list[tuple[str, Callable[[], None]]] = []
         self._closed: bool = False
@@ -160,13 +167,14 @@ class Session:
         # 入口已导入的组件在此装成惰性属性：本模块不导入任何 Component
         install(type(self))
 
-        if configure_logging:
-            setup_logging(config.snapshot.log.level, config.snapshot.log.file,
-                          config.snapshot.log.stream)
-            self.register("logging", shutdown_logging)
+        # 启动期必需的组件（如配置）在构造期就建好，生命周期归 Session
+        for spec in marks._REGISTRY.values():
+            if spec.bootstrap:
+                getattr(self, spec.name)
 
-        # 配置诊断在日志就绪后才报：否则只会走 lastResort（裸文本、无格式）
-        report_problems(config.problems)
+    def set_args(self, args: argparse.Namespace) -> None:
+        """注入 parser 解析结果（Session 先于 parser 建立）。"""
+        self.args = args
 
     # ------------------------------------------------------------------ #
     # 读取

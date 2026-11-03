@@ -22,8 +22,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional, TypedDict, cast
 
-from ..core.config import UpdatePolicy, write_json_atomic
+from ..config import UpdatePolicy
 from ..core.console import get_logger
+from ..core.util.json import write_json_atomic
 
 _log = get_logger("pipeline.sources_lock")
 

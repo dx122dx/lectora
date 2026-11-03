@@ -117,7 +117,8 @@ class ModulesComponent:
     不存在，这里按「插件表可为空」处理而不是让它成为硬依赖。
     """
 
-    def __init__(self, session: "Session") -> None:
+    def __init__(self, session: "Session", params: dict,
+                 *, token: object = None) -> None:
         self.session: "Session" = session
         # 插件未启用时只解析内置模块
         self.value: ModuleRegistry = ModuleRegistry(

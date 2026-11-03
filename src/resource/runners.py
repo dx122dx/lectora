@@ -23,8 +23,8 @@ import shutil
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any
 
-from ..core.config.adapters import to_bool
-from ..core.paths import is_contained
+from ..config.adapters import to_bool
+from ..core.util.paths import is_contained
 from ..json_file import JsonFile
 from .types import (ERROR_CODE_INTERNAL, ERROR_CODE_MALFORMED,
                     ERROR_CODE_NOT_FOUND, ERROR_CODE_UNSUPPORTED,

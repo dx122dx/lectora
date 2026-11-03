@@ -981,7 +981,7 @@ class SecurityManager:
                 # 会在并发下互相覆盖 → 写坏文件，而 _load_persisted 遇
                 # JSONDecodeError 会整体放弃。懒 import：core 不反向依赖
                 # security，security 才能在模块层自由引用 core。
-                from .core.config import write_json_atomic
+                from .core.util.json import write_json_atomic
                 write_json_atomic(self._persist_path, payload)
             except OSError as e:
                 # 不阻断签发，但必须可观测（否则"撤销成功"却在盘上）
@@ -1039,7 +1039,8 @@ class SecurityComponent:
     它是所有派生的根，自己不需要令牌。
     """
 
-    def __init__(self, session: "Session") -> None:
+    def __init__(self, session: "Session", params: dict,
+                 *, token: object = None) -> None:
         self.session: "Session" = session
         self.value: SecurityManager = SecurityManager(
             persist_path=session.paths.token_store)

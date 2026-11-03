@@ -9,8 +9,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from src.core.config import AppConfig
-from src.core.config.catalog import SourceCatalog
+from tests.support import make_config
+from src.config import AppConfig
+from src.runtime.catalog import SourceCatalog
 
 
 def _write(root: Path, items) -> Path:
@@ -23,7 +24,7 @@ def _write(root: Path, items) -> Path:
 
 def test_loads_once_and_caches(tmp_path, monkeypatch):
     _write(tmp_path, [{"id": "a"}])
-    import src.core.config.catalog as mod
+    import src.runtime.catalog as mod
 
     real = mod.collect_sources
     calls: list[int] = []
@@ -33,7 +34,7 @@ def test_loads_once_and_caches(tmp_path, monkeypatch):
         return real(files, registry)
 
     monkeypatch.setattr(mod, "collect_sources", counting)
-    cat = SourceCatalog(AppConfig(root=tmp_path))
+    cat = SourceCatalog(make_config(root=tmp_path))
     assert [s.id for s in cat.sources()] == ["a"]
     assert [s.id for s in cat.sources()] == ["a"]
     assert len(calls) == 1
@@ -45,7 +46,7 @@ def test_bad_config_recorded_not_raised(tmp_path):
     p.parent.mkdir()
     p.write_text("{ not json", encoding="utf-8")
 
-    cat = SourceCatalog(AppConfig(root=tmp_path))
+    cat = SourceCatalog(make_config(root=tmp_path))
     assert cat.sources() == []
     assert cat.error() is not None
 
@@ -58,7 +59,7 @@ def test_bad_config_recorded_not_raised(tmp_path):
 
 def test_reset_reloads_sources(tmp_path):
     _write(tmp_path, [{"id": "a"}])
-    cat = SourceCatalog(AppConfig(root=tmp_path))
+    cat = SourceCatalog(make_config(root=tmp_path))
     assert [s.id for s in cat.sources()] == ["a"]
 
     _write(tmp_path, [{"id": "b"}])
@@ -69,5 +70,5 @@ def test_reset_reloads_sources(tmp_path):
 
 def test_readonly_does_not_create_content(tmp_path):
     _write(tmp_path, [{"id": "a"}])
-    SourceCatalog(AppConfig(root=tmp_path)).sources()
+    SourceCatalog(make_config(root=tmp_path)).sources()
     assert not (tmp_path / "content").exists()

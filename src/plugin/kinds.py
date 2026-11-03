@@ -23,9 +23,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Optional
 
-from ..core.config import (ConfigError, FormatItem, SourceItem,
-                           format_identifier, normalize_formats,
-                           parse_json_list, source_from_item)
+from ..config import (ConfigError, FormatItem, SourceItem, format_identifier,
+                      normalize_formats, parse_json_list, source_from_item)
 from ..core.identifier import Identifier
 from ..module import Module
 from ..module.bundle import BundleManifest

@@ -23,9 +23,9 @@ from typing import (TYPE_CHECKING, Any, Callable, Iterator, Optional,
                     TypedDict, cast)
 
 from ..core import session
-from ..core.config import AppConfig
+from ..config import AppConfig
 from ..core.console import get_logger
-from ..core.paths import is_hidden_name, norm_rel
+from ..core.util.paths import is_hidden_name, norm_rel
 from ..resource.permissions import PLACEHOLDER_PERMISSIONS
 from .model import Node, PlaceholderRunner
 from ..markdown import (LibraryLinks, parse_safe, render_html,
@@ -659,7 +659,7 @@ class LibraryComponent:
 
     _legacy_warned: bool = False
 
-    def __init__(self, session: "Session", *,
+    def __init__(self, session: "Session", params: dict, *,
                  token: "TokenLike | None" = None) -> None:
         from functools import partial
 

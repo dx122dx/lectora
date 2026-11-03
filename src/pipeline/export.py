@@ -21,8 +21,8 @@ from typing import (TYPE_CHECKING, Any, Callable, NotRequired, Optional,
                     TypedDict)
 
 from ..content.library import Library
-from ..core.config import ConfigError, FormatItem
-from ..core.config.contracts import PipelineStepRaw
+from ..config import ConfigError, FormatItem
+from ..config.contracts import PipelineStepRaw
 from ..core.console import (NullSink, Progress, ProgressSink, get_logger,
                             stage)
 from ..core.identifier import same_identifier

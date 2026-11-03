@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support import make_config
+
 ROOT = Path(__file__).resolve().parent.parent
 _PY = sys.executable
 _TIMEOUT = 60
@@ -90,7 +92,7 @@ class TestHelpRendering:
         r = _run("--help")
         assert r.returncode == 0
         for kw in ("KEY", "TYPE", "DEFAULT", "log.level",
-                   "data/sources.json", "type.mode"):
+                   "data/sources.json"):
             assert kw in r.stdout, f"{kw!r} 未出现在 --help"
         # 旧手写空格表在超长 key 上会与 TYPE 粘连的回归守卫
         assert "server.auth.cookie-daysint" not in r.stdout
@@ -158,13 +160,13 @@ class TestHelpRenderer:
         import io
 
         from src.cli._parser import build_parser
-        from src.core.config import AppConfig
+        from src.config import AppConfig
 
         (tmp_path / "data").mkdir()
         (tmp_path / "data" / "exports.json").write_text(
             '[{"id": "builtin:txt"}]', encoding="utf-8")
 
-        subs = [a for a in build_parser(AppConfig(root=tmp_path))._actions
+        subs = [a for a in build_parser(make_config(root=tmp_path))._actions
                 if isinstance(a, argparse._SubParsersAction)]
         buf = io.StringIO()
         subs[0].choices["export"].print_help(file=buf)
@@ -274,7 +276,7 @@ class TestConfigOverride:
         assert r.returncode == 0
 
     def test_config_missing_file(self):
-        r = _run("list", "--config", "no-such.json")
+        r = _run("list", "-Dconfig.file=no-such.json")
         assert r.returncode != 0
 
     def test_config_and_usage_errors_are_both_printed(self):
@@ -300,7 +302,7 @@ class TestConfigOverride:
 # --------------------------------------------------------------------------- #
 
 class TestBootKeys:
-    """`-D` 引导键：`-c` 不接受（并提示改用 `-D`）；`-D` 只收引导键。"""
+    """`-D` 引导键：`-c` 写引导键按未知配置键拒绝；`-D` 只收引导键。"""
 
     @pytest.mark.parametrize("arg", [
         "-croot=.", "-cdata=.", "-ctype.mode=debug", "-ctype.strict=true",
@@ -310,8 +312,7 @@ class TestBootKeys:
         r = _run("list", "-cplugin.enabled=false", arg)
         assert r.returncode == 3, arg
         out = (r.stdout + r.stderr).replace("\n", "")
-        assert "-c 不接受引导键" in out
-        assert "-D" in out
+        assert "未知的 -c 键" in out
 
     def test_d_accepts_boot_key(self):
         r = _run("-Dtype.mode=debug", "list", "-cplugin.enabled=false")

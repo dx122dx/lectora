@@ -12,36 +12,14 @@ from typing import Any, Collection, Iterable, Optional, Sequence
 
 from dotty_dict import dotty
 
-from ...sentinels import MISSING, UNSET
-from ..console import get_logger
-from .adapters import _to_path
+from ..core.console import get_logger
+from ..core.util.json import deep_merge, read_json
+from ..sentinels import MISSING, UNSET
 from .errors import ConfigAdaptFallback, ConfigError, ConfigProblem
 from .fields import (ALL_FIELDS, FIELD_BY_PATH, FIELDS, Field, _lookup_nested,
                      split_key)
-from .io import deep_merge, read_json
 
 _log = get_logger("config")
-
-
-# =========================================================================== #
-# 引导键
-# =========================================================================== #
-
-_ROOT_KEY = "root"
-_DATA_KEY = "data"
-
-#: 引导键：只有 ``-D`` 能传（``cli/_reserved.py`` 的剥离阶段就把它们排除在
-#: ``-c`` 之外——不认识、交 argparse 报错）。``type.mode`` / ``type.strict``
-#: 必须早于 hook 安装点（``src/__init__.py``），取值与 ``typecheck`` 一致。
-#: ``config.fail-fast`` 决定配置诊断是「告警 + 回落」还是「汇总后报错退出」。
-_BOOT_KEYS = (_ROOT_KEY, _DATA_KEY, "type.mode", "type.strict",
-              "config.fail-fast")
-
-#: 引导键的路径形态（``-c`` 校验按完整路径判定，不只单段）。
-_BOOT_PATHS = {split_key(k) for k in _BOOT_KEYS}
-
-#: 引导键：配置诊断是「告警 + 回落」还是「汇总后报错退出」。
-_FAIL_FAST_KEY = "config.fail-fast"
 
 
 # =========================================================================== #
@@ -114,60 +92,25 @@ def _dig(data: dict, path: str) -> Any:
 # =========================================================================== #
 
 def validate_overrides(overrides: dict[str, str]) -> None:
-    """校验 ``-c`` 键：只接受引导键（仅 ``-D``）与 FIELDS 里的任意 path。
+    """校验 ``-c`` 键：只接受 FIELDS 里的配置路径。
 
-    引导键不在「可用」提示里列（CLI 层不剥离 ``-c`` 的引导键）。
+    引导键不属于配置键，``-c`` 写出时按未知键拒绝（提示里也不列）。
     """
     all_keys = [".".join(p) for p, _ in ALL_FIELDS]
-    hint_keys = [k for k in all_keys if k not in _BOOT_KEYS]
     for k in overrides:
         path = split_key(k)
         if not path:
             raise ValueError(
                 f"空的 -c 键：{k!r}"
                 f"（正确形式：-cKEY=VALUE）")
-        if path in _BOOT_PATHS:
-            continue
         if path not in FIELD_BY_PATH:
             sugg = difflib.get_close_matches(
-                k, hint_keys, n=3, cutoff=0.5)
+                k, all_keys, n=3, cutoff=0.5)
             hint = (f"；是否想输入：{' 或 '.join(sugg)}"
                     if sugg else "")
             raise ValueError(
                 f"未知的 -c 键：{k}{hint}\n"
-                f"    可用：{', '.join(hint_keys)}")
-
-
-def _boot_path(key: str, raw: Any, root: Path) -> Path:
-    """引导路径：没有回落语义，失败即抛 :class:`ConfigError`（干净报错）。"""
-    try:
-        return _to_path(raw, root, False)
-    except ConfigAdaptFallback as e:
-        raise ConfigError(f"{key} 无效：{e.message}") from e
-
-
-def resolve_root(overrides: dict, root: str | Path | None) -> Path:
-    """项目根目录：``-Droot`` > 显式 ``root`` > 当前工作目录。"""
-    if _ROOT_KEY in overrides:
-        return _boot_path(_ROOT_KEY, overrides[_ROOT_KEY], Path.cwd())
-    if root is not None:
-        return _boot_path("root", root, Path.cwd())
-    return Path.cwd().expanduser().resolve()
-
-
-def resolve_data_dir(overrides: dict, project_root: Path) -> Path:
-    """确定 data_dir 用于定位 data/config.json。
-
-    只接受 ``-Ddata=...`` 与内置默认（**不**从 data/config.json
-    里读 data —— 那会形成引导循环）。
-    """
-    raw = overrides.get(_DATA_KEY)
-    if raw is not None:
-        try:
-            return _to_path(raw, project_root, True)
-        except ConfigAdaptFallback as e:
-            raise ConfigError(f"data 无效：{e.message}") from e
-    return (project_root / "data").resolve()
+                f"    可用：{', '.join(all_keys)}")
 
 
 # =========================================================================== #
@@ -282,9 +225,7 @@ def _reflow(f: Field, fallback: Any, dotted: str, root: Path) -> Any:
 
 
 __all__ = [
-    "_ROOT_KEY", "_DATA_KEY", "_BOOT_KEYS",
     "load_config", "validate_overrides",
-    "resolve_root", "resolve_data_dir",
     "check_structure", "load_values",
     "render_problems", "report_problems",
 ]

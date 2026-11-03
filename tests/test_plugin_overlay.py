@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from src.core.config import ConfigError, SourceInfo
+from src.config import ConfigError, SourceInfo
 from src.core.identifier import Identifier
 from src.plugin.contribution import KIND_FORMAT, KIND_MODULE, KIND_SOURCE
 from src.plugin.loader import _merge_overlay

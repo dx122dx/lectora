@@ -17,7 +17,6 @@ class ConfigSnapshot:
     server: ServerNode
     export: ExportNode
     tasks: TasksNode
-    type: TypeNode
 
 
 class PluginNode:
@@ -66,11 +65,6 @@ class TasksNode:
     product_max_size: int
     orphan_grace: float
     sweep_interval: float
-
-
-class TypeNode:
-    mode: str
-    strict: bool
 
 
 def build_snapshot(values: dict[tuple[str, ...], Any]) -> ConfigSnapshot: ...

@@ -19,11 +19,13 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support import make_config
+from tests.support import make_session_from
 from src.cli._main import startup_tokens
 from src.cli._overrides import _override_type
 from src.cli.commands.export import cmd_export
 from src.cli.commands.sources import cmd_sources
-from src.core.config import AppConfig
+from src.config import AppConfig
 from src.content.model import Chapter
 from src.pipeline.steps import load_pipeline_file
 from src.core.session import Session, session_scope
@@ -56,10 +58,9 @@ def project(tmp_path: Path) -> Path:
 def _run_sources(config: AppConfig, *, names=(), cmd="info", jobs=None,
                  override=()) -> None:
     """每次调用一个**新** Session：配置换了就是新环境。"""
-    sess = Session(config,
-                   argparse.Namespace(names=list(names), sources_cmd=cmd,
-                                      jobs=jobs, override=list(override)),
-                   configure_logging=False)
+    sess = make_session_from(config, args=argparse.Namespace(
+        names=list(names), sources_cmd=cmd, jobs=jobs,
+        override=list(override)))
     with session_scope(sess, global_fallback=True):
         token = None
         if cmd == "update":
@@ -103,7 +104,7 @@ def _pipeline_strategy(config: AppConfig, monkeypatch) -> object:
 def test_file_override_visible_in_info(project: Path, capsys):
     _write_json(project / "data" / "overrides" / "tuning.json", [
         "source/demo@builtin:get-repo$strategy=tarball"])
-    _run_sources(AppConfig(root=project), names=["demo"])
+    _run_sources(make_config(root=project), names=["demo"])
     out = capsys.readouterr().out
     assert "tarball" in out
     assert "'strategy': 'api'" not in out
@@ -112,7 +113,7 @@ def test_file_override_visible_in_info(project: Path, capsys):
 def test_file_override_applied_to_update(project: Path, monkeypatch):
     _write_json(project / "data" / "overrides" / "a.json", [
         "source/demo@builtin:get-repo$strategy=tarball"])
-    assert _pipeline_strategy(AppConfig(root=project), monkeypatch) \
+    assert _pipeline_strategy(make_config(root=project), monkeypatch) \
         == {"strategy": "tarball"}
 
 
@@ -121,7 +122,7 @@ def test_cli_override_wins_over_file(project: Path, monkeypatch):
         "source/demo@builtin:get-repo$strategy=tarball"])
     calls: dict = {}
     _patch_update(monkeypatch, calls)
-    _run_sources(AppConfig(root=project), cmd="update",
+    _run_sources(make_config(root=project), cmd="update",
                  override=[_override_type(
                      "demo@builtin:get-repo$strategy=api2")])
     (d,) = calls["src_dicts"]
@@ -133,14 +134,14 @@ def test_unknown_target_warns_but_continues(project: Path, monkeypatch,
     caplog.set_level(logging.WARNING, logger="reader.pipeline.overrides")
     _write_json(project / "data" / "overrides" / "a.json", [
         "source/nope@builtin:get-repo$strategy=tarball"])
-    assert _pipeline_strategy(AppConfig(root=project), monkeypatch) \
+    assert _pipeline_strategy(make_config(root=project), monkeypatch) \
         == {"strategy": "api"}                       # 未生效但不中断
     assert any("未找到" in r.getMessage() for r in caplog.records)
 
 
 def test_bad_override_file_exits_1(project: Path, capsys):
     _write_json(project / "data" / "overrides" / "a.json", {"not": "a list"})
-    assert _code_sources(AppConfig(root=project)) == 3
+    assert _code_sources(make_config(root=project)) == 3
     assert "覆盖表错误" in capsys.readouterr().err
 
 
@@ -148,7 +149,7 @@ def test_broken_json_in_override_dir_exits_1(project: Path, capsys):
     p = project / "data" / "overrides" / "a.json"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text("{ not json", encoding="utf-8")
-    assert _code_sources(AppConfig(root=project)) == 3
+    assert _code_sources(make_config(root=project)) == 3
     assert "覆盖表错误" in capsys.readouterr().err
 
 
@@ -181,8 +182,7 @@ def _export_args(**kw) -> argparse.Namespace:
 
 
 def _run_export(config: AppConfig, **kw) -> None:
-    sess = Session(config, _export_args(**kw),
-                   configure_logging=False)
+    sess = make_session_from(config, args=_export_args(**kw))
     with session_scope(sess, global_fallback=True):
         _cli, app_token = startup_tokens(sess)
         cmd_export(sess, app_token)
@@ -193,7 +193,7 @@ def test_export_file_override(project: Path, monkeypatch):
     _patch_export(monkeypatch, calls)
     _write_json(project / "data" / "overrides" / "e.json", [
         "export/builtin:docx@builtin:docx-render$size_pt=10"])
-    _run_export(AppConfig(root=project))
+    _run_export(make_config(root=project))
     fmt = calls["fmt_override"]
     assert fmt is not None
     assert fmt["pipeline"][0]["params"]["size_pt"] == 10
@@ -205,7 +205,7 @@ def test_export_cli_override_wins(project: Path, monkeypatch):
     _write_json(project / "data" / "overrides" / "e.json", [
         "export/builtin:docx@builtin:docx-render$size_pt=10"])
     _run_export(
-        AppConfig(root=project),
+        make_config(root=project),
         override=[_override_type(
             "builtin:docx@builtin:docx-render$size_pt=8")])
     assert calls["fmt_override"]["pipeline"][0]["params"]["size_pt"] == 8
@@ -214,7 +214,7 @@ def test_export_cli_override_wins(project: Path, monkeypatch):
 def test_export_without_overrides_passes_none(project: Path, monkeypatch):
     calls: dict = {}
     _patch_export(monkeypatch, calls)
-    _run_export(AppConfig(root=project))
+    _run_export(make_config(root=project))
     assert calls["fmt_override"] is None
 
 
@@ -273,7 +273,7 @@ def test_pipeline_override_uses_appctx_dir(tmp_path: Path, app_env):
     alt = tmp_path / "alt-overrides"
     _write_json(alt / "p.json", ["pipeline/abc$force=true"])
 
-    config = AppConfig(root=tmp_path)
+    config = make_config(root=tmp_path)
     config.snapshot.overrides = alt
     app_env(config=config, content=tmp_path / "content",
             data=data_dir, assets=tmp_path / "assets")

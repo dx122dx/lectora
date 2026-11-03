@@ -21,8 +21,9 @@ from urllib.request import Request, urlopen
 
 import pytest
 
+from tests.support import make_config
 from src.content.library import Library
-from src.core.config import AppConfig
+from src.config import AppConfig
 from src.webview.server import ExportServer
 from src.core.session import Session
 
@@ -69,7 +70,7 @@ def env(tmp_path, app_env, root_token):
         (vol / f"{name}.md").write_text(
             f"---\ntitle: {title}\n---\n正文\n", encoding="utf-8")
 
-    config = AppConfig(root=tmp_path)
+    config = make_config(root=tmp_path)
     lib = Library(config)
 
     from src.security import DEFAULT_PERMISSIONS

@@ -17,8 +17,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.support import make_config
+from tests.support import make_session_from
 from src.cli.commands.plugins import cmd_plugins
-from src.core.config import AppConfig
+from src.config import AppConfig
 from src.plugin.settings import load_settings
 from src.plugin.trust import load_trusted
 from src.plugin.view import PluginView
@@ -63,8 +65,7 @@ def _run(config: AppConfig, cmd: str, *, names=(), **extra) -> None:
     """每次调用一个**新** Session：plugins 命令只用配置，不加载插件。"""
     fields = {"plugins_cmd": cmd, "names": list(names)}
     fields.update(extra)
-    sess = Session(config, argparse.Namespace(**fields),
-                   configure_logging=False)
+    sess = make_session_from(config, args=argparse.Namespace(**fields))
     with session_scope(sess, global_fallback=True):
         cmd_plugins(sess, None)      # 纯诊断，不需要身份
 
@@ -77,7 +78,7 @@ def _run_code(config: AppConfig, cmd: str, *, names=(), **extra) -> int:
 
 
 def _view(config: AppConfig) -> PluginView:
-    return PluginView.from_config(config)
+    return PluginView.from_boot(getattr(config, "boot"), config)
 
 
 def _table(config: AppConfig) -> dict:
@@ -98,25 +99,25 @@ class TestHandleIsIdOnly:
 
     def test_folder_name_is_not_a_handle(self, project, capsys):
         _make_plugin(project, "folder-x", {"id": "plug"})
-        assert _run_code(AppConfig(root=project), "info",
+        assert _run_code(make_config(root=project), "info",
                          names=["folder-x"]) == 4
         assert "未找到插件" in capsys.readouterr().err
 
     def test_id_is_the_handle(self, project, capsys):
         """按 id 能找到（``info`` 是只读动作，直接 return 0、不 sys.exit）。"""
         _make_plugin(project, "folder-x", {"id": "plug"})
-        _run(AppConfig(root=project), "info", names=["plug"])
+        _run(make_config(root=project), "info", names=["plug"])
         assert "plug" in capsys.readouterr().out
 
     def test_trust_key_is_id_not_folder(self, project):
         _make_plugin(project, "folder-x", {"id": "plug"})
-        config = AppConfig(root=project)
+        config = make_config(root=project)
         assert _run_code(config, "trust", names=["plug"]) == 0
         assert set(_table(config)) == {"plug"}
 
     def test_untrust_by_id(self, project):
         _make_plugin(project, "folder-x", {"id": "plug"})
-        config = AppConfig(root=project)
+        config = make_config(root=project)
         assert _run_code(config, "trust", names=["plug"]) == 0
         assert _run_code(config, "untrust", names=["plug"]) == 0
         assert _table(config) == {}
@@ -124,16 +125,16 @@ class TestHandleIsIdOnly:
     def test_config_is_keyed_by_id(self, project):
         """``plugins config`` 写 ``data/plugins/<id>/config.json``，与目录名无关。"""
         _make_plugin(project, "folder-x", {"id": "plug"})
-        config = AppConfig(root=project)
+        config = make_config(root=project)
         assert _run_code(config, "config", names=["plug"], config_cmd="set",
                          ns="plug", item="base_url=https://x/") == 0
-        assert load_settings(config.data_dir, "plug")["base_url"] == \
+        assert load_settings((project / "data"), "plug")["base_url"] == \
             "https://x/"
-        assert not (config.data_dir / "plugins" / "folder-x").exists()
+        assert not ((project / "data") / "plugins" / "folder-x").exists()
 
     def test_config_rejects_folder_name(self, project, capsys):
         _make_plugin(project, "folder-x", {"id": "plug"})
-        assert _run_code(AppConfig(root=project), "config", config_cmd="get",
+        assert _run_code(make_config(root=project), "config", config_cmd="get",
                          ns="folder-x", key="x") == 4
         assert "未找到插件" in capsys.readouterr().err
 
@@ -146,7 +147,7 @@ class TestTrust:
     def test_writes_loader_key_and_hash(self, project):
         """键与 hash 都要与 loader 的判定口径一致，否则"信任了也白信任"。"""
         _make_plugin(project, "plug")
-        config = AppConfig(root=project)
+        config = make_config(root=project)
         assert _run_code(config, "trust", names=["plug"]) == 0
 
         table = _table(config)
@@ -156,7 +157,7 @@ class TestTrust:
 
     def test_reread_by_loader(self, project):
         _make_plugin(project, "plug")
-        config = AppConfig(root=project)
+        config = make_config(root=project)
         assert _info(config, "plug").trusted is False
 
         assert _run_code(config, "trust", names=["plug"]) == 0
@@ -164,19 +165,19 @@ class TestTrust:
 
     def test_skips_unparseable(self, project):
         _make_broken(project, "broken")
-        assert _run_code(AppConfig(root=project), "trust",
+        assert _run_code(make_config(root=project), "trust",
                          names=["broken"]) == 5    # 全部不可用 → 依赖错误
-        assert _table(AppConfig(root=project)) == {}
+        assert _table(make_config(root=project)) == {}
 
     def test_unknown_name(self, project):
         _make_plugin(project, "plug")
-        assert _run_code(AppConfig(root=project), "trust", names=["nope"]) == 4
+        assert _run_code(make_config(root=project), "trust", names=["nope"]) == 4
 
 
 class TestUntrust:
     def test_removes_entry(self, project):
         _make_plugin(project, "plug")
-        config = AppConfig(root=project)
+        config = make_config(root=project)
         assert _run_code(config, "trust", names=["plug"]) == 0
         assert _info(config, "plug").trusted is True
 
@@ -186,7 +187,7 @@ class TestUntrust:
 
     def test_missing_entry_is_noop(self, project, capsys):
         _make_plugin(project, "plug")
-        assert _run_code(AppConfig(root=project), "untrust",
+        assert _run_code(make_config(root=project), "untrust",
                          names=["plug"]) == 0
         assert "本就不在信任表中" in capsys.readouterr().out
 
@@ -198,7 +199,7 @@ class TestUntrust:
 class TestDiagnostics:
     def test_list_shows_plugins(self, project, capsys):
         _make_plugin(project, "plug")
-        _run(AppConfig(root=project), "list")
+        _run(make_config(root=project), "list")
         out = capsys.readouterr().out
         assert "插件目录" in out and "plug" in out
         assert "ID" in out and "状态" in out       # 紧凑表，不再逐条详情
@@ -206,26 +207,26 @@ class TestDiagnostics:
     def test_info_without_names_is_all(self, project, capsys):
         _make_plugin(project, "a")
         _make_plugin(project, "b")
-        _run(AppConfig(root=project), "info")
+        _run(make_config(root=project), "info")
         out = capsys.readouterr().out
         assert "a" in out and "b" in out and "目录" in out
 
     def test_info_shows_state(self, project, capsys):
         _make_plugin(project, "plug")
-        _run(AppConfig(root=project), "info", names=["plug"])
+        _run(make_config(root=project), "info", names=["plug"])
         out = capsys.readouterr().out
         assert "plug" in out and "状态" in out
 
     def test_check_ok_and_bad(self, project):
         _make_plugin(project, "plug")
-        config = AppConfig(root=project)
+        config = make_config(root=project)
         assert _run_code(config, "check") == 0
 
         _make_broken(project, "broken")
         assert _run_code(config, "check") == 5
 
     def test_empty_dir(self, project, capsys):
-        _run(AppConfig(root=project), "list")
+        _run(make_config(root=project), "list")
         assert "（空）" in capsys.readouterr().out
 
 
@@ -237,7 +238,7 @@ class TestMultipleTargets:
     def test_trust_two_plugins(self, project):
         _make_plugin(project, "a")
         _make_plugin(project, "b")
-        config = AppConfig(root=project)
+        config = make_config(root=project)
         assert _run_code(config, "trust", names=["a", "b"]) == 0
         assert sorted(_table(config)) == ["a", "b"]
         assert _info(config, "a").trusted and _info(config, "b").trusted
@@ -245,7 +246,7 @@ class TestMultipleTargets:
     def test_untrust_two_plugins(self, project):
         _make_plugin(project, "a")
         _make_plugin(project, "b")
-        config = AppConfig(root=project)
+        config = make_config(root=project)
         _run_code(config, "trust", names=["a", "b"])
         assert _run_code(config, "untrust", names=["a", "b"]) == 0
         assert _table(config) == {}
@@ -253,7 +254,7 @@ class TestMultipleTargets:
     def test_info_two_plugins(self, project, capsys):
         _make_plugin(project, "a")
         _make_plugin(project, "b")
-        _run(AppConfig(root=project), "info", names=["a", "b"])
+        _run(make_config(root=project), "info", names=["a", "b"])
         out = capsys.readouterr().out
         assert "▸ a" in out and "▸ b" in out
 
@@ -261,7 +262,7 @@ class TestMultipleTargets:
         """``check NAME`` 只看点名的：没点名的坏插件不影响退出码。"""
         _make_plugin(project, "good")
         _make_broken(project, "bad")
-        config = AppConfig(root=project)
+        config = make_config(root=project)
         assert _run_code(config, "check", names=["good"]) == 0
         assert _run_code(config, "check") == 5
 
@@ -273,17 +274,17 @@ class TestMultipleTargets:
 class TestConfig:
     def test_list_marks_uncreated(self, project, capsys):
         _make_plugin(project, "plug")
-        assert _run_code(AppConfig(root=project), "config") == 0
+        assert _run_code(make_config(root=project), "config") == 0
         out = capsys.readouterr().out
         assert "插件配置" in out and "未创建" in out
 
     def test_set_then_get_roundtrip(self, project, capsys):
         _make_plugin(project, "plug")
-        config = AppConfig(root=project)
+        config = make_config(root=project)
 
         assert _run_code(config, "config", config_cmd="set", ns="plug",
                          item="base_url=https://x/") == 0
-        assert load_settings(config.data_dir, "plug") \
+        assert load_settings((project / "data"), "plug") \
             == {"base_url": "https://x/"}
         capsys.readouterr()
 
@@ -293,17 +294,17 @@ class TestConfig:
 
     def test_set_scalar_and_nesting(self, project):
         _make_plugin(project, "plug")
-        config = AppConfig(root=project)
+        config = make_config(root=project)
         _run_code(config, "config", config_cmd="set", ns="plug",
                   item="retry.max_times=3")
         _run_code(config, "config", config_cmd="set", ns="plug",
                   item="enabled=true")
-        assert load_settings(config.data_dir, "plug") \
+        assert load_settings((project / "data"), "plug") \
             == {"retry": {"max_times": 3}, "enabled": True}
 
     def test_get_whole_config(self, project, capsys):
         _make_plugin(project, "plug")
-        config = AppConfig(root=project)
+        config = make_config(root=project)
         _run_code(config, "config", config_cmd="set", ns="plug", item="a=1")
         capsys.readouterr()
         assert _run_code(config, "config", config_cmd="get", ns="plug") == 0
@@ -311,46 +312,46 @@ class TestConfig:
 
     def test_get_missing_key_exits_1(self, project):
         _make_plugin(project, "plug")
-        assert _run_code(AppConfig(root=project), "config",
+        assert _run_code(make_config(root=project), "config",
                          config_cmd="get", ns="plug", key="nope") == 4
 
     def test_unset(self, project):
         _make_plugin(project, "plug")
-        config = AppConfig(root=project)
+        config = make_config(root=project)
         _run_code(config, "config", config_cmd="set", ns="plug",
                   item="retry.max_times=3")
         assert _run_code(config, "config", config_cmd="unset", ns="plug",
                          key="retry.max_times") == 0
-        assert load_settings(config.data_dir, "plug") == {"retry": {}}
+        assert load_settings((project / "data"), "plug") == {"retry": {}}
 
     def test_unset_missing_is_noop(self, project, capsys):
         _make_plugin(project, "plug")
-        assert _run_code(AppConfig(root=project), "config",
+        assert _run_code(make_config(root=project), "config",
                          config_cmd="unset", ns="plug", key="nope") == 0
         assert "未设置" in capsys.readouterr().out
 
     def test_unknown_plugin_exits_1(self, project):
         _make_plugin(project, "plug")
-        assert _run_code(AppConfig(root=project), "config",
+        assert _run_code(make_config(root=project), "config",
                          config_cmd="get", ns="nope") == 4
 
     def test_set_needs_key_value(self, project, capsys):
         _make_plugin(project, "plug")
-        assert _run_code(AppConfig(root=project), "config",
+        assert _run_code(make_config(root=project), "config",
                          config_cmd="set", ns="plug", item="no-equals") == 2
 
     def test_set_hints_user_params(self, project, capsys):
         """插件声明过 user_params：键不在其中只提示、不阻塞（仍写入）。"""
         _make_plugin(project, "plug", extra={"user_params": ["base_url"]})
-        config = AppConfig(root=project)
+        config = make_config(root=project)
         assert _run_code(config, "config", config_cmd="set", ns="plug",
                          item="other=1") == 0
         assert "不在插件声明的可配置项中" in capsys.readouterr().out
-        assert load_settings(config.data_dir, "plug") == {"other": 1}
+        assert load_settings((project / "data"), "plug") == {"other": 1}
 
     def test_set_declared_key_has_no_hint(self, project, capsys):
         _make_plugin(project, "plug", extra={"user_params": ["base_url"]})
-        config = AppConfig(root=project)
+        config = make_config(root=project)
         _run_code(config, "config", config_cmd="set", ns="plug",
                   item="base_url=https://x/")
         assert "不在插件声明的可配置项中" not in capsys.readouterr().out

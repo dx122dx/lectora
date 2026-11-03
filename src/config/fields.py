@@ -15,11 +15,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Iterator, Optional
 
-from ...sentinels import MISSING
+from ..sentinels import MISSING
 from .adapters import (BOOL, JSON, PATH, PATH_LIST, PATH_OPT, STR, ConfigType,
                        FloatType, IntType)
 from .validation import (ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS,
-                         normalize_auth_groups, type_mode_value)
+                         normalize_auth_groups)
 
 # =========================================================================== #
 # Field
@@ -165,21 +165,6 @@ FIELDS: dict[str, Any] = {
         "sweep-interval": Field(
             FloatType(min=0), 600.0,
             description="后台清理周期（秒）；0 = 不启动后台清理"),
-    },
-
-    # -------- 类型检查 -------- #
-    "type": {
-        "mode": Field(STR, "productive",
-                      description="类型检查模式：trace（全量运行时检查 +"
-                                  " 记录并继续）/ debug（关键模块 + 即抛）"
-                                  " / productive（默认，仅外部边界校验）"
-                                  " / optimized（全部关闭）；"
-                                  "hook 安装早于配置装配，改模式请用"
-                                  " -Dtype.mode= 或环境变量 READER_TYPE_MODE",
-                      validator=type_mode_value),
-        "strict": Field(BOOL, False,
-                        description="外部边界校验失败是否抛错"
-                                    "（默认只告警记录，不中断）"),
     },
 }
 

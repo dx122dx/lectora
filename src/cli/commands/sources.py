@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional, cast
 
-from ...core.config import ConfigError, SourceInfo, UpdatePolicy
+from ...config import ConfigError, SourceInfo, UpdatePolicy
 from ...core.console import console, err_console, get_logger
 from ...core.identifier import (Identifier, IdentifierError, match_names,
                                 resolve)

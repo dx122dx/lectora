@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
-"""CLI 主入口：剥离保留参数 → AppConfig → Session → 授予身份 → 派发 → 收尾。"""
+"""CLI 主入口：剥离保留参数 → Boot → Session → parser → 授予身份 → 派发。"""
 from __future__ import annotations
 
 import sys
 from typing import Any, Callable, Literal, Optional, Tuple
 
-from ..core.config import AppConfig, ConfigError
+from ..config import ConfigError
+from ..config.component import ConfigParams
+from ..core.bootstrap import Boot, ComponentParams
 from ..core.console import err_console, get_logger
 from ..core.session import Session, session_scope
 from ..plugin.settings import set_cli_overrides
@@ -15,7 +17,7 @@ from ..security import Token, TokenKind
 from ._errors import exit_for_code, fail
 from ._exit import Exit
 from ._parser import LEGACY_SOURCES_CMD, PROJECT_ROOT, build_parser
-from ._reserved import extract_reserved
+from ._reserved import ReservedArgs, extract_reserved
 
 _log = get_logger("cli")
 
@@ -49,6 +51,13 @@ def _grant_for(args: Any) -> Grant:
     return rule(args)
 
 
+def build_boot(reserved: ReservedArgs) -> Boot:
+    """``-D`` 键 → :class:`Boot`；键名到字段名只做下划线归一。"""
+    fields = {key.replace(".", "_").replace("-", "_"): value
+              for key, value in reserved.defines.items()}
+    return Boot(default_root=PROJECT_ROOT, **fields)
+
+
 def startup_tokens(session: Session) -> Tuple[Token, Token]:
     """``ROOT → cli → app``。
 
@@ -79,11 +88,9 @@ def main(argv: Optional[list[str]] = None) -> None:
     if argv is None:
         argv = sys.argv[1:]
 
-    # 保留参数统一剥离（-c / -D / --config 都独立于 argparse，-D 只收引导键）。
+    # 保留参数统一剥离（-c / -D 都独立于 argparse，-D 只收引导键）。
     # 首个裸 -- 之后的 token 原样保留 —— 见 cli/_reserved.py。
     reserved = extract_reserved(list(argv))
-    overrides = {**reserved.defines, **reserved.overrides}
-    config_file = reserved.config_file
     argv = reserved.argv
 
     # 旧命令名：只提示改名，不执行（也不读配置 / 不加载插件）。
@@ -97,47 +104,47 @@ def main(argv: Optional[list[str]] = None) -> None:
             "更新数据源：main.py sources update[/dim]")
         sys.exit(int(Exit.USAGE))
 
-    # 配置先于 parser：帮助里的格式列表 / 默认值来自它。构造失败不立即退出，
-    # 把错误注入 parser，让 -h / help / argparse 错误都能同时看到。
-    config: Optional[AppConfig] = None
+    # 入口负责把组件注册进 _REGISTRY（Session 本体不导入任何组件）。
+    from . import _components  # noqa: F401
+
+    # Session 拥有进程环境：配置在构造期加载，失败时 parser 仍要能报错。
+    params = ComponentParams()
+    params.config = ConfigParams(overrides=reserved.overrides,
+                                 enable_logging=True)
+    if reserved.plugin_settings:
+        set_cli_overrides(reserved.plugin_settings)
+
     config_error: Optional[BaseException] = None
+    session: Optional[Session] = None
     try:
-        config = AppConfig(root=PROJECT_ROOT, overrides=overrides,
-                           config_file=config_file)
+        session = Session(build_boot(reserved), params)
     except (ValueError, OSError) as e:
         config_error = e
 
-    parser = build_parser(config)
+    parser = build_parser(session.config if session is not None else None)
     if config_error is not None:
         _set_pending_errors(parser, [f"配置错误：{config_error}"])
     args = parser.parse_args(argv)
     # 首个裸 -- 之后的逐字尾段（None = 没写分隔符）：只有 scripts run 消费。
     args.reserved_tail = reserved.tail
 
-    # help 不需要 Session；配置错误时只告警，帮助仍然可用。
+    # help 不需要命令环境；配置错误时只告警，帮助仍然可用。
     if str(getattr(args, "cmd", "") or "") == "help":
         from ._help import print_help_topic
         print_help_topic(parser, getattr(args, "topic", None))
+        if session is not None:
+            session.close()
         return
 
-    if config is None:
+    if session is None:
         fail(Exit.CONFIG, f"配置错误：{config_error}")
 
-    # 入口负责把组件注册进 _REGISTRY（Session 本体不导入任何组件）。
-    from . import _components  # noqa: F401
-
-    # Session 拥有进程环境：日志立即配置，其余资源按调用栈懒加载。
-    session = Session(config, args)
-
-    # -cplugin:<ns>:<key>=<v>：本次运行的插件配置覆盖（不落盘），
-    # 只影响插件侧读到的 ctx.settings；plugins config 读写的是文件本身。
-    if reserved.plugin_settings:
-        set_cli_overrides(reserved.plugin_settings)
-        _log.debug("插件配置覆盖（本次运行）：%s", reserved.plugin_settings)
+    session.set_args(args)
     _log.debug("config: root=%s data=%s content=%s log_level=%r log_file=%r",
-               config.project_root, config.data_dir,
-               config.snapshot.content, config.snapshot.log.level,
-               config.snapshot.log.file)
+               session.paths.project_root, session.paths.data_dir,
+               session.config.snapshot.content,
+               session.config.snapshot.log.level,
+               session.config.snapshot.log.file)
 
     try:
         with session_scope(session, global_fallback=True):

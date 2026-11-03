@@ -49,12 +49,13 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional, cast
 
-from ..core.config import (ConfigError, FormatItem, MethodSpec, read_text_smart)
+from ..config import ConfigError, FormatItem, MethodSpec
 from ..core.console import get_logger
 from ..core.identifier import match_names
+from ..core.util.json import read_text_smart
 
 if TYPE_CHECKING:  # 仅类型：SourceInfo 在函数内延迟 import（避免顶层耦合）
-    from ..core.config import SourceInfo
+    from ..config import SourceInfo
 
 _log = get_logger("pipeline.overrides")
 
@@ -514,7 +515,7 @@ def _source_raw(source: "SourceInfo") -> dict[str, Any]:
 
 
 def _source_from_raw(source: "SourceInfo", raw: dict[str, Any]) -> "SourceInfo":
-    from ..core.config import SourceInfo
+    from ..config import SourceInfo
     return SourceInfo(
         id=source.id,                     # 标识不可被覆盖（它是身份）
         name=str(raw.get("name", source.name)),

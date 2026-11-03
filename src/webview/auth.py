@@ -6,7 +6,7 @@ import re
 import threading
 from typing import Any, Iterable, Optional, cast
 
-from ..core.config import (ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS,
+from ..config import (ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS,
                            AuthGroupSpec)
 from ..core.console import (ask_code, ask_confirm, get_logger, markup_escape,
                             tree_marker, warn_once)

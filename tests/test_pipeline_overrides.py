@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from src.core.config import ConfigError, FormatItem, SourceInfo, UpdatePolicy
+from src.config import ConfigError, FormatItem, SourceInfo, UpdatePolicy
 from src.core.identifier import Identifier, match_names
 from src.pipeline.overrides import (OverrideError, Selector,
                                     apply_format_rules, apply_pipeline_rules,

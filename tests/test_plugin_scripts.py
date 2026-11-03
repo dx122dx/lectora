@@ -25,11 +25,13 @@ from typing import Any, cast
 
 import pytest
 
+from tests.support import make_config
+from tests.support import make_session_from
 from src.cli._main import startup_tokens
 from src.cli._parser import build_parser
 from src.cli._reserved import extract_reserved
 from src.cli.commands.scripts import _script_argv, cmd_scripts
-from src.core.config import AppConfig, ConfigError
+from src.config import AppConfig, ConfigError
 from src.core.identifier import Identifier
 from src.module.policy import ParallelPolicy
 from src.core.session import Session, session_scope
@@ -608,7 +610,7 @@ def _project(tmp_path: Path, scripts: dict, *,
         "provides": {"scripts": decls},
     }, ensure_ascii=False), encoding="utf-8")
     overrides = {"plugin.trusted": "true"} if trusted else {}
-    return AppConfig(root=tmp_path, overrides=overrides)
+    return make_config(root=tmp_path, overrides=overrides)
 
 
 def _load(config: AppConfig) -> AppConfig:
@@ -619,8 +621,7 @@ def _load(config: AppConfig) -> AppConfig:
 @contextlib.contextmanager
 def _open(config: AppConfig, **fields):
     """新 Session + 作用域：命令跑在独立环境里，断言可在作用域内继续。"""
-    sess = Session(config, argparse.Namespace(**fields),
-                   configure_logging=False)
+    sess = make_session_from(config, args=argparse.Namespace(**fields))
     with session_scope(sess, global_fallback=True):
         cli_token, _app = startup_tokens(sess)
         yield sess, cli_token
@@ -658,7 +659,7 @@ class TestCmdScriptsListInfo:
         assert "plugins trust plug" in captured.err
 
     def test_list_when_plugins_disabled(self, tmp_path, capsys):
-        config = AppConfig(root=tmp_path,
+        config = make_config(root=tmp_path,
                            overrides={"plugin.enabled": "false"})
         assert _run_code(config, "list") == 0
         assert "插件未启用" in capsys.readouterr().err
@@ -716,7 +717,7 @@ class TestCmdScriptsRun:
         args = argparse.Namespace(scripts_cmd="run", name="plug:echo")
         args.argv = ["--", "-cx=y"]
         args.reserved_tail = reserved.tail
-        sess = Session(config, args, configure_logging=False)
+        sess = make_session_from(config, args=args)
         with session_scope(sess, global_fallback=True):
             cli_token, _app = startup_tokens(sess)
             with pytest.raises(SystemExit) as e:
@@ -743,7 +744,7 @@ class TestCmdScriptsRun:
         assert "脚本执行失败" in capsys.readouterr().err
 
     def test_plugins_disabled_exits_1(self, tmp_path, capsys):
-        config = AppConfig(root=tmp_path,
+        config = make_config(root=tmp_path,
                            overrides={"plugin.enabled": "false"})
         assert _run_code(config, "run", name="plug:echo", argv=[],
                          reserved_tail=None) == 5
@@ -766,7 +767,7 @@ class TestCmdScriptsRun:
              / "contributions.json").read_text(encoding="utf-8"))
         assert raw["sources"][0]["id"] == "plug:book-1"
 
-        trusted = _load(AppConfig(root=tmp_path,
+        trusted = _load(make_config(root=tmp_path,
                                   overrides={"plugin.trusted": "true"}))
         with _open(trusted, scripts_cmd="list") as (sess, token):
             reg = sess.plugin_registry

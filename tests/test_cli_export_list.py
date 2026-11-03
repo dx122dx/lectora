@@ -12,8 +12,9 @@ from pathlib import Path
 
 import pytest
 
+from tests.support import make_config, make_session
 from src.cli.commands.export import cmd_export
-from src.core.config import AppConfig
+from src.config import AppConfig
 from src.core.session import Session, session_scope
 
 
@@ -29,7 +30,7 @@ def _run(root: Path, **kw) -> None:
                 name="", override=[])
     base.update(kw)
     args = argparse.Namespace(**base)
-    sess = Session(AppConfig(root=root), args, configure_logging=False)
+    sess = make_session(root, args=args)
     with session_scope(sess, global_fallback=True):
         cmd_export(sess, None)
 

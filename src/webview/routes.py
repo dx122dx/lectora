@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from ..content.library import SearchHit, TreeNode
 from ..core.console import get_logger
-from ..core.paths import is_valid_filename
+from ..core.util.paths import is_valid_filename
 from ..resource.types import ExportTarget
 from ..facade import (Facade, FacadeError, FacadeUnauthenticated,
                       FacadeUnauthorized)

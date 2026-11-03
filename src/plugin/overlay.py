@@ -30,7 +30,8 @@ import json
 from pathlib import Path
 from typing import Any, Optional
 
-from ..core.config import ConfigError, write_json_atomic
+from ..config import ConfigError
+from ..core.util.json import write_json_atomic
 from ..typecheck import check_meta
 from .contribution import Contribution, source_dynamic
 from .kinds import (KIND_SPECS, KIND_SPECS_BY_KEY, items_to_contributions,

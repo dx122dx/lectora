@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict
 
 from ..content.vfs import VFS
-from ..core.config.contracts import PipelineStepRaw
+from ..config.contracts import PipelineStepRaw
 from ..core.console import Progress, ProgressSink, default_sink, get_logger
 from ..core.http import default_http
 from ..core.log_scope import tag_scope

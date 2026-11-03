@@ -55,7 +55,7 @@ def load_trusted(path: Path) -> dict:
 
 def save_trusted(path: Path, data: dict) -> None:
     """原子写（半写会留下坏 JSON，``load_trusted`` 会整体放弃该表）。"""
-    from ..core.config import write_json_atomic
+    from ..core.util.json import write_json_atomic
     write_json_atomic(path, data)
 
 

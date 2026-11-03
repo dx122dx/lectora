@@ -12,17 +12,17 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from .. import session as _session
-from ..identifier import Identifier
-from ..registry_domain import RegistryDomain
-from .app import AppConfig
-from .errors import ConfigError
-from .sources import (FormatItem, SourceInfo, collect_formats, collect_sources,
-                      find_format)
+from ..config.app import AppConfig
+from ..config.errors import ConfigError
+from ..config.sources import (FormatItem, SourceInfo, collect_formats,
+                              collect_sources, find_format)
+from ..core import session as _session
+from ..core.identifier import Identifier
+from ..core.registry_domain import RegistryDomain
 
-if TYPE_CHECKING:  # 仅类型：core 运行期不依赖 plugin
-    from ...plugin.registry import PluginRegistry
-    from ..session import Session
+if TYPE_CHECKING:  # 仅类型：运行期不依赖 plugin
+    from ..core.session import Session
+    from ..plugin.registry import PluginRegistry
 
 
 class SourceCatalog:
@@ -141,11 +141,12 @@ def _plugin_registry(session: "Session") -> Optional["PluginRegistry"]:
 
 @_session.marks.field("sources", "SourceCatalog")
 @_session.marks.stub_import(
-    ["from src.core.config.catalog import SourceCatalog"])
+    ["from src.runtime.catalog import SourceCatalog"])
 class SourcesComponent:
     """数据源视图（``session.sources``）：本地配置 + 插件贡献。"""
 
-    def __init__(self, session: "Session") -> None:
+    def __init__(self, session: "Session", params: dict,
+                 *, token: object = None) -> None:
         self.session: "Session" = session
         self.value: SourceCatalog = SourceCatalog(
             session.config, _plugin_registry(session))
@@ -157,11 +158,12 @@ class SourcesComponent:
 
 @_session.marks.field("formats", "FormatCatalog")
 @_session.marks.stub_import(
-    ["from src.core.config.catalog import FormatCatalog"])
+    ["from src.runtime.catalog import FormatCatalog"])
 class FormatsComponent:
     """导出格式视图（``session.formats``）：文件 + 插件贡献。"""
 
-    def __init__(self, session: "Session") -> None:
+    def __init__(self, session: "Session", params: dict,
+                 *, token: object = None) -> None:
         self.session: "Session" = session
         self.value: FormatCatalog = FormatCatalog(
             session.config, _plugin_registry(session))

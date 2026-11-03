@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import pytest
 
+from tests.support import make_config
 from src.content.library import ChainNode, Library
-from src.core.config import AppConfig
+from src.config import AppConfig
 from src.pipeline.naming import (DEFAULT_CONFIG, _trim_to_volume, auto_name,
                                  chain_label, safe_name, total_items)
 
@@ -158,7 +159,7 @@ def content_root(tmp_path):
 
 @pytest.fixture
 def lib(tmp_path, content_root):
-    return Library(AppConfig(root=tmp_path))
+    return Library(make_config(root=tmp_path))
 
 
 class TestAutoName:
@@ -178,16 +179,16 @@ class TestAutoName:
 
 
 # --------------------------------------------------------------------------- #
-# core.paths：文件名 / rel 路径规则（唯一口径）
+# core.util.paths：文件名 / rel 路径规则（唯一口径）
 # --------------------------------------------------------------------------- #
 
 class TestFilenameRules:
     def test_valid_filename_keeps_cjk_punct(self):
-        from src.core.paths import is_valid_filename
+        from src.core.util.paths import is_valid_filename
         assert is_valid_filename("第01章 · 出发（上）.md")
 
     def test_valid_filename_rejects_dangerous(self):
-        from src.core.paths import is_valid_filename
+        from src.core.util.paths import is_valid_filename
         assert not is_valid_filename("")
         assert not is_valid_filename("..")
         assert not is_valid_filename("a/b")
@@ -196,7 +197,7 @@ class TestFilenameRules:
         assert not is_valid_filename("a\x01b")
 
     def test_valid_rel_path_allows_hierarchy(self):
-        from src.core.paths import is_valid_rel_path
+        from src.core.util.paths import is_valid_rel_path
         assert is_valid_rel_path("0004/0001")
         assert not is_valid_rel_path("0004\\0001")
         assert not is_valid_rel_path("")

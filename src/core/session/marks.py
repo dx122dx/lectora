@@ -57,6 +57,8 @@ T_co = TypeVar("T_co", covariant=True)
 _GUARD_ATTR = "_marks_guard"
 _TOKEN_PERMS_ATTR = "_marks_token_permissions"
 _STUB_IMPORTS_ATTR = "_marks_stub_imports"
+_BOOTSTRAP_ATTR = "_marks_bootstrap"
+_PARAMS_ATTR = "_marks_params"
 
 # --------------------------------------------------------------------------- #
 # 注册表
@@ -76,7 +78,10 @@ class FieldSpec:
     - ``guard``：非 ``None`` 时，首次访问先检查 guard，返回 ``False`` 报
       :class:`~src.core.session.SessionError`；
     - ``token_permissions``：非 ``None`` 时，注册器实例化前用这些权限从
-      ``session.security`` 派生令牌，以 ``token=`` 传入 ``__init__``。
+      ``session.security`` 派生令牌，以 ``token=`` 传入 ``__init__``；
+    - ``bootstrap``：``True`` 时 Session 构造期立即构建（不等首次访问）；
+    - ``params_type``：组件参数 dict 的 ``TypedDict`` 类型；存根生成器据此
+      写 ``ComponentParams`` 的字段注解。
     """
 
     name: str
@@ -84,6 +89,8 @@ class FieldSpec:
     py_type: str
     guard: Guard | None = None
     token_permissions: tuple[str, ...] | None = None
+    bootstrap: bool = False
+    params_type: type | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -104,15 +111,15 @@ class ComponentLike(Protocol):
 
 
 class TokenInit(Protocol[T_co]):
-    """函数级别 Protocol：描述被 ``acquire_token`` 装饰后的 ``__init__`` 签名。
+    """函数级别 Protocol：组件 ``__init__`` 的统一签名。
 
-    ``token`` 由注册器派生后以关键字参数注入，因此组件构造一律是
-    ``(session, *, token=None)``。这里不引入 :class:`~typing.ParamSpec`：
+    ``params`` 是 ``ComponentParams`` 中与字段名对应的 dict；``token`` 由
+    注册器派生后以关键字参数注入。这里不引入 :class:`~typing.ParamSpec`：
     PEP 612 禁止在 ``P.args`` 之后再插入关键字参数，无法表达该形态。
     """
 
-    def __call__(self, session: SessionLike, *,
-                 token: Tokenish | None = None) -> T_co: ...
+    def __call__(self, session: SessionLike, params: dict,
+                 *, token: Tokenish | None = None) -> T_co: ...
 
 
 # --------------------------------------------------------------------------- #
@@ -137,6 +144,8 @@ def field(name: str, py_type: str = "Any") -> Callable[[type], type]:
             py_type=py_type,
             guard=getattr(cls, _GUARD_ATTR, None),
             token_permissions=getattr(cls, _TOKEN_PERMS_ATTR, None),
+            bootstrap=bool(getattr(cls, _BOOTSTRAP_ATTR, False)),
+            params_type=getattr(cls, _PARAMS_ATTR, None),
         )
         _REGISTRY[name] = spec
         imports = getattr(cls, _STUB_IMPORTS_ATTR, ())
@@ -180,6 +189,30 @@ def acquire_token(permissions: Iterable[str]) -> Callable[[type], type]:
     return decorator
 
 
+def bootstrap(cls: type) -> type:
+    """声明组件在 Session 构造期立即构建（不等首次访问）。
+
+    与 ``field`` / ``acquire_token`` 一样通过类属性传递，必须写在
+    ``@field`` **之下**（``field`` 装饰时才读取）。
+    """
+    setattr(cls, _BOOTSTRAP_ATTR, True)
+    return cls
+
+
+def params(spec: type) -> Callable[[type], type]:
+    """声明组件构造参数的 ``TypedDict`` 类型。
+
+    ``Session._lookup`` 传入的仍是 dict；``spec`` 只用于存根生成器写
+    ``ComponentParams`` 的字段注解。同样必须写在 ``@field`` 之下。
+    """
+
+    def decorator(cls: type) -> type:
+        setattr(cls, _PARAMS_ATTR, spec)
+        return cls
+
+    return decorator
+
+
 def stub_import(imports: list[str]) -> Callable[[type], type]:
     """声明存根 import 行（绝对路径）。
 
@@ -207,7 +240,7 @@ def collected_stub_imports() -> list[str]:
 
 __all__ = [
     "FieldSpec", "ComponentLike", "TokenInit",
-    "field", "enable_if", "acquire_token", "stub_import",
+    "field", "enable_if", "acquire_token", "bootstrap", "params", "stub_import",
     "collected_stub_imports",
     "_REGISTRY", "_STUB_IMPORTS",
 ]

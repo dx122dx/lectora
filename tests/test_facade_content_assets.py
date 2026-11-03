@@ -12,7 +12,8 @@ from typing import Any
 
 import pytest
 
-from src.core.config import AppConfig
+from tests.support import make_config
+from src.config import AppConfig
 from src.facade import Facade, FacadeNotFound
 from src.resource.uri import Response
 from src.security import Token, TokenKind
@@ -258,7 +259,7 @@ def content_root(tmp_path) -> Any:
 def real(tmp_path, app_env, root_token, session, content_root):
     from src.content.library import Library
 
-    app_env(lib=Library(AppConfig(root=tmp_path)), content=content_root)
+    app_env(lib=Library(make_config(root=tmp_path)), content=content_root)
     tok = session.security.derive(
         root_token, ["get://content/**", "library://content/**"],
         note="test-facade-content")

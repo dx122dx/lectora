@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.core.config import SourceInfo
+from src.config import SourceInfo
 from src.core.identifier import Identifier, IdentifierError
 from src.module.policy import ParallelPolicy
 from src.module.module import Module, ModuleManifest

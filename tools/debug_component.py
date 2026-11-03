@@ -154,8 +154,8 @@ class DebugView:
 class DebugComponent:
     """调试视图的 Session 组件；字段名由 ``premain`` 按参数注册。"""
 
-    def __init__(self, session: "session.Session",
-                 token: TokenLike | None = None) -> None:
+    def __init__(self, session: "session.Session", params: dict,
+                 *, token: TokenLike | None = None) -> None:
         self.session: "session.Session" = session
         self.value: DebugView = DebugView(session, token)
 

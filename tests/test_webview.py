@@ -14,9 +14,10 @@ from urllib.request import Request, urlopen
 
 import pytest
 
+from tests.support import make_config
 from src.content.library import Library
 from src.core.session import Session
-from src.core.config import AppConfig
+from src.config import AppConfig
 from src.webview.assets import _collect_internal_uris
 from src.webview.http_util import _json_safe
 from src.webview.server import ExportServer
@@ -101,7 +102,7 @@ def _cfg_with_groups(tmp_path, groups, *, asking_code=None):
     (data / "config.json").write_text(
         json.dumps({"server": {"auth": auth}}, ensure_ascii=False),
         encoding="utf-8")
-    return AppConfig(root=tmp_path)
+    return make_config(root=tmp_path)
 
 
 def _json_any(srv, path: str, *, token: str = "") -> tuple[int, Any]:
@@ -204,7 +205,7 @@ def env(tmp_path, app_env, root_token):
         "---\ntitle: 测试章节\nauthor: 李四\n---\n正文\n",
         encoding="utf-8")
 
-    config = AppConfig(root=tmp_path)
+    config = make_config(root=tmp_path)
     lib = Library(config)
 
     # 供测试使用的浏览器会话 token（模拟 cookie）：由 ROOT 派生
@@ -214,7 +215,7 @@ def env(tmp_path, app_env, root_token):
     )))
     # 真实签发的浏览器 token：默认权限 + required 组（manage）——
     # `_AuthGate._mint` 就是这么拼的；`_test_token` 只用于"缺 @self"的负例。
-    from src.core.config import DEFAULT_AUTH_GROUPS
+    from src.config import DEFAULT_AUTH_GROUPS
     _required = [p for spec in DEFAULT_AUTH_GROUPS.values()
                  if spec.get("type") == "required"
                  for p in spec.get("permission") or []]
@@ -795,8 +796,8 @@ class TestPermissionLines:
     def test_asking_code_length_clamped(self, env, patch_env, tmp_path):
         """绕过配置校验的离谱位数 → 端点只报上限值（前端按位数分配内存）。"""
         import src.webview.auth as _auth
-        from src.core.config import ASKING_CODE_MAX_LEN
-        cfg = AppConfig(root=tmp_path)
+        from src.config import ASKING_CODE_MAX_LEN
+        cfg = make_config(root=tmp_path)
         cfg.snapshot.server.auth.asking_code.length = 1145141919810
         patch_env(config=cfg)
         assert _auth._auth_code_len() == ASKING_CODE_MAX_LEN
@@ -911,7 +912,7 @@ class TestApiAuth:
 
     def test_manage_group_is_required_basic(self, env):
         """内置「授权管理」组：required + get://security/tokens/*/@self。"""
-        from src.core.config import DEFAULT_AUTH_GROUPS
+        from src.config import DEFAULT_AUTH_GROUPS
 
         g = DEFAULT_AUTH_GROUPS["manage"]
         assert g["type"] == "required"
@@ -1267,7 +1268,7 @@ class TestApiAuthRenew:
         (data / "config.json").write_text(
             json.dumps({"server": {"auth": auth}}, ensure_ascii=False),
             encoding="utf-8")
-        return AppConfig(root=tmp_path)
+        return make_config(root=tmp_path)
 
     @staticmethod
     def _mint(srv, monkeypatch) -> str:

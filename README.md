@@ -46,7 +46,7 @@ python3 main.py plugins trust sudugu     # 信任插件（写入 data/lock/plugi
 - 正文按 Markdown 结构渲染：标题 / 列表 / 引用 / 代码块 / 表格 / 脚注（文末注区）/ 任务列表；原始 HTML 只放行基本行内标签，其余按字面文本显示。网页与导出（docx / pdf / epub / txt）读同一套解析结果。
 - TXT 渲染：`builtin:txt-render`（结构化：列表标记、表格转制表符、脚注注区），由 `data/exports.json` 的格式条目决定是否启用（示例见下）。
 - 数据源 / 格式 / 模块名统一 `命名空间:名字`；本地配置默认 `builtin:`，裸名等价（内置优先 + 插件唯一匹配）。
-- 全局选项（子命令前后均可）：`-cKEY=VALUE` 配置覆盖、`-DKEY=VALUE` 引导键、`--config FILE`；停用插件用 `-cplugin.enabled=false`。
+- 全局选项（子命令前后均可）：`-cKEY=VALUE` 配置覆盖、`-DKEY=VALUE` 引导键（含 `-Dconfig.file=FILE`）；停用插件用 `-cplugin.enabled=false`。
 - 引导键（`-D` 专用，须早于任何 src 子模块加载）：`-Droot=PATH`、`-Ddata=PATH`、`-Dtype.mode=trace`、`-Dtype.strict=true`；`-c` 不接受引导键（会报未知选项）。类型检查模式也可用环境变量 `READER_TYPE_MODE`、`READER_TYPE_STRICT`。
 - `python main.py --help` 打印全部键位表与更多示例；完整命令 / 退出码 / 分页说明见 [`docs/cli.md`](docs/cli.md)。
 
@@ -124,7 +124,7 @@ python3 main.py -cserver.host=0.0.0.0 -cserver.port=9000 browse   # 局域网访
 ]
 ```
 
-- 配置优先级：`-cKEY=VALUE` > `--config FILE` > `data/config.json` > 内置默认。
+- 配置优先级：`-cKEY=VALUE` > `-Dconfig.file=FILE` > `data/config.json` > 内置默认。
 - 完整字段表见 [docs/config.md](docs/config.md)；常用覆盖：`-clog.level=INFO,content.vfs=DEBUG`、`-clog.file=logs/debug.log`、`-cexports=out/`。
 
 ## 目录结构
@@ -135,7 +135,10 @@ agent.py            入口（可挂 --agent: 组件，见 docs/agents.md）
 tools/              调试控制台 agent 与客户端
 src/
   cli/              命令行与参数
-  core/             进程入口 Session / 配置 / 日志 / 路径 / HTTP / 文本等基础设施
+  core/             进程入口 Session / 引导期 / 日志 / HTTP / 通用工具
+  config/           配置装载与 ConfigComponent
+  paths/            目录布局与 PathsComponent
+  runtime/          运行期视图（数据源 / 导出格式）
   content/          章节库（VFS / Library）
   resource/         内部 URI（origins / uri / runners）与资源缓存
   security.py       权限与 token

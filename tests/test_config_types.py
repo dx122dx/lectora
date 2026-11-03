@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from src.core.config.adapters import (BOOL, FLOAT, INT, JSON, PATH, PATH_LIST,
+from src.config.adapters import (BOOL, FLOAT, INT, JSON, PATH, PATH_LIST,
                                       PATH_OPT, STR, FloatType, IntType)
-from src.core.config.errors import ConfigAdaptFallback
+from src.config.errors import ConfigAdaptFallback
 from src.sentinels import UNSET
 
 

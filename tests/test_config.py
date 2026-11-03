@@ -8,11 +8,13 @@ from pathlib import Path
 
 import pytest
 
+from tests.support import make_boot, make_config, make_session
 from src.cli._overrides import _override_type, cli_rules
-from src.core.config import (ALL_FIELDS, ASKING_CODE_MAX_LEN, FIELD_BY_PATH,
-                             AppConfig, FormatConfigError, FormatItem,
-                             SourceConfigError, find_format, load_formats,
-                             normalize_formats, source_from_item, split_key)
+from src.config import (ALL_FIELDS, ASKING_CODE_MAX_LEN, FIELD_BY_PATH,
+                        AppConfig, FormatConfigError, FormatItem,
+                        SourceConfigError, find_format, load_formats,
+                        normalize_formats, source_from_item, split_key)
+from src.paths import resolve_data_dir, resolve_root
 from src.pipeline.overrides import apply_format_rules
 
 # --------------------------------------------------------------------------- #
@@ -103,23 +105,23 @@ class TestFieldIndex:
 class TestBootstrap:
 
     def test_default_root(self, project: Path):
-        cfg = AppConfig(root=project)
-        assert cfg.project_root == project.resolve()
-        assert cfg.data_dir == (project / "data").resolve()
+        boot = make_boot(project)
+        assert resolve_root(boot) == project.resolve()
+        assert resolve_data_dir(boot) == (project / "data").resolve()
 
-    def test_root_via_c(self, project: Path):
-        cfg = AppConfig(overrides={"root": str(project)})
-        assert cfg.project_root == project.resolve()
+    def test_root_via_d(self, project: Path):
+        boot = make_boot(Path.cwd(), {"root": str(project)})
+        assert resolve_root(boot) == project.resolve()
 
-    def test_data_via_c(self, project: Path):
+    def test_data_via_d(self, project: Path):
         other = project / "mydata"
         other.mkdir()
-        cfg = AppConfig(root=project, overrides={"data": str(other)})
-        assert cfg.data_dir == other.resolve()
+        boot = make_boot(project, {"data": str(other)})
+        assert resolve_data_dir(boot) == other.resolve()
 
     def test_data_relative(self, project: Path):
-        cfg = AppConfig(root=project, overrides={"data": "x"})
-        assert cfg.data_dir == (project / "x").resolve()
+        boot = make_boot(project, {"data": "x"})
+        assert resolve_data_dir(boot) == (project / "x").resolve()
 
 
 # --------------------------------------------------------------------------- #
@@ -131,7 +133,7 @@ class TestPriority:
     def test_data_config_loaded(self, project: Path):
         (project / "data" / "config.json").write_text(
             '{"log": {"level": "DEBUG"}}', encoding="utf-8")
-        cfg = AppConfig(root=project)
+        cfg = make_config(root=project)
         assert cfg.snapshot.log.level == "DEBUG"
 
     def test_config_file_replaces_data_config(self, project: Path):
@@ -141,7 +143,7 @@ class TestPriority:
         cfg_file.write_text(
             '{"log": {"level": "WARNING"}}', encoding="utf-8")
 
-        cfg = AppConfig(root=project, config_file=cfg_file)
+        cfg = make_config(root=project, config_file=cfg_file)
         assert cfg.snapshot.log.level == "WARNING"
 
     def test_config_file_ignores_data_config_extra_keys(
@@ -154,13 +156,13 @@ class TestPriority:
         cfg_file.write_text(
             '{"log": {"level": "WARNING"}}', encoding="utf-8")
 
-        cfg = AppConfig(root=project, config_file=cfg_file)
+        cfg = make_config(root=project, config_file=cfg_file)
         assert cfg.snapshot.log.level == "WARNING"
 
     def test_cli_overrides_data_config(self, project: Path):
         (project / "data" / "config.json").write_text(
             '{"log": {"level": "DEBUG"}}', encoding="utf-8")
-        cfg = AppConfig(
+        cfg = make_config(
             root=project,
             overrides={"log.level": "WARNING"},
         )
@@ -170,7 +172,7 @@ class TestPriority:
         cfg_file = project / "custom.json"
         cfg_file.write_text(
             '{"log": {"level": "DEBUG"}}', encoding="utf-8")
-        cfg = AppConfig(
+        cfg = make_config(
             root=project,
             config_file=cfg_file,
             overrides={"log.level": "ERROR"},
@@ -178,7 +180,7 @@ class TestPriority:
         assert cfg.snapshot.log.level == "ERROR"
 
     def test_cli_overrides_default(self, project: Path):
-        cfg = AppConfig(
+        cfg = make_config(
             root=project,
             overrides={"plugin.trusted": "true"},
         )
@@ -192,64 +194,64 @@ class TestPriority:
 class TestFields:
 
     def test_bool_plugin_enabled(self, project: Path):
-        cfg = AppConfig(root=project)
+        cfg = make_config(root=project)
         assert cfg.snapshot.plugin.enabled is True
         assert cfg.snapshot.plugin.trusted is False
 
     def test_bool_via_c(self, project: Path):
-        cfg = AppConfig(root=project,
+        cfg = make_config(root=project,
                         overrides={"plugin.enabled": "false"})
         assert cfg.snapshot.plugin.enabled is False
 
     def test_bool_forms(self, project: Path):
         for v in ("1", "true", "yes", "on", "TRUE", "Yes"):
-            cfg = AppConfig(root=project,
+            cfg = make_config(root=project,
                             overrides={"plugin.trusted": v})
             assert cfg.snapshot.plugin.trusted is True, v
         for v in ("0", "false", "no", "off", "FALSE", "No"):
-            cfg = AppConfig(root=project,
+            cfg = make_config(root=project,
                             overrides={"plugin.trusted": v})
             assert cfg.snapshot.plugin.trusted is False, v
 
     def test_int_server_port(self, project: Path):
-        cfg = AppConfig(root=project,
+        cfg = make_config(root=project,
                         overrides={"server.port": "9000"})
         assert cfg.snapshot.server.port == 9000
 
     def test_path_content(self, project: Path):
-        cfg = AppConfig(root=project)
+        cfg = make_config(root=project)
         assert cfg.snapshot.content == (project / "content").resolve()
 
     def test_path_override_absolute(self, project: Path, tmp_path: Path):
         other = tmp_path / "other_content"
-        cfg = AppConfig(root=project,
+        cfg = make_config(root=project,
                         overrides={"content": str(other)})
         assert cfg.snapshot.content == other.resolve()
 
     def test_path_list_default(self, project: Path):
-        cfg = AppConfig(root=project)
+        cfg = make_config(root=project)
         assert cfg.snapshot.sources == [(project / "data" / "sources.json").resolve()]
 
     def test_path_list_override(self, project: Path):
-        cfg = AppConfig(root=project,
+        cfg = make_config(root=project,
                         overrides={"sources": "a.json"})
         assert cfg.snapshot.export_config is not None
         assert cfg.snapshot.sources == [(project / "a.json").resolve()]
 
     def test_kebab_export_config(self, project: Path):
-        cfg = AppConfig(root=project,
+        cfg = make_config(root=project,
                         overrides={"export-config": "a.json"})
         assert cfg.snapshot.export_config == [(project / "a.json").resolve()]
 
     def test_nested_kebab_export_warm(self, project: Path):
-        cfg = AppConfig(root=project,
+        cfg = make_config(root=project,
                         overrides={"export.warm-images": "false"})
         assert cfg.snapshot.export.warm_images is False
 
     def test_path_optional_log_file(self, project: Path):
-        cfg = AppConfig(root=project)
+        cfg = make_config(root=project)
         assert cfg.snapshot.log.file is None
-        cfg = AppConfig(root=project,
+        cfg = make_config(root=project,
                         overrides={"log.file": "x.log"})
         assert cfg.snapshot.log.file == (project / "x.log").resolve()
 
@@ -261,42 +263,42 @@ class TestFields:
 class TestAskingCode:
 
     def test_defaults(self, project: Path):
-        cfg = AppConfig(root=project)
+        cfg = make_config(root=project)
         assert cfg.snapshot.server.auth.asking_code.length == 6
         assert cfg.snapshot.server.auth.asking_code.shown_in_console is True
 
     def test_length_override(self, project: Path):
-        cfg = AppConfig(root=project, overrides={
+        cfg = make_config(root=project, overrides={
             "server.auth.asking-code.length": "8"})
         assert cfg.snapshot.server.auth.asking_code.length == 8
 
     def test_length_zero_disables(self, project: Path):
-        cfg = AppConfig(root=project, overrides={
+        cfg = make_config(root=project, overrides={
             "server.auth.asking-code.length": "0"})
         assert cfg.snapshot.server.auth.asking_code.length == 0
 
     def test_negative_length_falls_back(self, project: Path):
         """越界值不再让程序起不来：告警 + 回落（钳制值 0）。"""
-        cfg = AppConfig(root=project, overrides={
+        cfg = make_config(root=project, overrides={
             "server.auth.asking-code.length": "-1"})
         assert cfg.snapshot.server.auth.asking_code.length == 0
         assert "server.auth.asking-code.length" in _problems(cfg)
         assert "不能小于 0" in _problems(cfg)
 
     def test_max_length_ok(self, project: Path):
-        cfg = AppConfig(root=project, overrides={
+        cfg = make_config(root=project, overrides={
             "server.auth.asking-code.length": str(ASKING_CODE_MAX_LEN)})
         assert cfg.snapshot.server.auth.asking_code.length == ASKING_CODE_MAX_LEN
 
     def test_too_large_length_falls_back(self, project: Path):
         """离谱位数（如 1145141919810）不致崩：告警 + 回落（上限 64）。"""
-        cfg = AppConfig(root=project, overrides={
+        cfg = make_config(root=project, overrides={
             "server.auth.asking-code.length": "1145141919810"})
         assert cfg.snapshot.server.auth.asking_code.length == ASKING_CODE_MAX_LEN
         assert "不能大于 64" in _problems(cfg)
 
     def test_shown_in_console(self, project: Path):
-        cfg = AppConfig(root=project, overrides={
+        cfg = make_config(root=project, overrides={
             "server.auth.asking-code.shown-in-console": "false"})
         assert cfg.snapshot.server.auth.asking_code.shown_in_console is False
 
@@ -305,7 +307,7 @@ class TestAskingCode:
             json.dumps({"server": {"auth": {"asking-code": {
                 "length": 4, "shown-in-console": False}}}}),
             encoding="utf-8")
-        cfg = AppConfig(root=project)
+        cfg = make_config(root=project)
         assert cfg.snapshot.server.auth.asking_code.length == 4
         assert cfg.snapshot.server.auth.asking_code.shown_in_console is False
 
@@ -317,12 +319,12 @@ class TestAskingCode:
 class TestTokenTtl:
 
     def test_defaults(self, project: Path):
-        cfg = AppConfig(root=project)
+        cfg = make_config(root=project)
         assert cfg.snapshot.server.auth.token_ttl == 86400      # 24 小时
         assert cfg.snapshot.server.auth.token_max_ttl == 2592000
 
     def test_overrides(self, project: Path):
-        cfg = AppConfig(root=project, overrides={
+        cfg = make_config(root=project, overrides={
             "server.auth.token-ttl": "60",
             "server.auth.token-max-ttl": "600",
         })
@@ -330,7 +332,7 @@ class TestTokenTtl:
         assert cfg.snapshot.server.auth.token_max_ttl == 600
 
     def test_zero_means_no_expiry_and_no_cap(self, project: Path):
-        cfg = AppConfig(root=project, overrides={
+        cfg = make_config(root=project, overrides={
             "server.auth.token-ttl": "0",
             "server.auth.token-max-ttl": "0",
         })
@@ -338,21 +340,21 @@ class TestTokenTtl:
         assert cfg.snapshot.server.auth.token_max_ttl == 0
 
     def test_negative_ttl_falls_back(self, project: Path):
-        cfg = AppConfig(root=project,
+        cfg = make_config(root=project,
                         overrides={"server.auth.token-ttl": "-1"})
         assert cfg.snapshot.server.auth.token_ttl == 0
         assert "server.auth.token-ttl" in _problems(cfg)
         assert "不能小于 0" in _problems(cfg)
 
     def test_negative_max_ttl_falls_back(self, project: Path):
-        cfg = AppConfig(root=project,
+        cfg = make_config(root=project,
                         overrides={"server.auth.token-max-ttl": "-1"})
         assert cfg.snapshot.server.auth.token_max_ttl == 0
         assert "server.auth.token-max-ttl" in _problems(cfg)
 
     def test_non_integer_falls_back_to_default(self, project: Path):
         """文本解不出整数 → 没有替代值 → 回落字段默认值。"""
-        cfg = AppConfig(root=project,
+        cfg = make_config(root=project,
                         overrides={"server.auth.token-ttl": "soon"})
         assert cfg.snapshot.server.auth.token_ttl == 86400
         assert "server.auth.token-ttl" in _problems(cfg)
@@ -362,12 +364,12 @@ class TestTokenTtl:
             json.dumps({"server": {"auth": {
                 "token-ttl": 120, "token-max-ttl": 3600}}}),
             encoding="utf-8")
-        cfg = AppConfig(root=project)
+        cfg = make_config(root=project)
         assert cfg.snapshot.server.auth.token_ttl == 120
         assert cfg.snapshot.server.auth.token_max_ttl == 3600
 
     def test_cookie_days_still_independent(self, project: Path):
-        cfg = AppConfig(root=project, overrides={
+        cfg = make_config(root=project, overrides={
             "server.auth.cookie-days": "7",
             "server.auth.token-ttl": "60",
         })
@@ -383,34 +385,34 @@ class TestUnknownKey:
 
     def test_unknown_top(self, project: Path):
         with pytest.raises(ValueError) as ei:
-            AppConfig(root=project, overrides={"nope": "x"})
+            make_config(root=project, overrides={"nope": "x"})
         assert "未知的 -c 键" in str(ei.value)
 
     def test_unknown_nested(self, project: Path):
         with pytest.raises(ValueError):
-            AppConfig(root=project,
+            make_config(root=project,
                       overrides={"plugin.no-such": "x"})
 
     def test_empty_key(self, project: Path):
         with pytest.raises(ValueError):
-            AppConfig(root=project, overrides={"": "x"})
+            make_config(root=project, overrides={"": "x"})
 
 
 class TestSourceBoolParsing:
     """sources.json 的布尔键：带引号的 `"false"` 不能反向变 True。"""
 
     def test_quoted_false_is_false(self):
-        from src.core.config import source_from_item
+        from src.config import source_from_item
         info = source_from_item({"id": "s", "parallel": "false"})
         assert info.parallel is False
 
     def test_real_bool_untouched(self):
-        from src.core.config import source_from_item
+        from src.config import source_from_item
         info = source_from_item({"id": "s", "parallel": True})
         assert info.parallel is True
 
     def test_string_truthy_forms(self):
-        from src.core.config import source_from_item
+        from src.config import source_from_item
         assert source_from_item({"id": "s", "parallel": "yes"}).parallel \
             is True
         assert source_from_item({"id": "s", "parallel": "0"}).parallel \
@@ -421,14 +423,14 @@ class TestSourceFields:
     """tags / update_policy / version 的解析口径。"""
 
     def test_defaults(self):
-        from src.core.config import UpdatePolicy, source_from_item
+        from src.config import UpdatePolicy, source_from_item
         info = source_from_item({"id": "s"})
         assert info.tags == []
         assert info.version == 0
         assert info.update_policy == UpdatePolicy()
 
     def test_tags_use_source_namespace(self):
-        from src.core.config import source_from_item
+        from src.config import source_from_item
         from src.core.identifier import Identifier
         info = source_from_item({"id": "s", "tags": ["default",
                                                      "builtin:other"]},
@@ -437,19 +439,19 @@ class TestSourceFields:
                              Identifier.builtin("other")]
 
     def test_duplicate_tags_collapse(self):
-        from src.core.config import source_from_item
+        from src.config import source_from_item
         info = source_from_item({"id": "s", "tags": ["default", "default"]})
         assert len(info.tags) == 1
 
     def test_invalid_tags_raise(self):
-        from src.core.config import SourceConfigError, source_from_item
+        from src.config import SourceConfigError, source_from_item
         with pytest.raises(SourceConfigError, match="tag 非法"):
             source_from_item({"id": "s", "tags": ["a*b"]})
         with pytest.raises(SourceConfigError, match="必须是数组"):
             source_from_item({"id": "s", "tags": "default"})
 
     def test_update_policy_values(self):
-        from src.core.config import source_from_item
+        from src.config import source_from_item
         info = source_from_item({"id": "s", "update_policy": {
             "interval": 3600, "minimal_interval": 60.5,
             "timeout": -5, "max_failures": 3}})
@@ -459,12 +461,12 @@ class TestSourceFields:
         assert info.update_policy.max_failures == 3
 
     def test_update_policy_non_object_is_default(self):
-        from src.core.config import UpdatePolicy, source_from_item
+        from src.config import UpdatePolicy, source_from_item
         info = source_from_item({"id": "s", "update_policy": "nope"})
         assert info.update_policy == UpdatePolicy()
 
     def test_version_clamped_and_parsed(self):
-        from src.core.config import source_from_item
+        from src.config import source_from_item
         assert source_from_item({"id": "s", "version": -1}).version == 0
         assert source_from_item({"id": "s", "version": "2"}).version == 2
         assert source_from_item({"id": "s", "version": "x"}).version == 0
@@ -591,7 +593,7 @@ class TestOverrideNaming:
 
 class TestTasksConfig:
     def test_defaults(self, project: Path):
-        cfg = AppConfig(root=project)
+        cfg = make_config(root=project)
         assert cfg.snapshot.tasks.dir == (project / "tasks").resolve()
         assert cfg.snapshot.tasks.task_ttl == 1800
         assert cfg.snapshot.tasks.max_tasks == 200
@@ -604,7 +606,7 @@ class TestTasksConfig:
         assert cfg.snapshot.tasks.sweep_interval == 600
 
     def test_nested_keys(self, project: Path):
-        cfg = AppConfig(root=project, overrides={
+        cfg = make_config(root=project, overrides={
             "tasks.dir": "var/tasks",
             "tasks.product-ttl": "60",
             "tasks.web-product-ttl": "30",
@@ -621,21 +623,21 @@ class TestTasksConfig:
         """段写成标量：告警 + 忽略该段（tasks 回落默认），不再报错。"""
         (project / "data" / "config.json").write_text(
             '{"tasks": "tasks"}', encoding="utf-8")
-        cfg = AppConfig(root=project)
+        cfg = make_config(root=project)
         assert cfg.snapshot.tasks.dir == (project / "tasks").resolve()
         assert "tasks 必须是对象" in _problems(cfg)
 
     def test_bare_tasks_key_rejected(self, project: Path):
         with pytest.raises(ValueError, match="未知的 -c 键"):
-            AppConfig(root=project, overrides={"tasks": "x"})
+            make_config(root=project, overrides={"tasks": "x"})
 
     def test_negative_falls_back(self, project: Path):
-        cfg = AppConfig(root=project, overrides={"tasks.product-ttl": "-1"})
+        cfg = make_config(root=project, overrides={"tasks.product-ttl": "-1"})
         assert cfg.snapshot.tasks.product_ttl == 0
         assert "不能小于 0" in _problems(cfg)
 
     def test_zero_means_disabled_or_unlimited(self, project: Path):
-        cfg = AppConfig(root=project, overrides={
+        cfg = make_config(root=project, overrides={
             "tasks.task-ttl": "0",
             "tasks.max-tasks": "0",
             "tasks.product-ttl": "0",
@@ -653,17 +655,17 @@ class TestSectionShape:
     """已知顶层段必须是对象；未知段继续放行（已知键宽容）。"""
 
     @pytest.mark.parametrize("section", ["plugin", "log", "server",
-                                        "export", "tasks", "type"])
+                                        "export", "tasks"])
     def test_section_not_object_falls_back(self, project: Path, section: str):
         (project / "data" / "config.json").write_text(
             json.dumps({section: "x"}), encoding="utf-8")
-        cfg = AppConfig(root=project)
+        cfg = make_config(root=project)
         assert f"{section} 必须是对象" in _problems(cfg)
 
     def test_unknown_section_warns(self, project: Path):
         (project / "data" / "config.json").write_text(
             json.dumps({"unknown-section": "x"}), encoding="utf-8")
-        cfg = AppConfig(root=project)
+        cfg = make_config(root=project)
         assert "unknown-section 是未知配置键" in _problems(cfg)
 
 
@@ -673,28 +675,28 @@ class TestUnknownKeys:
     def test_unknown_top_level_key_warns(self, project: Path):
         (project / "data" / "config.json").write_text(
             json.dumps({"contnet": "x"}), encoding="utf-8")
-        cfg = AppConfig(root=project)
+        cfg = make_config(root=project)
         assert "contnet 是未知配置键" in _problems(cfg)
         assert "是否想输入：content" in _problems(cfg)
 
     def test_unknown_nested_key_warns(self, project: Path):
         (project / "data" / "config.json").write_text(
             json.dumps({"log": {"lvl": "DEBUG"}}), encoding="utf-8")
-        cfg = AppConfig(root=project)
+        cfg = make_config(root=project)
         assert "log.lvl 是未知配置键" in _problems(cfg)
         assert cfg.snapshot.log.level == "INFO"
 
-    def test_injected_root_not_reported(self, project: Path):
-        """-Droot 不是配置键，不算未知键。"""
-        cfg = AppConfig(root=project, overrides={"root": str(project)})
+    def test_boot_root_not_reported(self, project: Path):
+        """-Droot 不是配置键，不进 raw，也不算未知键。"""
+        cfg = make_config(root=project)
         assert "未知配置键" not in _problems(cfg)
 
     def test_injected_path_does_not_silence_section(self, project: Path):
-        """排除的是「注入的那个键」，不是整个段：type 段里的错字照样报。"""
+        """排除的是「注入的那个键」，不是整个段：段里的错字照样报。"""
         (project / "data" / "config.json").write_text(
-            json.dumps({"type": {"modee": "productive"}}), encoding="utf-8")
-        cfg = AppConfig(root=project, overrides={"type.mode": "productive"})
-        assert "type.modee 是未知配置键" in _problems(cfg)
+            json.dumps({"log": {"lvl": "DEBUG"}}), encoding="utf-8")
+        cfg = make_config(root=project, overrides={"log.level": "DEBUG"})
+        assert "log.lvl 是未知配置键" in _problems(cfg)
 
 
 class TestValueFallback:
@@ -704,14 +706,14 @@ class TestValueFallback:
         """文件里该段不是对象：命令行覆盖优先，不崩；形态问题要留痕。"""
         (project / "data" / "config.json").write_text(
             json.dumps({"plugin": "sb"}), encoding="utf-8")
-        cfg = AppConfig(root=project, overrides={"plugin.enabled": "false"})
+        cfg = make_config(root=project, overrides={"plugin.enabled": "false"})
         assert cfg.snapshot.plugin.enabled is False
         assert "plugin 不是对象" in _problems(cfg)
 
     def test_content_number_falls_back(self, project: Path):
         (project / "data" / "config.json").write_text(
             json.dumps({"content": 123}), encoding="utf-8")
-        cfg = AppConfig(root=project)
+        cfg = make_config(root=project)
         assert cfg.snapshot.content == (project / "content").resolve()
         assert "需要路径字符串" in _problems(cfg)
 
@@ -719,7 +721,7 @@ class TestValueFallback:
         """JSON 里布尔就该是布尔（"true" 是字符串）：告警 + 回落默认。"""
         (project / "data" / "config.json").write_text(
             json.dumps({"plugin": {"enabled": "true"}}), encoding="utf-8")
-        cfg = AppConfig(root=project)
+        cfg = make_config(root=project)
         assert cfg.snapshot.plugin.enabled is True
         assert "需要布尔值" in _problems(cfg)
 
@@ -727,36 +729,19 @@ class TestValueFallback:
         (project / "data" / "config.json").write_text(
             json.dumps({"server": {"auth": {"groups": {"x": {}}}}}),
             encoding="utf-8")
-        cfg = AppConfig(root=project)
+        cfg = make_config(root=project)
         assert "x" not in cfg.snapshot.server.auth.groups
         assert "server.auth.groups" in _problems(cfg)
 
-    def test_bad_type_mode_falls_back(self, project: Path):
-        (project / "data" / "config.json").write_text(
-            json.dumps({"type": {"mode": "nope"}}), encoding="utf-8")
-        cfg = AppConfig(root=project)
-        assert cfg.snapshot.type.mode == "productive"
-        assert "type.mode" in _problems(cfg)
-
-
 class TestBootKeys:
-    """引导键（`-D` 专用）：`-c` 的「可用」提示里不列它们。"""
+    """引导键不属于配置键：`-c` 的「可用」提示里不列它们。"""
 
     def test_unknown_key_hint_excludes_boot_keys(self, project: Path):
         with pytest.raises(ValueError) as ei:
-            AppConfig(root=project, overrides={"log.levels": "DEBUG"})
+            make_config(root=project, overrides={"log.levels": "DEBUG"})
         msg = str(ei.value)
         assert "未知的 -c 键" in msg
-        assert "type.mode" not in msg          # 引导键不进「可用」列表
         assert "、root" not in msg and "、data" not in msg
-
-    def test_boot_keys_align_with_typecheck(self):
-        """引导键清单必须与 typecheck 一致（防两处漂移）。"""
-        from src.core.config import _BOOT_KEYS
-        from src.typecheck import CLI_MODE_KEY, CLI_STRICT_KEY
-        assert set(_BOOT_KEYS) == {"root", "data",
-                                   CLI_MODE_KEY, CLI_STRICT_KEY,
-                                   "config.fail-fast"}
 
 
 class TestFailFast:
@@ -766,14 +751,14 @@ class TestFailFast:
         (project / "data" / "config.json").write_text(
             json.dumps({"contnet": "x"}), encoding="utf-8")
         with pytest.raises(ValueError) as ei:
-            AppConfig(root=project, overrides={"config.fail-fast": "true"})
+            make_config(root=project, overrides={"config.fail-fast": "true"})
         assert "contnet" in str(ei.value)
 
     def test_value_error_raises(self, project: Path):
         (project / "data" / "config.json").write_text(
             json.dumps({"content": 123}), encoding="utf-8")
         with pytest.raises(ValueError) as ei:
-            AppConfig(root=project, overrides={"config.fail-fast": "true"})
+            make_config(root=project, overrides={"config.fail-fast": "true"})
         assert "需要路径字符串" in str(ei.value)
 
     def test_strict_text_has_no_fallback_wording(self, project: Path):
@@ -781,7 +766,7 @@ class TestFailFast:
         (project / "data" / "config.json").write_text(
             json.dumps({"content": 123}), encoding="utf-8")
         with pytest.raises(ValueError) as ei:
-            AppConfig(root=project, overrides={"config.fail-fast": "true"})
+            make_config(root=project, overrides={"config.fail-fast": "true"})
         assert "回落为" not in str(ei.value)
 
     def test_strict_emits_no_warning(self, project: Path):
@@ -794,7 +779,7 @@ class TestFailFast:
         logger.addHandler(handler)
         try:
             with pytest.raises(ValueError):
-                AppConfig(root=project, overrides={"config.fail-fast": "true"})
+                make_config(root=project, overrides={"config.fail-fast": "true"})
         finally:
             logger.removeHandler(handler)
         assert not records
@@ -805,12 +790,12 @@ class TestFailFast:
             json.dumps({"contnet": "x", "log": {"lvl": "DEBUG"}}),
             encoding="utf-8")
         with pytest.raises(ValueError) as ei:
-            AppConfig(root=project, overrides={"config.fail-fast": "true"})
+            make_config(root=project, overrides={"config.fail-fast": "true"})
         msg = str(ei.value)
         assert "contnet" in msg and "log.lvl" in msg
 
     def test_clean_config_passes(self, project: Path):
-        AppConfig(root=project, overrides={"config.fail-fast": "true"})
+        make_config(root=project, overrides={"config.fail-fast": "true"})
 
 
 class TestProblemReporting:
@@ -820,26 +805,24 @@ class TestProblemReporting:
         from src.core.session import Session
         (project / "data" / "config.json").write_text(
             json.dumps({"contnet": "x"}), encoding="utf-8")
-        cfg = AppConfig(root=project)
         records: list[logging.LogRecord] = []
         handler = _collect(records)
         logger = logging.getLogger("reader.config")
         logger.addHandler(handler)
         try:
-            Session(cfg, configure_logging=False)
+            make_session(project)
         finally:
             logger.removeHandler(handler)
         assert any("contnet" in r.getMessage() for r in records)
 
     def test_clean_config_reports_nothing(self, project: Path):
         from src.core.session import Session
-        cfg = AppConfig(root=project)
         records: list[logging.LogRecord] = []
         handler = _collect(records)
         logger = logging.getLogger("reader.config")
         logger.addHandler(handler)
         try:
-            Session(cfg, configure_logging=False)
+            make_session(project)
         finally:
             logger.removeHandler(handler)
         assert not records

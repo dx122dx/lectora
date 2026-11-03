@@ -37,8 +37,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Generator, Iterator, Optional
 
-from ..core.config import read_text_smart
-from ..core.paths import norm_rel
+from ..core.util.json import read_text_smart
+from ..core.util.paths import norm_rel
 
 _SKIP_DIRS = {".git", "__pycache__", ".pytest_cache", ".mypy_cache",
               ".ruff_cache", ".tox", ".eggs"}
@@ -173,7 +173,7 @@ class PluginRoot:
 # --------------------------------------------------------------------------- #
 
 def _norm_rel(rel: str) -> str:
-    """rel 归一（唯一实现在 ``core.paths.norm_rel``）。"""
+    """rel 归一（唯一实现在 ``core.util.paths.norm_rel``）。"""
     return norm_rel(rel)
 
 
@@ -220,7 +220,7 @@ def _belongs_to(mod: Any, entry: str) -> bool:
     """模块是否来自本插件。
 
     按**落点前缀**判定，文件夹与 zip 两种形态同口径（zip 形态的 entry 是
-    ``<zip>/<inner>``，不是真实目录，所以这里不能用 ``core.paths.is_contained``：
+    ``<zip>/<inner>``，不是真实目录，所以这里不能用 ``core.util.paths.is_contained``：
     判的是 import 来源归属，不是文件系统包含性）。
     """
     origin = _module_origin(mod)

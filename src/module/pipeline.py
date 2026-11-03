@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..core.config.sources import normalize_pipeline
+from ..config.sources import normalize_pipeline
 from ..core.console import get_logger
 from . import bundle as B
 from .module import Module

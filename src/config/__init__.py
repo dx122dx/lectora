@@ -23,14 +23,14 @@ FIELDS 用**嵌套字典**表达层级（结构即层级）：::
 引导键（不在 FIELDS 里，只能经 ``-D`` 传入；见 docs/config.md）：
     - ``root``：项目根目录
     - ``data``：data 目录（要在它确定后才能找到 ``data/config.json``）
+    - ``config.file``：配置文件（给定时忽略 ``data/config.json``）
     - ``type.mode`` / ``type.strict``：必须早于 src 子模块加载与 hook 安装
 
 配置优先级（见 docs/config.md）：
-    -cKEY=VALUE  >  --config FILE  >  data/config.json  >  内置默认
-                     ↑ 存在时忽略 data/config.json
+    -cKEY=VALUE  >  -Dconfig.file=FILE  >  data/config.json  >  内置默认
 
 目录：
-    data/config.json              默认配置
+    data/config.json              默认配置（-Dconfig.file 可替代）
     data/sources.json             数据源
     data/exports.json             导出格式
     data/lock/plugin-lock.json    插件信任
@@ -51,16 +51,14 @@ FIELDS 用**嵌套字典**表达层级（结构即层级）：::
 """
 from __future__ import annotations
 
-from .app import AppConfig
+from .app import AppConfig, load_app_config
 from .contracts import (AuthGroupSpec, FormatItem, MethodSpec,
                         PipelineStepDef, SourceItem, UpdatePolicyItem)
 from .errors import (ConfigAdaptFallback, ConfigError, ConfigProblem,
                      FormatConfigError, SourceConfigError)
 from .fields import (ALL_FIELDS, FIELD_BY_PATH, FIELDS, Field, split_key)
-from .io import (deep_merge, parse_json_list, read_json, read_text_smart,
-                 write_json_atomic)
-from .loader import (_BOOT_KEYS, load_config, render_problems,
-                     report_problems)
+from .io import parse_json_list
+from .loader import load_config, render_problems, report_problems
 from .sources import (SourceInfo, UpdatePolicy, collect_formats,
                       collect_sources, find_format, format_identifier,
                       load_formats, normalize_formats, source_from_item)
@@ -85,12 +83,10 @@ __all__ = [
     # 外部 JSON 文档契约
     "SourceItem", "UpdatePolicyItem", "MethodSpec",
     "FormatItem", "PipelineStepDef",
-    # JSON 读写
-    "read_json", "write_json_atomic", "deep_merge", "load_config",
-    # 通用解码
-    "read_text_smart", "parse_json_list",
+    # 配置装载与文档解析
+    "load_config", "parse_json_list",
     # 配置诊断
     "render_problems", "report_problems",
     # 装配
-    "AppConfig",
+    "AppConfig", "load_app_config",
 ]
