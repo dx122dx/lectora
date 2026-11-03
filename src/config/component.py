@@ -6,7 +6,8 @@ from typing import TYPE_CHECKING, TypedDict
 
 from ..core.console import setup_logging, shutdown_logging
 from ..core.session import marks
-from .adapters import to_bool
+from ..core.util.config import render_problems
+from ..core.util.errors import ConfigError
 from .app import AppConfig, load_app_config
 from .loader import report_problems
 
@@ -29,20 +30,23 @@ class ConfigComponent:
     """``session.config``：全应用配置的唯一加载点。
 
     ``type.mode`` / ``type.strict`` 只认引导期（``Boot``）；配置字段里不再
-    定义它们。顺序固定为「装载 → 应用类型模式 → 装配日志 → 上报诊断」：
-    诊断走正常 logger，早于 ``setup_logging`` 只能落到 lastResort。
+    定义它们。顺序固定为「装载 → 严格模式判定 → 应用类型模式 → 装配日志 →
+    上报诊断」：诊断走正常 logger，早于 ``setup_logging`` 只能落到 lastResort。
     """
 
     def __init__(self, session: "Session", params: ConfigParams,
                  *, token: object = None) -> None:
+        boot = session.boot.snapshot
         value = load_app_config(session.boot,
                                 overrides=params.get("overrides", {}))
 
+        # 严格模式一次看全：只说问题本身（不回落、不忽略），且早于日志装配
+        if boot.config_fail_fast and value.problems:
+            raise ConfigError(render_problems(value.problems, strict=True))
+
         from ..typecheck import apply_config
 
-        strict = (to_bool(session.boot.type_strict)
-                  if session.boot.type_strict is not None else None)
-        apply_config(session.boot.type_mode, strict)
+        apply_config(boot.type_mode, boot.type_strict)
 
         if params.get("enable_logging", True):
             setup_logging(value.snapshot.log.level, value.snapshot.log.file,

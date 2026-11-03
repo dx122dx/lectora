@@ -33,14 +33,10 @@ import sys
 from dataclasses import dataclass, field
 from typing import Any, Optional, Sequence
 
+from ..core.bootstrap import BOOT_KEYS
 from ..core.console import err_console
 from ..typecheck import split_flag
 from ._exit import Exit
-
-#: 引导键：必须早于 src 子模块加载 / 配置装配生效，只能经 ``-D`` 传入。
-#: 引导键不属于配置键，``-c`` 写出时由配置层按未知键拒绝。
-BOOT_KEYS = ("root", "data", "type.mode", "type.strict",
-             "config.fail-fast", "config.file")
 
 _TERMINATOR = "--"
 #: 插件配置覆盖的键前缀（``-cplugin:<ns>:<key>=<value>``）。

@@ -12,7 +12,7 @@ from typing import Any
 
 from src.config import AppConfig, load_app_config
 from src.config.component import ConfigParams
-from src.core.bootstrap import Boot, ComponentParams
+from src.core.bootstrap import BOOT_KEYS, Boot, ComponentParams, load_boot
 from src.core.session import Session
 
 
@@ -20,16 +20,10 @@ def _split(root: str | Path, overrides: dict[str, str] | None, *,
            config_file: str | None) -> tuple[Boot, dict[str, str]]:
     """把混合 overrides 拆成（Boot, 剩余 -c 键）。"""
     values = dict(overrides or {})
-    boot = Boot(
-        default_root=Path(root),
-        root=values.pop("root", None),
-        data=values.pop("data", None),
-        type_mode=values.pop("type.mode", None),
-        type_strict=values.pop("type.strict", None),
-        config_fail_fast=values.pop("config.fail-fast", None),
-        config_file=config_file or values.pop("config.file", None),
-    )
-    return boot, values
+    defines = {key: values.pop(key) for key in BOOT_KEYS if key in values}
+    if config_file is not None:
+        defines["config.file"] = str(config_file)
+    return load_boot(defines, default_root=Path(root)), values
 
 
 def make_boot(root: str | Path, overrides: dict[str, str] | None = None, *,

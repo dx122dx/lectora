@@ -5,9 +5,9 @@ from __future__ import annotations
 import sys
 from typing import Any, Callable, Literal, Optional, Tuple
 
-from ..config import ConfigError
+from ..config import ConfigError, render_problems
 from ..config.component import ConfigParams
-from ..core.bootstrap import Boot, ComponentParams
+from ..core.bootstrap import Boot, ComponentParams, load_boot
 from ..core.console import err_console, get_logger
 from ..core.session import Session, session_scope
 from ..plugin.settings import set_cli_overrides
@@ -52,10 +52,12 @@ def _grant_for(args: Any) -> Grant:
 
 
 def build_boot(reserved: ReservedArgs) -> Boot:
-    """``-D`` 键 → :class:`Boot`；键名到字段名只做下划线归一。"""
-    fields = {key.replace(".", "_").replace("-", "_"): value
-              for key, value in reserved.defines.items()}
-    return Boot(default_root=PROJECT_ROOT, **fields)
+    """``-D`` 键 → :class:`Boot`；非法值按配置错误终止（一次看全）。"""
+    boot = load_boot(reserved.defines, default_root=PROJECT_ROOT)
+    if boot.problems:
+        raise ConfigError(render_problems(boot.problems, strict=True,
+                                          title="启动参数错误。", prefix="-D"))
+    return boot
 
 
 def startup_tokens(session: Session) -> Tuple[Token, Token]:

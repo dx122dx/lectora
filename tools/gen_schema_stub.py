@@ -48,6 +48,14 @@ TARGETS: tuple[Target, ...] = (
         schema_name="schema",
         output=ROOT / "src" / "config" / "schema.pyi",
     ),
+    Target(
+        name="boot",
+        module="src.core.bootstrap.structure",
+        table="BOOT_FIELDS",
+        root_class="BootSnapshot",
+        schema_name="boot_schema",
+        output=ROOT / "src" / "core" / "bootstrap" / "schema.pyi",
+    ),
 )
 
 

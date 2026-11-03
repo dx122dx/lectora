@@ -326,6 +326,22 @@ class TestBootKeys:
         out = (r.stdout + r.stderr).replace("\n", "")
         assert "-D 只接受引导键" in out
 
+    @pytest.mark.parametrize("arg, reason", [
+        ("-Droot=", "路径不能为空"),
+        ("-Ddata=", "路径不能为空"),
+        ("-Dtype.mode=nope", "未知的类型检查模式"),
+        ("-Dtype.strict=garbage", "需要布尔值"),
+        ("-Dconfig.fail-fast=garbage", "需要布尔值"),
+    ])
+    def test_d_rejects_illegal_value(self, arg, reason):
+        """引导键的值必须合法：不存在「静默当假的」输入。"""
+        r = _run(arg, "list", "-cplugin.enabled=false")
+        assert r.returncode == 3, arg
+        out = (r.stdout + r.stderr).replace("\n", "")
+        assert "启动参数错误" in out
+        assert arg.split("=", 1)[0] in out
+        assert reason in out
+
 
 # --------------------------------------------------------------------------- #
 # sources 子命令结构（对齐 plugins）

@@ -11,10 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .boot import resolve_data_dir, resolve_root
-
 if TYPE_CHECKING:  # 仅类型：避免运行期依赖配置装载
-    from ..config.snapshot import ConfigSnapshot
+    from ..config.schema import ConfigSnapshot
     from ..core.bootstrap import Boot
 
 #: ``lock/`` 下的文件名：落盘位置只在 :class:`Paths` 里出现一次。
@@ -58,8 +56,8 @@ class Paths:
     def from_boot(cls, boot: "Boot", snapshot: "ConfigSnapshot") -> "Paths":
         """按引导期与配置快照派生布局（不读盘、不建目录）。"""
         return cls(
-            project_root=resolve_root(boot),
-            data_dir=resolve_data_dir(boot),
+            project_root=boot.snapshot.root,
+            data_dir=boot.snapshot.data,
             content_dir=snapshot.content,
             assets_dir=snapshot.assets,
             tasks_dir=snapshot.tasks.dir,

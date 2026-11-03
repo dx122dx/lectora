@@ -92,12 +92,31 @@
 
 - **没有 kebab 别名**：`-clog-level=…` 不等于 `log.level`，会报「未知的 -c 键」并给出就近建议；
 - 顶层 key 本身含 `-` 的原样保留（`-cexport-config=…`）；
-- 引导键（**`-D` 专用**，不属于配置键）：`-Droot=PATH`（项目根）、`-Ddata=PATH`（data 目录，含 config.json）、`-Dconfig.file=FILE`（配置文件）、`-Dtype.mode=…`、`-Dtype.strict=…`、`-Dconfig.fail-fast=…`（配置问题汇总后报错退出）。`-c` 写出引导键会按「未知的 -c 键」拒绝。
+- 引导键（**`-D` 专用**，不属于配置键）：见下节；
 - **Windows PowerShell 断词**：`-Dtype.mode=trace` 会被 PowerShell 拆成 `-Dtype` + `.mode=trace` 两个参数，CLI 两种形态都收（`-c` 同理）。
+
+### 引导键（`-D`）
+
+声明在 `src/core/bootstrap/structure.py` 的 `BOOT_FIELDS`（唯一来源）：`-D` 的
+可用键、`Boot.snapshot` 的字段、存根里的类型都由它派生。快照里存的是**合法
+值**——路径一律绝对，模式必属枚举，布尔已解析：
+
+| 键 | 值 | 相对基准 / 缺省 |
+|---|---|---|
+| `-Droot` | 绝对路径 | 相对当前目录；缺省为入口给定的项目根 |
+| `-Ddata` | 绝对路径 | 相对项目根；缺省 `<root>/data` |
+| `-Dconfig.file` | 绝对路径 | 相对当前目录；缺省无（退回 `<data>/config.json`） |
+| `-Dtype.mode` | `trace` / `debug` / `productive` / `optimized` | 缺省不覆盖环境变量 / hook 的既有取值 |
+| `-Dtype.strict` | `1`、`true`、`yes`、`on` / `0`、`false`、`no`、`off` | 同上 |
+| `-Dconfig.fail-fast` | 同上 | 缺省 false |
+
+- 非法值（空路径、未知模式、词表外的布尔）→ 汇总成一条启动参数错误，退出码 3；
+- 空值（`-Dconfig.file=`、`-Dtype.mode=`、`-Dtype.strict=`）等同未给，不报错；
+- `-c` 写出引导键会按「未知的 -c 键」拒绝。
 
 ## 完整字段表
 
-见 `src/config/fields.py` 的 `FIELDS`（唯一来源）。引导键（`root` / `data` /
+见 `src/config/structure.py` 的 `FIELDS`（唯一来源）。引导键（`root` / `data` /
 `config.file` / `type.mode` / `type.strict` / `config.fail-fast`）不在表里：
 它们只由 `-D` 传，写进 `config.json` 不生效（会被当未知键告警）。
 
@@ -155,10 +174,10 @@
 
 | 属性 | 作用 |
 |---|---|
-| `type` | `ConfigType` 适配器实例：负责原始值 → Python 值。`IntType` / `FloatType` 可带 `min` / `max`（闭区间）与 `strict`（`False` 时越界钳到边界，用于「负数没意义、归零即可」的字段） |
+| `type` | `ValueType` 适配器实例：负责原始值 → Python 值。`IntType` / `FloatType` 可带 `min` / `max`（闭区间）与 `strict`（`False` 时越界钳到边界，用于「负数没意义、归零即可」的字段）；`BoolType(strict=True)` 只认真/假词表；`OptionalType(inner)` 把 `None` / 空文本视为未给 |
 | `default` | 缺省值；配置文件里没写就用它 |
 | `description` | `--help` 键表与本文档字段表里的说明 |
-| `validator` | 特异性处理（权限组归一、`type.mode` 枚举等）；入参是适配后的值，返回替换值，非法抛 `ConfigAdaptFallback` |
+| `validator` | 特异性处理（权限组归一、模式枚举等）；入参是适配后的值（`None` 跳过），返回替换值，非法抛 `ConfigAdaptFallback` |
 
 - 字段 id = 它在 `FIELDS` 里的路径（`".".join(path)`），`Field` 上不重复携带名称；
 - **结构与取值都只告警、不中断**：未知键、段写成标量、值形态不对，一律记 WARNING（logger `reader.config`）后回落，并写明「这是回落」；`-Dconfig.fail-fast=true` 时改为汇总后一次报错退出；
@@ -174,13 +193,15 @@
 | 段写成标量（`"log": "x"`） | WARNING | 该段忽略，其下字段回落默认 |
 | 值形态不对（`"content": 123`、`"plugin": {"enabled": "true"}`） | WARNING | 该字段回落（适配器给的替代值优先，否则 `default`） |
 
-- JSON 与命令行两条通道分开：配置文件里布尔就该是布尔、`int` 不收 `true`；`-c` / `-D` 的文本由适配器宽松解析（`"true"` / `"YES"` / `"on"` 都认）。
-- `-Dconfig.fail-fast=true` 时，以上问题**汇总后一次报错退出**。
+- JSON 与命令行两条通道分开：配置文件里布尔就该是布尔、`int` 不收 `true`；`-c` 的文本由适配器宽松解析（`"true"` / `"YES"` / `"on"` 都认）。
+- `-D` 的文本按引导键各自的词表严格解析（见「引导键」一节）：认不出就是启动参数错误。
+- `-Dconfig.fail-fast=true` 时，以上问题**汇总后一次报错退出**（判定在 `ConfigComponent`，装载器只产出诊断）。
 
 ### 配置快照 config.snapshot
 
-`AppConfig` 有四样东西：引导字段 `project_root` / `data_dir`，**配置快照**
-`snapshot`，以及配置诊断 `problems`。快照按 id 层级访问，段名里的 `-` 换成 `_`：
+`AppConfig` 有两样东西：**配置快照** `snapshot`，以及配置诊断 `problems`
+（`list[Problem]`，要不要因此终止由调用方决定）。快照按 id 层级访问，段名里的
+`-` 换成 `_`：
 
 ```python
 config.snapshot.server.auth.token_ttl      # server.auth.token-ttl
@@ -190,8 +211,11 @@ config.snapshot.export.warm_images         # export.warm-images
 ```
 
 - 快照是配置值的**唯一存储**；
-- 运行时是 `types.SimpleNamespace`；静态类型在 `src/core/config/snapshot.pyi`，
-  由 `tools/gen_snapshot_stub.py` 从 `FIELDS` 生成（生成物入库，勿手改）；
+- 运行时是 `types.SimpleNamespace`；静态类型在 `src/config/schema.pyi`，由
+  `tools/gen_schema_stub.py` 从 `src/config/structure.py` 的 `FIELDS` 生成
+  （生成物入库，勿手改；`--check` 校验）；
+- 引导期事实同构：`Boot.snapshot` 的类型在 `src/core/bootstrap/schema.pyi`，
+  由同一生成器从 `BOOT_FIELDS` 生成；
 - 数据源 / 导出格式的加载与缓存属于运行期环境（`session.sources()` /
   `session.formats()`），不在 `AppConfig` 上。
 
@@ -689,12 +713,14 @@ python main.py -Dtype.mode=debug -Dtype.strict=true browse
 
 ```
 main(argv)
-  ├── extract_reserved(argv)  → overrides / config_file / tail
-  ├── AppConfig(root, overrides, config_file=…)
-  │     ├── loader.load_config(cli_overrides, config_file, data_dir)
-  │     └── loader.load_values(...) → snapshot.build_snapshot(...)
-  ├── build_parser(config) / parse_args(argv)      # 只读文件，无需环境
-  └── Session(config, args)
+  ├── extract_reserved(argv)  → -c overrides / -D defines / tail
+  ├── build_boot(defines) → load_boot → Boot(snapshot, problems)
+  │     └── 相对路径落绝对（root←CWD、data←root、config.file←CWD）；有问题 → exit 3
+  ├── build_parser(...) / parse_args(argv)         # 只读文件，无需环境
+  └── Session(boot, params)
+        ├── ConfigComponent（bootstrap 组件，构造期）
+        │     ├── load_config(config_file, data_dir)     # 只读文件
+        │     └── schema.load(raw, -c, root) → (problems, snapshot) → AppConfig
         ├── 日志（立即配置）                       # 收尾：flush + 移除 handler
         ├── 资源表（惰性）：security / uri_registry / plugin_view /
         │   plugin_registry / modules / catalog / tasks / library
@@ -725,8 +751,10 @@ main(argv)
 （ROOT 派生完即丢，运行期没有途径再造）；每个命令拿哪一枚由
 `src/cli/_main.py` 的 `_GRANTS` 表决定，命令自己只收到一枚 `token`。
 
-`load_config` 按「`data/config.json` → `-Dconfig.file` → `-c`」的顺序合并，再把
-合并结果交给 `ALL_FIELDS` 逐项取值与校验，最后组装成 `config.snapshot`。
+`load_config` 只回答「配置文件里写了什么」（`data/config.json`，或 `-Dconfig.file`
+指定的文件）。键校验、`-c` 合并、逐项适配与诊断都在
+`src/core/util/config` 的 `ConfigSchema.load` 里，两边共用同一张声明表；引导期
+的 `Boot` 走同一套机制，表是 `src/core/bootstrap/structure.py` 的 `BOOT_FIELDS`。
 
 ## 使用示例
 

@@ -16,7 +16,7 @@
 
 为什么 Session 不用 ``.pyi`` 存根：``session.pyi`` 会遮蔽同名的
 ``session.py``，让实现自身对 ``self.security`` 等属性的访问失去类型
-（Pylance 会把 ``Session`` 当成只有存根里那些成员）。``config/snapshot.pyi``
+（Pylance 会把 ``Session`` 当成只有存根里那些成员）。``config/schema.pyi``
 与 ``bootstrap/params.pyi`` 可行是因为同名的 ``.py`` 里没有自引用。
 
 用法：

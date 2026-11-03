@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""schema.pyi 守护：存根必须与声明表同步。
+"""schema.pyi 守护：两份存根必须与各自的声明表同步。
 
 测试不调用生成器（tools/ 是开发期脚本），只按结构比对生成物。
 """
@@ -9,12 +9,15 @@ import ast
 from pathlib import Path
 
 from src.config import FIELDS
+from src.core.bootstrap import BOOT_FIELDS
 
 ROOT = Path(__file__).resolve().parent.parent
 
 #: (存根路径, 根节点类名, 声明表, schema 变量名)
 STUBS = (
     (ROOT / "src" / "config" / "schema.pyi", "ConfigSnapshot", FIELDS, "schema"),
+    (ROOT / "src" / "core" / "bootstrap" / "schema.pyi", "BootSnapshot",
+     BOOT_FIELDS, "boot_schema"),
 )
 
 

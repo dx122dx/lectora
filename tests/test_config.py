@@ -14,7 +14,6 @@ from src.config import (ALL_FIELDS, ASKING_CODE_MAX_LEN, FIELD_BY_PATH,
                         AppConfig, FormatConfigError, FormatItem,
                         SourceConfigError, find_format, load_formats,
                         normalize_formats, source_from_item, split_key)
-from src.paths import resolve_data_dir, resolve_root
 from src.pipeline.overrides import apply_format_rules
 
 # --------------------------------------------------------------------------- #
@@ -106,22 +105,22 @@ class TestBootstrap:
 
     def test_default_root(self, project: Path):
         boot = make_boot(project)
-        assert resolve_root(boot) == project.resolve()
-        assert resolve_data_dir(boot) == (project / "data").resolve()
+        assert boot.snapshot.root == project.resolve()
+        assert boot.snapshot.data == (project / "data").resolve()
 
     def test_root_via_d(self, project: Path):
         boot = make_boot(Path.cwd(), {"root": str(project)})
-        assert resolve_root(boot) == project.resolve()
+        assert boot.snapshot.root == project.resolve()
 
     def test_data_via_d(self, project: Path):
         other = project / "mydata"
         other.mkdir()
         boot = make_boot(project, {"data": str(other)})
-        assert resolve_data_dir(boot) == other.resolve()
+        assert boot.snapshot.data == other.resolve()
 
     def test_data_relative(self, project: Path):
         boot = make_boot(project, {"data": "x"})
-        assert resolve_data_dir(boot) == (project / "x").resolve()
+        assert boot.snapshot.data == (project / "x").resolve()
 
 
 # --------------------------------------------------------------------------- #
@@ -745,20 +744,23 @@ class TestBootKeys:
 
 
 class TestFailFast:
-    """``-Dconfig.fail-fast=true``：配置问题汇总后报错退出（一次看全）。"""
+    """``-Dconfig.fail-fast=true``：配置问题汇总后报错退出（一次看全）。
+
+    判定在 ``ConfigComponent`` 里（装载器只产出诊断），所以走 Session 构造。
+    """
 
     def test_unknown_key_raises(self, project: Path):
         (project / "data" / "config.json").write_text(
             json.dumps({"contnet": "x"}), encoding="utf-8")
         with pytest.raises(ValueError) as ei:
-            make_config(root=project, overrides={"config.fail-fast": "true"})
+            make_session(root=project, overrides={"config.fail-fast": "true"})
         assert "contnet" in str(ei.value)
 
     def test_value_error_raises(self, project: Path):
         (project / "data" / "config.json").write_text(
             json.dumps({"content": 123}), encoding="utf-8")
         with pytest.raises(ValueError) as ei:
-            make_config(root=project, overrides={"config.fail-fast": "true"})
+            make_session(root=project, overrides={"config.fail-fast": "true"})
         assert "需要路径字符串" in str(ei.value)
 
     def test_strict_text_has_no_fallback_wording(self, project: Path):
@@ -766,7 +768,7 @@ class TestFailFast:
         (project / "data" / "config.json").write_text(
             json.dumps({"content": 123}), encoding="utf-8")
         with pytest.raises(ValueError) as ei:
-            make_config(root=project, overrides={"config.fail-fast": "true"})
+            make_session(root=project, overrides={"config.fail-fast": "true"})
         assert "回落为" not in str(ei.value)
 
     def test_strict_emits_no_warning(self, project: Path):
@@ -779,7 +781,8 @@ class TestFailFast:
         logger.addHandler(handler)
         try:
             with pytest.raises(ValueError):
-                make_config(root=project, overrides={"config.fail-fast": "true"})
+                make_session(root=project,
+                             overrides={"config.fail-fast": "true"})
         finally:
             logger.removeHandler(handler)
         assert not records
@@ -790,12 +793,12 @@ class TestFailFast:
             json.dumps({"contnet": "x", "log": {"lvl": "DEBUG"}}),
             encoding="utf-8")
         with pytest.raises(ValueError) as ei:
-            make_config(root=project, overrides={"config.fail-fast": "true"})
+            make_session(root=project, overrides={"config.fail-fast": "true"})
         msg = str(ei.value)
         assert "contnet" in msg and "log.lvl" in msg
 
     def test_clean_config_passes(self, project: Path):
-        make_config(root=project, overrides={"config.fail-fast": "true"})
+        make_session(root=project, overrides={"config.fail-fast": "true"})
 
 
 class TestProblemReporting:
