@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""覆盖引擎（lectora/pipeline/overrides.py）：解析、匹配、应用、目录加载。
+"""覆盖引擎：规则解析 / 匹配 / 应用（overrides.py）与目录加载（state.py）。
 
 覆盖计划里的全部要点：两种规则形态（点赋值 / replace）、category 解析与上下文补齐、
 逗号列表与切分、`!` 废弃、对象键校验、五形态匹配（含裸名唯一性）、三入口 apply、
@@ -17,16 +17,15 @@ from lectora.config import ConfigError, FormatItem, SourceInfo, UpdatePolicy
 from lectora.core.identifier import Identifier, match_names
 from lectora.pipeline.overrides import (OverrideError, Selector,
                                     apply_format_rules, apply_pipeline_rules,
-                                    apply_source_rules, load_rules,
-                                    parse_rule, parse_scalar, parse_selector,
-                                    pipeline_names, reset_caches)
+                                    apply_source_rules,
+                                    parse_rule, parse_scalar, parse_selector)
+from lectora.pipeline.state import Pipeline
 
 
-@pytest.fixture(autouse=True)
-def _clean_caches():
-    reset_caches()
-    yield
-    reset_caches()
+def _pipe(tmp_path: Path, overrides: Path | None = None) -> Pipeline:
+    """只关心覆盖目录的 ``Pipeline``（锁目录给个空位即可）。"""
+    return Pipeline(overrides if overrides is not None else tmp_path,
+                    tmp_path / "lock")
 
 
 # --------------------------------------------------------------------------- #
@@ -59,7 +58,7 @@ def test_selector_str_unknown_category():
 
 
 def test_selector_without_category_is_unspecified():
-    """命令行可省类别（由命令上下文补）；文件形态由 ``load_rules`` 拒绝。"""
+    """命令行可省类别（由命令上下文补）；文件形态由 ``Pipeline.rules`` 拒绝。"""
     assert parse_selector("sc").categories == ()
     assert parse_selector({"module": "m"}).categories == ()
 
@@ -99,13 +98,13 @@ def test_selector_dict_null_identifier_stays_unspecified():
     assert sel.categories == () and sel.targets is None
 
 
-def test_load_rules_requires_category(tmp_path: Path):
+def test_rules_requires_category(tmp_path: Path):
     d = tmp_path / "o"
     d.mkdir()
     _write(d, "a.json", [{"selector": {"module": "m"},
                           "path": "k", "value": 1}])
     with pytest.raises(ConfigError, match="category"):
-        load_rules(d)
+        _pipe(tmp_path, d).rules()
 
 
 def test_selector_dict_rejects_top_level_keys():
@@ -316,12 +315,13 @@ def test_apply_pipeline_module_miss_warns(caplog):
                for r in caplog.records if r.levelno == logging.WARNING)
 
 
-def test_warning_dedup(caplog):
+def test_warning_dedup(caplog, tmp_path: Path):
     caplog.set_level(logging.WARNING, logger="reader.pipeline.overrides")
     rule = parse_rule("pipeline/abc@nope$x=1", where="t.json[0]")
+    pipe = _pipe(tmp_path)
     for _ in range(3):
         apply_pipeline_rules(_pipeline_steps(), [rule], pipeline_name="abc",
-                             all_names=("abc",))
+                             all_names=("abc",), warn=pipe.warn)
     warns = [r for r in caplog.records if r.levelno == logging.WARNING
              and r.name == "reader.pipeline.overrides"]
     assert len(warns) == 1
@@ -429,49 +429,49 @@ def _write(dir_: Path, name: str, payload) -> Path:
     return p
 
 
-def test_load_rules_merges_sorted_files(tmp_path: Path):
+def test_rules_merges_sorted_files(tmp_path: Path):
     d = tmp_path / "overrides"
     d.mkdir()
     _write(d, "b.json", ["source/x$k=2"])
     _write(d, "a.json", ["source/x$k=1",
                          {"selector": "source/x", "path": "m", "value": 3}])
 
-    rules = load_rules(d)
+    rules = _pipe(tmp_path, d).rules()
     assert [r.origin for r in rules] == ["a.json[0]", "a.json[1]", "b.json[0]"]
     assert rules[0].value == 1
     assert rules[1].path == ("m",)
 
 
-def test_load_rules_missing_dir(tmp_path: Path):
-    assert load_rules(tmp_path / "nope") == []
+def test_rules_missing_dir(tmp_path: Path):
+    assert _pipe(tmp_path, tmp_path / "nope").rules() == []
 
 
-def test_load_rules_bad_json(tmp_path: Path):
+def test_rules_bad_json(tmp_path: Path):
     d = tmp_path / "o"
     d.mkdir()
     (d / "bad.json").write_text("{ not json", encoding="utf-8")
     with pytest.raises(ConfigError):
-        load_rules(d)
+        _pipe(tmp_path, d).rules()
 
 
-def test_load_rules_top_level_must_be_list(tmp_path: Path):
+def test_rules_top_level_must_be_list(tmp_path: Path):
     d = tmp_path / "o"
     d.mkdir()
     _write(d, "a.json", {"a": 1})
     with pytest.raises(ConfigError, match="顶层必须是数组"):
-        load_rules(d)
+        _pipe(tmp_path, d).rules()
 
 
-def test_load_rules_rule_syntax_error_is_config_error(tmp_path: Path):
+def test_rules_rule_syntax_error_is_config_error(tmp_path: Path):
     d = tmp_path / "o"
     d.mkdir()
     _write(d, "a.json", ["source/x!m$k=1"])
     with pytest.raises(ConfigError, match="不再支持"):
-        load_rules(d)
+        _pipe(tmp_path, d).rules()
 
 
-def test_load_rules_caches_by_signature(tmp_path: Path, monkeypatch):
-    import lectora.pipeline.overrides as mod
+def test_rules_caches_by_signature(tmp_path: Path, monkeypatch):
+    import lectora.pipeline.state as mod
 
     d = tmp_path / "o"
     d.mkdir()
@@ -484,19 +484,35 @@ def test_load_rules_caches_by_signature(tmp_path: Path, monkeypatch):
         return orig(name, data)
 
     monkeypatch.setattr(mod, "read_text_smart", _count)
-    load_rules(d)
-    load_rules(d)
+    pipe = _pipe(tmp_path, d)
+    pipe.rules()
+    pipe.rules()
     assert calls == ["a.json"]                 # 命中缓存，不重复读盘
 
     p.write_text('["source/x$k=1"]', encoding="utf-8")   # 内容变化 → 重读
-    assert len(load_rules(d)) == 1
+    assert len(pipe.rules()) == 1
     assert len(calls) == 2
 
 
-def test_pipeline_names(tmp_path: Path):
+def test_reload_drops_caches(tmp_path: Path):
+    """会话重载 = 缓存与告警去重一起丢（不依赖模块级 reset）。"""
+    d = tmp_path / "o"
+    d.mkdir()
+    _write(d, "a.json", ["source/x$k=1"])
+    pipe = _pipe(tmp_path, d)
+    assert len(pipe.rules()) == 1
+    pipe.warn(parse_rule("source/x$k=1"), "reason")
+
+    _write(d, "b.json", ["source/x$k=2"])
+    pipe.reload()
+    assert len(pipe.rules()) == 2              # 重载前只看得到签名变化
+    assert pipe._warned == set()               # noqa: SLF001 —— 去重集合已清
+
+
+def test_names(tmp_path: Path):
     d = tmp_path / "lock"
     d.mkdir()
     _write(d, "pipeline-abc.json", [])
     _write(d, "other.json", [])
-    assert pipeline_names(d) == ("abc",)
-    assert pipeline_names(tmp_path / "nope") == ()
+    assert Pipeline(tmp_path / "o", d).names() == ("abc",)
+    assert Pipeline(tmp_path / "o", tmp_path / "nope").names() == ()

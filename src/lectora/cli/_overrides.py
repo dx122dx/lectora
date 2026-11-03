@@ -9,7 +9,7 @@
   ``export`` → ``export``）；规则显式写了**其它**类别 → 用法错误。
 
 ``--override`` 与文件形态共用同一套 ``Selector`` / ``Rule``；文件形态
-（``data/overrides/*.json``）由覆盖引擎自己加载与应用（``load_rules`` /
+（``data/overrides/*.json``）由覆盖引擎自己加载与应用（``Pipeline.rules`` /
 ``apply_*_rules``），本模块不参与。
 """
 from __future__ import annotations

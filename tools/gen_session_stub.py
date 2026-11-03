@@ -38,6 +38,7 @@ import lectora.config.component  # noqa: E402,F401
 import lectora.content.library  # noqa: E402,F401
 import lectora.module.registry  # noqa: E402,F401
 import lectora.paths.component  # noqa: E402,F401
+import lectora.pipeline.state  # noqa: E402,F401
 import lectora.plugin.registry  # noqa: E402,F401
 import lectora.plugin.view  # noqa: E402,F401
 import lectora.resource.uri  # noqa: E402,F401

@@ -8,6 +8,7 @@ from ..config.component import ConfigComponent  # noqa: F401
 from ..content.library import LibraryComponent  # noqa: F401
 from ..module.registry import ModulesComponent  # noqa: F401
 from ..paths.component import PathsComponent  # noqa: F401
+from ..pipeline.state import PipelineComponent  # noqa: F401
 from ..plugin.registry import PluginRegistryComponent  # noqa: F401
 from ..plugin.view import PluginViewComponent  # noqa: F401
 from ..resource.uri import UriRegistryComponent  # noqa: F401

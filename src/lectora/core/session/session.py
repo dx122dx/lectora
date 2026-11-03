@@ -103,6 +103,7 @@ class Session:
         from ...content.library import Library
         from ...module.registry import ModuleRegistry
         from ...paths.layout import Paths
+        from ...pipeline.state import Pipeline
         from ...plugin.registry import PluginRegistry
         from ...plugin.view import PluginView
         from ...resource.uri import UriRegistry
@@ -115,6 +116,7 @@ class Session:
     library: "Library"
     modules: "ModuleRegistry"
     paths: "Paths"
+    pipeline: "Pipeline"
     plugin_registry: "PluginRegistry"
     plugin_view: "PluginView"
     security: "SecurityManager"
@@ -132,6 +134,8 @@ class Session:
     def maybe(self, name: Literal["modules"]) -> Optional["ModuleRegistry"]: ...
     @overload
     def maybe(self, name: Literal["paths"]) -> Optional["Paths"]: ...
+    @overload
+    def maybe(self, name: Literal["pipeline"]) -> Optional["Pipeline"]: ...
     @overload
     def maybe(self, name: Literal["plugin_registry"]) -> Optional["PluginRegistry"]: ...
     @overload

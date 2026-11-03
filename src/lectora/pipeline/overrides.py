@@ -46,13 +46,12 @@ from __future__ import annotations
 import copy
 import json
 from dataclasses import asdict, dataclass
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional, cast
+from typing import (TYPE_CHECKING, Any, Callable, Iterable, Mapping, Optional,
+                    cast)
 
 from ..config import ConfigError, FormatItem, MethodSpec
 from ..core.console import get_logger
 from ..core.identifier import match_names
-from ..core.util.json import read_text_smart
 
 if TYPE_CHECKING:  # 仅类型：SourceInfo 在函数内延迟 import（避免顶层耦合）
     from ..config import SourceInfo
@@ -64,10 +63,6 @@ CATEGORIES = ("source", "export", "pipeline")
 
 DEFAULT_DIRNAME = "overrides"
 """覆盖目录名（相对 ``data_dir``；config 的 ``overrides`` 字段可改）。"""
-
-_FILE_GLOB = "*.json"
-_PIPELINE_PREFIX = "pipeline-"
-_PIPELINE_GLOB = "pipeline-*.json"
 
 _REPLACE_KEYS = ("name", "params")
 _RULE_KEYS = ("selector", "path", "value", "replace")
@@ -86,7 +81,7 @@ class Selector:
     """规则的匹配条件：类别 + 目标名 + 模块名。**不含 path。**
 
     ``categories`` 为空元组表示「类别未定」—— 只会出现在命令行解析
-    （``--override`` 的类别由命令上下文补齐）；文件形态由 ``load_rules``
+    （``--override`` 的类别由命令上下文补齐）；文件形态由 ``Pipeline.rules``
     拒绝空类别。
     """
 
@@ -169,7 +164,7 @@ def _categories(raw: Any, *, prefix: str,
     if raw is None:
         if default_category:
             return (default_category,)
-        return ()          # 未定：命令行由上下文补齐；文件形态由 load_rules 拒绝
+        return ()          # 未定：命令行由上下文补齐；文件形态由 Pipeline.rules 拒绝
     out: list[str] = []
     for c in _as_values(raw, what="category", prefix=prefix):
         if c not in CATEGORIES:
@@ -456,7 +451,8 @@ def _set_path(target: dict[str, Any], path: list[str], value: Any) -> None:
 
 
 def _apply_rule_to_items(items: list[dict[str, Any]], rule: Rule, *,
-                         warn_missing: bool = True) -> None:
+                         warn_missing: bool = True,
+                         warn: Optional[WarnFn] = None) -> None:
     """把一条规则作用到 pipeline 项列表（就地修改）。
 
     ``warn_missing=False``：模块未命中不告警（调用方已按**目标全集**判过
@@ -464,12 +460,12 @@ def _apply_rule_to_items(items: list[dict[str, Any]], rule: Rule, *,
     """
     if not items:
         if warn_missing:
-            _warn(rule, "目标没有可覆盖的 pipeline 内容")
+            _emit(warn, rule, "目标没有可覆盖的 pipeline 内容")
         return
     hits, reasons = _select_items(items, rule.selector.modules)
     if warn_missing:
         for reason in reasons:
-            _warn(rule, reason)
+            _emit(warn, rule, reason)
     for it in hits:
         if rule.replace is not None:
             if "name" in rule.replace:
@@ -485,18 +481,24 @@ def _apply_rule_to_items(items: list[dict[str, Any]], rule: Rule, *,
 
 
 # =========================================================================== #
-# 告警（进程内去重：占位符会反复执行同一 pipeline）
+# 告警
 # =========================================================================== #
 
-_warned: set[tuple[str, str, str]] = set()
+#: 告警回调签名：``(规则, 原因)``。给了回调就走回调（去重由回调方决定）。
+WarnFn = Callable[["Rule", str], None]
 
 
-def _warn(rule: Rule, reason: str) -> None:
-    key = (rule.origin, rule.text, reason)
-    if key in _warned:
-        return
-    _warned.add(key)
+def log_warning(rule: Rule, reason: str) -> None:
+    """记录一条「规则未生效」。"""
     _log.warning("覆盖规则未生效（%s）：%s", rule.origin or rule.text, reason)
+
+
+def _emit(warn: Optional[WarnFn], rule: Rule, reason: str) -> None:
+    """告警出口：有回调走回调，否则直接记日志。"""
+    if warn is not None:
+        warn(rule, reason)
+    else:
+        log_warning(rule, reason)
 
 
 # =========================================================================== #
@@ -533,17 +535,19 @@ def _source_from_raw(source: "SourceInfo", raw: dict[str, Any]) -> "SourceInfo":
 
 
 def _apply_rule_to_container(raw: Mapping[str, Any], rule: Rule, *,
-                             warn_missing: bool = True) -> None:
+                             warn_missing: bool = True,
+                             warn: Optional[WarnFn] = None) -> None:
     pipeline = raw.get("pipeline")
     if not isinstance(pipeline, list) or not pipeline:
         if warn_missing:
-            _warn(rule, "目标没有可覆盖的 pipeline 内容")
+            _emit(warn, rule, "目标没有可覆盖的 pipeline 内容")
         return
     items = [it for it in pipeline if isinstance(it, dict)]
-    _apply_rule_to_items(items, rule, warn_missing=warn_missing)
+    _apply_rule_to_items(items, rule, warn_missing=warn_missing, warn=warn)
 
 
-def _warn_missing_modules(rule: Rule, module_pool: list[str]) -> None:
+def _warn_missing_modules(rule: Rule, module_pool: list[str],
+                          warn: Optional[WarnFn] = None) -> None:
     """按目标全集判定模块名/索引是否写得出来（写错 → 一条 WARNING）。"""
     for m in rule.selector.modules or ():
         if m == "*":
@@ -552,12 +556,13 @@ def _warn_missing_modules(rule: Rule, module_pool: list[str]) -> None:
             continue                    # 索引是目标相关的，无法按全集判定
         _hits, reason = match_names((m,), module_pool)
         if reason:
-            _warn(rule, f"module {m!r}：{reason}")
+            _emit(warn, rule, f"module {m!r}：{reason}")
 
 
 def apply_source_rules(sources: list["SourceInfo"],
                        rules: Iterable[Rule], *,
-                       all_names: Optional[Iterable[str]] = None
+                       all_names: Optional[Iterable[str]] = None,
+                       warn: Optional[WarnFn] = None
                        ) -> list["SourceInfo"]:
     """对源列表应用 ``category=source`` 的规则；返回新列表。"""
     active = _rules_for(rules, "source")
@@ -582,8 +587,8 @@ def apply_source_rules(sources: list["SourceInfo"],
     for rule in active:
         hits, reason = match_names(rule.selector.targets, pool)
         if reason:
-            _warn(rule, reason)
-        _warn_missing_modules(rule, module_pool)
+            _emit(warn, rule, reason)
+        _warn_missing_modules(rule, module_pool, warn)
         for n in hits:
             s = by_name.get(n)
             if s is None:
@@ -592,7 +597,7 @@ def apply_source_rules(sources: list["SourceInfo"],
             if raw is None:
                 raw = _source_raw(s)
                 raws[s.qualified_name] = raw
-            _apply_rule_to_container(raw, rule, warn_missing=False)
+            _apply_rule_to_container(raw, rule, warn_missing=False, warn=warn)
 
     out: list["SourceInfo"] = []
     for s in sources:
@@ -602,7 +607,8 @@ def apply_source_rules(sources: list["SourceInfo"],
 
 
 def apply_format_rules(fmt: FormatItem, rules: Iterable[Rule], *,
-                       all_names: Optional[Iterable[str]] = None
+                       all_names: Optional[Iterable[str]] = None,
+                       warn: Optional[WarnFn] = None
                        ) -> FormatItem:
     """对单个导出格式应用 ``category=export`` 的规则；返回新 dict。"""
     active = _rules_for(rules, "export")
@@ -615,16 +621,17 @@ def apply_format_rules(fmt: FormatItem, rules: Iterable[Rule], *,
     for rule in active:
         hits, reason = match_names(rule.selector.targets, pool)
         if reason:
-            _warn(rule, reason)
+            _emit(warn, rule, reason)
         if name not in hits:
             continue
-        _apply_rule_to_container(raw, rule)
+        _apply_rule_to_container(raw, rule, warn=warn)
     return raw
 
 
 def apply_pipeline_rules(steps: list[Any], rules: Iterable[Rule], *,
                          pipeline_name: str,
-                         all_names: Optional[Iterable[str]] = None
+                         all_names: Optional[Iterable[str]] = None,
+                         warn: Optional[WarnFn] = None
                          ) -> list[Any]:
     """对单个占位符 pipeline 的步骤应用 ``category=pipeline`` 的规则。
 
@@ -640,119 +647,16 @@ def apply_pipeline_rules(steps: list[Any], rules: Iterable[Rule], *,
     for rule in active:
         hits, reason = match_names(rule.selector.targets, pool)
         if reason:
-            _warn(rule, reason)
+            _emit(warn, rule, reason)
         if pipeline_name not in hits:
             continue
-        _apply_rule_to_items(items, rule)
+        _apply_rule_to_items(items, rule, warn=warn)
     return out
-
-
-# =========================================================================== #
-# 目录加载（含 mtime / size 签名缓存）
-# =========================================================================== #
-
-_rules_cache: dict[tuple, list[Rule]] = {}
-_names_cache: dict[tuple, tuple[str, ...]] = {}
-
-
-def _dir_signature(d: Path, *, pattern: str = _FILE_GLOB) -> tuple:
-    """目录内容签名：``(文件名, mtime_ns, size)``；不读文件内容。"""
-    if not d.is_dir():
-        return ()
-    out: list[tuple[str, int, int]] = []
-    for p in sorted(d.glob(pattern)):
-        try:
-            st = p.stat()
-        except OSError:
-            continue
-        if p.is_file():
-            out.append((p.name, st.st_mtime_ns, st.st_size))
-    return tuple(out)
-
-
-def _load_file(path: Path) -> list[Rule]:
-    try:
-        text = read_text_smart(path.name, path.read_bytes())
-    except (OSError, ValueError) as e:
-        raise ConfigError(f"覆盖表读取失败：{e}", path=path) from e
-    try:
-        raw = json.loads(text)
-    except json.JSONDecodeError as e:
-        raise ConfigError(
-            f"覆盖表不是合法 JSON：{e.msg}（第 {e.lineno} 行第 {e.colno} 列）",
-            path=path) from e
-    if not isinstance(raw, list):
-        raise ConfigError(
-            f"覆盖表顶层必须是数组，实际是 {type(raw).__name__}", path=path)
-    rules: list[Rule] = []
-    for i, item in enumerate(raw):
-        try:
-            rule = parse_rule(item, where=f"{path.name}[{i}]")
-        except OverrideError as e:
-            raise ConfigError(str(e), path=path) from e
-        if not rule.selector.categories:
-            raise ConfigError(
-                f"{path.name}[{i}]：规则缺少 category："
-                f"{' / '.join(CATEGORIES)} 之一", path=path)
-        rules.append(rule)
-    return rules
-
-
-def load_rules(overrides_dir: Path | str) -> list[Rule]:
-    """读覆盖目录下全部 ``*.json``（名字字典序）并合并为一张规则表。
-
-    目录不存在 → 空表（零开销）；文件语法错 → ``ConfigError``（fail-fast）。
-    按「文件名 + mtime + size」签名缓存，占位符热路径不重复读盘。
-    """
-    d = Path(overrides_dir)
-    sig = _dir_signature(d)
-    key = ("rules", str(d), sig)
-    cached = _rules_cache.get(key)
-    if cached is not None:
-        return list(cached)
-
-    rules: list[Rule] = []
-    if d.is_dir():
-        for p in sorted(d.glob(_FILE_GLOB)):
-            if p.is_file():
-                rules.extend(_load_file(p))
-    _rules_cache.clear()
-    _rules_cache[key] = rules
-    return list(rules)
-
-
-def pipeline_names(lock_dir: Path | str) -> tuple[str, ...]:
-    """``lock`` 目录下全部占位符 pipeline 名（``pipeline-<hash>.json`` 的 hash）。
-
-    作为 ``pipeline`` 类别规则的「目标全集」（判定未命中）；带签名缓存。
-    """
-    d = Path(lock_dir)
-    sig = _dir_signature(d, pattern=_PIPELINE_GLOB)
-    key = ("names", str(d), sig)
-    cached = _names_cache.get(key)
-    if cached is not None:
-        return cached
-
-    names: list[str] = []
-    for p in sorted(d.glob(_PIPELINE_GLOB)):
-        stem = p.name[len(_PIPELINE_PREFIX):-len(".json")]
-        if stem:
-            names.append(stem)
-    _names_cache.clear()
-    _names_cache[key] = tuple(names)
-    return tuple(names)
-
-
-def reset_caches() -> None:
-    """清空覆盖表 / 名字缓存与告警去重（重载配置与测试用）。"""
-    _rules_cache.clear()
-    _names_cache.clear()
-    _warned.clear()
 
 
 __all__ = [
     "CATEGORIES", "DEFAULT_DIRNAME", "OverrideError", "Rule", "Selector",
-    "parse_selector", "parse_rule", "parse_scalar",
-    "load_rules", "pipeline_names", "reset_caches",
+    "WarnFn", "parse_selector", "parse_rule", "parse_scalar",
+    "log_warning",
     "apply_source_rules", "apply_format_rules", "apply_pipeline_rules",
 ]

@@ -58,8 +58,8 @@ from ..module.registry import ModuleRegistry
 from ..sentinels import UNSET
 from ..security import TokenLike, TokenStr
 from .executor import pmap
-from .overrides import (DEFAULT_DIRNAME, apply_pipeline_rules, load_rules,
-                        pipeline_names)
+from .overrides import DEFAULT_DIRNAME, apply_pipeline_rules
+from .state import Pipeline
 
 _log = get_logger("pipeline.steps")
 
@@ -435,24 +435,17 @@ def _load_raw(ph_file: Path) -> Any:
         raise ValueError(f"pipeline 读取失败: {e}") from e
 
 
-def _overrides_dir(data_dir: Path) -> Path:
-    """覆盖目录：``Paths.overrides_dir``；无环境退回 ``data/overrides``。"""
+def _pipeline(data_dir: Path) -> Pipeline:
+    """覆盖表缓存：有会话用会话那份，否则按 ``data_dir`` 现造一个（不缓存）。"""
     env = Session.maybe_current()
-    if env is None:
-        warn_once(_log, "steps.no-session.overrides",
-                  "环境缺失：覆盖目录退回 %s", Path(data_dir) / DEFAULT_DIRNAME)
-        return Path(data_dir) / DEFAULT_DIRNAME
-    return env.paths.overrides_dir
-
-
-def _lock_dir(data_dir: Path) -> Path:
-    """锁目录：``Paths.lock_dir``；无环境退回 ``<data>/lock``。"""
-    env = Session.maybe_current()
-    if env is None:
-        warn_once(_log, "steps.no-session.lock",
-                  "环境缺失：锁目录退回 %s", lock_dir(data_dir))
-        return lock_dir(data_dir)
-    return env.paths.lock_dir
+    if env is not None:
+        return env.pipeline
+    overrides = Path(data_dir) / DEFAULT_DIRNAME
+    warn_once(_log, "steps.no-session.overrides",
+              "环境缺失：覆盖目录退回 %s", overrides)
+    warn_once(_log, "steps.no-session.lock",
+              "环境缺失：锁目录退回 %s", lock_dir(data_dir))
+    return Pipeline(overrides, lock_dir(data_dir))
 
 
 def _pipeline_name(rel: str) -> str:
@@ -502,12 +495,13 @@ def load_pipeline_file(chapter: Chapter, data_dir: Path) -> PipelineFile:
         _merge_pipeline_params(pipeline_def, patch)
 
     # 覆盖表（category=pipeline）：叠加在写盘值与章节 patch 之上
-    rules = load_rules(_overrides_dir(data_root))
+    pipe = _pipeline(data_root)
+    rules = pipe.rules()
     if rules:
         pipeline_def = apply_pipeline_rules(
             pipeline_def, rules,
             pipeline_name=_pipeline_name(rel),
-            all_names=pipeline_names(_lock_dir(data_root)))
+            all_names=pipe.names(), warn=pipe.warn)
 
     _log.debug("load_pipeline_file rel=%s steps=%d token=%s patch=%s",
                rel, len(pipeline_def), bool(token), patch)

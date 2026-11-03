@@ -16,7 +16,7 @@ from ...core.console import console, err_console, get_logger
 from ...core.identifier import (Identifier, IdentifierError, match_names,
                                 resolve)
 from ...core.session import Session
-from ...pipeline.overrides import apply_source_rules, load_rules
+from ...pipeline.overrides import apply_source_rules
 from ...pipeline.source import (SourceSpec, ensure_root_index, update_sources,
                                 write_index_if_missing)
 from ...pipeline.sources_lock import (failures_blocked, is_due, load, record,
@@ -28,6 +28,7 @@ from .._overrides import cli_rules
 
 if TYPE_CHECKING:
     from ...core.registry_domain import RegistryDomain
+    from ...pipeline.state import Pipeline
 
 
 #: 不带 NAME 时更新的组：原 ``default`` 并入该标签。
@@ -199,21 +200,22 @@ def _select(sources: list[SourceInfo], *,
     return todo, missing, blocked, stale
 
 
-def _overridden_sources(overrides_dir: Path,
+def _overridden_sources(pipe: "Pipeline",
                         sources: list[SourceInfo]) -> list[SourceInfo]:
     """源的最终列表：本地 / 插件配置 ← 覆盖表（命令行 ``--override`` 更晚应用）。
 
     覆盖表语法错 = 配置错误（退出 1）；写错目标名由引擎记 WARNING，不中断。
     """
     try:
-        rules = load_rules(overrides_dir)
+        rules = pipe.rules()
     except ConfigError as e:
         fail(Exit.CONFIG, f"覆盖表错误：{e}",
-             detail=f"请检查覆盖目录：{overrides_dir}")
+             detail=f"请检查覆盖目录：{pipe.overrides_dir}")
     if not rules:
         return sources
     return apply_source_rules(
-        sources, rules, all_names=[s.qualified_name for s in sources])
+        sources, rules, all_names=[s.qualified_name for s in sources],
+        warn=pipe.warn)
 
 
 def _run_update(session: Session, token: TokenLike | None,
@@ -244,7 +246,8 @@ def _run_update(session: Session, token: TokenLike | None,
                     f"{rule.text}[/yellow]")
         todo = apply_source_rules(
             todo, rules,
-            all_names=[s.qualified_name for s in all_sources])
+            all_names=[s.qualified_name for s in all_sources],
+            warn=session.pipeline.warn)
 
     src_dicts: list[SourceSpec] = [
         {
@@ -321,8 +324,7 @@ def cmd_sources(session: Session, token: TokenLike | None) -> None:
             or "(未配置)"
         fail(Exit.CONFIG, f"数据源配置错误：{err}",
              detail=f"请检查配置文件：{files}")
-    sources = _overridden_sources(session.paths.overrides_dir,
-                                  session.sources.sources())
+    sources = _overridden_sources(session.pipeline, session.sources.sources())
     domain = session.sources.tags()
     table = load(session.paths.sources_lock)       # 只读：不建文件
 

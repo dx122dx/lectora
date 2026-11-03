@@ -38,6 +38,7 @@ from lectora.core.session import (Session, install_session,  # noqa: E402
 from lectora.module.policy import RetryPolicy  # noqa: E402
 from lectora.module.registry import ModulesComponent  # noqa: E402,F401
 from lectora.paths.component import PathsComponent  # noqa: E402,F401
+from lectora.pipeline.state import PipelineComponent  # noqa: E402,F401
 from lectora.plugin.registry import PluginRegistryComponent  # noqa: E402,F401
 from lectora.plugin.view import PluginViewComponent  # noqa: E402,F401
 from lectora.resource.uri import UriRegistryComponent  # noqa: E402,F401

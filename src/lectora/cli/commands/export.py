@@ -16,7 +16,7 @@ from ...core.identifier import match_names
 from ...pipeline.export import (EXPORT_PERMISSIONS, EXPORT_TOKEN_TTL,
                                 export_task)
 from ...task import Task, TaskSnapshot
-from ...pipeline.overrides import apply_format_rules, load_rules
+from ...pipeline.overrides import apply_format_rules
 from .._errors import fail
 from .._exit import Exit
 from .._overrides import cli_rules
@@ -130,15 +130,16 @@ def _resolve_format(session: Session, args: argparse.Namespace,
              detail=f"可用: {names}")
 
     fmt_names = [str(f.get("id") or "") for f in session.formats.formats()]
-    overrides_dir = session.paths.overrides_dir
+    pipe = session.pipeline
     try:
-        file_rules = load_rules(overrides_dir)
+        file_rules = pipe.rules()
     except ConfigError as e:
         fail(Exit.CONFIG, f"覆盖表错误：{e}",
-             detail=f"请检查覆盖目录：{overrides_dir}")
+             detail=f"请检查覆盖目录：{pipe.overrides_dir}")
     overridden = bool(file_rules)
     if file_rules:
-        fmt = apply_format_rules(fmt, file_rules, all_names=fmt_names)
+        fmt = apply_format_rules(fmt, file_rules, all_names=fmt_names,
+                                 warn=pipe.warn)
 
     rules = cli_rules(list(getattr(args, "override", None) or []), "export")
     if rules:
@@ -147,7 +148,7 @@ def _resolve_format(session: Session, args: argparse.Namespace,
             if args.format not in hits:
                 fail(Exit.CONFIG,
                      f"--override 引用了非当前格式 {args.format}：{rule.text}")
-        fmt = apply_format_rules(fmt, rules, all_names=fmt_names)
+        fmt = apply_format_rules(fmt, rules, all_names=fmt_names, warn=pipe.warn)
         overridden = True
     return fmt, overridden
 
