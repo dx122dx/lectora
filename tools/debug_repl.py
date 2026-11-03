@@ -2,9 +2,9 @@
 # -*- coding: utf-8 -*-
 """调试 REPL 的 agent 实现：在 browse 进程内对活对象求值。
 
-作为 ``tools/agent.py`` 的 agent 挂载::
+作为仓库根 ``agent.py`` 的 agent 挂载::
 
-    python tools/agent.py --agent:tools/debug_repl.py=repl1 browse
+    python agent.py --agent:tools/debug_repl.py=repl1 browse
     python tools/debug_repl_client.py repl1
 
 ``premain`` 校验管道名，``agentmain`` 在独立 daemon 线程里监听并服务。
