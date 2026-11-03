@@ -97,27 +97,7 @@ def normalize_auth_groups(raw: Any) -> dict[str, AuthGroupSpec]:
     return out
 
 
-# =========================================================================== #
-# 字段级 validator（Field.validator）
-# =========================================================================== #
-#
-# 契约：入参是适配后的值；返回替换值（可做归一），非法抛 ConfigAdaptFallback
-# （装配层据此告警 + 回落）。理由文本**不含键名**——键名由装配循环统一加前缀
-# （"{id} 无效：…"）。
-
-def type_mode_value(value: Any) -> Any:
-    """校验类型检查模式；合法即原样返回（值仍以字符串保存）。"""
-    from ..typecheck import Mode
-
-    try:
-        Mode.parse(value)
-    except ValueError as e:
-        raise ConfigAdaptFallback(str(e)) from e
-    return value
-
-
-
 __all__ = [
     "AUTH_GROUP_TYPES", "ASKING_CODE_MAX_LEN", "DEFAULT_AUTH_GROUPS",
-    "normalize_auth_groups", "type_mode_value",
+    "normalize_auth_groups",
 ]
