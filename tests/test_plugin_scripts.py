@@ -31,19 +31,19 @@ from lectora.cli._main import startup_tokens
 from lectora.cli._parser import build_parser
 from lectora.cli._reserved import extract_reserved
 from lectora.cli.commands.scripts import _script_argv, cmd_scripts
-from lectora.config import AppConfig, ConfigError
-from lectora.core.identifier import Identifier
-from lectora.module.policy import ParallelPolicy
+from lectora.components.config import AppConfig, ConfigError
+from lectora.utils.identifier import Identifier
+from lectora.components.module.policy import ParallelPolicy
 from lectora.core.session import Session, session_scope
-from lectora.module.module import ModuleManifest
-from lectora.module.permissions import resolve_placeholders
-from lectora.plugin.contribution import KIND_SCRIPT, KIND_SOURCE
-from lectora.plugin.kinds import KIND_SPECS, parse_provides
-from lectora.plugin.script import (PluginScript, ScriptContext, ScriptManifest,
+from lectora.components.module.module import ModuleManifest
+from lectora.components.module.permissions import resolve_placeholders
+from lectora.components.plugin.contribution import KIND_SCRIPT, KIND_SOURCE
+from lectora.components.plugin.kinds import KIND_SPECS, parse_provides
+from lectora.components.plugin.script import (PluginScript, ScriptContext, ScriptManifest,
                                derive_script_token)
-from lectora.plugin.settings import load_settings, save_settings
+from lectora.components.plugin.settings import load_settings, save_settings
 from lectora.facade import Facade
-from lectora.security import TokenKind
+from lectora.components.security import TokenKind
 
 
 def _script(**kw) -> PluginScript:
@@ -123,7 +123,7 @@ class TestScriptManifest:
 # --------------------------------------------------------------------------- #
 
 _SCRIPT_CODE = (
-    "from lectora.plugin.script import PluginScript, ScriptManifest\n"
+    "from lectora.components.plugin.script import PluginScript, ScriptManifest\n"
     "SCRIPT = PluginScript(\n"
     "    manifest=ScriptManifest('add-book', description='代码里的描述',\n"
     "                            usage='代码里的用法',\n"
@@ -143,7 +143,7 @@ def _plugin_root(tmp_path: Path, code: str = _SCRIPT_CODE) -> Path:
 def _expand(tmp_path: Path, decl_raw: dict, *, code: str = _SCRIPT_CODE):
     decls = parse_provides({"scripts": decl_raw}, where="provides")
     assert len(decls) == 1
-    from lectora.plugin.root import PluginRoot
+    from lectora.components.plugin.root import PluginRoot
     return KIND_SPECS[KIND_SCRIPT].expand(decls[0],
                                         PluginRoot("plug",
                                                    folder=_plugin_root(
@@ -542,7 +542,7 @@ class TestScriptsParser:
 # --------------------------------------------------------------------------- #
 
 _ECHO_CODE = '''\
-from lectora.plugin.script import PluginScript, ScriptManifest
+from lectora.components.plugin.script import PluginScript, ScriptManifest
 
 
 def run(ctx, argv):
@@ -559,7 +559,7 @@ SCRIPT = PluginScript(
 '''
 
 _BOOM_CODE = '''\
-from lectora.plugin.script import PluginScript, ScriptManifest
+from lectora.components.plugin.script import PluginScript, ScriptManifest
 
 
 def run(ctx, argv):
@@ -570,7 +570,7 @@ SCRIPT = PluginScript(manifest=ScriptManifest("boom"), run=run)
 '''
 
 _CONTRIB_CODE = '''\
-from lectora.plugin.script import PluginScript, ScriptManifest
+from lectora.components.plugin.script import PluginScript, ScriptManifest
 
 
 def run(ctx, argv):
@@ -793,7 +793,7 @@ class TestCmdScriptsRun:
 _REPO = Path(__file__).resolve().parent.parent
 
 _DUMP_CODE = '''\
-from lectora.plugin.script import PluginScript, ScriptManifest
+from lectora.components.plugin.script import PluginScript, ScriptManifest
 
 
 def run(ctx, argv):

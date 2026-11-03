@@ -7,11 +7,11 @@ import re
 from pathlib import Path
 from typing import TypedDict
 
-from ..core.console import get_logger
+from lectora.utils.console import get_logger
 
 _log = get_logger("webview")
 
-_STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+_STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 class _IndexCache(TypedDict):

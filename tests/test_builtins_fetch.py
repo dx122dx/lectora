@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from lectora.builtins import fetch as F
-from lectora.builtins.fetch import _extract
+from lectora.components.module.builtins import fetch as F
+from lectora.components.module.builtins.fetch import _extract
 
 
 class _FakeLog:
@@ -178,8 +178,8 @@ class _HttpCtx:
     """``_download_*`` 需要的 ctx 面。"""
 
     def __init__(self, retry=None) -> None:
-        from lectora.core.http import HttpHelper
-        from lectora.module.policy import RetryPolicy
+        from lectora.utils.http import HttpHelper
+        from lectora.components.module.policy import RetryPolicy
         self.http = HttpHelper()
         self.retry = retry or RetryPolicy(max_times=1, delay=0.0)
         self.msgs: list[str] = []
@@ -233,7 +233,7 @@ def test_download_once_streams_to_disk(file_server, tmp_path: Path):
 
 def test_download_single_retries_http_error(file_server, tmp_path: Path):
     """500 也属"传输失败"：curl 侧的异常同样走 retry_on（transport_errors）。"""
-    from lectora.module.policy import RetryPolicy
+    from lectora.components.module.policy import RetryPolicy
     dest = tmp_path / "out.bin"
     ctx = _HttpCtx(retry=RetryPolicy(max_times=3, delay=0.0))
     F._download_single(f"{file_server}/flaky", dest, ctx)  # type: ignore[arg-type]

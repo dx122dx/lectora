@@ -16,12 +16,12 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from tests.support import make_config, make_session
-from lectora.config import AppConfig
+from lectora.components.config import AppConfig
 from lectora.core.session import (Session, SessionError, install_session, reset_session,
                               session_scope)
 
 if TYPE_CHECKING:
-    from lectora.security import TokenLike
+    from lectora.components.security import TokenLike
 
 
 def _make(tmp_path: Path, name: str = "c1") -> Session:

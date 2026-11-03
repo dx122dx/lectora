@@ -13,16 +13,16 @@ from __future__ import annotations
 
 import pytest
 
-from lectora.config import SourceInfo
-from lectora.core.identifier import Identifier, IdentifierError
-from lectora.module.policy import ParallelPolicy
-from lectora.module.module import Module, ModuleManifest
-from lectora.module.registry import ModuleRegistry
-from lectora.plugin.contribution import (KIND_FORMAT, KIND_MODULE, KIND_SCRIPT,
+from lectora.components.catalog import SourceInfo
+from lectora.utils.identifier import Identifier, IdentifierError
+from lectora.components.module.policy import ParallelPolicy
+from lectora.components.module.module import Module, ModuleManifest
+from lectora.components.module.registry import ModuleRegistry
+from lectora.components.plugin.contribution import (KIND_FORMAT, KIND_MODULE, KIND_SCRIPT,
                                      KIND_SOURCE, SOURCE_BUILTIN, Contribution,
                                      ContributionRegistry, is_dynamic,
                                      source_dynamic, source_plugin)
-from lectora.plugin.registry import PluginRegistry
+from lectora.components.plugin.registry import PluginRegistry
 
 
 def _module(name: str, *, description: str = "") -> Module:

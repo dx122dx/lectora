@@ -2,7 +2,7 @@
 """统一 md 层：HTML 渲染器（图片策略 / 链接策略 / 新旧结构并存 / 白名单）。"""
 from __future__ import annotations
 
-from lectora.markdown import (LibraryLinks, PassthroughLinks, null_link,
+from lectora.lib.markdown import (LibraryLinks, PassthroughLinks, null_link,
                           offline_image, parse, passthrough_image, render_html,
                           stream_image)
 

@@ -15,11 +15,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from ..resource.uri import Response
+from lectora.components.resource.uri import Response
 
 if TYPE_CHECKING:  # 仅类型：子域在属性里惰性 import（避免循环）
-    from ..resource.uri import UriRegistry
-    from ..security import TokenLike
+    from lectora.components.resource.uri import UriRegistry
+    from lectora.components.security import TokenLike
     from .assets import AssetsDomain
     from .config import ConfigDomain
     from .content import ContentDomain
@@ -68,7 +68,7 @@ class Facade:
     def registry(self) -> "UriRegistry":
         """内部 URI 注册表（惰性取环境）。"""
         if self._registry is None:
-            from ..core.session import Session
+            from lectora.core.session import Session
             self._registry = Session.current().uri_registry
         return self._registry
 

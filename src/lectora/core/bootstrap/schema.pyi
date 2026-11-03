@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Final, Optional
 
-from lectora.core.util.config import ConfigSchema
+from lectora.utils.config import ConfigSchema
 
 
 class BootSnapshot:

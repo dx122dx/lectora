@@ -10,8 +10,8 @@ from datetime import datetime
 import pytest
 
 from tests.support import make_config
-from lectora.content.library import Library, TreeNode
-from lectora.config import AppConfig
+from lectora.components.content.library import Library, TreeNode
+from lectora.components.config import AppConfig
 from lectora.typecheck import is_shape
 from lectora.core.session import Session
 
@@ -418,7 +418,7 @@ class TestTitleIndexCache:
 
     def test_second_instance_reuses_cache(self, tmp_path, content_root,
                                           monkeypatch):
-        from lectora.content.vfs import VFS
+        from lectora.components.content.vfs import VFS
 
         assert Library(make_config(root=tmp_path)).search("章")["total"] == 3
         assert (tmp_path / "assets" / "cache"
@@ -434,7 +434,7 @@ class TestTitleIndexCache:
         assert reads == []                      # 全部命中缓存，一次没读
 
     def test_changed_file_is_reread(self, tmp_path, content_root, monkeypatch):
-        from lectora.content.vfs import VFS
+        from lectora.components.content.vfs import VFS
 
         assert Library(make_config(root=tmp_path)).search("章")["total"] == 3
         (content_root / "Halu" / "0001" / "0002.md").write_text(

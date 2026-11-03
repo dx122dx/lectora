@@ -9,14 +9,14 @@ from __future__ import annotations
 import urllib.parse
 from typing import TYPE_CHECKING, Any, Sequence, Union, cast
 
-from ..resource.origins import TokenInfoView
-from ..resource.types import ERROR_CODE_MALFORMED
-from ..security import TokenKind, TokenStr
+from lectora.components.resource.origins import TokenInfoView
+from lectora.components.resource.types import ERROR_CODE_MALFORMED
+from lectora.components.security import TokenKind, TokenStr
 from .base import Domain, path_segment
 from .errors import FacadeError
 
 if TYPE_CHECKING:  # 仅类型：security 在运行期只用到 TokenKind / TokenStr
-    from ..security import TokenLike
+    from lectora.components.security import TokenLike
 
 
 def _token_path(token: "TokenLike") -> str:

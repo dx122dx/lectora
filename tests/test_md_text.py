@@ -2,7 +2,7 @@
 """统一 md 层：纯文本渲染器（TXT 导出与 ``Library.get_md()["text"]`` 共用）。"""
 from __future__ import annotations
 
-from lectora.markdown import parse, render_text, render_with_notes
+from lectora.lib.markdown import parse, render_text, render_with_notes
 
 
 def _text(md: str) -> str:
@@ -78,7 +78,7 @@ def test_render_text_ends_with_single_newline():
 # --------------------------------------------------------------------------- #
 
 def test_txt_modules_registered():
-    from lectora.module.registry import ModuleRegistry
+    from lectora.components.module.registry import ModuleRegistry
     mod = ModuleRegistry().get("txt-render")
     assert mod.manifest.id == "txt-render"
 
@@ -87,6 +87,6 @@ def test_txt_legacy_renderer_removed():
     """旧剥壳渲染不再注册：模块表 / registry 都取不到。"""
     import pytest
 
-    from lectora.module.registry import ModuleRegistry
+    from lectora.components.module.registry import ModuleRegistry
     with pytest.raises(KeyError):
         ModuleRegistry().get("txt-render-legacy")

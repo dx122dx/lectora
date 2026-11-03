@@ -27,31 +27,31 @@ os.environ["PYTHONPATH"] = os.pathsep.join(
 
 import pytest  # noqa: E402
 
-from lectora.config import AppConfig  # noqa: E402
-from lectora.config.component import ConfigComponent  # noqa: E402,F401
-from lectora.content.library import LibraryComponent  # noqa: E402,F401
-from lectora.content.vfs import VFS  # noqa: E402
-from lectora.core.console import NullSink  # noqa: E402
-from lectora.core.http import default_http  # noqa: E402
+from lectora.components.config import AppConfig  # noqa: E402
+from lectora.components.config.component import ConfigComponent  # noqa: E402,F401
+from lectora.components.content.library import LibraryComponent  # noqa: E402,F401
+from lectora.components.content.vfs import VFS  # noqa: E402
+from lectora.utils.console import NullSink  # noqa: E402
+from lectora.utils.http import default_http  # noqa: E402
 from lectora.core.session import (Session, install_session,  # noqa: E402
                               reset_session)
-from lectora.module.policy import RetryPolicy  # noqa: E402
-from lectora.module.registry import ModulesComponent  # noqa: E402,F401
-from lectora.paths.component import PathsComponent  # noqa: E402,F401
-from lectora.pipeline.state import PipelineComponent  # noqa: E402,F401
-from lectora.plugin.registry import PluginRegistryComponent  # noqa: E402,F401
-from lectora.plugin.view import PluginViewComponent  # noqa: E402,F401
-from lectora.resource.uri import UriRegistryComponent  # noqa: E402,F401
-from lectora.runtime.catalog import FormatsComponent, SourcesComponent  # noqa: E402,F401
-from lectora.security import SecurityComponent  # noqa: E402,F401
-from lectora.task.manager import TaskComponent  # noqa: E402,F401
+from lectora.components.module.policy import RetryPolicy  # noqa: E402
+from lectora.components.module.registry import ModulesComponent  # noqa: E402,F401
+from lectora.components.paths.component import PathsComponent  # noqa: E402,F401
+from lectora.components.pipeline.state import PipelineComponent  # noqa: E402,F401
+from lectora.components.plugin.registry import PluginRegistryComponent  # noqa: E402,F401
+from lectora.components.plugin.view import PluginViewComponent  # noqa: E402,F401
+from lectora.components.resource.uri import UriRegistryComponent  # noqa: E402,F401
+from lectora.components.catalog import FormatsComponent, SourcesComponent  # noqa: E402,F401
+from lectora.components.security import SecurityComponent  # noqa: E402,F401
+from lectora.components.task.manager import TaskComponent  # noqa: E402,F401
 from tests.support import make_config, make_session  # noqa: E402
 
-from lectora.module.context import ModuleContext  # noqa: E402
+from lectora.components.module.context import ModuleContext  # noqa: E402
 
 if TYPE_CHECKING:  # 仅类型：这些模块在运行期懒 import（避免循环）
-    from lectora.content.library import Library
-    from lectora.security import TokenLike
+    from lectora.components.content.library import Library
+    from lectora.components.security import TokenLike
 
 
 @pytest.fixture
@@ -144,15 +144,15 @@ def make_token(root_token, session: Session):
 @pytest.fixture
 def default_token(make_token) -> "TokenLike":
     """fail-closed 时代裸 resolve 的默认 token（由 ROOT 派生，只读）。"""
-    from lectora.security import DEFAULT_PERMISSIONS
+    from lectora.components.security import DEFAULT_PERMISSIONS
     return make_token(DEFAULT_PERMISSIONS, note="test-default")
 
 
 @pytest.fixture
 def cli_token(make_token):
     """测试用管理身份（与启动序列同权限集）。"""
-    from lectora.resource.permissions import CLI_PERMISSIONS
-    from lectora.security import TokenKind
+    from lectora.components.resource.permissions import CLI_PERMISSIONS
+    from lectora.components.security import TokenKind
     return make_token(CLI_PERMISSIONS, kind=TokenKind.RUNTIME,
                       prefix="cli", note="test-cli")
 
@@ -160,8 +160,8 @@ def cli_token(make_token):
 @pytest.fixture
 def app_token(make_token):
     """测试用只读身份（与启动序列同权限集）。"""
-    from lectora.resource.permissions import APP_PERMISSIONS
-    from lectora.security import TokenKind
+    from lectora.components.resource.permissions import APP_PERMISSIONS
+    from lectora.components.security import TokenKind
     return make_token(APP_PERMISSIONS, kind=TokenKind.RUNTIME,
                       prefix="app", note="test-app")
 

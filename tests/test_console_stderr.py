@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from lectora.core import console as _c
+from lectora.utils import console as _c
 
 NOISE = (b"(process:1): GLib-GIO-WARNING **: 11:22:33.444: Unexpectedly, UWP "
          b"app `X' (AUMId `Y') supports 29 extensions but has no verbs\n")

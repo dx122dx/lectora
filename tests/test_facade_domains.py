@@ -8,9 +8,9 @@ from typing import Any
 import pytest
 
 from lectora.facade import Facade, FacadeMalformed
-from lectora.json_file import JsonFile
-from lectora.resource.uri import Response
-from lectora.security import Token, TokenKind
+from lectora.utils.json_file import JsonFile
+from lectora.components.resource.uri import Response
+from lectora.components.security import Token, TokenKind
 
 
 class _Recorder:

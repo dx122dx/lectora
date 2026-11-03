@@ -14,12 +14,12 @@ from lectora.facade import (Facade, FacadeBusy, FacadeError, FacadeInternal,
                         FacadeMalformed, FacadeNotFound,
                         FacadeUnauthenticated, FacadeUnauthorized,
                         FacadeUnsupported)
-from lectora.resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
+from lectora.components.resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
                                 ERROR_CODE_MALFORMED, ERROR_CODE_NOT_FOUND,
                                 ERROR_CODE_UNAUTHENTICATED,
                                 ERROR_CODE_UNAUTHORIZED, ERROR_CODE_UNSUPPORTED)
-from lectora.resource.uri import ParsedURI, Response
-from lectora.security import Token, TokenKind
+from lectora.components.resource.uri import ParsedURI, Response
+from lectora.components.security import Token, TokenKind
 
 
 class _Recorder:

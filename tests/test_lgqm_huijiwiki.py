@@ -13,13 +13,13 @@ from pathlib import Path
 
 import pytest
 
-from lectora.content.vfs import VFS
-from lectora.module import bundle as B
-from lectora.core.console import NullSink
-from lectora.core.http import default_http
-from lectora.module.policy import RetryPolicy
-from lectora.module.bundle import Bundle, BundleGroup
-from lectora.module.context import ModuleContext
+from lectora.components.content.vfs import VFS
+from lectora.components.module import bundle as B
+from lectora.utils.console import NullSink
+from lectora.utils.http import default_http
+from lectora.components.module.policy import RetryPolicy
+from lectora.components.module.bundle import Bundle, BundleGroup
+from lectora.components.module.context import ModuleContext
 
 _PLUGIN_MOD_PATH = (
     Path(__file__).resolve().parent.parent

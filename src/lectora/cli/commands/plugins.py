@@ -23,17 +23,17 @@ from typing import Any, Optional
 
 from rich.console import Console
 
-from ...config import ConfigError
-from ...core.console import console, err_console, get_logger
-from ...core.session import Session
-from ...pipeline.overrides import parse_scalar
-from ...plugin.kinds import summarize
-from ...plugin.settings import (dot_get, dot_set, dot_unset,
+from lectora.components.config import ConfigError
+from lectora.utils.console import console, err_console, get_logger
+from lectora.core.session import Session
+from lectora.components.pipeline.overrides import parse_scalar
+from lectora.components.plugin.kinds import summarize
+from lectora.components.plugin.settings import (dot_get, dot_set, dot_unset,
                                 load_settings, plugins_root, save_settings,
                                 settings_path)
-from ...plugin.view import PluginInfo, PluginView
-from ...security import TokenLike
-from ...sentinels import MISSING
+from lectora.components.plugin.view import PluginInfo, PluginView
+from lectora.components.security import TokenLike
+from lectora.utils.sentinels import MISSING
 from .._exit import Exit
 from .._render import emit, emit_sections, table
 

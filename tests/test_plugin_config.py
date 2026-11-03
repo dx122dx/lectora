@@ -14,16 +14,16 @@ from pathlib import Path
 
 import pytest
 
-from lectora.content.vfs import VFS
-from lectora.config import ConfigError
-from lectora.core.http import default_http
-from lectora.module.context import ModuleContext, PluginContext
-from lectora.pipeline.source import SourceSpec, download_source
-from lectora.plugin.settings import (cli_overrides, dot_get, dot_parts,
+from lectora.components.content.vfs import VFS
+from lectora.components.config import ConfigError
+from lectora.utils.http import default_http
+from lectora.components.module.context import ModuleContext, PluginContext
+from lectora.components.pipeline.source import SourceSpec, download_source
+from lectora.components.plugin.settings import (cli_overrides, dot_get, dot_parts,
                                  dot_set, dot_unset, load_settings,
                                  save_settings, set_cli_overrides,
                                  settings_path)
-from lectora.sentinels import MISSING
+from lectora.utils.sentinels import MISSING
 
 
 # --------------------------------------------------------------------------- #
@@ -84,7 +84,7 @@ def test_save_rejects_non_object(tmp_path: Path):
 
 
 def test_load_caches_by_signature(tmp_path: Path, monkeypatch):
-    import lectora.plugin.settings as mod
+    import lectora.components.plugin.settings as mod
 
     save_settings(tmp_path, "ns", {"a": 1})
     calls: list[str] = []
@@ -149,7 +149,7 @@ class TestLegacyMigration:
 
     def test_moved_file_is_cached_normally(self, tmp_path: Path, monkeypatch):
         """搬迁后走的还是新路径的 mtime 缓存（不为了搬迁破缓存）。"""
-        import lectora.plugin.settings as mod
+        import lectora.components.plugin.settings as mod
 
         self._legacy(tmp_path, {"a": 1})
         calls: list[str] = []
@@ -201,7 +201,7 @@ class TestCliOverrides:
 
     def test_cache_not_polluted(self, tmp_path: Path, monkeypatch):
         """覆盖不进 mtime 缓存：装配前后读到的**文件**内容一致，且不重复读盘。"""
-        import lectora.plugin.settings as mod
+        import lectora.components.plugin.settings as mod
 
         save_settings(tmp_path, "ns", {"a": 1})
         calls: list[str] = []
@@ -257,7 +257,7 @@ class TestDotHelpers:
 
 def test_download_source_injects_settings(tmp_path: Path, app_env, monkeypatch,
                                           cli_token):
-    import lectora.pipeline.source as mod
+    import lectora.components.pipeline.source as mod
     
     app_env(data=tmp_path / "data", content=tmp_path / "content")
     save_settings(tmp_path / "data", "ns", {"base_url": "https://x/"})
@@ -283,7 +283,7 @@ def test_download_source_injects_settings(tmp_path: Path, app_env, monkeypatch,
 
 def test_download_source_without_settings_file(tmp_path: Path, app_env,
                                               monkeypatch, cli_token):
-    import lectora.pipeline.source as mod
+    import lectora.components.pipeline.source as mod
     
     app_env(data=tmp_path / "data", content=tmp_path / "content")
     seen: dict = {}

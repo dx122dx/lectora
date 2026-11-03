@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from lectora.resource.links import Url, find_urls, is_headless, join_urls
+from lectora.components.resource.links import Url, find_urls, is_headless, join_urls
 
 # --------------------------------------------------------------------------- #
 # is_headless

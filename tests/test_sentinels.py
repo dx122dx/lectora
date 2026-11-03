@@ -12,10 +12,10 @@ import sys
 
 from typing_extensions import Sentinel
 
-import lectora.core.util.config.fields as fields
-import lectora.module.context as context
-import lectora.plugin.settings as settings
-from lectora.sentinels import MISSING, UNSET
+import lectora.utils.config.fields as fields
+import lectora.components.module.context as context
+import lectora.components.plugin.settings as settings
+from lectora.utils.sentinels import MISSING, UNSET
 
 
 class TestUniqueness:
@@ -54,7 +54,7 @@ class TestReload:
         放子进程里跑：reload 会换掉模块里的对象，留在本进程会污染同 worker
         的后续测试（后导入的拿新对象，先导入的还拿着旧的，比较就错位）。
         """
-        code = ("import importlib, lectora.sentinels as s\n"
+        code = ("import importlib, lectora.utils.sentinels as s\n"
                 "before = s.UNSET\n"
                 "after = importlib.reload(s).UNSET\n"
                 "print(after is not before)\n")

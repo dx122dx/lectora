@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from lectora.config.adapters import (BOOL, FLOAT, INT, JSON, PATH, PATH_LIST,
+from lectora.components.config.adapters import (BOOL, FLOAT, INT, JSON, PATH, PATH_LIST,
                                       PATH_OPT, STR, FloatType, IntType)
-from lectora.config.errors import ConfigAdaptFallback
-from lectora.sentinels import UNSET
+from lectora.utils.config import AdaptFallback
+from lectora.utils.sentinels import UNSET
 
 
 class TestJsonForm:
@@ -20,18 +20,18 @@ class TestJsonForm:
         assert STR.adapt("a", root=Path(".")) == "a"
 
     def test_str_rejects_other_types(self):
-        with pytest.raises(ConfigAdaptFallback, match="需要字符串"):
+        with pytest.raises(AdaptFallback, match="需要字符串"):
             STR.adapt(1, root=Path("."))
-        with pytest.raises(ConfigAdaptFallback, match="需要字符串"):
+        with pytest.raises(AdaptFallback, match="需要字符串"):
             STR.adapt(None, root=Path("."))
 
     def test_int(self):
         assert INT.adapt(7, root=Path(".")) == 7
 
     def test_int_rejects_text_and_bool(self):
-        with pytest.raises(ConfigAdaptFallback, match="需要整数"):
+        with pytest.raises(AdaptFallback, match="需要整数"):
             INT.adapt("7", root=Path("."))
-        with pytest.raises(ConfigAdaptFallback, match="需要整数"):
+        with pytest.raises(AdaptFallback, match="需要整数"):
             INT.adapt(True, root=Path("."))
 
     def test_float(self):
@@ -39,17 +39,17 @@ class TestJsonForm:
         assert FLOAT.adapt(2, root=Path(".")) == 2.0
 
     def test_float_rejects_text_and_bool(self):
-        with pytest.raises(ConfigAdaptFallback, match="需要数字"):
+        with pytest.raises(AdaptFallback, match="需要数字"):
             FLOAT.adapt("1.5", root=Path("."))
-        with pytest.raises(ConfigAdaptFallback, match="需要数字"):
+        with pytest.raises(AdaptFallback, match="需要数字"):
             FLOAT.adapt(True, root=Path("."))
 
     def test_bool_accepts_only_bool(self):
         assert BOOL.adapt(True, root=Path(".")) is True
         assert BOOL.adapt(False, root=Path(".")) is False
-        with pytest.raises(ConfigAdaptFallback, match="需要布尔值"):
+        with pytest.raises(AdaptFallback, match="需要布尔值"):
             BOOL.adapt("true", root=Path("."))
-        with pytest.raises(ConfigAdaptFallback, match="需要布尔值"):
+        with pytest.raises(AdaptFallback, match="需要布尔值"):
             BOOL.adapt(1, root=Path("."))
 
     def test_json_object_and_array(self):
@@ -57,9 +57,9 @@ class TestJsonForm:
         assert JSON.adapt([1], root=Path(".")) == [1]
 
     def test_json_rejects_text(self):
-        with pytest.raises(ConfigAdaptFallback, match="需要 JSON"):
+        with pytest.raises(AdaptFallback, match="需要 JSON"):
             JSON.adapt('{"a": 1}', root=Path("."))
-        with pytest.raises(ConfigAdaptFallback, match="需要 JSON"):
+        with pytest.raises(AdaptFallback, match="需要 JSON"):
             JSON.adapt("", root=Path("."))
 
     def test_json_deep_copies(self):
@@ -74,7 +74,7 @@ class TestJsonForm:
         assert PATH.adapt(str(p), root=Path(".")) == p.resolve()
 
     def test_path_rejects_non_string(self):
-        with pytest.raises(ConfigAdaptFallback, match="需要路径字符串"):
+        with pytest.raises(AdaptFallback, match="需要路径字符串"):
             PATH.adapt(123, root=Path("."))
 
     def test_optional_empty(self, tmp_path: Path):
@@ -82,7 +82,7 @@ class TestJsonForm:
         assert PATH_OPT.adapt(None, root=tmp_path) is None
 
     def test_empty_rejected(self, tmp_path: Path):
-        with pytest.raises(ConfigAdaptFallback, match="路径不能为空"):
+        with pytest.raises(AdaptFallback, match="路径不能为空"):
             PATH.adapt("", root=tmp_path)
 
     def test_list_splits_on_pathsep(self, tmp_path: Path):
@@ -91,7 +91,7 @@ class TestJsonForm:
             (tmp_path / "a").resolve(), (tmp_path / "b").resolve()]
 
     def test_list_rejects_other_types(self):
-        with pytest.raises(ConfigAdaptFallback, match="需要路径列表"):
+        with pytest.raises(AdaptFallback, match="需要路径列表"):
             PATH_LIST.adapt({"a": 1}, root=Path("."))
 
 
@@ -99,13 +99,13 @@ class TestBounds:
     """越界：strict 抛信号并带上钳制值（替代值）；非 strict 直接钳。"""
 
     def test_int_min(self):
-        with pytest.raises(ConfigAdaptFallback, match="不能小于 0") as ei:
+        with pytest.raises(AdaptFallback, match="不能小于 0") as ei:
             IntType(min=0).adapt(-1, root=Path("."))
         assert ei.value.value == 0
         assert ei.value.value is not UNSET
 
     def test_int_max(self):
-        with pytest.raises(ConfigAdaptFallback, match="不能大于 64") as ei:
+        with pytest.raises(AdaptFallback, match="不能大于 64") as ei:
             IntType(max=64).adapt(65, root=Path("."))
         assert ei.value.value == 64
 
@@ -116,7 +116,7 @@ class TestBounds:
         assert IntType(min=0, max=64).adapt(64, root=Path(".")) == 64
 
     def test_float_min(self):
-        with pytest.raises(ConfigAdaptFallback, match="不能小于 0"):
+        with pytest.raises(AdaptFallback, match="不能小于 0"):
             FloatType(min=0).adapt(-0.5, root=Path("."))
 
     def test_float_clamped_when_not_strict(self):
@@ -131,12 +131,12 @@ class TestCliForm:
 
     def test_int(self):
         assert INT.from_cli("7") == 7
-        with pytest.raises(ConfigAdaptFallback, match="需要整数"):
+        with pytest.raises(AdaptFallback, match="需要整数"):
             INT.from_cli("soon")
 
     def test_float(self):
         assert FLOAT.from_cli("1.5") == 1.5
-        with pytest.raises(ConfigAdaptFallback, match="需要数字"):
+        with pytest.raises(AdaptFallback, match="需要数字"):
             FLOAT.from_cli("x")
 
     @pytest.mark.parametrize("raw", ["1", "true", "YES", "on", True])
@@ -154,7 +154,7 @@ class TestCliForm:
         assert JSON.from_cli("") == {}
 
     def test_json_invalid(self):
-        with pytest.raises(ConfigAdaptFallback, match="需要 JSON 文本"):
+        with pytest.raises(AdaptFallback, match="需要 JSON 文本"):
             JSON.from_cli("{oops")
 
     def test_path(self):

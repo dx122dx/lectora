@@ -5,7 +5,7 @@
 """
 from __future__ import annotations
 
-from ..resource.fonts import FontFace
+from lectora.components.resource.fonts import FontFace
 from .base import Domain
 
 

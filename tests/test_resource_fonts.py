@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from lectora.resource import fonts
+from lectora.components.resource import fonts
 
 
 @pytest.fixture

@@ -6,11 +6,11 @@ import tempfile
 from pathlib import Path
 
 from tests.support import make_boot, make_config, make_session_from
-from lectora.config import AppConfig
+from lectora.components.config import AppConfig
 from lectora.core.session import Session, install_session, reset_session
-from lectora.paths import (PLUGIN_TRUST_FILENAME, SOURCES_LOCK_FILENAME,
+from lectora.components.paths import (PLUGIN_TRUST_FILENAME, SOURCES_LOCK_FILENAME,
                        TOKENS_FILENAME, Paths, lock_dir)
-from lectora.task import TaskManager
+from lectora.components.task import TaskManager
 
 
 def test_layout_from_config(tmp_path: Path):

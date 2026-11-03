@@ -4,14 +4,14 @@
 键名解析（``-D`` 的取值与校验）属于 CLI；本模块只负责「文本 → 值」的装配：
 相对路径在这里落到绝对路径（``root`` 相对当前目录、``data`` 相对 ``root``、
 ``config.file`` 相对当前目录），快照里永远不含相对路径。配置装载属于
-``lectora.config``，目录布局属于 ``lectora.paths``。
+``lectora.components.config``，目录布局属于 ``lectora.components.paths``。
 """
 from __future__ import annotations
 
 from pathlib import Path
 from typing import TYPE_CHECKING, Mapping, Sequence
 
-from ..util.config import AdaptFallback, Problem
+from lectora.utils.config import AdaptFallback, Problem
 from .schema import boot_schema
 from .structure import BOOT_FIELDS
 

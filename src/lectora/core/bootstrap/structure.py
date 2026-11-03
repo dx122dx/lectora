@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..util.config import (BOOL_OPT, BOOL_STRICT, PATH, PATH_OPT, STR_OPT,
+from lectora.utils.config import (BOOL_OPT, BOOL_STRICT, PATH, PATH_OPT, STR_OPT,
                            AdaptFallback, Field)
 
 
@@ -19,7 +19,7 @@ def _type_mode(value: Any) -> Any:
     本模块在 CLI / Session 之前导入，``typecheck`` 只依赖标准库，延迟到校验
     时才导入，避免把 hook 安装时机牵连进来。
     """
-    from ...typecheck import Mode
+    from lectora.typecheck import Mode
 
     try:
         Mode.parse(value)

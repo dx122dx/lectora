@@ -13,13 +13,14 @@ from pathlib import Path
 
 import pytest
 
-from lectora.config import ConfigError, FormatItem, SourceInfo, UpdatePolicy
-from lectora.core.identifier import Identifier, match_names
-from lectora.pipeline.overrides import (OverrideError, Selector,
+from lectora.components.config import ConfigError
+from lectora.components.catalog import FormatItem, SourceInfo, UpdatePolicy
+from lectora.utils.identifier import Identifier, match_names
+from lectora.components.pipeline.overrides import (OverrideError, Selector,
                                     apply_format_rules, apply_pipeline_rules,
                                     apply_source_rules,
                                     parse_rule, parse_scalar, parse_selector)
-from lectora.pipeline.state import Pipeline
+from lectora.components.pipeline.state import Pipeline
 
 
 def _pipe(tmp_path: Path, overrides: Path | None = None) -> Pipeline:
@@ -471,7 +472,7 @@ def test_rules_rule_syntax_error_is_config_error(tmp_path: Path):
 
 
 def test_rules_caches_by_signature(tmp_path: Path, monkeypatch):
-    import lectora.pipeline.state as mod
+    import lectora.components.pipeline.state as mod
 
     d = tmp_path / "o"
     d.mkdir()

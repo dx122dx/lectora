@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any, TypedDict
 
-from ..resource.types import ExportTarget
-from ..typecheck import FreeDict
+from lectora.components.resource.types import ExportTarget
+from lectora.typecheck import FreeDict
 
 
 # =========================================================================== #

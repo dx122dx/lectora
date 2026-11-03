@@ -2,8 +2,8 @@
 """``builtins.scan`` 单元测试：HTML 解析纯函数部分（不联网）。"""
 from __future__ import annotations
 
-from lectora.builtins.scan import _encode_url, _first_href, _parse_wikitable
-from lectora.content.text import strip_tags
+from lectora.components.module.builtins.scan import _encode_url, _first_href, _parse_wikitable
+from lectora.components.content.text import strip_tags
 
 # --------------------------------------------------------------------------- #
 # strip_tags（唯一实现：content.text）

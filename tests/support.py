@@ -10,8 +10,8 @@ import argparse
 from pathlib import Path
 from typing import Any
 
-from lectora.config import AppConfig, load_app_config
-from lectora.config.component import ConfigParams
+from lectora.components.config import AppConfig, load_app_config
+from lectora.components.config.component import ConfigParams
 from lectora.core.bootstrap import BOOT_KEYS, Boot, ComponentParams, load_boot
 from lectora.core.session import Session
 

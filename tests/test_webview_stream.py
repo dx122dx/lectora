@@ -22,12 +22,12 @@ from urllib.request import Request, urlopen
 import pytest
 
 from tests.support import make_config
-from lectora.content.library import Library
-from lectora.config import AppConfig
+from lectora.components.content.library import Library
+from lectora.components.config import AppConfig
 from lectora.webview.server import ExportServer
 from lectora.core.session import Session
 
-_STATIC = Path(__file__).resolve().parent.parent / "src" / "lectora" / "static"
+_STATIC = Path(__file__).resolve().parent.parent / "src" / "lectora" / "webview" / "static"
 
 
 def _get(srv, path: str, *, token: str = ""):
@@ -73,7 +73,7 @@ def env(tmp_path, app_env, root_token):
     config = make_config(root=tmp_path)
     lib = Library(config)
 
-    from lectora.security import DEFAULT_PERMISSIONS
+    from lectora.components.security import DEFAULT_PERMISSIONS
     setattr(lib, "_test_token", str(Session.current().security.derive(
         root_token, DEFAULT_PERMISSIONS, note="stream-test")))
 

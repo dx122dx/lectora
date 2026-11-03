@@ -11,8 +11,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from lectora.config import UpdatePolicy
-from lectora.pipeline.sources_lock import (LockEntry, is_due, load, parse_time,
+from lectora.components.catalog import UpdatePolicy
+from lectora.components.pipeline.sources_lock import (LockEntry, is_due, load, parse_time,
                                        record, save)
 
 NOW = datetime(2026, 11, 1, 12, 0, 0, tzinfo=timezone.utc)

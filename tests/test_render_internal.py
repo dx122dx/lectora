@@ -11,10 +11,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from lectora.resource.asset import AssetStore
-from lectora.resource.render import render_markdown
-from lectora.resource.runners import register_builtin_runners
-from lectora.resource.uri import UriRegistry
+from lectora.components.resource.asset import AssetStore
+from lectora.components.resource.render import render_markdown
+from lectora.components.resource.runners import register_builtin_runners
+from lectora.components.resource.uri import UriRegistry
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 

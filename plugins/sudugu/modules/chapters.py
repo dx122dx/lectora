@@ -15,14 +15,14 @@ import re
 from typing import Any, TypedDict
 from urllib.parse import urljoin, urlsplit
 
-from lectora.core.console import stage
-from lectora.content.model import Chapter
-from lectora.module import bundle as B
-from lectora.module.bundle import Bundle, BundleGroup
-from lectora.module.context import ModuleContext
-from lectora.module.module import Module, ModuleManifest
-from lectora.module.policy import ParallelPolicy, RetryPolicy
-from lectora.pipeline.guards import only_as_group
+from lectora.utils.console import stage
+from lectora.components.content.model import Chapter
+from lectora.components.module import bundle as B
+from lectora.components.module.bundle import Bundle, BundleGroup
+from lectora.components.module.context import ModuleContext
+from lectora.components.module.module import Module, ModuleManifest
+from lectora.components.module.policy import ParallelPolicy, RetryPolicy
+from lectora.components.pipeline.guards import only_as_group
 
 from .common import (DEFAULT_JITTER, DEFAULT_MIN_INTERVAL,
                      DEFAULT_READ_TIMEOUT, FetchError, SiteResolver, anchors,

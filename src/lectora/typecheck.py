@@ -351,12 +351,12 @@ def reset() -> None:
 # =========================================================================== #
 
 CRITICAL_PACKAGES: tuple[str, ...] = (
-    "lectora.core", "lectora.security", "lectora.resource", "lectora.content",
-    "lectora.module", "lectora.pipeline", "lectora.json_file", "lectora.webview",
+    "lectora.core", "lectora.components.security", "lectora.components.resource", "lectora.components.content",
+    "lectora.components.module", "lectora.components.pipeline", "lectora.utils.json_file", "lectora.webview",
 )
 """debug 模式的「关键模块」白名单。
 
-刻意**不含** ``lectora.builtins`` / ``lectora.cli`` / ``lectora.plugin``：它们是动态执行
+刻意**不含** ``lectora.components.module.builtins`` / ``lectora.cli`` / ``lectora.components.plugin``：它们是动态执行
 与参数改写层，注解仍在收敛。trace 模式才对 ``lectora`` 全包安装。
 """
 

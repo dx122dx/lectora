@@ -10,12 +10,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
+from lectora.components.resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
                               ERROR_CODE_MALFORMED, ERROR_CODE_NOT_FOUND,
                               ERROR_CODE_UNAUTHENTICATED,
                               ERROR_CODE_UNAUTHORIZED, ERROR_CODE_UNSUPPORTED,
                               ORIGIN_ORIGIN)
-from ..resource.uri import Response
+from lectora.components.resource.uri import Response
 
 #: Facade 自身校验失败的 origin 标签（与 resource 层的 origin 词表并列）。
 ORIGIN_FACADE = "facade"

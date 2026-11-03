@@ -13,11 +13,11 @@ from typing import cast
 
 import pytest
 
-from lectora.builtins.transform import PROCESS_HTML
-from lectora.module import bundle as B
-from lectora.content.model import Chapter
-from lectora.module.bundle import Bundle, BundleGroup
-from lectora.module.context import ModuleContext
+from lectora.components.module.builtins.transform import PROCESS_HTML
+from lectora.components.module import bundle as B
+from lectora.components.content.model import Chapter
+from lectora.components.module.bundle import Bundle, BundleGroup
+from lectora.components.module.context import ModuleContext
 
 # 含 3 个 h2，正好达到默认 min_sections=3
 _HTML_SPLITTABLE = """

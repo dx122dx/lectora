@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from lectora.content.vfs import VFS
-from lectora.content.model import Chapter
+from lectora.components.content.vfs import VFS
+from lectora.components.content.model import Chapter
 
 _PLACEHOLDER_MD = """---
 title: 占位标题

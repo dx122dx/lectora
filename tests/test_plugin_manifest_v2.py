@@ -18,12 +18,12 @@ from pathlib import Path
 
 import pytest
 
-from lectora.config import ConfigError
-from lectora.plugin.contribution import KIND_MODULE, KIND_SOURCE
-from lectora.plugin.kinds import (KIND_SPECS, KIND_SPECS_BY_KEY, parse_provides,
+from lectora.components.config import ConfigError
+from lectora.components.plugin.contribution import KIND_MODULE, KIND_SOURCE
+from lectora.components.plugin.kinds import (KIND_SPECS, KIND_SPECS_BY_KEY, parse_provides,
                               summarize)
-from lectora.plugin.manifest import parse_manifest
-from lectora.plugin.root import PluginRoot
+from lectora.components.plugin.manifest import parse_manifest
+from lectora.components.plugin.root import PluginRoot
 
 
 def _plugin(tmp_path: Path, manifest: dict,

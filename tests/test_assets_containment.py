@@ -15,10 +15,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from lectora.content.model import Chapter
-from lectora.resource.origins import AssetRef, _parse_assets_path, is_contained
-from lectora.resource.runners import register_builtin_runners
-from lectora.resource.uri import UriRegistry
+from lectora.components.content.model import Chapter
+from lectora.components.resource.origins import AssetRef, _parse_assets_path, is_contained
+from lectora.components.resource.runners import register_builtin_runners
+from lectora.components.resource.uri import UriRegistry
 from lectora.core.session import Session
 
 _SECRET_TEXT = "不应该被读到的内容"
@@ -169,7 +169,7 @@ class TestResolveContainment:
 class TestVfsContainment:
     def test_sibling_dir_not_reachable(self, tmp_path):
         """VFS 不得读到 ``<root>-backup`` 兄弟目录。"""
-        from lectora.content.vfs import VFS
+        from lectora.components.content.vfs import VFS
         root = tmp_path / "content"
         sibling = tmp_path / "content-backup"
         root.mkdir()
@@ -184,7 +184,7 @@ class TestVfsContainment:
 class TestPipelineDefContainment:
     def test_sibling_prefix_rejected(self, tmp_path):
         """pipeline 定义不得取自 data_dir 的兄弟目录。"""
-        from lectora.pipeline.steps import load_pipeline_def
+        from lectora.components.pipeline.steps import load_pipeline_def
         data_root = tmp_path / "data"
         sibling = tmp_path / "data-backup"
         data_root.mkdir()
@@ -196,7 +196,7 @@ class TestPipelineDefContainment:
             load_pipeline_def(ch, data_root)
 
     def test_relative_inner_ok(self, tmp_path):
-        from lectora.pipeline.steps import load_pipeline_def
+        from lectora.components.pipeline.steps import load_pipeline_def
         data_root = tmp_path / "data"
         data_root.mkdir()
         (data_root / "p.json").write_text(
@@ -248,7 +248,7 @@ class TestWaitNoHang:
 
 def _make_store(env):
     """构造一个不启动 worker 的 AssetStore（只测 wait/_cache_http）。"""
-    from lectora.resource.asset import AssetStore
+    from lectora.components.resource.asset import AssetStore
     store = AssetStore(env.assets, http=_FakeNoopHttp(),
                        registry=env.reg)
     store._dl_workers_n = 0

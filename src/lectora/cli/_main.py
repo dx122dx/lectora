@@ -5,15 +5,15 @@ from __future__ import annotations
 import sys
 from typing import Any, Callable, Literal, Optional, Tuple
 
-from ..config import ConfigError, render_problems
-from ..config.component import ConfigParams
-from ..core.bootstrap import Boot, ComponentParams, load_boot
-from ..core.console import err_console, get_logger
-from ..core.session import Session, session_scope
-from ..plugin.settings import set_cli_overrides
-from ..resource.permissions import APP_PERMISSIONS, CLI_PERMISSIONS
-from ..resource.types import ResourceError
-from ..security import Token, TokenKind
+from lectora.components.config import ConfigError, render_problems
+from lectora.components.config.component import ConfigParams
+from lectora.core.bootstrap import Boot, ComponentParams, load_boot
+from lectora.utils.console import err_console, get_logger
+from lectora.core.session import Session, session_scope
+from lectora.components.plugin.settings import set_cli_overrides
+from lectora.components.resource.permissions import APP_PERMISSIONS, CLI_PERMISSIONS
+from lectora.components.resource.types import ResourceError
+from lectora.components.security import Token, TokenKind
 from ._errors import exit_for_code, fail
 from ._exit import Exit
 from ._parser import LEGACY_SOURCES_CMD, PROJECT_ROOT, build_parser

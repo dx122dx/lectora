@@ -13,21 +13,21 @@ import logging
 from pathlib import Path
 from typing import Optional
 
-from lectora.builtins.transform import CREATE_PLACEHOLDER
-from lectora.content.vfs import VFS
-from lectora.module import bundle as B
-from lectora.core.console import NullSink
-from lectora.core.http import default_http
-from lectora.module.policy import ParallelPolicy
-from lectora.module.policy import RetryPolicy
-from lectora.content.model import Chapter
-from lectora.module.bundle import Bundle, BundleGroup
-from lectora.module.context import ModuleContext
-from lectora.module.module import Module, ModuleManifest
-from lectora.pipeline.steps import (derive_pipeline_token, load_pipeline_def,
+from lectora.components.module.builtins.transform import CREATE_PLACEHOLDER
+from lectora.components.content.vfs import VFS
+from lectora.components.module import bundle as B
+from lectora.utils.console import NullSink
+from lectora.utils.http import default_http
+from lectora.components.module.policy import ParallelPolicy
+from lectora.components.module.policy import RetryPolicy
+from lectora.components.content.model import Chapter
+from lectora.components.module.bundle import Bundle, BundleGroup
+from lectora.components.module.context import ModuleContext
+from lectora.components.module.module import Module, ModuleManifest
+from lectora.components.pipeline.steps import (derive_pipeline_token, load_pipeline_def,
                                 load_pipeline_file, required_uri_permissions,
                                 run_subpipeline, write_pipeline_file)
-from lectora.security import TokenKind, TokenLike, TokenStr
+from lectora.components.security import TokenKind, TokenLike, TokenStr
 from lectora.core.session import Session
 
 _SUB = ["get-web",
@@ -176,7 +176,7 @@ def test_required_uri_permissions_templates_ns_name():
 # --------------------------------------------------------------------------- #
 
 def test_run_subpipeline_injects_token(tmp_path: Path, monkeypatch):
-    from lectora.pipeline import steps as st
+    from lectora.components.pipeline import steps as st
 
     seen: dict = {}
 
@@ -236,7 +236,7 @@ def _run_create(items: list[dict], ctx: ModuleContext,
 
 
 def _patch_module(monkeypatch, uri_permissions: tuple[str, ...]) -> None:
-    from lectora.pipeline import steps as st
+    from lectora.components.pipeline import steps as st
 
     m = Module(manifest=ModuleManifest(id="fake", io={},
                                        parallel=ParallelPolicy(mode="raw"),

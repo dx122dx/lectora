@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from lectora.plugin.deps import check_requirements
-from lectora.plugin.root import PluginRoot
+from lectora.components.plugin.deps import check_requirements
+from lectora.components.plugin.root import PluginRoot
 
 
 def _root(tmp_path, req_text: str | None = None) -> PluginRoot:

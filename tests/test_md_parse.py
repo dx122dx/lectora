@@ -6,7 +6,7 @@
 """
 from __future__ import annotations
 
-from lectora.markdown import BK, IK, iter_footnote_defs, iter_footnote_refs, parse
+from lectora.lib.markdown import BK, IK, iter_footnote_defs, iter_footnote_refs, parse
 
 
 def _kinds(blocks, kind):
@@ -126,13 +126,13 @@ def test_raw_html_kept_as_nodes():
 
 
 def test_collect_images_in_order():
-    from lectora.markdown import collect_images
+    from lectora.lib.markdown import collect_images
     blocks = parse("![a](x/1.png)\n\n段落 ![b](x/2.png)\n")
     assert collect_images(blocks) == [("a", "x/1.png", ""), ("b", "x/2.png", "")]
 
 
 def test_parse_safe_falls_back_on_bad_input():
-    from lectora.markdown import BK as _BK, IK as _IK, parse_safe
+    from lectora.lib.markdown import BK as _BK, IK as _IK, parse_safe
     blocks = parse_safe("正文\n")
     assert [b.kind for b in blocks] == [_BK.PARAGRAPH]
     assert blocks[0].inline[0].kind == _IK.TEXT

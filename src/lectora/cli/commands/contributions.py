@@ -9,15 +9,15 @@ from __future__ import annotations
 
 import json
 
-from ...core.console import console, get_logger
-from ...core.identifier import Identifier
-from ...core.session import Session
-from ...facade import Facade, FacadeError
-from ...facade.contributions import ContributionsDomain
-from ...plugin.contribution import ContributionView
-from ...plugin.overlay import FILENAME, overlay_path
-from ...plugin.settings import plugins_root
-from ...security import TokenLike
+from lectora.utils.console import console, get_logger
+from lectora.utils.identifier import Identifier
+from lectora.core.session import Session
+from lectora.facade import Facade, FacadeError
+from lectora.facade.contributions import ContributionsDomain
+from lectora.components.plugin.contribution import ContributionView
+from lectora.components.plugin.overlay import FILENAME, overlay_path
+from lectora.components.plugin.settings import plugins_root
+from lectora.components.security import TokenLike
 from .._errors import fail, fail_from_facade
 from .._exit import Exit
 from .._render import emit, emit_sections, table

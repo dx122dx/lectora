@@ -9,7 +9,7 @@
 """
 from __future__ import annotations
 
-from ..util.config import ConfigSchema
+from lectora.utils.config import ConfigSchema
 from .structure import BOOT_FIELDS
 
 boot_schema = ConfigSchema(BOOT_FIELDS)

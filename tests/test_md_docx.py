@@ -18,8 +18,8 @@ import zipfile
 from docx import Document
 from docx.oxml.ns import qn
 
-from lectora.markdown import parse
-from lectora.markdown.docx import DocxRenderer, DocxStyle, table_factory, xml_text
+from lectora.lib.markdown import parse
+from lectora.lib.markdown.docx import DocxRenderer, DocxStyle, table_factory, xml_text
 
 #: 真实可用的 1x1 PNG（python-docx 会解析图片头，假数据会被拒）
 _PNG = base64.b64decode(
@@ -165,7 +165,7 @@ def test_duplicate_hyperlink_reuses_relationship():
 
 def test_plain_run_fast_path_keeps_whitespace_and_tabs():
     """正文 run 快路径与 python-docx 等价：空白保留、制表符仍交给它折成 w:tab。"""
-    from lectora.markdown.docx import _append_plain_run
+    from lectora.lib.markdown.docx import _append_plain_run
 
     doc = Document()
     para = doc.add_paragraph()

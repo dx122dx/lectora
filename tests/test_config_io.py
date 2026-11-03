@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from lectora.config import ConfigError, load_config
-from lectora.config.schema import schema
-from lectora.core.util.json import deep_merge, read_json, write_json_atomic
+from lectora.components.config import ConfigError, load_config
+from lectora.components.config.schema import schema
+from lectora.utils.json import deep_merge, read_json, write_json_atomic
 
 # --------------------------------------------------------------------------- #
 # deep_merge

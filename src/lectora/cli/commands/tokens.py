@@ -9,12 +9,12 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from ...core.console import console, err_console, get_logger
-from ...core.session import Session
-from ...facade import Facade, FacadeError
-from ...facade.tokens import TokensDomain
-from ...resource.origins import TokenInfoView
-from ...security import TokenKind, TokenLike, TokenStr
+from lectora.utils.console import console, err_console, get_logger
+from lectora.core.session import Session
+from lectora.facade import Facade, FacadeError
+from lectora.facade.tokens import TokensDomain
+from lectora.components.resource.origins import TokenInfoView
+from lectora.components.security import TokenKind, TokenLike, TokenStr
 from .._errors import fail, fail_from_facade
 from .._exit import Exit
 from .._render import emit, table

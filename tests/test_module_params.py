@@ -7,8 +7,8 @@ from typing import (Annotated, Literal, NotRequired, Required, TypedDict,
 
 import pytest
 
-from lectora._typing import TypedDictType
-from lectora.module.params import (Param, ParamProperty, ParamsSchema,
+from lectora.utils._typing import TypedDictType
+from lectora.components.module.params import (Param, ParamProperty, ParamsSchema,
                                schema_from_typeddict)
 
 
@@ -42,7 +42,7 @@ class _Basic(TypedDict):
 
 def test_txt_schema_matches_manifest_shape():
     """编译结果的 JSON 形状是对外契约，逐键一致。"""
-    from lectora.builtins.export import TXT_RENDER
+    from lectora.components.module.builtins.export import TXT_RENDER
 
     assert schema_from_typeddict(_TxtParams) == {
         "properties": {"encoding": {

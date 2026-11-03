@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import Any, Optional, cast
 
-from ..core.console import get_logger
-from ..facade import Facade, FacadeError
-from ..module.module import ModuleView, ParamProperty
-from ..security import TokenLike
-from ..typecheck import FreeDict, check_meta
+from lectora.utils.console import get_logger
+from lectora.facade import Facade, FacadeError
+from lectora.components.module.module import ModuleView, ParamProperty
+from lectora.components.security import TokenLike
+from lectora.typecheck import FreeDict, check_meta
 from .contracts import FormatField, FormatView
 from .http_util import _as_dict, _as_dicts, _as_list
 

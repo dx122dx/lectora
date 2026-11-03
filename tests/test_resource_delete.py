@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from lectora.resource.runners import DeleteRunner
+from lectora.components.resource.runners import DeleteRunner
 from lectora.core.session import Session
 
 

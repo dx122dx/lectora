@@ -22,7 +22,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
-from ..core.console import err_console, get_output_console
+from lectora.utils.console import err_console, get_output_console
 from ._pager import page_text
 from ._render import HelpSection, print_toc
 

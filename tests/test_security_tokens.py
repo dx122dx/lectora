@@ -14,9 +14,9 @@ from typing import Any, cast
 
 import pytest
 
-from lectora.resource.types import (ERROR_CODE_UNAUTHENTICATED,
+from lectora.components.resource.types import (ERROR_CODE_UNAUTHENTICATED,
                                 ERROR_CODE_UNAUTHORIZED)
-from lectora.security import (DEFAULT_PERMISSIONS, ROOT_PERMISSIONS, RenewPolicy,
+from lectora.components.security import (DEFAULT_PERMISSIONS, ROOT_PERMISSIONS, RenewPolicy,
                           SecurityManager, Token, TokenDigest, TokenKind,
                           TokenStr)
 

@@ -28,13 +28,13 @@ if str(_SRC) not in _sys.path:
 from lectora.core import session  # noqa: E402
 from lectora.core.session import marks
 from lectora.facade import Facade
-from lectora.security import TokenLike, TokenStr
+from lectora.components.security import TokenLike, TokenStr
 
 if TYPE_CHECKING:
-    from lectora.content.library import ChildrenView, NavResult, SearchResult
-    from lectora.resource.types import Chapter
-    from lectora.resource.uri import Response
-    from lectora.task.manager import TaskSnapshot
+    from lectora.components.content.library import ChildrenView, NavResult, SearchResult
+    from lectora.components.resource.types import Chapter
+    from lectora.components.resource.uri import Response
+    from lectora.components.task.manager import TaskSnapshot
 
 #: 调试视图持有的权限：能摸到任何 URI。调试专用，不要用在非受信环境。
 DEBUG_PERMISSIONS = ("*://**",)

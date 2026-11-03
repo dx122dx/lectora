@@ -10,7 +10,7 @@ import pytest
 from tests.support import make_config, make_session
 from lectora.cli._main import startup_tokens
 from lectora.cli.commands.tokens import cmd_tokens
-from lectora.config import AppConfig
+from lectora.components.config import AppConfig
 from lectora.core.session import Session, session_scope
 
 

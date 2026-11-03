@@ -6,10 +6,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from ...core.console import console, err_console, get_logger
-from ...core.session import Session
-from ...facade import Facade, FacadeError, FacadeNotFound
-from ...security import TokenLike
+from lectora.utils.console import console, err_console, get_logger
+from lectora.core.session import Session
+from lectora.facade import Facade, FacadeError, FacadeNotFound
+from lectora.components.security import TokenLike
 from .._errors import fail, fail_from_facade
 from .._exit import Exit
 
@@ -27,7 +27,7 @@ def cmd_browse(session: Session, token: TokenLike | None) -> None:
     log.debug("cmd_browse host=%r port=%r output=%r open=%s",
               host, port, args.output, args.open)
 
-    from ...webview.server import serve
+    from lectora.webview.server import serve
     output = (Path(args.output).expanduser().resolve()
               if args.output else None)
     if (err := session.sources.error()) is not None:

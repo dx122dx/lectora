@@ -9,22 +9,23 @@ import time
 from pathlib import Path
 from typing import TypedDict
 
-from ...content.library import Library
-from ...config import AppConfig, ConfigError, FormatItem
-from ...core.console import console, err_console, get_logger
-from ...core.identifier import match_names
-from ...pipeline.export import (EXPORT_PERMISSIONS, EXPORT_TOKEN_TTL,
+from lectora.components.content.library import Library
+from lectora.components.config import AppConfig, ConfigError
+from lectora.components.catalog.contracts import FormatItem
+from lectora.utils.console import console, err_console, get_logger
+from lectora.utils.identifier import match_names
+from lectora.components.pipeline.export import (EXPORT_PERMISSIONS, EXPORT_TOKEN_TTL,
                                 export_task)
-from ...task import Task, TaskSnapshot
-from ...pipeline.overrides import apply_format_rules
+from lectora.components.task import Task, TaskSnapshot
+from lectora.components.pipeline.overrides import apply_format_rules
 from .._errors import fail
 from .._exit import Exit
 from .._overrides import cli_rules
 from .._render import emit, format_table
-from ...core.session import Session
-from ...facade import Facade, FacadeNotFound
-from ...facade.content import ContentDomain
-from ...security import TokenLike
+from lectora.core.session import Session
+from lectora.facade import Facade, FacadeNotFound
+from lectora.facade.content import ContentDomain
+from lectora.components.security import TokenLike
 
 
 class ExportOpts(TypedDict, total=False):

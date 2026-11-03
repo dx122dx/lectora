@@ -12,10 +12,10 @@ from typing import TYPE_CHECKING, Any, NoReturn
 from rich.text import Text
 
 if TYPE_CHECKING:
-    from ..resource.uri import Response
+    from lectora.components.resource.uri import Response
 
-from ..core.console import err_console
-from ..resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
+from lectora.utils.console import err_console
+from lectora.components.resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
                               ERROR_CODE_MALFORMED, ERROR_CODE_NOT_FOUND,
                               ERROR_CODE_UNAUTHENTICATED,
                               ERROR_CODE_UNAUTHORIZED, ERROR_CODE_UNSUPPORTED)

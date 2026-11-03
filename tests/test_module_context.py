@@ -6,15 +6,15 @@ import pytest
 
 from typing import TYPE_CHECKING
 
-from lectora.content.vfs import VFS
-from lectora.core.http import default_http
-from lectora.json_file import JsonFile
+from lectora.components.content.vfs import VFS
+from lectora.utils.http import default_http
+from lectora.utils.json_file import JsonFile
 from lectora.facade import Facade
-from lectora.module.context import ModuleContext
+from lectora.components.module.context import ModuleContext
 from lectora.core.session import Session
 
 if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
-    from lectora.security import TokenLike
+    from lectora.components.security import TokenLike
 
 
 @pytest.fixture

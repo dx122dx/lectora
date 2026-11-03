@@ -34,17 +34,17 @@ sys.path.insert(0, str(ROOT / "src"))
 
 # 导入 = 注册：组件分散在各子包，模块被导入时 @field 才写入 _REGISTRY。
 # 这是「入口负责导入」在工具里的对应实现，不放进 lectora 以免造成反向依赖。
-import lectora.config.component  # noqa: E402,F401
-import lectora.content.library  # noqa: E402,F401
-import lectora.module.registry  # noqa: E402,F401
-import lectora.paths.component  # noqa: E402,F401
-import lectora.pipeline.state  # noqa: E402,F401
-import lectora.plugin.registry  # noqa: E402,F401
-import lectora.plugin.view  # noqa: E402,F401
-import lectora.resource.uri  # noqa: E402,F401
-import lectora.runtime.catalog  # noqa: E402,F401
-import lectora.security  # noqa: E402,F401
-import lectora.task.manager  # noqa: E402,F401
+import lectora.components.config.component  # noqa: E402,F401
+import lectora.components.content.library  # noqa: E402,F401
+import lectora.components.module.registry  # noqa: E402,F401
+import lectora.components.paths.component  # noqa: E402,F401
+import lectora.components.pipeline.state  # noqa: E402,F401
+import lectora.components.plugin.registry  # noqa: E402,F401
+import lectora.components.plugin.view  # noqa: E402,F401
+import lectora.components.resource.uri  # noqa: E402,F401
+import lectora.components.catalog  # noqa: E402,F401
+import lectora.components.security  # noqa: E402,F401
+import lectora.components.task.manager  # noqa: E402,F401
 from lectora.core.session import marks  # noqa: E402
 
 TARGET = ROOT / "src" / "lectora" / "core" / "session" / "session.py"

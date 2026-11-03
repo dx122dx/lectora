@@ -19,9 +19,9 @@ from typing import Any, Iterator
 
 import pytest
 
-from lectora.core.log_scope import install
-from lectora.module.policy import ParallelPolicy
-from lectora.pipeline.source import SourceSpec, download_source, update_sources
+from lectora.utils.log_scope import install
+from lectora.components.module.policy import ParallelPolicy
+from lectora.components.pipeline.source import SourceSpec, download_source, update_sources
 
 
 @pytest.fixture
@@ -53,7 +53,7 @@ def _texts(logs: list[logging.LogRecord], level: int) -> list[str]:
 @pytest.fixture
 def fake_pipeline(monkeypatch):
     """``build_steps`` / ``run_steps`` 假实现；``fail_names`` 里的源名抛错。"""
-    import lectora.pipeline.source as mod
+    import lectora.components.pipeline.source as mod
 
     fail_names: set[str] = set()
     ran: list[tuple[str, str]] = []
@@ -150,7 +150,7 @@ def test_update_sources_timeout_reports_failure(app_env, fake_pipeline,
     """timeout 到点置取消并记失败；协作式语义下不等待线程被杀。"""
     import time
 
-    import lectora.pipeline.source as mod
+    import lectora.components.pipeline.source as mod
 
     def _slow(_steps, _ctx, initial=None, *, cancel=None, jobs=0):
         time.sleep(0.3)

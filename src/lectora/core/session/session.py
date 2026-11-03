@@ -24,12 +24,12 @@ from typing import (TYPE_CHECKING, Any, Callable, Generator, Literal, Optional,
                     overload)
 
 from ..bootstrap import Boot, ComponentParams
-from ..console import get_logger
+from lectora.utils.console import get_logger
 from . import marks
 
 if TYPE_CHECKING:  # 仅类型：模块内签名自用，组件类型见类内生成区
-    from ...plugin.registry import PluginRegistry
-    from ...security import TokenLike
+    from lectora.components.plugin.registry import PluginRegistry
+    from lectora.components.security import TokenLike
 else:
     # typeguard（type.mode=debug）会在运行期求值注解；这两个类型只在类型层
     # 存在（运行期导入 security / plugin 会与 Session 形成循环）。
@@ -99,17 +99,17 @@ class Session:
     # 由 tools/gen_session_stub.py 自动维护的注解。
     # >>> BEGIN >>>
     if TYPE_CHECKING:
-        from ...config.app import AppConfig
-        from ...content.library import Library
-        from ...module.registry import ModuleRegistry
-        from ...paths.layout import Paths
-        from ...pipeline.state import Pipeline
-        from ...plugin.registry import PluginRegistry
-        from ...plugin.view import PluginView
-        from ...resource.uri import UriRegistry
-        from ...runtime.catalog import FormatCatalog, SourceCatalog
-        from ...security import SecurityManager
-        from ...task.manager import TaskManager
+        from ...components.catalog import FormatCatalog, SourceCatalog
+        from ...components.config.app import AppConfig
+        from ...components.content.library import Library
+        from ...components.module.registry import ModuleRegistry
+        from ...components.paths.layout import Paths
+        from ...components.pipeline.state import Pipeline
+        from ...components.plugin.registry import PluginRegistry
+        from ...components.plugin.view import PluginView
+        from ...components.resource.uri import UriRegistry
+        from ...components.security import SecurityManager
+        from ...components.task.manager import TaskManager
 
     config: "AppConfig"
     formats: "FormatCatalog"

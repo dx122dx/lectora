@@ -16,10 +16,10 @@ import urllib.parse
 
 import pytest
 
-from lectora.core.identifier import Identifier
-from lectora.plugin.contribution import KIND_MODULE, KIND_SOURCE, source_plugin
-from lectora.plugin.registry import PluginRegistry
-from lectora.security import (DEFAULT_PERMISSIONS, TokenKind)
+from lectora.utils.identifier import Identifier
+from lectora.components.plugin.contribution import KIND_MODULE, KIND_SOURCE, source_plugin
+from lectora.components.plugin.registry import PluginRegistry
+from lectora.components.security import (DEFAULT_PERMISSIONS, TokenKind)
 from lectora.core.session import Session
 
 ITEM = {"description": "脚本加的书", "path": "T/b/",

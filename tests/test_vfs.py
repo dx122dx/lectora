@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from lectora.content.vfs import VFS
+from lectora.components.content.vfs import VFS
 
 # --------------------------------------------------------------------------- #
 # 写盘物理路径
@@ -112,7 +112,7 @@ class TestVirtualDir:
 
     def test_index_can_still_be_written_after_read(self, tmp_content: Path):
         """读过之后仍能补写索引；补完读到的就是真索引内容（兜底让位）。"""
-        from lectora.pipeline.source import SourceSpec, write_index_if_missing
+        from lectora.components.pipeline.source import SourceSpec, write_index_if_missing
 
         vfs = self._bare_dir(tmp_content)
         assert vfs.read("Sudugu") is not None

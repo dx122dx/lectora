@@ -15,16 +15,16 @@ import argparse
 import sys
 from typing import Optional
 
-from ...core.console import console, err_console, get_logger
-from ...core.identifier import IdentifierError
-from ...core.session import Session
-from ...plugin.contribution import (KIND_SCRIPT, Contribution,
+from lectora.utils.console import console, err_console, get_logger
+from lectora.utils.identifier import IdentifierError
+from lectora.core.session import Session
+from lectora.components.plugin.contribution import (KIND_SCRIPT, Contribution,
                                     ContributionRegistry)
-from ...plugin.registry import PluginRegistry
-from ...plugin.script import PluginScript, ScriptContext, derive_script_token
-from ...plugin.settings import load_settings
-from ...security import TokenLike
-from ...task import Task
+from lectora.components.plugin.registry import PluginRegistry
+from lectora.components.plugin.script import PluginScript, ScriptContext, derive_script_token
+from lectora.components.plugin.settings import load_settings
+from lectora.components.security import TokenLike
+from lectora.components.task import Task
 from .._exit import Exit
 from .._render import emit_sections
 
@@ -221,7 +221,7 @@ def _cmd_run(session: Session, token: TokenLike | None) -> int:
                       token=token, render=True)
     task.adopt_token(script_token)   # 收尾统一 revoke（保留 script/<ns> 分区）
 
-    from ...facade import Facade
+    from lectora.facade import Facade
 
     box: dict = {}
 

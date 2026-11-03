@@ -24,7 +24,7 @@ def _js_all() -> str:
 
 def _server_src() -> str:
     """webview 包的全部源码文本（路由已分模块，扫整包才准）。"""
-    pkg = _STATIC_DIR.parent / "webview"
+    pkg = _STATIC_DIR.parent
     return "\n".join(p.read_text(encoding="utf-8")
                      for p in sorted(pkg.glob("*.py")))
 

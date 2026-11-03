@@ -6,10 +6,10 @@ from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler
 from typing import Any, Optional, Protocol, Sequence, cast
 
-from ..resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
+from lectora.components.resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
                               ERROR_CODE_MALFORMED, ERROR_CODE_UNAUTHENTICATED,
                               ERROR_CODE_UNAUTHORIZED, ERROR_CODE_UNSUPPORTED)
-from ..typecheck import FreeDict
+from lectora.typecheck import FreeDict
 
 # 浏览器会话 token 的 cookie 名
 _COOKIE_NAME = "lgqm_token"

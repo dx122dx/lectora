@@ -8,8 +8,8 @@
 """
 from __future__ import annotations
 
-from lectora.pipeline.source import source_permissions
-from lectora.security import TokenKind, TokenLike
+from lectora.components.pipeline.source import source_permissions
+from lectora.components.security import TokenKind, TokenLike
 from lectora.core.session import Session
 
 _NS = "sudugu"

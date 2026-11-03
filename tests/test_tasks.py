@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from lectora.core.console import Progress
-from lectora.task import (Task, TaskManager, TaskPolicy, default_task_policy,
+from lectora.utils.console import Progress
+from lectora.components.task import (Task, TaskManager, TaskPolicy, default_task_policy,
                        task_root)
 from lectora.core.session import Session
 

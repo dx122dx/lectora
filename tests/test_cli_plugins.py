@@ -20,10 +20,10 @@ import pytest
 from tests.support import make_config
 from tests.support import make_session_from
 from lectora.cli.commands.plugins import cmd_plugins
-from lectora.config import AppConfig
-from lectora.plugin.settings import load_settings
-from lectora.plugin.trust import load_trusted
-from lectora.plugin.view import PluginView
+from lectora.components.config import AppConfig
+from lectora.components.plugin.settings import load_settings
+from lectora.components.plugin.trust import load_trusted
+from lectora.components.plugin.view import PluginView
 from lectora.core.session import Session, session_scope
 
 

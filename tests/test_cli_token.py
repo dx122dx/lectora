@@ -13,9 +13,9 @@ import pytest
 
 from lectora.cli._main import startup_tokens
 from lectora.core.session import Session, install, marks
-from lectora.resource.permissions import (APP_PERMISSIONS, CLI_PERMISSIONS,
+from lectora.components.resource.permissions import (APP_PERMISSIONS, CLI_PERMISSIONS,
                                       PLACEHOLDER_PERMISSIONS)
-from lectora.security import TokenKind
+from lectora.components.security import TokenKind
 
 
 class TestStartupTokens:

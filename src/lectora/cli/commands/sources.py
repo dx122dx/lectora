@@ -11,24 +11,25 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional, cast
 
-from ...config import ConfigError, SourceInfo, UpdatePolicy
-from ...core.console import console, err_console, get_logger
-from ...core.identifier import (Identifier, IdentifierError, match_names,
+from lectora.components.config import ConfigError
+from lectora.components.catalog import SourceInfo, UpdatePolicy
+from lectora.utils.console import console, err_console, get_logger
+from lectora.utils.identifier import (Identifier, IdentifierError, match_names,
                                 resolve)
-from ...core.session import Session
-from ...pipeline.overrides import apply_source_rules
-from ...pipeline.source import (SourceSpec, ensure_root_index, update_sources,
+from lectora.core.session import Session
+from lectora.components.pipeline.overrides import apply_source_rules
+from lectora.components.pipeline.source import (SourceSpec, ensure_root_index, update_sources,
                                 write_index_if_missing)
-from ...pipeline.sources_lock import (failures_blocked, is_due, load, record,
+from lectora.components.pipeline.sources_lock import (failures_blocked, is_due, load, record,
                                       save)
-from ...security import TokenLike
+from lectora.components.security import TokenLike
 from .._errors import fail
 from .._exit import Exit
 from .._overrides import cli_rules
 
 if TYPE_CHECKING:
-    from ...core.registry_domain import RegistryDomain
-    from ...pipeline.state import Pipeline
+    from lectora.utils.registry_domain import RegistryDomain
+    from lectora.components.pipeline.state import Pipeline
 
 
 #: 不带 NAME 时更新的组：原 ``default`` 并入该标签。

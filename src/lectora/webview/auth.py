@@ -6,12 +6,11 @@ import re
 import threading
 from typing import Any, Iterable, Optional, cast
 
-from ..config import (ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS,
-                           AuthGroupSpec)
-from ..core.console import (ask_code, ask_confirm, get_logger, markup_escape,
+from lectora.components.config import ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS, AuthGroupSpec
+from lectora.utils.console import (ask_code, ask_confirm, get_logger, markup_escape,
                             tree_marker, warn_once)
-from ..core.session import Session
-from ..security import RenewPolicy, TokenKind, TokenLike
+from lectora.core.session import Session
+from lectora.components.security import RenewPolicy, TokenKind, TokenLike
 from .contracts import AuthMenuEntry
 
 _log = get_logger("webview")

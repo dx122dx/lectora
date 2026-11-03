@@ -10,6 +10,6 @@
 - 除 ``lectora.typecheck`` 外，不要在顶部 import 任何 ``lectora`` 子模块；
 - ``lectora/typecheck.py`` 自身只能依赖标准库（它必须在 hook 装好之前可导入）。
 """
-from .typecheck import autoinstall
+from lectora.typecheck import autoinstall
 
 autoinstall()

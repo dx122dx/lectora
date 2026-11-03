@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from lectora.content.frontmatter import parse_front_matter
+from lectora.components.content.frontmatter import parse_front_matter
 from lectora.core.session import Session
 
 # --------------------------------------------------------------------------- #
@@ -152,9 +152,9 @@ def saver(tmp_path, app_env, root_token):
     插件不再接触 assets_dir —— 落盘走 ``open://assets/cache/...``，
     身份是本次执行显式签发的 token。
     """
-    from lectora.content.vfs import VFS
-    from lectora.core.http import default_http
-    from lectora.module.context import ModuleContext
+    from lectora.components.content.vfs import VFS
+    from lectora.utils.http import default_http
+    from lectora.components.module.context import ModuleContext
 
     app_env(assets=tmp_path / "assets")
     tok = Session.current().security.derive(
@@ -213,9 +213,9 @@ class TestDataUri:
     def test_saver_without_permission_keeps_original(self, tmp_path, app_env,
                                                      root_token):
         """有环境但 token 未授权写 cache → 保持原样（拒绝而非直写）。"""
-        from lectora.content.vfs import VFS
-        from lectora.core.http import default_http
-        from lectora.module.context import ModuleContext
+        from lectora.components.content.vfs import VFS
+        from lectora.utils.http import default_http
+        from lectora.components.module.context import ModuleContext
 
         app_env(assets=tmp_path / "assets")
         tok = Session.current().security.derive(

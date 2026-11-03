@@ -7,8 +7,8 @@ import re
 from typing import Optional
 from urllib.parse import unquote
 
-from ..content.library import Library
-from ..security import TokenLike
+from lectora.components.content.library import Library
+from lectora.components.security import TokenLike
 
 # 渲染后的 HTML 里，图片 src 形如：
 #   src="/api/internal?uri=assets%3A%2F%2F..."

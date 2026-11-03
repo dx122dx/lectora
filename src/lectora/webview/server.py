@@ -12,13 +12,13 @@ from pathlib import Path
 from typing import IO, Any, Callable, Optional
 from urllib.parse import quote, unquote, urlparse
 
-from ..content.library import ChildrenStream, Library, SearchStream
-from ..core.console import get_logger
-from ..core.util.paths import is_contained, is_valid_rel_path
-from ..resource.asset import Asset
-from ..security import TokenLike, TokenStr
-from ..typecheck import FreeDict, check_out, typecheck_enabled
-from ..core.session import Session
+from lectora.components.content.library import ChildrenStream, Library, SearchStream
+from lectora.utils.console import get_logger
+from lectora.utils.paths import is_contained, is_valid_rel_path
+from lectora.components.resource.asset import Asset
+from lectora.components.security import TokenLike, TokenStr
+from lectora.typecheck import FreeDict, check_out, typecheck_enabled
+from lectora.core.session import Session
 from .http_util import (_CLIENT_GONE, _COOKIE_NAME, _as_dict, _is_svg,
                         _json_safe, _read_cookie)
 from .routes import dispatch_get, dispatch_post
@@ -357,7 +357,7 @@ def serve(session: Session, token: TokenLike | None,
                           Path(output_dir) if output_dir else None,
                           parent_token=token)
     url = server.url
-    from ..core.console import console
+    from lectora.utils.console import console
     console.print(f"\n  [green]本地阅读器已启动[/green]: {url}"
                   f"  [dim]（Ctrl+C 停止）[/dim]\n")
     if open_browser:
@@ -366,7 +366,7 @@ def serve(session: Session, token: TokenLike | None,
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        from ..core.console import console as _c
+        from lectora.utils.console import console as _c
         _c.print("\n[dim]已停止。[/dim]")
     finally:
         server.server_close()

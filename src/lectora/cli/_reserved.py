@@ -33,9 +33,9 @@ import sys
 from dataclasses import dataclass, field
 from typing import Any, Optional, Sequence
 
-from ..core.bootstrap import BOOT_KEYS
-from ..core.console import err_console
-from ..typecheck import split_flag
+from lectora.core.bootstrap import BOOT_KEYS
+from lectora.utils.console import err_console
+from lectora.typecheck import split_flag
 from ._exit import Exit
 
 _TERMINATOR = "--"
@@ -120,7 +120,7 @@ def extract_reserved(argv: Sequence[str]) -> ReservedArgs:
                 _plugin_usage_error(a)
             # 值按标量解析（与 plugins config set 同一份实现），惰性 import
             # 让不写 -cplugin: 的启动路径零额外开销。
-            from ..pipeline.overrides import parse_scalar
+            from lectora.components.pipeline.overrides import parse_scalar
             plugin_settings.setdefault(ns.strip(), {})[dot_key.strip()] = \
                 parse_scalar(raw_value)
             i += 1

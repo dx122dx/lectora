@@ -52,17 +52,17 @@ _book = _load("book")
 _txt = _load("txt")
 _chapters = _load("chapters")
 
-from lectora.content.vfs import VFS  # noqa: E402
-from lectora.module import bundle as B  # noqa: E402
-from lectora.core.http import default_http  # noqa: E402
-from lectora.module.policy import RetryPolicy  # noqa: E402
+from lectora.components.content.vfs import VFS  # noqa: E402
+from lectora.components.module import bundle as B  # noqa: E402
+from lectora.utils.http import default_http  # noqa: E402
+from lectora.components.module.policy import RetryPolicy  # noqa: E402
 from lectora.core.session import Session
-from lectora.module.bundle import Bundle, BundleGroup  # noqa: E402
+from lectora.components.module.bundle import Bundle, BundleGroup  # noqa: E402
 from lectora.facade import FacadeError
-from lectora.module.context import ModuleContext, PluginContext  # noqa: E402
-from lectora.module.module import Module  # noqa: E402
-from lectora.pipeline.source import source_permissions  # noqa: E402
-from lectora.resource.uri import Response
+from lectora.components.module.context import ModuleContext, PluginContext  # noqa: E402
+from lectora.components.module.module import Module  # noqa: E402
+from lectora.components.pipeline.source import source_permissions  # noqa: E402
+from lectora.components.resource.uri import Response
 
 # --------------------------------------------------------------------------- #
 # 夹具：结构与真实站点一致，内容是杜撰的
@@ -212,7 +212,7 @@ _SOURCE_PERMISSIONS = list(source_permissions("sudugu", "sudugu-51"))
 @pytest.fixture
 def sdg_ctx(tmp_path, app_env, root_token) -> ModuleContext:
     """本源执行上下文：Session 资源环境 + 每源 token（get-txt 的缓存读写靠它）。"""
-    from lectora.security import TokenKind
+    from lectora.components.security import TokenKind
 
     app_env(assets=tmp_path / "assets")
     tok = Session.current().security.derive(
@@ -240,8 +240,8 @@ def _cache_dir(tmp_path) -> Path:
 
 class TestPluginWiring:
     def test_manifest_parseable(self):
-        from lectora.plugin.manifest import parse_manifest
-        from lectora.plugin.root import PluginRoot
+        from lectora.components.plugin.manifest import parse_manifest
+        from lectora.components.plugin.root import PluginRoot
         m = parse_manifest(PluginRoot("sudugu", folder=_PLUG_DIR))
         assert m.id == "sudugu"
         assert m.api_version == 2
@@ -254,8 +254,8 @@ class TestPluginWiring:
                                      "fill-chapters"])
     def test_module_ref_resolves(self, key):
         """``plugin.json`` 里的 ref 必须真能取到同名 Module。"""
-        from lectora.plugin.manifest import parse_manifest
-        from lectora.plugin.root import PluginRoot
+        from lectora.components.plugin.manifest import parse_manifest
+        from lectora.components.plugin.root import PluginRoot
         m = parse_manifest(PluginRoot("sudugu", folder=_PLUG_DIR))
         decl = next(d for d in m.declarations_of("module") if d.id == key)
         dotted, _, attr = decl.ref.partition(":")
@@ -265,8 +265,8 @@ class TestPluginWiring:
         assert obj.manifest.id == key
 
     def test_io_chain(self):
-        from lectora.module.pipeline import link_modules
-        from lectora.module.registry import ModuleRegistry
+        from lectora.components.module.pipeline import link_modules
+        from lectora.components.module.registry import ModuleRegistry
         steps = [getattr(x, y) for x, y in (
             (_book, "GET_BOOK"), (_txt, "GET_TXT"),
             (_txt, "SPLIT_TXT"), (_chapters, "FILL_CHAPTERS"),
@@ -1156,7 +1156,7 @@ def _script_modules():
     顺带就是「跨顶层包共享模块对象」的现场验证：``scripts.books`` 里的
     ``from modules import book`` 拿到的必须与 ref 直取同一份（见 plugin/root.py）。
     """
-    from lectora.plugin.root import PluginRoot
+    from lectora.components.plugin.root import PluginRoot
 
     root = PluginRoot("sudugu", folder=_PLUG_DIR)
     return root, root.import_module("scripts.books"), \
@@ -1238,10 +1238,10 @@ class TestScriptRegistration:
 
     @staticmethod
     def _expand(name: str):
-        from lectora.plugin.contribution import KIND_SCRIPT
-        from lectora.plugin.kinds import KIND_SPECS
-        from lectora.plugin.manifest import parse_manifest
-        from lectora.plugin.root import PluginRoot
+        from lectora.components.plugin.contribution import KIND_SCRIPT
+        from lectora.components.plugin.kinds import KIND_SPECS
+        from lectora.components.plugin.manifest import parse_manifest
+        from lectora.components.plugin.root import PluginRoot
 
         root = PluginRoot("sudugu", folder=_PLUG_DIR)
         decl = next(d for d in parse_manifest(root).declarations_of("script")
@@ -1273,10 +1273,10 @@ class TestScriptRegistration:
 
     def test_human_names_present(self):
         """模块与脚本都补了人读名（展示层缺省回落 id，但别再依赖回落）。"""
-        from lectora.module.registry import ModuleRegistry
-        from lectora.plugin.kinds import KIND_SPECS
-        from lectora.plugin.manifest import parse_manifest
-        from lectora.plugin.root import PluginRoot
+        from lectora.components.module.registry import ModuleRegistry
+        from lectora.components.plugin.kinds import KIND_SPECS
+        from lectora.components.plugin.manifest import parse_manifest
+        from lectora.components.plugin.root import PluginRoot
 
         registry = ModuleRegistry()
         assert [n for n in registry.list_builtin()
@@ -1578,9 +1578,9 @@ class TestStreamToFile:
 class TestRunStepsWithPluginModule:
     def test_get_txt_runs_under_plugin_view(self, tmp_path, monkeypatch,
                                           sdg_ctx):
-        from lectora.module.policy import ParallelPolicy
-        from lectora.module.module import Module, ModuleManifest
-        from lectora.pipeline.steps import run_steps
+        from lectora.components.module.policy import ParallelPolicy
+        from lectora.components.module.module import Module, ModuleManifest
+        from lectora.components.pipeline.steps import run_steps
 
         def _fake(url, dest, **_kw):
             dest.write(b"x" * 4096)

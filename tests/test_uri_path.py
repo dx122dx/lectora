@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from lectora.resource.uri import parse_resource
+from lectora.components.resource.uri import parse_resource
 
 DEFAULT = "constants.json"
 

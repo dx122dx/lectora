@@ -42,11 +42,11 @@ class Target:
 TARGETS: tuple[Target, ...] = (
     Target(
         name="config",
-        module="lectora.config.structure",
+        module="lectora.components.config.structure",
         table="FIELDS",
         root_class="ConfigSnapshot",
         schema_name="schema",
-        output=ROOT / "src" / "lectora" / "config" / "schema.pyi",
+        output=ROOT / "src" / "lectora" / "components" / "config" / "schema.pyi",
     ),
     Target(
         name="boot",
@@ -96,7 +96,7 @@ def _render(target: Target) -> str:
         "from __future__ import annotations\n\n",
         "from pathlib import Path\n",
         "from typing import Any, Final, Optional\n\n",
-        "from lectora.core.util.config import ConfigSchema\n",
+        "from lectora.utils.config import ConfigSchema\n",
     ]
     for prefix, sub in _nodes(table):
         cls = _class_name(prefix, target.root_class)

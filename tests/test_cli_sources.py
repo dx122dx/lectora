@@ -20,7 +20,7 @@ from tests.support import make_session_from
 from lectora.cli._main import startup_tokens
 from lectora.cli._overrides import _override_type
 from lectora.cli.commands.sources import cmd_sources
-from lectora.config import AppConfig
+from lectora.components.config import AppConfig
 from lectora.core.session import Session, session_scope
 
 

@@ -12,17 +12,17 @@ import logging
 import threading
 from pathlib import Path
 
-from lectora.content.vfs import VFS
-from lectora.module import bundle as B
-from lectora.core.http import default_http
-from lectora.core.log_scope import (current_tag, current_tags, install, spawn,
+from lectora.components.content.vfs import VFS
+from lectora.components.module import bundle as B
+from lectora.utils.http import default_http
+from lectora.utils.log_scope import (current_tag, current_tags, install, spawn,
                                 tag_scope)
-from lectora.core.log_scope import _TagFilter  # noqa: PLC2701  （白盒：验证去重）
-from lectora.module.policy import ParallelPolicy
-from lectora.module.bundle import Bundle
-from lectora.module.context import ModuleContext
-from lectora.module.module import Module, ModuleManifest
-from lectora.pipeline.steps import run_steps
+from lectora.utils.log_scope import _TagFilter  # noqa: PLC2701  （白盒：验证去重）
+from lectora.components.module.policy import ParallelPolicy
+from lectora.components.module.bundle import Bundle
+from lectora.components.module.context import ModuleContext
+from lectora.components.module.module import Module, ModuleManifest
+from lectora.components.pipeline.steps import run_steps
 
 
 def _record(msg: str = "hello", args=None) -> logging.LogRecord:

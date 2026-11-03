@@ -10,8 +10,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from ..plugin.contribution import ContributionView
-from ..resource.types import ERROR_CODE_MALFORMED
+from lectora.components.plugin.contribution import ContributionView
+from lectora.components.resource.types import ERROR_CODE_MALFORMED
 from .base import Domain, path_segment
 from .errors import FacadeError
 

@@ -24,18 +24,18 @@ from urllib.parse import quote
 
 import yaml
 
-from lectora.core.console import stage
-from lectora.content.frontmatter import front_matter
-from lectora.content.model import Chapter
+from lectora.utils.console import stage
+from lectora.components.content.frontmatter import front_matter
+from lectora.components.content.model import Chapter
 from lectora.facade import FacadeError
-from lectora.module import bundle as B
-from lectora.module.bundle import Bundle, BundleGroup
-from lectora.module.context import ModuleContext
-from lectora.module.module import Module, ModuleManifest
-from lectora.module.policy import ParallelPolicy, RetryPolicy
-from lectora.pipeline.guards import only_as_group
-from lectora.resource.asset import decode_data_uri
-from lectora.resource.links import find_urls, is_headless, join_urls
+from lectora.components.module import bundle as B
+from lectora.components.module.bundle import Bundle, BundleGroup
+from lectora.components.module.context import ModuleContext
+from lectora.components.module.module import Module, ModuleManifest
+from lectora.components.module.policy import ParallelPolicy, RetryPolicy
+from lectora.components.pipeline.guards import only_as_group
+from lectora.components.resource.asset import decode_data_uri
+from lectora.components.resource.links import find_urls, is_headless, join_urls
 from lectora.typecheck import check_meta
 
 _FM_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?", re.DOTALL)

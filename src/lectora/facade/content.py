@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from typing import cast
 
-from ..content.library import (ChildrenStream, ChildrenView, NavResult,
+from lectora.components.content.library import (ChildrenStream, ChildrenView, NavResult,
                                SearchResult, SearchStream)
-from ..resource.types import Chapter
+from lectora.components.resource.types import Chapter
 from .base import Domain, content_path
 from .errors import FacadeNotFound
 

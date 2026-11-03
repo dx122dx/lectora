@@ -37,16 +37,16 @@ from pathlib import Path
 from typing import Any, NamedTuple, Optional, TypedDict
 from urllib.parse import urlsplit
 
-from lectora.core.console import stage
-from lectora.content.frontmatter import front_matter
-from lectora.content.model import Chapter
+from lectora.utils.console import stage
+from lectora.components.content.frontmatter import front_matter
+from lectora.components.content.model import Chapter
 from lectora.facade import FacadeError
-from lectora.module import bundle as B
-from lectora.module.bundle import Bundle, BundleGroup
-from lectora.module.context import ModuleContext
-from lectora.module.module import Module, ModuleManifest
-from lectora.module.policy import ParallelPolicy, RetryPolicy
-from lectora.pipeline.guards import only_as_group, only_bundle
+from lectora.components.module import bundle as B
+from lectora.components.module.bundle import Bundle, BundleGroup
+from lectora.components.module.context import ModuleContext
+from lectora.components.module.module import Module, ModuleManifest
+from lectora.components.module.policy import ParallelPolicy, RetryPolicy
+from lectora.components.pipeline.guards import only_as_group, only_bundle
 from lectora.typecheck import check_meta
 
 from .book import BOOK_KIND, parse_part_range

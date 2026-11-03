@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import Optional
 
-from ...core.console import console, get_logger
-from ...core.session import Session
-from ...security import TokenLike
-from ...task import TaskSnapshot
+from lectora.utils.console import console, get_logger
+from lectora.core.session import Session
+from lectora.components.security import TokenLike
+from lectora.components.task import TaskSnapshot
 from .._errors import fail
 from .._exit import Exit
 from .._render import emit, table

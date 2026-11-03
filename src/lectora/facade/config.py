@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..json_file import JsonFile
-from ..typecheck import FreeDict
+from lectora.utils.json_file import JsonFile
+from lectora.typecheck import FreeDict
 from .base import Domain
 
 

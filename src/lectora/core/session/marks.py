@@ -10,13 +10,13 @@
     from lectora.core.session import marks
 
     @marks.field("security", "SecurityManager")
-    @marks.stub_import(["from lectora.security import SecurityManager"])
+    @marks.stub_import(["from lectora.components.security import SecurityManager"])
     class SecurityComponent:
         ...
 
     @marks.field("library", "Library")
     @marks.acquire_token(PLACEHOLDER_PERMISSIONS)
-    @marks.stub_import(["from lectora.content.library import Library"])
+    @marks.stub_import(["from lectora.components.content.library import Library"])
     class LibraryComponent:
         ...
 """
@@ -27,7 +27,7 @@ from typing import (TYPE_CHECKING, Any, Callable, Iterable, Protocol, TypeVar,
                     runtime_checkable)
 
 if TYPE_CHECKING:
-    from ...security import TokenLike
+    from lectora.components.security import TokenLike
     from .session import Session
 
     #: 类型层用真类型；运行期退回 ``Any`` —— typeguard（``type.mode=debug``）
@@ -216,7 +216,7 @@ def params(spec: type) -> Callable[[type], type]:
 def stub_import(imports: list[str]) -> Callable[[type], type]:
     """声明存根 import 行（绝对路径）。
 
-    声明时写绝对路径（如 ``from lectora.content.library import Library``），
+    声明时写绝对路径（如 ``from lectora.components.content.library import Library``），
     存根生成器负责转换为 pyi 所在位置的相对路径。
     ``field`` 装饰器执行时从类属性收集这些声明。
     """

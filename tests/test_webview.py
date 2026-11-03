@@ -15,9 +15,9 @@ from urllib.request import Request, urlopen
 import pytest
 
 from tests.support import make_config
-from lectora.content.library import Library
+from lectora.components.content.library import Library
 from lectora.core.session import Session
-from lectora.config import AppConfig
+from lectora.components.config import AppConfig
 from lectora.webview.assets import _collect_internal_uris
 from lectora.webview.http_util import _json_safe
 from lectora.webview.server import ExportServer
@@ -209,13 +209,13 @@ def env(tmp_path, app_env, root_token):
     lib = Library(config)
 
     # 供测试使用的浏览器会话 token（模拟 cookie）：由 ROOT 派生
-    from lectora.security import DEFAULT_PERMISSIONS
+    from lectora.components.security import DEFAULT_PERMISSIONS
     setattr(lib, "_test_token", str(Session.current().security.derive(
         root_token, DEFAULT_PERMISSIONS, note="test",
     )))
     # 真实签发的浏览器 token：默认权限 + required 组（manage）——
     # `_AuthGate._mint` 就是这么拼的；`_test_token` 只用于"缺 @self"的负例。
-    from lectora.config import DEFAULT_AUTH_GROUPS
+    from lectora.components.config import DEFAULT_AUTH_GROUPS
     _required = [p for spec in DEFAULT_AUTH_GROUPS.values()
                  if spec.get("type") == "required"
                  for p in spec.get("permission") or []]
@@ -238,8 +238,8 @@ def env(tmp_path, app_env, root_token):
             tasks=tasks_dir, lib=lib, config=config)
 
     # 浏览器 token 的签发父身份 = 管理身份（与生产 serve 一致）
-    from lectora.resource.permissions import CLI_PERMISSIONS
-    from lectora.security import TokenKind
+    from lectora.components.resource.permissions import CLI_PERMISSIONS
+    from lectora.components.security import TokenKind
     parent = Session.current().security.derive(
         root_token, CLI_PERMISSIONS, kind=TokenKind.RUNTIME,
         prefix="cli", note="test-cli")
@@ -547,7 +547,7 @@ class TestApiFormats:
 
     def test_field_examples_from_declared_uri(self, env, tmp_path, monkeypatch):
         """font 的候选值来自 schema 声明的内部 URI（本机字体清单）。"""
-        from lectora.resource import fonts
+        from lectora.components.resource import fonts
         monkeypatch.setattr(fonts, "local_fonts", lambda **kw: [
             {"family": "宋体", "path": "C:/f/simsun.ttc", "index": 0,
              "cjk": True},
@@ -749,7 +749,7 @@ class TestPermissionLines:
     def test_tree_shape(self, env):
         """一行组名 + 每行一个授权模式（子项缩进 4 空格）。"""
         import lectora.webview.auth as _auth
-        from lectora.core.console import tree_marker
+        from lectora.utils.console import tree_marker
         m = tree_marker()
         lines = _auth._permission_lines(("content",))
         assert lines == [
@@ -762,7 +762,7 @@ class TestPermissionLines:
 
     def test_multiple_groups(self, env):
         import lectora.webview.auth as _auth
-        from lectora.core.console import tree_marker
+        from lectora.utils.console import tree_marker
         m = tree_marker()
         lines = _auth._permission_lines(("content", "config"))
         assert lines.count("[bold]申请的权限组：[/bold]") == 1
@@ -796,7 +796,7 @@ class TestPermissionLines:
     def test_asking_code_length_clamped(self, env, patch_env, tmp_path):
         """绕过配置校验的离谱位数 → 端点只报上限值（前端按位数分配内存）。"""
         import lectora.webview.auth as _auth
-        from lectora.config import ASKING_CODE_MAX_LEN
+        from lectora.components.config import ASKING_CODE_MAX_LEN
         cfg = make_config(root=tmp_path)
         cfg.snapshot.server.auth.asking_code.length = 1145141919810
         patch_env(config=cfg)
@@ -805,7 +805,7 @@ class TestPermissionLines:
     def test_label_markup_escaped(self, env, patch_env, tmp_path):
         """组名里的方括号必须转义（否则会破坏标记、打断询问）。"""
         import lectora.webview.auth as _auth
-        from lectora.core.console import tree_marker
+        from lectora.utils.console import tree_marker
         m = tree_marker()
         patch_env(config=_cfg_with_groups(tmp_path, {
             "reader": {"label": "阅读[bold]",
@@ -912,7 +912,7 @@ class TestApiAuth:
 
     def test_manage_group_is_required_basic(self, env):
         """内置「授权管理」组：required + get://security/tokens/*/@self。"""
-        from lectora.config import DEFAULT_AUTH_GROUPS
+        from lectora.components.config import DEFAULT_AUTH_GROUPS
 
         g = DEFAULT_AUTH_GROUPS["manage"]
         assert g["type"] == "required"

@@ -14,7 +14,7 @@ import pytest
 
 from tests.support import make_config, make_session
 from lectora.cli.commands.export import cmd_export
-from lectora.config import AppConfig
+from lectora.components.config import AppConfig
 from lectora.core.session import Session, session_scope
 
 

@@ -160,7 +160,7 @@ class TestHelpRenderer:
         import io
 
         from lectora.cli._parser import build_parser
-        from lectora.config import AppConfig
+        from lectora.components.config import AppConfig
 
         (tmp_path / "data").mkdir()
         (tmp_path / "data" / "exports.json").write_text(

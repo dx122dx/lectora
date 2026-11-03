@@ -5,16 +5,16 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-import lectora.config.component  # noqa: F401
-import lectora.paths.component  # noqa: F401
-import lectora.runtime.catalog  # noqa: F401
-import lectora.content.library  # noqa: F401
-import lectora.module.registry  # noqa: F401
-import lectora.plugin.registry  # noqa: F401
-import lectora.plugin.view  # noqa: F401
-import lectora.resource.uri  # noqa: F401
-import lectora.security  # noqa: F401
-import lectora.task.manager  # noqa: F401
+import lectora.components.config.component  # noqa: F401
+import lectora.components.paths.component  # noqa: F401
+import lectora.components.catalog  # noqa: F401
+import lectora.components.content.library  # noqa: F401
+import lectora.components.module.registry  # noqa: F401
+import lectora.components.plugin.registry  # noqa: F401
+import lectora.components.plugin.view  # noqa: F401
+import lectora.components.resource.uri  # noqa: F401
+import lectora.components.security  # noqa: F401
+import lectora.components.task.manager  # noqa: F401
 from lectora.core.session import marks
 
 PARAMS_PYI = (Path(__file__).resolve().parent.parent

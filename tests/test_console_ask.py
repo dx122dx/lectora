@@ -12,7 +12,7 @@ import contextlib
 import pytest
 from rich.progress import ProgressColumn
 
-from lectora.core import console as _c
+from lectora.utils import console as _c
 
 CODE = "123456"
 

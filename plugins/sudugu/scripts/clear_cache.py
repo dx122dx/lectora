@@ -15,7 +15,7 @@ import argparse
 from typing import Any
 
 from lectora.facade import FacadeError, FacadeNotFound
-from lectora.plugin.script import PluginScript, ScriptManifest
+from lectora.components.plugin.script import PluginScript, ScriptManifest
 
 from . import books as _books
 

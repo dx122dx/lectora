@@ -13,10 +13,10 @@ from typing import Any
 import pytest
 
 from tests.support import make_config
-from lectora.config import AppConfig
+from lectora.components.config import AppConfig
 from lectora.facade import Facade, FacadeNotFound
-from lectora.resource.uri import Response
-from lectora.security import Token, TokenKind
+from lectora.components.resource.uri import Response
+from lectora.components.security import Token, TokenKind
 
 
 class _Recorder:
@@ -257,7 +257,7 @@ def content_root(tmp_path) -> Any:
 
 @pytest.fixture
 def real(tmp_path, app_env, root_token, session, content_root):
-    from lectora.content.library import Library
+    from lectora.components.content.library import Library
 
     app_env(lib=Library(make_config(root=tmp_path)), content=content_root)
     tok = session.security.derive(

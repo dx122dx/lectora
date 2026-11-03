@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from lectora.module import bundle as B
-from lectora.module.policy import ParallelPolicy
-from lectora.module.module import Module, ModuleManifest
-from lectora.module.pipeline import PipelineError, link_modules, parse_pipeline
-from lectora.pipeline.export import ensure_export_files
+from lectora.components.module import bundle as B
+from lectora.components.module.policy import ParallelPolicy
+from lectora.components.module.module import Module, ModuleManifest
+from lectora.components.module.pipeline import PipelineError, link_modules, parse_pipeline
+from lectora.components.pipeline.export import ensure_export_files
 
 # --------------------------------------------------------------------------- #
 # parse_pipeline
@@ -153,9 +153,9 @@ def test_module_view_exposes_parallel_policy():
 # --------------------------------------------------------------------------- #
 
 def _steps_ctx(tmp_path):
-    from lectora.content.vfs import VFS
-    from lectora.core.http import default_http
-    from lectora.module.context import ModuleContext
+    from lectora.components.content.vfs import VFS
+    from lectora.utils.http import default_http
+    from lectora.components.module.context import ModuleContext
     return ModuleContext(vfs=VFS(tmp_path / "content"), http=default_http())
 
 
@@ -174,7 +174,7 @@ def _mkdtemp_work(prefix: str = "lgqm_steps_") -> Path:
 
 class TestRunStepsCleanup:
     def test_failure_disposes_current_bundle(self, tmp_path):
-        from lectora.pipeline.steps import run_steps
+        from lectora.components.pipeline.steps import run_steps
         work = _mkdtemp_work()
 
         def boom(bundle, ctx):
@@ -186,7 +186,7 @@ class TestRunStepsCleanup:
         assert not work.exists()
 
     def test_interrupt_disposes_current_bundle(self, tmp_path):
-        from lectora.pipeline.steps import run_steps
+        from lectora.components.pipeline.steps import run_steps
         work = _mkdtemp_work()
 
         def boom(bundle, ctx):
@@ -199,7 +199,7 @@ class TestRunStepsCleanup:
 
     def test_failure_in_later_step_disposes_previous_output(self, tmp_path):
         """上一步成功产出临时目录、下一步失败 → 目录必须被回收。"""
-        from lectora.pipeline.steps import run_steps
+        from lectora.components.pipeline.steps import run_steps
         work = _mkdtemp_work()
 
         def produce(bundle, ctx):
@@ -255,7 +255,7 @@ class TestPluginView:
     """插件模块只拿收窄视图；内置模块拿完整 ctx。"""
 
     def test_plugin_sees_narrow_view(self, tmp_path):
-        from lectora.pipeline.steps import run_steps
+        from lectora.components.pipeline.steps import run_steps
         seen: dict = {}
 
         def run(bundle, ctx):
@@ -275,7 +275,7 @@ class TestPluginView:
                         "reader": True}
 
     def test_plugin_cannot_set_core_field(self, tmp_path):
-        from lectora.pipeline.steps import run_steps
+        from lectora.components.pipeline.steps import run_steps
 
         def run(bundle, ctx):
             with pytest.raises(AttributeError, match="不提供"):
@@ -286,7 +286,7 @@ class TestPluginView:
                   _steps_ctx(tmp_path))
 
     def test_builtin_sees_full_ctx(self, tmp_path):
-        from lectora.pipeline.steps import run_steps
+        from lectora.components.pipeline.steps import run_steps
         seen: dict = {}
 
         def run(bundle, ctx):
@@ -311,8 +311,8 @@ class TestRunStepsProgress:
     """外层 = 步骤 i/N（depth 0）；步骤内模块的进度落到 depth 1。"""
 
     def test_step_lane_and_outer_bar(self, tmp_path):
-        from lectora.core.console import Progress
-        from lectora.pipeline.steps import run_steps
+        from lectora.utils.console import Progress
+        from lectora.components.pipeline.steps import run_steps
 
         rec = _RecSink()
 
@@ -334,7 +334,7 @@ class TestRunStepsProgress:
         assert (outer[-1].done, outer[-1].total) == (2, 2)
 
     def test_progress_restored_after_run(self, tmp_path):
-        from lectora.pipeline.steps import run_steps
+        from lectora.components.pipeline.steps import run_steps
 
         rec = _RecSink()
         ctx = _steps_ctx(tmp_path)

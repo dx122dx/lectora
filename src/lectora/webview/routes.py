@@ -12,17 +12,17 @@ import time
 from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import parse_qs, unquote, urlparse
 
-from ..content.library import SearchHit, TreeNode
-from ..core.console import get_logger
-from ..core.util.paths import is_valid_filename
-from ..resource.types import ExportTarget
-from ..facade import (Facade, FacadeError, FacadeUnauthenticated,
+from lectora.components.content.library import SearchHit, TreeNode
+from lectora.utils.console import get_logger
+from lectora.utils.paths import is_valid_filename
+from lectora.components.resource.types import ExportTarget
+from lectora.facade import (Facade, FacadeError, FacadeUnauthenticated,
                       FacadeUnauthorized)
-from ..resource.origins import RenewView
-from ..resource.types import Chapter
-from ..resource.uri import Parser
-from ..security import RenewPolicy
-from ..typecheck import check_meta, check_out, typecheck_enabled
+from lectora.components.resource.origins import RenewView
+from lectora.components.resource.types import Chapter
+from lectora.components.resource.uri import Parser
+from lectora.components.security import RenewPolicy
+from lectora.typecheck import check_meta, check_out, typecheck_enabled
 from .assets import _collect_internal_uris, _warm_internal_uris
 from .auth import (_AUTH_CLIENT_RE, _AUTH_GATE, _auth_code_len,
                    _auth_code_shown, _auth_cookie_max_age, _auth_groups,
