@@ -302,20 +302,31 @@ def _resolve_assets(path: str, params: dict,
 # content：Chapter（目录与章节同类型）
 # =========================================================================== #
 
+#: ``library://`` 的只读查询：``LibraryRunner`` 只消费 rel，不看正文。
+#: 这些 query 必须走 ``load=False`` —— 否则「数一下有多少篇」会把占位符整本
+#: 抓下来（列表页一次问几十个节点，就是几十本）。
+_NO_LOAD_QUERIES = ("children", "search", "count", "nav")
+
+
 def _resolve_content(path: str, params: dict,
                      token: "TokenLike | None" = None) -> Chapter:
     """``content/...`` → Chapter。
 
     ``raw=1``：只给磁盘上的原始内容（不渲染 HTML / 纯文本，**不触发占位符
     展开**），供 CLI 读与导出目标枚举这类"要原文、不要副作用"的调用方。
+    ``library://`` 的统计 / 导航 query 同理：只要 rel。
     """
     rel = (path or "").strip("/")
     lib = _env().library
-    if to_bool(params.get("raw")):
+    raw = to_bool(params.get("raw"))
+    if raw or str(params.get("query") or "").strip() in _NO_LOAD_QUERIES:
         ch = lib.vfs.read(rel, load=False)
         if ch is None:
             raise ResourceError(f"章节不存在：{rel}",
                                 code=ERROR_CODE_NOT_FOUND)
+        if not raw:
+            # library 的只读查询只用到 rel：正文、祖先链都不必算
+            return cast(Chapter, {"path": rel, "is_dir": ch.is_volume})
         return cast(Chapter, {
             "path": rel,
             "name": rel.rsplit("/", 1)[-1] if "/" in rel else rel,

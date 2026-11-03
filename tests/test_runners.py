@@ -316,6 +316,9 @@ class TestLibraryRunner:
     @staticmethod
     def _with_lib(patch_env):
         patch_env(lib=SimpleNamespace(
+            # 只读 query 走 load=False：只为确认节点存在，不展开占位符
+            vfs=SimpleNamespace(read=lambda rel, load=True: SimpleNamespace(
+                title="T", meta={}, body="", is_volume=False)),
             get_md=lambda rel, token="": {"path": rel, "title": "T"},
             children=lambda rel, o, l: {"children": [rel], "total": 1},
             search=lambda q, o, l: {"items": [q], "total": 1},
