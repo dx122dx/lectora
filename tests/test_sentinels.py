@@ -12,7 +12,7 @@ import sys
 
 from typing_extensions import Sentinel
 
-import src.config.fields as fields
+import src.core.util.config.fields as fields
 import src.module.context as context
 import src.plugin.settings as settings
 from src.sentinels import MISSING, UNSET

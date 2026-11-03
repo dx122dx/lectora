@@ -1,8 +1,10 @@
-# 由 tools/gen_snapshot_stub.py 生成，勿手改。
+# 由 tools/gen_schema_stub.py 生成，勿手改。
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Final, Optional
+
+from src.core.util.config import ConfigSchema
 
 
 class ConfigSnapshot:
@@ -67,4 +69,4 @@ class TasksNode:
     sweep_interval: float
 
 
-def build_snapshot(values: dict[tuple[str, ...], Any]) -> ConfigSnapshot: ...
+schema: Final[ConfigSchema[ConfigSnapshot]]

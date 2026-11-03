@@ -1,47 +1,20 @@
 # -*- coding: utf-8 -*-
-"""配置字段元数据与索引。
+"""应用配置的声明表（唯一来源）。
 
-FIELDS 用**嵌套字典**表达层级（结构即层级，键即 JSON 原始名称）：
-
-    FIELDS = {"plugin": {"trusted": Field(...)}}
-
-每个叶子是一个 ``Field``，只描述该配置项的元数据（类型 / 默认值 / 说明…）。
-字段的**唯一标识**是它在 FIELDS 里的路径：``ALL_FIELDS`` 是预计算的
-``((key_path, Field), ...)`` 扁平视图，id 为 ``".".join(path)``，快照的
-属性路径为各段 ``-`` → ``_``。Field 上不重复携带任何名称。
+表用嵌套字典表达层级（结构即层级，键即 JSON 原始名称）：每个叶子是一个
+:class:`~src.core.util.config.Field`，键名 / 属性名 / 默认值 / 校验 / 帮助表 /
+静态类型都由它派生。引导键（``root`` / ``data`` / ``config.file`` /
+``type.mode`` / ``type.strict`` / ``config.fail-fast``）**不在本表里**：它们属于
+启动参数，只经 ``-D`` 传入（见 ``src.core.bootstrap.structure``）。
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, Callable, Iterator, Optional
+from typing import Any
 
-from ..sentinels import MISSING
-from .adapters import (BOOL, JSON, PATH, PATH_LIST, PATH_OPT, STR, ConfigType,
-                       FloatType, IntType)
+from ..core.util.config import (BOOL, JSON, PATH, PATH_LIST, PATH_OPT, STR,
+                                Field, FloatType, IntType)
 from .validation import (ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS,
                          normalize_auth_groups)
-
-# =========================================================================== #
-# Field
-# =========================================================================== #
-
-@dataclass(frozen=True)
-class Field:
-    """单个配置项的元数据。
-
-    不含 key / name——两者都由它在 FIELDS 里的位置（路径）决定。
-    """
-
-    type: ConfigType               # 类型适配器（负责类型转换）
-    default: Any = None
-    description: str = ""
-    # 取值校验 / 归一：入参为适配后的值，返回替换值，非法抛 ValueError
-    validator: Optional[Callable[[Any], Any]] = None
-
-
-# =========================================================================== #
-# FIELDS（嵌套结构）
-# =========================================================================== #
 
 FIELDS: dict[str, Any] = {
     # -------- 路径 -------- #
@@ -168,51 +141,4 @@ FIELDS: dict[str, Any] = {
     },
 }
 
-
-# =========================================================================== #
-# 扁平视图
-# =========================================================================== #
-
-def _iter_all_fields(
-        table: dict, prefix: tuple[str, ...] = (),
-) -> Iterator[tuple[tuple[str, ...], Field]]:
-    for k, v in table.items():
-        if isinstance(v, dict):
-            yield from _iter_all_fields(v, prefix + (k,))
-        else:
-            yield prefix + (k,), v
-
-
-ALL_FIELDS: tuple[tuple[tuple[str, ...], Field], ...] = tuple(
-    _iter_all_fields(FIELDS)
-)
-
-FIELD_BY_PATH: dict[tuple[str, ...], Field] = dict(ALL_FIELDS)
-
-
-def _lookup_nested(data: dict, path: tuple[str, ...]) -> Any:
-    """按 path 从嵌套 dict 取值；缺失返回 ``MISSING``。
-
-    与 ``data.get(k)`` 的区别：显式写入 ``None`` 也视为"命中"（返回 None）。
-    """
-    cur: Any = data
-    for seg in path:
-        if not isinstance(cur, dict) or seg not in cur:
-            return MISSING
-        cur = cur[seg]
-    return cur
-
-
-def split_key(s: str) -> tuple[str, ...]:
-    """把 ``-c`` 的 key 字符串拆成 tuple；不拆 ``-``。
-
-    ``"plugin.trusted"``      → ``("plugin", "trusted")``
-    ``"export-config"``       → ``("export-config",)``
-    ``"export.warm-images"``  → ``("export", "warm-images")``
-    """
-    return tuple(p for p in str(s or "").split(".") if p)
-
-
-__all__ = [
-    "Field", "FIELDS", "ALL_FIELDS", "FIELD_BY_PATH", "split_key",
-]
+__all__ = ["FIELDS"]

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from src.config import ConfigError, load_config
+from src.config.schema import schema
 from src.core.util.json import deep_merge, read_json, write_json_atomic
 
 # --------------------------------------------------------------------------- #
@@ -227,52 +228,59 @@ class TestLoadConfig:
         cfg_file.write_text('{"a": 1}', encoding="utf-8")
         assert load_config(config_file=cfg_file) == {"a": 1}
 
-    def test_cli_overrides_data_config(self, tmp_path: Path):
-        (tmp_path / "config.json").write_text(
-            '{"log": {"level": "DEBUG"}}', encoding="utf-8")
-
-        result = load_config(
-            data_dir=tmp_path,
-            cli_overrides={"log.level": "ERROR"},
-        )
-        assert result == {"log": {"level": "ERROR"}}
-
-    def test_cli_overrides_adds_nested(self, tmp_path: Path):
-        result = load_config(
-            data_dir=tmp_path,
-            cli_overrides={"plugin.trusted": "true"},
-        )
-        assert result == {"plugin": {"trusted": "true"}}
-
-    def test_cli_overrides_wins_over_config_file(self, tmp_path: Path):
-        cfg_file = tmp_path / "custom.json"
-        cfg_file.write_text(
-            '{"log": {"level": "DEBUG"}}', encoding="utf-8")
-
-        result = load_config(
-            config_file=cfg_file,
-            cli_overrides={"log.level": "ERROR"},
-        )
-        assert result == {"log": {"level": "ERROR"}}
-
-    def test_cli_overrides_returns_plain_dict(self, tmp_path: Path):
-        result = load_config(
-            data_dir=tmp_path,
-            cli_overrides={"a.b.c": "1"},
-        )
-        # dotty 包装不应泄漏到调用方
-        assert type(result) is dict
-        assert type(result["a"]) is dict
-        assert type(result["a"]["b"]) is dict
-        assert result == {"a": {"b": {"c": "1"}}}
-
-    def test_cli_overrides_empty_dict_no_effect(self, tmp_path: Path):
-        (tmp_path / "config.json").write_text(
-            '{"a": 1}', encoding="utf-8")
-        result = load_config(data_dir=tmp_path, cli_overrides={})
-        assert result == {"a": 1}
-
     def test_config_file_missing_raises(self, tmp_path: Path):
         cfg_file = tmp_path / "nope.json"
         with pytest.raises(ConfigError):
             load_config(config_file=cfg_file)
+
+
+# --------------------------------------------------------------------------- #
+# merge_overrides
+# --------------------------------------------------------------------------- #
+
+class TestMergeOverrides:
+    """``-c`` 覆盖由 schema 合并（``load_config`` 只读文件）。"""
+
+    def test_overrides_file_value(self):
+        merged, problems = schema.merge_overrides(
+            {"log": {"level": "DEBUG"}}, {"log.level": "ERROR"})
+        assert merged == {"log": {"level": "ERROR"}}
+        assert problems == []
+
+    def test_adds_nested(self):
+        merged, _ = schema.merge_overrides({}, {"plugin.trusted": "true"})
+        assert merged == {"plugin": {"trusted": "true"}}
+
+    def test_wins_over_file_content(self, tmp_path: Path):
+        cfg_file = tmp_path / "custom.json"
+        cfg_file.write_text(
+            '{"log": {"level": "DEBUG"}}', encoding="utf-8")
+
+        merged, _ = schema.merge_overrides(
+            load_config(config_file=cfg_file), {"log.level": "ERROR"})
+        assert merged == {"log": {"level": "ERROR"}}
+
+    def test_returns_plain_dict(self):
+        merged, _ = schema.merge_overrides({}, {"a.b.c": "1"})
+        assert type(merged) is dict
+        assert type(merged["a"]) is dict
+        assert type(merged["a"]["b"]) is dict
+        assert merged == {"a": {"b": {"c": "1"}}}
+
+    def test_empty_overrides_no_effect(self):
+        merged, _ = schema.merge_overrides({"a": 1}, {})
+        assert merged == {"a": 1}
+
+    def test_keeps_non_json_values(self, tmp_path: Path):
+        """表里可能有 ``Path``：覆盖合并不能经 JSON 中转。"""
+        merged, _ = schema.merge_overrides(
+            {"root": tmp_path, "type": {"mode": "debug"}},
+            {"type.mode": "trace"})
+        assert merged["root"] == tmp_path
+        assert merged == {"root": tmp_path, "type": {"mode": "trace"}}
+
+    def test_broken_section_is_replaced(self):
+        merged, problems = schema.merge_overrides(
+            {"plugin": "sb"}, {"plugin.enabled": "false"})
+        assert merged == {"plugin": {"enabled": "false"}}
+        assert [p.path for p in problems] == ["plugin"]
