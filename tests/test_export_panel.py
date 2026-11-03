@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from src.webview.static_assets import _STATIC_DIR
+from lectora.webview.static_assets import _STATIC_DIR
 
 
 def _read(name: str) -> str:

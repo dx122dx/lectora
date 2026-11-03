@@ -8,9 +8,9 @@
 """
 from __future__ import annotations
 
-from src.pipeline.source import source_permissions
-from src.security import TokenKind, TokenLike
-from src.core.session import Session
+from lectora.pipeline.source import source_permissions
+from lectora.security import TokenKind, TokenLike
+from lectora.core.session import Session
 
 _NS = "sudugu"
 _NAME = "sudugu-51"

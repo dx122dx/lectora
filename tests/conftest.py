@@ -1,49 +1,56 @@
 # -*- coding: utf-8 -*-
 """pytest 全局 fixtures。
 
-- 把项目根加入 ``sys.path``，使 ``import src.*`` 可用；
+- 把项目根加入 ``sys.path``，使 ``import lectora.*`` 可用；
 - 每个测试装一个默认 Session（进程级唯一入口），测试结束统一收尾；
 - 提供 ``tmp_content`` / ``vfs`` / ``ctx`` / ``config`` 等常用 fixture。
 """
 from __future__ import annotations
 
 import logging
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Iterator, cast
 
-# 让 `import src.*` 可用（pytest 不一定自动加 rootdir）
+# 让 `import lectora.*` 可用（pytest 不一定自动加 rootdir）
 _ROOT = Path(__file__).resolve().parent.parent
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
+for _entry in (_ROOT / "src", _ROOT):
+    if str(_entry) not in sys.path:
+        sys.path.insert(0, str(_entry))
+
+# 包在 src/ 下，子进程（python -c / CLI 冒烟）也要能 import：sys.path 不继承，
+# 得经 PYTHONPATH 传下去。
+os.environ["PYTHONPATH"] = os.pathsep.join(
+    p for p in (str(_ROOT / "src"), os.environ.get("PYTHONPATH", "")) if p)
 
 import pytest  # noqa: E402
 
-from src.config import AppConfig  # noqa: E402
-from src.config.component import ConfigComponent  # noqa: E402,F401
-from src.content.library import LibraryComponent  # noqa: E402,F401
-from src.content.vfs import VFS  # noqa: E402
-from src.core.console import NullSink  # noqa: E402
-from src.core.http import default_http  # noqa: E402
-from src.core.session import (Session, install_session,  # noqa: E402
+from lectora.config import AppConfig  # noqa: E402
+from lectora.config.component import ConfigComponent  # noqa: E402,F401
+from lectora.content.library import LibraryComponent  # noqa: E402,F401
+from lectora.content.vfs import VFS  # noqa: E402
+from lectora.core.console import NullSink  # noqa: E402
+from lectora.core.http import default_http  # noqa: E402
+from lectora.core.session import (Session, install_session,  # noqa: E402
                               reset_session)
-from src.module.policy import RetryPolicy  # noqa: E402
-from src.module.registry import ModulesComponent  # noqa: E402,F401
-from src.paths.component import PathsComponent  # noqa: E402,F401
-from src.plugin.registry import PluginRegistryComponent  # noqa: E402,F401
-from src.plugin.view import PluginViewComponent  # noqa: E402,F401
-from src.resource.uri import UriRegistryComponent  # noqa: E402,F401
-from src.runtime.catalog import FormatsComponent, SourcesComponent  # noqa: E402,F401
-from src.security import SecurityComponent  # noqa: E402,F401
-from src.task.manager import TaskComponent  # noqa: E402,F401
+from lectora.module.policy import RetryPolicy  # noqa: E402
+from lectora.module.registry import ModulesComponent  # noqa: E402,F401
+from lectora.paths.component import PathsComponent  # noqa: E402,F401
+from lectora.plugin.registry import PluginRegistryComponent  # noqa: E402,F401
+from lectora.plugin.view import PluginViewComponent  # noqa: E402,F401
+from lectora.resource.uri import UriRegistryComponent  # noqa: E402,F401
+from lectora.runtime.catalog import FormatsComponent, SourcesComponent  # noqa: E402,F401
+from lectora.security import SecurityComponent  # noqa: E402,F401
+from lectora.task.manager import TaskComponent  # noqa: E402,F401
 from tests.support import make_config, make_session  # noqa: E402
 
-from src.module.context import ModuleContext  # noqa: E402
+from lectora.module.context import ModuleContext  # noqa: E402
 
 if TYPE_CHECKING:  # 仅类型：这些模块在运行期懒 import（避免循环）
-    from src.content.library import Library
-    from src.security import TokenLike
+    from lectora.content.library import Library
+    from lectora.security import TokenLike
 
 
 @pytest.fixture
@@ -136,15 +143,15 @@ def make_token(root_token, session: Session):
 @pytest.fixture
 def default_token(make_token) -> "TokenLike":
     """fail-closed 时代裸 resolve 的默认 token（由 ROOT 派生，只读）。"""
-    from src.security import DEFAULT_PERMISSIONS
+    from lectora.security import DEFAULT_PERMISSIONS
     return make_token(DEFAULT_PERMISSIONS, note="test-default")
 
 
 @pytest.fixture
 def cli_token(make_token):
     """测试用管理身份（与启动序列同权限集）。"""
-    from src.resource.permissions import CLI_PERMISSIONS
-    from src.security import TokenKind
+    from lectora.resource.permissions import CLI_PERMISSIONS
+    from lectora.security import TokenKind
     return make_token(CLI_PERMISSIONS, kind=TokenKind.RUNTIME,
                       prefix="cli", note="test-cli")
 
@@ -152,8 +159,8 @@ def cli_token(make_token):
 @pytest.fixture
 def app_token(make_token):
     """测试用只读身份（与启动序列同权限集）。"""
-    from src.resource.permissions import APP_PERMISSIONS
-    from src.security import TokenKind
+    from lectora.resource.permissions import APP_PERMISSIONS
+    from lectora.security import TokenKind
     return make_token(APP_PERMISSIONS, kind=TokenKind.RUNTIME,
                       prefix="app", note="test-app")
 

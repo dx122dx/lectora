@@ -10,8 +10,8 @@ import json
 from pathlib import Path
 
 from tests.support import make_config
-from src.config import AppConfig
-from src.runtime.catalog import SourceCatalog
+from lectora.config import AppConfig
+from lectora.runtime.catalog import SourceCatalog
 
 
 def _write(root: Path, items) -> Path:
@@ -24,7 +24,7 @@ def _write(root: Path, items) -> Path:
 
 def test_loads_once_and_caches(tmp_path, monkeypatch):
     _write(tmp_path, [{"id": "a"}])
-    import src.runtime.catalog as mod
+    import lectora.runtime.catalog as mod
 
     real = mod.collect_sources
     calls: list[int] = []

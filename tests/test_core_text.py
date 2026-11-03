@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import pytest
 
-from src.content.frontmatter import strip_front_matter
-from src.content.text import (
+from lectora.content.frontmatter import strip_front_matter
+from lectora.content.text import (
     resolve_url, short_digest, validate_encoding, xml_safe,
 )
 
@@ -72,13 +72,13 @@ class TestResolveUrl:
 
 class TestFrontMatter:
     def test_block_shape(self):
-        from src.content.frontmatter import front_matter
+        from lectora.content.frontmatter import front_matter
         out = front_matter({"title": "第一章", "author": "某某"})
         assert out == "---\ntitle: 第一章\nauthor: 某某\n---\n"
 
     def test_roundtrip_via_parse(self):
-        from src.content.frontmatter import parse_front_matter
-        from src.content.frontmatter import front_matter
+        from lectora.content.frontmatter import parse_front_matter
+        from lectora.content.frontmatter import front_matter
         text = front_matter({"title": "临高启明外传",
                              "tags": ["同人", "穿越"]}) + "\n正文\n"
         meta = parse_front_matter(text)
@@ -88,23 +88,23 @@ class TestFrontMatter:
 
     def test_newline_in_value_is_preserved(self):
         """手写版会把换行折叠成空格（静默变形）；safe_dump 保真。"""
-        from src.content.frontmatter import parse_front_matter
-        from src.content.frontmatter import front_matter
+        from lectora.content.frontmatter import parse_front_matter
+        from lectora.content.frontmatter import front_matter
         meta = parse_front_matter(
             front_matter({"title": "含\n换行的标题"}) + "\n正文\n")
         assert meta["title"] == "含\n换行的标题"
 
     def test_nested_pipeline_params(self):
-        from src.content.frontmatter import parse_front_matter
-        from src.content.frontmatter import front_matter
+        from lectora.content.frontmatter import parse_front_matter
+        from lectora.content.frontmatter import front_matter
         meta = parse_front_matter(
             front_matter({"pipeline_params": {0: {"url": "https://x/y"}}})
             + "\n正文\n")
         assert meta["pipeline_params"][0]["url"] == "https://x/y"
 
     def test_risky_scalars(self):
-        from src.content.frontmatter import parse_front_matter
-        from src.content.frontmatter import front_matter
+        from lectora.content.frontmatter import parse_front_matter
+        from lectora.content.frontmatter import front_matter
         meta = parse_front_matter(
             front_matter({"a": "[方括号] 开头", "b": ": 冒号开头",
                           "c": "结尾空格 "}) + "\n正文\n")

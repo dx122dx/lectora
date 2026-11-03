@@ -5,9 +5,9 @@ from __future__ import annotations
 import threading
 import time
 
-from src.module.policy import (MODES, ParallelPolicy, parallel_from_dict,
+from lectora.module.policy import (MODES, ParallelPolicy, parallel_from_dict,
                                parallel_resolve)
-from src.pipeline.executor import pmap
+from lectora.pipeline.executor import pmap
 
 
 class TestParallelPolicy:

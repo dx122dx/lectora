@@ -15,8 +15,8 @@ from pathlib import Path
 import pytest
 
 from tests.support import make_config, make_session
-from src.config import AppConfig
-from src.core.session import (Session, SessionError, install_session, reset_session,
+from lectora.config import AppConfig
+from lectora.core.session import (Session, SessionError, install_session, reset_session,
                               session_scope)
 
 

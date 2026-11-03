@@ -9,19 +9,19 @@ from __future__ import annotations
 
 import pytest
 
-from src.resource.types import (ERROR_CODE_MALFORMED,
+from lectora.resource.types import (ERROR_CODE_MALFORMED,
                                 ERROR_CODE_NOT_FOUND,
                                 ERROR_CODE_UNAUTHENTICATED,
                                 ERROR_CODE_UNAUTHORIZED,
                                 ERROR_CODE_UNSUPPORTED)
-from src.security import (DEFAULT_PERMISSIONS, RenewPolicy, TokenKind, TokenStr)
-from src.core.session import Session
+from lectora.security import (DEFAULT_PERMISSIONS, RenewPolicy, TokenKind, TokenStr)
+from lectora.core.session import Session
 
 
 @pytest.fixture
 def reg():
-    from src.resource.uri import UriRegistry
-    from src.resource.runners import register_builtin_runners
+    from lectora.resource.uri import UriRegistry
+    from lectora.resource.runners import register_builtin_runners
     r = UriRegistry()
     register_builtin_runners(r)
     return r

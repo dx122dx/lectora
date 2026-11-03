@@ -47,7 +47,7 @@ python3 main.py plugins trust sudugu     # 信任插件（写入 data/lock/plugi
 - TXT 渲染：`builtin:txt-render`（结构化：列表标记、表格转制表符、脚注注区），由 `data/exports.json` 的格式条目决定是否启用（示例见下）。
 - 数据源 / 格式 / 模块名统一 `命名空间:名字`；本地配置默认 `builtin:`，裸名等价（内置优先 + 插件唯一匹配）。
 - 全局选项（子命令前后均可）：`-cKEY=VALUE` 配置覆盖、`-DKEY=VALUE` 引导键（含 `-Dconfig.file=FILE`）；停用插件用 `-cplugin.enabled=false`。
-- 引导键（`-D` 专用，须早于任何 src 子模块加载）：`-Droot=PATH`、`-Ddata=PATH`、`-Dtype.mode=trace`、`-Dtype.strict=true`；`-c` 不接受引导键（会报未知选项）。类型检查模式也可用环境变量 `READER_TYPE_MODE`、`READER_TYPE_STRICT`。
+- 引导键（`-D` 专用，须早于任何 lectora 子模块加载）：`-Droot=PATH`、`-Ddata=PATH`、`-Dtype.mode=trace`、`-Dtype.strict=true`；`-c` 不接受引导键（会报未知选项）。类型检查模式也可用环境变量 `READER_TYPE_MODE`、`READER_TYPE_STRICT`。
 - `python main.py --help` 打印全部键位表与更多示例；完整命令 / 退出码 / 分页说明见 [`docs/cli.md`](docs/cli.md)。
 
 ## 进程内调试
@@ -133,7 +133,7 @@ python3 main.py -cserver.host=0.0.0.0 -cserver.port=9000 browse   # 局域网访
 main.py             入口
 agent.py            入口（可挂 --agent: 组件，见 docs/agents.md）
 tools/              调试控制台 agent 与客户端
-src/
+src/lectora/        包（源码根 src/ 只上 sys.path，本身不是包）
   cli/              命令行与参数
   core/             进程入口 Session / 引导期 / 日志 / HTTP / 通用工具
   config/           配置装载与 ConfigComponent

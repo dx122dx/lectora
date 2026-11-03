@@ -2,7 +2,7 @@
 """占位符 pipeline 的凭证：派生最小权限 persistent token、存进概念文件、
 延迟执行时装回 ModuleContext。
 
-覆盖 src/pipeline/steps.py 的 PipelineFile / write_pipeline_file /
+覆盖 lectora/pipeline/steps.py 的 PipelineFile / write_pipeline_file /
 load_pipeline_file / derive_pipeline_token / required_uri_permissions，以及
 builtin:create-placeholder 在写盘时派生 token 的行为。
 """
@@ -13,22 +13,22 @@ import logging
 from pathlib import Path
 from typing import Optional
 
-from src.builtins.transform import CREATE_PLACEHOLDER
-from src.content.vfs import VFS
-from src.module import bundle as B
-from src.core.console import NullSink
-from src.core.http import default_http
-from src.module.policy import ParallelPolicy
-from src.module.policy import RetryPolicy
-from src.content.model import Chapter
-from src.module.bundle import Bundle, BundleGroup
-from src.module.context import ModuleContext
-from src.module.module import Module, ModuleManifest
-from src.pipeline.steps import (derive_pipeline_token, load_pipeline_def,
+from lectora.builtins.transform import CREATE_PLACEHOLDER
+from lectora.content.vfs import VFS
+from lectora.module import bundle as B
+from lectora.core.console import NullSink
+from lectora.core.http import default_http
+from lectora.module.policy import ParallelPolicy
+from lectora.module.policy import RetryPolicy
+from lectora.content.model import Chapter
+from lectora.module.bundle import Bundle, BundleGroup
+from lectora.module.context import ModuleContext
+from lectora.module.module import Module, ModuleManifest
+from lectora.pipeline.steps import (derive_pipeline_token, load_pipeline_def,
                                 load_pipeline_file, required_uri_permissions,
                                 run_subpipeline, write_pipeline_file)
-from src.security import TokenKind, TokenLike, TokenStr
-from src.core.session import Session
+from lectora.security import TokenKind, TokenLike, TokenStr
+from lectora.core.session import Session
 
 _SUB = ["get-web",
         {"module": "process-html", "params": {"split_on": "h2"}},
@@ -176,7 +176,7 @@ def test_required_uri_permissions_templates_ns_name():
 # --------------------------------------------------------------------------- #
 
 def test_run_subpipeline_injects_token(tmp_path: Path, monkeypatch):
-    from src.pipeline import steps as st
+    from lectora.pipeline import steps as st
 
     seen: dict = {}
 
@@ -236,7 +236,7 @@ def _run_create(items: list[dict], ctx: ModuleContext,
 
 
 def _patch_module(monkeypatch, uri_permissions: tuple[str, ...]) -> None:
-    from src.pipeline import steps as st
+    from lectora.pipeline import steps as st
 
     m = Module(manifest=ModuleManifest(id="fake", io={},
                                        parallel=ParallelPolicy(mode="raw"),

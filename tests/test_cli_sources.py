@@ -17,11 +17,11 @@ import pytest
 
 from tests.support import make_config
 from tests.support import make_session_from
-from src.cli._main import startup_tokens
-from src.cli._overrides import _override_type
-from src.cli.commands.sources import cmd_sources
-from src.config import AppConfig
-from src.core.session import Session, session_scope
+from lectora.cli._main import startup_tokens
+from lectora.cli._overrides import _override_type
+from lectora.cli.commands.sources import cmd_sources
+from lectora.config import AppConfig
+from lectora.core.session import Session, session_scope
 
 
 # --------------------------------------------------------------------------- #
@@ -75,7 +75,7 @@ def _code(config: AppConfig, **kw) -> int:
 
 def _patch_update(monkeypatch, calls: dict) -> None:
     """把更新路径上的重活换掉：不触网、不写盘。"""
-    import src.cli.commands.sources as mod
+    import lectora.cli.commands.sources as mod
 
     def fake_update(src_dicts, vfs, *, jobs, lock_dir, modules,
                     parent_token=None):
@@ -100,7 +100,7 @@ def _patch_update(monkeypatch, calls: dict) -> None:
 class TestInfo:
     def test_info_is_readonly(self, project, monkeypatch, capsys):
         """info 只读配置：连更新 / 建根索引的入口都不许被碰到。"""
-        import src.cli.commands.sources as mod
+        import lectora.cli.commands.sources as mod
         monkeypatch.setattr(mod, "update_sources", _boom)
         monkeypatch.setattr(mod, "ensure_root_index", _boom)
 
@@ -256,7 +256,7 @@ class TestUpdate:
     def test_reports_failure_per_source(self, project, monkeypatch, capsys):
         calls: dict = {}
         _patch_update(monkeypatch, calls)
-        import src.cli.commands.sources as mod
+        import lectora.cli.commands.sources as mod
         monkeypatch.setattr(
             mod, "update_sources",
             lambda src, vfs, **kw: {s["id"]: (0, 0, RuntimeError("网络错误"))

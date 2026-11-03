@@ -8,10 +8,10 @@ import json
 import pytest
 
 from tests.support import make_config, make_session
-from src.cli._main import startup_tokens
-from src.cli.commands.tokens import cmd_tokens
-from src.config import AppConfig
-from src.core.session import Session, session_scope
+from lectora.cli._main import startup_tokens
+from lectora.cli.commands.tokens import cmd_tokens
+from lectora.config import AppConfig
+from lectora.core.session import Session, session_scope
 
 
 def _run(tmp_path, **kw):

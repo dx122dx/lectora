@@ -9,12 +9,12 @@ from pathlib import Path
 import pytest
 
 from tests.support import make_boot, make_config, make_session
-from src.cli._overrides import _override_type, cli_rules
-from src.config import (ALL_FIELDS, ASKING_CODE_MAX_LEN, FIELD_BY_PATH,
+from lectora.cli._overrides import _override_type, cli_rules
+from lectora.config import (ALL_FIELDS, ASKING_CODE_MAX_LEN, FIELD_BY_PATH,
                         AppConfig, FormatConfigError, FormatItem,
                         SourceConfigError, find_format, load_formats,
                         normalize_formats, source_from_item, split_key)
-from src.pipeline.overrides import apply_format_rules
+from lectora.pipeline.overrides import apply_format_rules
 
 # --------------------------------------------------------------------------- #
 # 目录树 fixture
@@ -401,17 +401,17 @@ class TestSourceBoolParsing:
     """sources.json 的布尔键：带引号的 `"false"` 不能反向变 True。"""
 
     def test_quoted_false_is_false(self):
-        from src.config import source_from_item
+        from lectora.config import source_from_item
         info = source_from_item({"id": "s", "parallel": "false"})
         assert info.parallel is False
 
     def test_real_bool_untouched(self):
-        from src.config import source_from_item
+        from lectora.config import source_from_item
         info = source_from_item({"id": "s", "parallel": True})
         assert info.parallel is True
 
     def test_string_truthy_forms(self):
-        from src.config import source_from_item
+        from lectora.config import source_from_item
         assert source_from_item({"id": "s", "parallel": "yes"}).parallel \
             is True
         assert source_from_item({"id": "s", "parallel": "0"}).parallel \
@@ -422,15 +422,15 @@ class TestSourceFields:
     """tags / update_policy / version 的解析口径。"""
 
     def test_defaults(self):
-        from src.config import UpdatePolicy, source_from_item
+        from lectora.config import UpdatePolicy, source_from_item
         info = source_from_item({"id": "s"})
         assert info.tags == []
         assert info.version == 0
         assert info.update_policy == UpdatePolicy()
 
     def test_tags_use_source_namespace(self):
-        from src.config import source_from_item
-        from src.core.identifier import Identifier
+        from lectora.config import source_from_item
+        from lectora.core.identifier import Identifier
         info = source_from_item({"id": "s", "tags": ["default",
                                                      "builtin:other"]},
                                 namespace="plug")
@@ -438,19 +438,19 @@ class TestSourceFields:
                              Identifier.builtin("other")]
 
     def test_duplicate_tags_collapse(self):
-        from src.config import source_from_item
+        from lectora.config import source_from_item
         info = source_from_item({"id": "s", "tags": ["default", "default"]})
         assert len(info.tags) == 1
 
     def test_invalid_tags_raise(self):
-        from src.config import SourceConfigError, source_from_item
+        from lectora.config import SourceConfigError, source_from_item
         with pytest.raises(SourceConfigError, match="tag 非法"):
             source_from_item({"id": "s", "tags": ["a*b"]})
         with pytest.raises(SourceConfigError, match="必须是数组"):
             source_from_item({"id": "s", "tags": "default"})
 
     def test_update_policy_values(self):
-        from src.config import source_from_item
+        from lectora.config import source_from_item
         info = source_from_item({"id": "s", "update_policy": {
             "interval": 3600, "minimal_interval": 60.5,
             "timeout": -5, "max_failures": 3}})
@@ -460,12 +460,12 @@ class TestSourceFields:
         assert info.update_policy.max_failures == 3
 
     def test_update_policy_non_object_is_default(self):
-        from src.config import UpdatePolicy, source_from_item
+        from lectora.config import UpdatePolicy, source_from_item
         info = source_from_item({"id": "s", "update_policy": "nope"})
         assert info.update_policy == UpdatePolicy()
 
     def test_version_clamped_and_parsed(self):
-        from src.config import source_from_item
+        from lectora.config import source_from_item
         assert source_from_item({"id": "s", "version": -1}).version == 0
         assert source_from_item({"id": "s", "version": "2"}).version == 2
         assert source_from_item({"id": "s", "version": "x"}).version == 0
@@ -805,7 +805,7 @@ class TestProblemReporting:
     """诊断的输出：AppConfig 只收集，Session 在日志就绪后逐条告警。"""
 
     def test_session_reports_problems(self, project: Path):
-        from src.core.session import Session
+        from lectora.core.session import Session
         (project / "data" / "config.json").write_text(
             json.dumps({"contnet": "x"}), encoding="utf-8")
         records: list[logging.LogRecord] = []
@@ -819,7 +819,7 @@ class TestProblemReporting:
         assert any("contnet" in r.getMessage() for r in records)
 
     def test_clean_config_reports_nothing(self, project: Path):
-        from src.core.session import Session
+        from lectora.core.session import Session
         records: list[logging.LogRecord] = []
         handler = _collect(records)
         logger = logging.getLogger("reader.config")

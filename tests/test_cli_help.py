@@ -7,9 +7,9 @@ import re
 
 import pytest
 
-from src.cli._main import main
-from src.cli._pager import needs_page, page_text
-from src.cli._parser import build_parser
+from lectora.cli._main import main
+from lectora.cli._pager import needs_page, page_text
+from lectora.cli._parser import build_parser
 
 
 def _plain(help_text: str) -> str:
@@ -46,7 +46,7 @@ def test_non_tty_never_pages():
 
 def test_every_command_declares_a_grant():
     """新增命令必须显式声明授予身份（否则运行期 _grant_for 报错）。"""
-    from src.cli._main import _GRANTS
+    from lectora.cli._main import _GRANTS
 
     parser = build_parser()
     sub = next(a for a in parser._actions

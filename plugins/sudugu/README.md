@@ -156,9 +156,9 @@ python main.py sources update sudugu-51
 
 ## 为什么自带的 urllib 下载不放进 core
 
-`src/core/http.py` 用 curl_cffi，它的 `timeout` 是**总时长**，面对限速数分钟的
+`src/lectora/core/http.py` 用 curl_cffi，它的 `timeout` 是**总时长**，面对限速数分钟的
 整包下载必然超时；而 urllib 的 `timeout` 是**每次读**的超时，天然适配慢速流。
-按约定，站点相关的一切（请求头、节流、下载）都留在这个插件里，`src/` 不动。
+按约定，站点相关的一切（请求头、节流、下载）都留在这个插件里，`src/lectora/` 不动。
 
 ## 可调参数
 

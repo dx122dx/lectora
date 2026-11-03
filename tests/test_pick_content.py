@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from src.content.frontmatter import parse_front_matter
-from src.core.session import Session
+from lectora.content.frontmatter import parse_front_matter
+from lectora.core.session import Session
 
 # --------------------------------------------------------------------------- #
 # 动态加载插件模块
@@ -152,9 +152,9 @@ def saver(tmp_path, app_env, root_token):
     插件不再接触 assets_dir —— 落盘走 ``open://assets/cache/...``，
     身份是本次执行显式签发的 token。
     """
-    from src.content.vfs import VFS
-    from src.core.http import default_http
-    from src.module.context import ModuleContext
+    from lectora.content.vfs import VFS
+    from lectora.core.http import default_http
+    from lectora.module.context import ModuleContext
 
     app_env(assets=tmp_path / "assets")
     tok = Session.current().security.derive(
@@ -213,9 +213,9 @@ class TestDataUri:
     def test_saver_without_permission_keeps_original(self, tmp_path, app_env,
                                                      root_token):
         """有环境但 token 未授权写 cache → 保持原样（拒绝而非直写）。"""
-        from src.content.vfs import VFS
-        from src.core.http import default_http
-        from src.module.context import ModuleContext
+        from lectora.content.vfs import VFS
+        from lectora.core.http import default_http
+        from lectora.module.context import ModuleContext
 
         app_env(assets=tmp_path / "assets")
         tok = Session.current().security.derive(

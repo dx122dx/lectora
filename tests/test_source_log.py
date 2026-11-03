@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""源更新的 INFO / WARNING 摘要（src/pipeline/source.py）。
+"""源更新的 INFO / WARNING 摘要（lectora/pipeline/source.py）。
 
 验证默认日志级别（INFO）下就能看出「谁在跑、跑完了没、哪些源失败」：
 
@@ -11,7 +11,7 @@
 ``build_steps`` / ``run_steps`` 替换为假实现：本文件只关心日志内容。
 """
 from __future__ import annotations
-from src.core.session import Session
+from lectora.core.session import Session
 
 import logging
 from types import SimpleNamespace
@@ -19,9 +19,9 @@ from typing import Any, Iterator
 
 import pytest
 
-from src.core.log_scope import install
-from src.module.policy import ParallelPolicy
-from src.pipeline.source import SourceSpec, download_source, update_sources
+from lectora.core.log_scope import install
+from lectora.module.policy import ParallelPolicy
+from lectora.pipeline.source import SourceSpec, download_source, update_sources
 
 
 @pytest.fixture
@@ -53,7 +53,7 @@ def _texts(logs: list[logging.LogRecord], level: int) -> list[str]:
 @pytest.fixture
 def fake_pipeline(monkeypatch):
     """``build_steps`` / ``run_steps`` 假实现；``fail_names`` 里的源名抛错。"""
-    import src.pipeline.source as mod
+    import lectora.pipeline.source as mod
 
     fail_names: set[str] = set()
     ran: list[tuple[str, str]] = []
@@ -150,7 +150,7 @@ def test_update_sources_timeout_reports_failure(app_env, fake_pipeline,
     """timeout 到点置取消并记失败；协作式语义下不等待线程被杀。"""
     import time
 
-    import src.pipeline.source as mod
+    import lectora.pipeline.source as mod
 
     def _slow(_steps, _ctx, initial=None, *, cancel=None, jobs=0):
         time.sleep(0.3)

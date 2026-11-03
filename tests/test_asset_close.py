@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from src.resource.asset import AssetStore
+from lectora.resource.asset import AssetStore
 
 _PREFIX = "lgqm-img-dl-"
 

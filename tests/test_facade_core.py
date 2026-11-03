@@ -10,16 +10,16 @@ from typing import Any
 
 import pytest
 
-from src.facade import (Facade, FacadeBusy, FacadeError, FacadeInternal,
+from lectora.facade import (Facade, FacadeBusy, FacadeError, FacadeInternal,
                         FacadeMalformed, FacadeNotFound,
                         FacadeUnauthenticated, FacadeUnauthorized,
                         FacadeUnsupported)
-from src.resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
+from lectora.resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
                                 ERROR_CODE_MALFORMED, ERROR_CODE_NOT_FOUND,
                                 ERROR_CODE_UNAUTHENTICATED,
                                 ERROR_CODE_UNAUTHORIZED, ERROR_CODE_UNSUPPORTED)
-from src.resource.uri import ParsedURI, Response
-from src.security import Token, TokenKind
+from lectora.resource.uri import ParsedURI, Response
+from lectora.security import Token, TokenKind
 
 
 class _Recorder:

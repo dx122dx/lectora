@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from src.core.http import HttpHelper, StreamResponse, transport_errors
+from lectora.core.http import HttpHelper, StreamResponse, transport_errors
 
 CHUNK = b"x" * 512
 
@@ -155,7 +155,7 @@ class TestOutboundUrlPolicy:
     """出站地址策略：禁自动重定向 + 逐跳校验。"""
 
     def test_allowed_hosts(self):
-        from src.core.http import _is_allowed_url
+        from lectora.core.http import _is_allowed_url
         assert _is_allowed_url("http://example.com/a.png")
         assert _is_allowed_url("https://example.com")
         assert _is_allowed_url("http://127.0.0.1:8000/x")      # 回环：本机源
@@ -163,7 +163,7 @@ class TestOutboundUrlPolicy:
         assert _is_allowed_url("http://[::1]:8000/x")
 
     def test_blocked_targets(self):
-        from src.core.http import _is_allowed_url
+        from lectora.core.http import _is_allowed_url
         assert not _is_allowed_url("file:///etc/passwd")       # 非 http(s)
         assert not _is_allowed_url("ftp://example.com/x")
         assert not _is_allowed_url("http://169.254.169.254/latest/meta-data/")
@@ -227,7 +227,7 @@ class TestCurlBackendHeaders:
 
     @staticmethod
     def _capture(monkeypatch, resp):
-        from src.core import http as http_mod
+        from lectora.core import http as http_mod
         seen = {}
 
         def fake(session, method, url, *, impersonate, timeout, headers,

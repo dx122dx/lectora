@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.support import make_config
-from src.config import ALL_FIELDS, AppConfig
+from lectora.config import ALL_FIELDS, AppConfig
 
 
 @pytest.fixture

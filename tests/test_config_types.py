@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from src.config.adapters import (BOOL, FLOAT, INT, JSON, PATH, PATH_LIST,
+from lectora.config.adapters import (BOOL, FLOAT, INT, JSON, PATH, PATH_LIST,
                                       PATH_OPT, STR, FloatType, IntType)
-from src.config.errors import ConfigAdaptFallback
-from src.sentinels import UNSET
+from lectora.config.errors import ConfigAdaptFallback
+from lectora.sentinels import UNSET
 
 
 class TestJsonForm:

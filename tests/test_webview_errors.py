@@ -12,16 +12,16 @@ from pathlib import Path
 
 import pytest
 
-from src.core.util.paths import is_valid_rel_path
-from src.resource.types import (ERROR_CODE_INTERNAL,
+from lectora.core.util.paths import is_valid_rel_path
+from lectora.resource.types import (ERROR_CODE_INTERNAL,
                                 ERROR_CODE_MALFORMED,
                                 ERROR_CODE_UNAUTHENTICATED,
                                 ERROR_CODE_UNAUTHORIZED,
                                 ERROR_CODE_UNSUPPORTED)
-from src.webview import auth
-from src.webview import http_util as HU
-from src.webview import server as S
-from src.webview import static_assets as SA
+from lectora.webview import auth
+from lectora.webview import http_util as HU
+from lectora.webview import server as S
+from lectora.webview import static_assets as SA
 
 
 class TestHttpStatusMapping:
@@ -122,7 +122,7 @@ class TestSvgHardening:
 
     def test_serve_asset_attaches_svg(self, tmp_path, monkeypatch):
         """SVG asset 经 HTTP 路径必须带 Content-Disposition。"""
-        from src.resource.asset import Asset
+        from lectora.resource.asset import Asset
         p = tmp_path / "x.svg"
         p.write_bytes(b"<svg xmlns='http://www.w3.org/2000/svg'/>")
         asset = Asset(uri="get://assets/cache/x.svg", _path=p)
@@ -159,8 +159,8 @@ class TestAuthProbe:
     """探针必须是真实、只读、**每次签发都必然包含**的权限能过的资源。"""
 
     def test_probe_is_real_resource(self):
-        from src.resource.origins import ORIGIN_RESOLVERS
-        from src.resource.uri import Parser
+        from lectora.resource.origins import ORIGIN_RESOLVERS
+        from lectora.resource.uri import Parser
         parsed = Parser.parse(auth._AUTH_PROBE)
         assert parsed.runner == "get"
         assert parsed.origin_type == "security"
@@ -174,8 +174,8 @@ class TestAuthProbe:
         旧探针用 ``config`` 组 —— 那是可取消的 default 组：用户不勾选
         config 时 ``authed`` 恒为 False，前端会反复弹授权面板。
         """
-        from src.config import DEFAULT_AUTH_GROUPS
-        from src.security import SecurityManager
+        from lectora.config import DEFAULT_AUTH_GROUPS
+        from lectora.security import SecurityManager
         req = SecurityManager._norm_request(auth._AUTH_PROBE)
         required = [p for spec in DEFAULT_AUTH_GROUPS.values()
                     if spec.get("type") == "required"

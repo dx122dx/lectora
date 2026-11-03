@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from src import typecheck as tc
+from lectora import typecheck as tc
 
 
 @pytest.fixture(autouse=True)

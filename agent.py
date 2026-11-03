@@ -8,7 +8,7 @@
     python agent.py --agent:a.py --agent:b.py=foo browse
 
 ``--agent:`` 之后到**首个** ``=`` 为文件路径，``=`` 之后是**原始字符串**
-参数（不分割、不解析；缺省为空串）。其余 token 原样交给 ``src.cli.main``。
+参数（不分割、不解析；缺省为空串）。其余 token 原样交给 ``lectora.cli.main``。
 
 agent 模块可提供两个可选函数，缺失视为 no-op::
 
@@ -17,7 +17,7 @@ agent 模块可提供两个可选函数，缺失视为 no-op::
 
 ``premain`` 抛异常 → 打印堆栈、跳过该 agent（其 ``agentmain`` 也不再执行），
 其余 agent 与主程序照常启动。首个裸 ``--`` 之后的 token 不扫描，与
-``src/cli/_reserved.py`` 的终止符语义一致。
+``lectora/cli/_reserved.py`` 的终止符语义一致。
 """
 from __future__ import annotations
 
@@ -140,8 +140,9 @@ def _run_agentmain(module: ModuleType, args: str) -> None:
 # --------------------------------------------------------------------------- #
 
 def run(argv: Optional[Sequence[str]] = None) -> None:
-    if str(ROOT) not in sys.path:
-        sys.path.insert(0, str(ROOT))
+    src_root = ROOT / "src"
+    if str(src_root) not in sys.path:
+        sys.path.insert(0, str(src_root))
 
     specs, rest = split_agents(list(sys.argv[1:] if argv is None else argv))
 
@@ -159,7 +160,7 @@ def run(argv: Optional[Sequence[str]] = None) -> None:
     # 主程序看到的参数与传进去的一致：typecheck.resolve_mode() 读的是全局
     # sys.argv，不能让它看见 --agent: token。
     sys.argv[1:] = rest
-    from src.cli import main
+    from lectora.cli import main
     main(rest)
 
 

@@ -10,12 +10,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.content.library import ChildrenStream, SearchStream
-from src.facade import Facade
-from src.json_file import JsonFile
-from src.resource.runners import register_builtin_runners
-from src.resource.uri import AssetRef, UriRegistry
-from src.core.session import Session
+from lectora.content.library import ChildrenStream, SearchStream
+from lectora.facade import Facade
+from lectora.json_file import JsonFile
+from lectora.resource.runners import register_builtin_runners
+from lectora.resource.uri import AssetRef, UriRegistry
+from lectora.core.session import Session
 
 
 @pytest.fixture
@@ -378,7 +378,7 @@ class TestLibraryRunner:
 
     def test_non_chapter_rejected(self):
         """Runner 只判断内容类型：不是 Chapter 就报错，不去猜。"""
-        from src.resource.runners import LibraryRunner
+        from lectora.resource.runners import LibraryRunner
         r = LibraryRunner().run(Path("x"), {"query": "children"}, None)
         assert not r.ok
         assert "Chapter" in r.data["message"]
@@ -418,7 +418,7 @@ class TestFontsOrigin:
 
     @staticmethod
     def _fake(monkeypatch):
-        from src.resource import fonts
+        from lectora.resource import fonts
         monkeypatch.setattr(fonts, "local_fonts", lambda **kw: [
             {"family": "宋体", "path": "C:/f/simsun.ttc",
              "index": 0, "cjk": True}])
@@ -525,7 +525,7 @@ class TestTaskOrigin:
         import importlib
         import threading
 
-        P = importlib.import_module("src.pipeline.export")
+        P = importlib.import_module("lectora.pipeline.export")
 
         gate = threading.Event()
         monkeypatch.setattr(P, "export_task", lambda *a, **k: gate.wait(2))
@@ -626,13 +626,13 @@ class TestExportTokenTtl:
 
     @staticmethod
     def _task(tmp_path, parent):
-        from src.task import TaskManager
+        from lectora.task import TaskManager
         mgr = TaskManager(root=tmp_path / "tasks", render=False)
         return mgr.create("export", "k", token=parent)
 
     def test_clamped_to_parent_remaining(self, tmp_path, root_token):
-        from src.pipeline.export import EXPORT_PERMISSIONS
-        from src.security import TokenKind
+        from lectora.pipeline.export import EXPORT_PERMISSIONS
+        from lectora.security import TokenKind
 
         sec = Session.current().security
         parent = sec.derive(root_token, EXPORT_PERMISSIONS,
@@ -648,7 +648,7 @@ class TestExportTokenTtl:
         """父不过期（ROOT 口径）时保持原 TTL，不缩水。"""
         import time
 
-        from src.pipeline.export import EXPORT_PERMISSIONS
+        from lectora.pipeline.export import EXPORT_PERMISSIONS
 
         sec = Session.current().security
         child = self._task(tmp_path, root_token).derive_token(
@@ -662,8 +662,8 @@ class TestExportTokenTtl:
         """父已过期：不派生（导出会以 401 失败），而不是抛 ValueError。"""
         import time
 
-        from src.pipeline.export import EXPORT_PERMISSIONS
-        from src.security import TokenKind
+        from lectora.pipeline.export import EXPORT_PERMISSIONS
+        from lectora.security import TokenKind
 
         sec = Session.current().security
         parent = sec.derive(root_token, EXPORT_PERMISSIONS,

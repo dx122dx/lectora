@@ -7,10 +7,10 @@ from typing import Any
 
 import pytest
 
-from src.facade import Facade, FacadeMalformed
-from src.json_file import JsonFile
-from src.resource.uri import Response
-from src.security import Token, TokenKind
+from lectora.facade import Facade, FacadeMalformed
+from lectora.json_file import JsonFile
+from lectora.resource.uri import Response
+from lectora.security import Token, TokenKind
 
 
 class _Recorder:

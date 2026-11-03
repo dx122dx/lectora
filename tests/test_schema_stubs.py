@@ -8,15 +8,15 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from src.config import FIELDS
-from src.core.bootstrap import BOOT_FIELDS
+from lectora.config import FIELDS
+from lectora.core.bootstrap import BOOT_FIELDS
 
 ROOT = Path(__file__).resolve().parent.parent
 
 #: (存根路径, 根节点类名, 声明表, schema 变量名)
 STUBS = (
-    (ROOT / "src" / "config" / "schema.pyi", "ConfigSnapshot", FIELDS, "schema"),
-    (ROOT / "src" / "core" / "bootstrap" / "schema.pyi", "BootSnapshot",
+    (ROOT / "src" / "lectora" / "config" / "schema.pyi", "ConfigSnapshot", FIELDS, "schema"),
+    (ROOT / "src" / "lectora" / "core" / "bootstrap" / "schema.pyi", "BootSnapshot",
      BOOT_FIELDS, "boot_schema"),
 )
 

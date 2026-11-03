@@ -11,10 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from src.core.console import Progress
-from src.task import (Task, TaskManager, TaskPolicy, default_task_policy,
+from lectora.core.console import Progress
+from lectora.task import (Task, TaskManager, TaskPolicy, default_task_policy,
                        task_root)
-from src.core.session import Session
+from lectora.core.session import Session
 
 
 def _policy(**overrides) -> TaskPolicy:

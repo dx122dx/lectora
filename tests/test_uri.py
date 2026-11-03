@@ -11,12 +11,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.facade import Facade
-from src.resource.uri import (ORIGIN_RESOLVERS, AssetRef, ParsedURI, Parser,
+from lectora.facade import Facade
+from lectora.resource.uri import (ORIGIN_RESOLVERS, AssetRef, ParsedURI, Parser,
                               Response, UriRegistry, parse_resource,
                               register_origin)
-from src.security import TokenStr
-from src.core.session import Session
+from lectora.security import TokenStr
+from lectora.core.session import Session
 
 # =========================================================================== #
 # Parser（纯语法：不碰资源）
@@ -178,7 +178,7 @@ class TestResponse:
             assert Response(kind=kind).ok, kind
 
     def test_error_not_ok(self):
-        from src.resource.types import ERROR_CODE_INTERNAL
+        from lectora.resource.types import ERROR_CODE_INTERNAL
         assert not Response.fail(
             ERROR_CODE_INTERNAL, "boom").ok
 
@@ -445,8 +445,8 @@ class TestOriginResolvers:
 
     def test_content_without_env_raises(self):
         """没装 Session → internal（fail-fast，不给隐式默认）。"""
-        from src.core.session import reset_session
-        from src.resource.types import ERROR_CODE_INTERNAL
+        from lectora.core.session import reset_session
+        from lectora.resource.types import ERROR_CODE_INTERNAL
         reset_session()
         try:
             ORIGIN_RESOLVERS["content"]("/Halu/0001", {}, "")

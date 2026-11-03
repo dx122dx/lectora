@@ -6,15 +6,15 @@ import pytest
 
 from typing import TYPE_CHECKING
 
-from src.content.vfs import VFS
-from src.core.http import default_http
-from src.json_file import JsonFile
-from src.facade import Facade
-from src.module.context import ModuleContext
-from src.core.session import Session
+from lectora.content.vfs import VFS
+from lectora.core.http import default_http
+from lectora.json_file import JsonFile
+from lectora.facade import Facade
+from lectora.module.context import ModuleContext
+from lectora.core.session import Session
 
 if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
-    from src.security import TokenLike
+    from lectora.security import TokenLike
 
 
 @pytest.fixture
@@ -62,7 +62,7 @@ class TestConstants:
 
     def test_none_without_env(self, tmp_path, make_ctx_token):
         """Session 未安装 → 环境缺失 → None（不是崩溃）。"""
-        from src.core.session import reset_session
+        from lectora.core.session import reset_session
         reset_session()
         ctx = ModuleContext(
             vfs=VFS(tmp_path / "content"),

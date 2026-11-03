@@ -5,20 +5,20 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-import src.config.component  # noqa: F401
-import src.paths.component  # noqa: F401
-import src.runtime.catalog  # noqa: F401
-import src.content.library  # noqa: F401
-import src.module.registry  # noqa: F401
-import src.plugin.registry  # noqa: F401
-import src.plugin.view  # noqa: F401
-import src.resource.uri  # noqa: F401
-import src.security  # noqa: F401
-import src.task.manager  # noqa: F401
-from src.core.session import marks
+import lectora.config.component  # noqa: F401
+import lectora.paths.component  # noqa: F401
+import lectora.runtime.catalog  # noqa: F401
+import lectora.content.library  # noqa: F401
+import lectora.module.registry  # noqa: F401
+import lectora.plugin.registry  # noqa: F401
+import lectora.plugin.view  # noqa: F401
+import lectora.resource.uri  # noqa: F401
+import lectora.security  # noqa: F401
+import lectora.task.manager  # noqa: F401
+from lectora.core.session import marks
 
 PARAMS_PYI = (Path(__file__).resolve().parent.parent
-              / "src" / "core" / "bootstrap" / "params.pyi")
+              / "src" / "lectora" / "core" / "bootstrap" / "params.pyi")
 
 
 def _attrs() -> dict[str, str]:

@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 
 from tests.support import make_config
-from src.content.library import ChainNode, Library
-from src.config import AppConfig
-from src.pipeline.naming import (DEFAULT_CONFIG, _trim_to_volume, auto_name,
+from lectora.content.library import ChainNode, Library
+from lectora.config import AppConfig
+from lectora.pipeline.naming import (DEFAULT_CONFIG, _trim_to_volume, auto_name,
                                  chain_label, safe_name, total_items)
 
 # --------------------------------------------------------------------------- #
@@ -184,11 +184,11 @@ class TestAutoName:
 
 class TestFilenameRules:
     def test_valid_filename_keeps_cjk_punct(self):
-        from src.core.util.paths import is_valid_filename
+        from lectora.core.util.paths import is_valid_filename
         assert is_valid_filename("第01章 · 出发（上）.md")
 
     def test_valid_filename_rejects_dangerous(self):
-        from src.core.util.paths import is_valid_filename
+        from lectora.core.util.paths import is_valid_filename
         assert not is_valid_filename("")
         assert not is_valid_filename("..")
         assert not is_valid_filename("a/b")
@@ -197,7 +197,7 @@ class TestFilenameRules:
         assert not is_valid_filename("a\x01b")
 
     def test_valid_rel_path_allows_hierarchy(self):
-        from src.core.util.paths import is_valid_rel_path
+        from lectora.core.util.paths import is_valid_rel_path
         assert is_valid_rel_path("0004/0001")
         assert not is_valid_rel_path("0004\\0001")
         assert not is_valid_rel_path("")

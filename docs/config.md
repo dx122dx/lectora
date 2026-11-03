@@ -97,7 +97,7 @@
 
 ### 引导键（`-D`）
 
-声明在 `src/core/bootstrap/structure.py` 的 `BOOT_FIELDS`（唯一来源）：`-D` 的
+声明在 `src/lectora/core/bootstrap/structure.py` 的 `BOOT_FIELDS`（唯一来源）：`-D` 的
 可用键、`Boot.snapshot` 的字段、存根里的类型都由它派生。快照里存的是**合法
 值**——路径一律绝对，模式必属枚举，布尔已解析：
 
@@ -116,7 +116,7 @@
 
 ## 完整字段表
 
-见 `src/config/structure.py` 的 `FIELDS`（唯一来源）。引导键（`root` / `data` /
+见 `src/lectora/config/structure.py` 的 `FIELDS`（唯一来源）。引导键（`root` / `data` /
 `config.file` / `type.mode` / `type.strict` / `config.fail-fast`）不在表里：
 它们只由 `-D` 传，写进 `config.json` 不生效（会被当未知键告警）。
 
@@ -211,10 +211,10 @@ config.snapshot.export.warm_images         # export.warm-images
 ```
 
 - 快照是配置值的**唯一存储**；
-- 运行时是 `types.SimpleNamespace`；静态类型在 `src/config/schema.pyi`，由
-  `tools/gen_schema_stub.py` 从 `src/config/structure.py` 的 `FIELDS` 生成
+- 运行时是 `types.SimpleNamespace`；静态类型在 `src/lectora/config/schema.pyi`，由
+  `tools/gen_schema_stub.py` 从 `src/lectora/config/structure.py` 的 `FIELDS` 生成
   （生成物入库，勿手改；`--check` 校验）；
-- 引导期事实同构：`Boot.snapshot` 的类型在 `src/core/bootstrap/schema.pyi`，
+- 引导期事实同构：`Boot.snapshot` 的类型在 `src/lectora/core/bootstrap/schema.pyi`，
   由同一生成器从 `BOOT_FIELDS` 生成；
 - 数据源 / 导出格式的加载与缓存属于运行期环境（`session.sources()` /
   `session.formats()`），不在 `AppConfig` 上。
@@ -276,7 +276,7 @@ config.snapshot.export.warm_images         # export.warm-images
 ## 数据源 / 导出格式的命名（ns:bare）
 
 `data/sources.json` 与 `data/exports.json` 的 `name`、以及 pipeline 里的
-`module` 引用，用**同一套命名**（`src/core/identifier.py` 的 `Identifier`）：
+`module` 引用，用**同一套命名**（`src/lectora/core/identifier.py` 的 `Identifier`）：
 
 - 本地配置默认命名空间 `builtin`：写 `{"name": "builtin:txt"}`、
   `{"module": "builtin:txt-render"}`；**裸名等价**（`"txt"` / `"txt-render"`），
@@ -393,7 +393,7 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 | `assets/` | 缓存 / 插件 / 模块**多方** | 可能较大但非必须 | 删了可重建（缓存、中转、渲染产物） |
 
 一句话：**用户意图放 `data`，运行期产物放 `assets`**。逐条落点见
-`src/core/config/__init__.py` 模块 docstring 的目录表；插件自己的可写数据一律在
+`src/lectora/core/config/__init__.py` 模块 docstring 的目录表；插件自己的可写数据一律在
 `data/plugins/<ns>/` 下（`config.json` + `contributions.json`）。
 
 内容侧的一条相关口径：`content/<卷>/` 若**只有子目录、自己没有 `_index.md`**
@@ -404,7 +404,7 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 ## 插件声明（plugin.json，api_version 2）
 
 插件的贡献项统一写在 `provides` 块里：**类别 → 声明**，由一张类别表驱动解析与
-登记（新增类别只加一行，见 `src/plugin/kinds.py`）。
+登记（新增类别只加一行，见 `src/lectora/plugin/kinds.py`）。
 
 | 类别 | 形态 | 说明 |
 |---|---|---|
@@ -662,7 +662,7 @@ reader 内置四级类型安全模式，由环境变量或命令行开关选择�
 
 | 模式 | 含义 | 边界校验 | 内部运行时检查（typeguard hook） |
 |---|---|---|---|
-| `trace` | 排障最严 | 全开 | 全包 `src` + `ALL_ITEMS` + 记录并继续 |
+| `trace` | 排障最严 | 全开 | 全包 `lectora` + `ALL_ITEMS` + 记录并继续 |
 | `debug` | 开发检查 | 全开 | 仅关键模块白名单 + `FIRST_ITEM` + 失败即抛 |
 | `productive` | **默认** | 仅边界 `trycast` | 关闭 |
 | `optimized` | 最高性能 | 关闭（纯透传） | 关闭 |
@@ -674,7 +674,7 @@ reader 内置四级类型安全模式，由环境变量或命令行开关选择�
 - `config.json` **不走**这套契约校验：它的键树与形态由 `FIELDS` 驱动，诊断见
   「配置诊断（结构与取值）」一节，同样只告警。
 - **内部运行时检查**：`trace` / `debug` 通过 typeguard import hook 对后续 `import`
-  的 `src` 模块做注解检查。`trace` 记录并继续（适合排查噪声），`debug` 失败即抛。
+  的 `lectora` 模块做注解检查。`trace` 记录并继续（适合排查噪声），`debug` 失败即抛。
 - **热路径豁免**：逐章节渲染等热路径不逐项校验，仅整包 payload / 整个配置文件
   校验一次；章节响应等高频出口仅在 `trace` / `debug` 下校验。
 
@@ -685,7 +685,7 @@ reader 内置四级类型安全模式，由环境变量或命令行开关选择�
 export READER_TYPE_MODE=trace
 export READER_TYPE_STRICT=true
 
-# 命令行（-D 引导键，必须早于任何 src 子模块加载）
+# 命令行（-D 引导键，必须早于任何 lectora 子模块加载）
 python main.py -Dtype.mode=trace browse
 python main.py -Dtype.mode=debug -Dtype.strict=true browse
 ```
@@ -738,9 +738,9 @@ main(argv)
 收尾**期间**资源仍可读（任务取消要用 security / tasks），全部跑完才置
 「已收尾」；此后任何惰性属性都直接抛错，不会再悄悄重建资源。
 
-**资源表**（`src/core/resources.py`）是资源的**唯一声明处**：每项写明属性名、
+**资源表**（`src/lectora/core/resources.py`）是资源的**唯一声明处**：每项写明属性名、
 类型、惰性 init、可选的 reload 与 close。类型侧由 `tools/gen_session_stub.py`
-生成 `src/core/_session_resources.pyi`（生成物入库，勿手改），
+生成 `src/lectora/core/_session_resources.pyi`（生成物入库，勿手改），
 `tests/test_session_stub.py` 守着它与声明表一致。
 
 **分级由调用栈决定**：命令不声明"要哪一级环境"——`sources list` 只碰
@@ -749,12 +749,12 @@ main(argv)
 
 **身份由入口授予**：启动时由 ROOT 一次性派生 cli / app / placeholder 三枚
 （ROOT 派生完即丢，运行期没有途径再造）；每个命令拿哪一枚由
-`src/cli/_main.py` 的 `_GRANTS` 表决定，命令自己只收到一枚 `token`。
+`src/lectora/cli/_main.py` 的 `_GRANTS` 表决定，命令自己只收到一枚 `token`。
 
 `load_config` 只回答「配置文件里写了什么」（`data/config.json`，或 `-Dconfig.file`
 指定的文件）。键校验、`-c` 合并、逐项适配与诊断都在
-`src/core/util/config` 的 `ConfigSchema.load` 里，两边共用同一张声明表；引导期
-的 `Boot` 走同一套机制，表是 `src/core/bootstrap/structure.py` 的 `BOOT_FIELDS`。
+`src/lectora/core/util/config` 的 `ConfigSchema.load` 里，两边共用同一张声明表；引导期
+的 `Boot` 走同一套机制，表是 `src/lectora/core/bootstrap/structure.py` 的 `BOOT_FIELDS`。
 
 ## 使用示例
 

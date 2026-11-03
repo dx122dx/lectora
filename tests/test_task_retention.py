@@ -1,16 +1,16 @@
 # -*- coding: utf-8 -*-
 """任务回收选择：TTL / 心跳 / 容量 / 体积的边界。
 
-只测 ``src.task.retention`` 的纯函数，不落盘、不起线程。
+只测 ``lectora.task.retention`` 的纯函数，不落盘、不起线程。
 """
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from src.task import Task, TaskManager, default_task_policy
-from src.task.model import TaskState
-from src.task.retention import (select_expired, select_overflow,
+from lectora.task import Task, TaskManager, default_task_policy
+from lectora.task.model import TaskState
+from lectora.task.retention import (select_expired, select_overflow,
                                 select_oversize)
 
 

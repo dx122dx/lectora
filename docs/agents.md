@@ -1,7 +1,7 @@
 # Agent 挂载与进程内调试
 
 `agent.py` 是主程序的替代入口：先把 `--agent:` 指定的组件挂进进程，再把其余参数
-原样交给 `src.cli.main`。不传 `--agent:` 时，行为与 `python main.py …` 完全一致。
+原样交给 `lectora.cli.main`。不传 `--agent:` 时，行为与 `python main.py …` 完全一致。
 
 调试控制台本身就是一个 agent，进程内求值，语句直接作用在运行中的对象上。
 

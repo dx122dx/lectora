@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.core.identifier import (BUILTIN_NAMESPACE, Identifier,
+from lectora.core.identifier import (BUILTIN_NAMESPACE, Identifier,
                                  IdentifierError, resolve, same_identifier)
 
 # --------------------------------------------------------------------------- #

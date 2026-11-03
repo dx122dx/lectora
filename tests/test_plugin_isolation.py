@@ -17,8 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from src.plugin.manifest import SUPPORTED_API_VERSIONS, parse_manifest
-from src.plugin.root import PluginRoot
+from lectora.plugin.manifest import SUPPORTED_API_VERSIONS, parse_manifest
+from lectora.plugin.root import PluginRoot
 
 
 def _write(rel: Path, text: str) -> None:

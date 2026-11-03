@@ -7,10 +7,10 @@ import time
 
 from tests.support import make_config
 from tests.support import make_session_from
-from src.cli.commands.tasks import cmd_tasks
-from src.config import AppConfig
-from src.core.session import Session, session_scope
-from src.task import TaskManager, TaskState, task_policy_from_config
+from lectora.cli.commands.tasks import cmd_tasks
+from lectora.config import AppConfig
+from lectora.core.session import Session, session_scope
+from lectora.task import TaskManager, TaskState, task_policy_from_config
 
 
 def _config(tmp_path) -> AppConfig:

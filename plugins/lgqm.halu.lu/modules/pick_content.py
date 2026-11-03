@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """pick-content：从目录里挑出 halu 格式文章，规范化。
 
-从 ``src/builtins/transform.py::PICK_HALU`` 迁移。K8 后新增：
+从 ``lectora/builtins/transform.py::PICK_HALU`` 迁移。K8 后新增：
 
 - 从 ``ctx.params[_PARAM_KEY]`` 读 base 列表，写入当前源的
   ``constants.json`` 的 ``_CONSTANTS_KEY`` 路径（经 ``ctx.reader.assets``）；
@@ -14,7 +14,7 @@
 
 - 具体目标 URI 由 ``_URL_BASES_PREFIX`` / ``_CONSTANTS_KEY`` 决定；
 - 未来换 base 字段、存别的位置、区分多种 bases —— 改**本文件**即可，
-  ``src/resource/links.py`` 不用动。
+  ``lectora/resource/links.py`` 不用动。
 """
 from __future__ import annotations
 
@@ -24,19 +24,19 @@ from urllib.parse import quote
 
 import yaml
 
-from src.core.console import stage
-from src.content.frontmatter import front_matter
-from src.content.model import Chapter
-from src.facade import FacadeError
-from src.module import bundle as B
-from src.module.bundle import Bundle, BundleGroup
-from src.module.context import ModuleContext
-from src.module.module import Module, ModuleManifest
-from src.module.policy import ParallelPolicy, RetryPolicy
-from src.pipeline.guards import only_as_group
-from src.resource.asset import decode_data_uri
-from src.resource.links import find_urls, is_headless, join_urls
-from src.typecheck import check_meta
+from lectora.core.console import stage
+from lectora.content.frontmatter import front_matter
+from lectora.content.model import Chapter
+from lectora.facade import FacadeError
+from lectora.module import bundle as B
+from lectora.module.bundle import Bundle, BundleGroup
+from lectora.module.context import ModuleContext
+from lectora.module.module import Module, ModuleManifest
+from lectora.module.policy import ParallelPolicy, RetryPolicy
+from lectora.pipeline.guards import only_as_group
+from lectora.resource.asset import decode_data_uri
+from lectora.resource.links import find_urls, is_headless, join_urls
+from lectora.typecheck import check_meta
 
 _FM_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
 

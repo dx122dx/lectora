@@ -129,7 +129,7 @@ python main.py tasks prune
 启动时由 ROOT 一次性派生三枚 token：cli（管理能力）、app（cli 的只读子集）、
 placeholder（占位符流水线的最小权限）。ROOT 派生完即丢，运行期没有途径再造。
 
-每条命令拿哪一枚由入口决定（`src/cli/_main.py` 的 `_GRANTS` 表）：
+每条命令拿哪一枚由入口决定（`src/lectora/cli/_main.py` 的 `_GRANTS` 表）：
 `read/list/export` 拿 app，`browse/tokens/contributions/scripts` 与
 `sources update` 拿 cli，其余命令不需要身份。命令自己只收到一枚 `token`，
 不派生、不挑选。

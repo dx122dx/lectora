@@ -14,8 +14,8 @@ from __future__ import annotations
 import argparse
 from typing import Any
 
-from src.facade import FacadeError, FacadeNotFound
-from src.plugin.script import PluginScript, ScriptManifest
+from lectora.facade import FacadeError, FacadeNotFound
+from lectora.plugin.script import PluginScript, ScriptManifest
 
 from . import books as _books
 

@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""``src.core.links`` 工具函数单元测试。"""
+"""``lectora.core.links`` 工具函数单元测试。"""
 from __future__ import annotations
 
 import pytest
 
-from src.resource.links import Url, find_urls, is_headless, join_urls
+from lectora.resource.links import Url, find_urls, is_headless, join_urls
 
 # --------------------------------------------------------------------------- #
 # is_headless

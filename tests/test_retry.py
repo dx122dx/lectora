@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from src.module.policy import RetryPolicy
-from src.pipeline.executor import retry_call
+from lectora.module.policy import RetryPolicy
+from lectora.pipeline.executor import retry_call
 
 
 def _policy(max_times: int = 3, delay: float = 0.0) -> RetryPolicy:

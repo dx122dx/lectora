@@ -21,8 +21,8 @@ from pathlib import Path
 
 import pytest
 
-from src.cli._reserved import BOOT_KEYS, extract_reserved, split_terminator
-from src.typecheck import Mode, resolve_mode, resolve_strict, split_flag
+from lectora.cli._reserved import BOOT_KEYS, extract_reserved, split_terminator
+from lectora.typecheck import Mode, resolve_mode, resolve_strict, split_flag
 
 ROOT = Path(__file__).resolve().parent.parent
 _PY = sys.executable

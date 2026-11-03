@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from src.json_file import JsonFile
+from lectora.json_file import JsonFile
 
 
 class TestLoad:

@@ -27,7 +27,7 @@ from typing import Any
 
 from modules import book as _book
 
-from src.plugin.script import PluginScript, ScriptManifest
+from lectora.plugin.script import PluginScript, ScriptManifest
 
 from . import books as _books
 

@@ -16,11 +16,11 @@ import urllib.parse
 
 import pytest
 
-from src.core.identifier import Identifier
-from src.plugin.contribution import KIND_MODULE, KIND_SOURCE, source_plugin
-from src.plugin.registry import PluginRegistry
-from src.security import (DEFAULT_PERMISSIONS, TokenKind)
-from src.core.session import Session
+from lectora.core.identifier import Identifier
+from lectora.plugin.contribution import KIND_MODULE, KIND_SOURCE, source_plugin
+from lectora.plugin.registry import PluginRegistry
+from lectora.security import (DEFAULT_PERMISSIONS, TokenKind)
+from lectora.core.session import Session
 
 ITEM = {"description": "脚本加的书", "path": "T/b/",
         "pipeline": [{"module": "plug:noop", "params": {}}]}

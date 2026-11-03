@@ -16,13 +16,13 @@ from pathlib import Path
 
 import pytest
 
-from src.config import ConfigError, SourceInfo
-from src.core.identifier import Identifier
-from src.plugin.contribution import KIND_FORMAT, KIND_MODULE, KIND_SOURCE
-from src.plugin.loader import _merge_overlay
-from src.plugin.overlay import (FILENAME, load_overlay, overlay_path,
+from lectora.config import ConfigError, SourceInfo
+from lectora.core.identifier import Identifier
+from lectora.plugin.contribution import KIND_FORMAT, KIND_MODULE, KIND_SOURCE
+from lectora.plugin.loader import _merge_overlay
+from lectora.plugin.overlay import (FILENAME, load_overlay, overlay_path,
                                 parse_overlay, upsert_overlay)
-from src.plugin.registry import PluginRegistry
+from lectora.plugin.registry import PluginRegistry
 
 
 def _source_item(name: str = "book-1", **extra) -> dict:
@@ -57,7 +57,7 @@ class TestPath:
         assert p == (tmp_path / "plugins" / "sudugu" / FILENAME)
 
     def test_same_dir_as_config(self, tmp_path):
-        from src.plugin.settings import settings_path
+        from lectora.plugin.settings import settings_path
 
         assert overlay_path(tmp_path, "ns").parent == settings_path(
             tmp_path, "ns").parent

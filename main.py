@@ -16,7 +16,14 @@
     python main.py tasks list                     # 查看任务
     python main.py help export                    # 命令/主题帮助
 """
-from src.cli import main
+import sys
+from pathlib import Path
+
+_SRC = Path(__file__).resolve().parent / "src"
+if str(_SRC) not in sys.path:
+    sys.path.insert(0, str(_SRC))
+
+from lectora.cli import main  # noqa: E402
 
 if __name__ == "__main__":
     main()

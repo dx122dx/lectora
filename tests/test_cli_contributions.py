@@ -9,10 +9,10 @@ from pathlib import Path
 import pytest
 
 from tests.support import make_config, make_session
-from src.cli._main import startup_tokens
-from src.cli.commands.contributions import cmd_contributions
-from src.config import AppConfig
-from src.core.session import Session, session_scope
+from lectora.cli._main import startup_tokens
+from lectora.cli.commands.contributions import cmd_contributions
+from lectora.config import AppConfig
+from lectora.core.session import Session, session_scope
 
 
 def _write(tmp_path: Path) -> Path:

@@ -10,10 +10,10 @@ import argparse
 from pathlib import Path
 from typing import Any
 
-from src.config import AppConfig, load_app_config
-from src.config.component import ConfigParams
-from src.core.bootstrap import BOOT_KEYS, Boot, ComponentParams, load_boot
-from src.core.session import Session
+from lectora.config import AppConfig, load_app_config
+from lectora.config.component import ConfigParams
+from lectora.core.bootstrap import BOOT_KEYS, Boot, ComponentParams, load_boot
+from lectora.core.session import Session
 
 
 def _split(root: str | Path, overrides: dict[str, str] | None, *,

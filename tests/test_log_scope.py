@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""日志作用域标签（src/core/log_scope.py）：作用域栈、消息前缀、跨线程继承。
+"""日志作用域标签（lectora/core/log_scope.py）：作用域栈、消息前缀、跨线程继承。
 
 覆盖：无作用域不加前缀 / 单层 / 嵌套 ``a/b/c`` / 空标签沿用外层 /
 相邻同名不重复 / 异常退出还原 / ``%`` 参数日志不被二次格式化 /
@@ -12,17 +12,17 @@ import logging
 import threading
 from pathlib import Path
 
-from src.content.vfs import VFS
-from src.module import bundle as B
-from src.core.http import default_http
-from src.core.log_scope import (current_tag, current_tags, install, spawn,
+from lectora.content.vfs import VFS
+from lectora.module import bundle as B
+from lectora.core.http import default_http
+from lectora.core.log_scope import (current_tag, current_tags, install, spawn,
                                 tag_scope)
-from src.core.log_scope import _TagFilter  # noqa: PLC2701  （白盒：验证去重）
-from src.module.policy import ParallelPolicy
-from src.module.bundle import Bundle
-from src.module.context import ModuleContext
-from src.module.module import Module, ModuleManifest
-from src.pipeline.steps import run_steps
+from lectora.core.log_scope import _TagFilter  # noqa: PLC2701  （白盒：验证去重）
+from lectora.module.policy import ParallelPolicy
+from lectora.module.bundle import Bundle
+from lectora.module.context import ModuleContext
+from lectora.module.module import Module, ModuleManifest
+from lectora.pipeline.steps import run_steps
 
 
 def _record(msg: str = "hello", args=None) -> logging.LogRecord:

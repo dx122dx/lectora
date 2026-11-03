@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from src.core.bootstrap import BOOT_KEYS, Boot, load_boot
-from src.core.bootstrap.structure import BOOT_FIELDS
+from lectora.core.bootstrap import BOOT_KEYS, Boot, load_boot
+from lectora.core.bootstrap.structure import BOOT_FIELDS
 
 
 def _boot(root: str | Path, defines: dict[str, str] | None = None) -> Boot:

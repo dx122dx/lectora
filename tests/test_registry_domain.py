@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import pytest
 
-from src.core.identifier import Identifier
-from src.core.registry_domain import RegistryDomain
+from lectora.core.identifier import Identifier
+from lectora.core.registry_domain import RegistryDomain
 
 #: 已按 (ns, bare) 排序，便于断言顺序稳定。
 NAMES = ["builtin:a", "lgqm.halu.lu:lzjluzijie",

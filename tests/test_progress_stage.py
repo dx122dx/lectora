@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.core.console import Progress, ScopedSink, Stage, stage
+from lectora.core.console import Progress, ScopedSink, Stage, stage
 
 
 class _Rec:

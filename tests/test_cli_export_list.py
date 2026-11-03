@@ -13,9 +13,9 @@ from pathlib import Path
 import pytest
 
 from tests.support import make_config, make_session
-from src.cli.commands.export import cmd_export
-from src.config import AppConfig
-from src.core.session import Session, session_scope
+from lectora.cli.commands.export import cmd_export
+from lectora.config import AppConfig
+from lectora.core.session import Session, session_scope
 
 
 def _write_formats(root: Path, items: list[dict]) -> None:

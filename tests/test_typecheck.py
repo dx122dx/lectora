@@ -6,7 +6,7 @@ optimized 下安全运行；trace / debug 的 hook 行为由 ``test_typemode.py`
 """
 import pytest
 
-from src.typecheck import (Mode, check_in, check_meta, check_out, clear_records,
+from lectora.typecheck import (Mode, check_in, check_meta, check_out, clear_records,
                           is_meta, meta_errors, records, set_mode, set_strict)
 
 

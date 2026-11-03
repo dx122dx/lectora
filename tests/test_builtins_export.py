@@ -15,7 +15,7 @@ from typing import Any, cast
 
 import pytest
 
-from src.module.registry import ModuleRegistry
+from lectora.module.registry import ModuleRegistry
 
 
 def _props(name: str) -> dict:
@@ -91,8 +91,8 @@ class TestTxtRenderEncoding:
     """TXT 编码：开放取值，但要在渲染前把"不存在的 codec"挡下来。"""
 
     def test_bad_encoding_fails_before_render(self):
-        from src.builtins.export import _run_txt_render
-        from src.module.bundle import Bundle, BundleGroup
+        from lectora.builtins.export import _run_txt_render
+        from lectora.module.bundle import Bundle, BundleGroup
         ctx: Any = SimpleNamespace(params={"encoding": "nope-8"}, out_name="x")
         with pytest.raises(ValueError, match="未知编码"):
             _run_txt_render(BundleGroup(items=[],
@@ -104,12 +104,12 @@ class TestPdfFontResolution:
 
     @staticmethod
     def _no_local(monkeypatch):
-        from src.resource import fonts
+        from lectora.resource import fonts
         monkeypatch.setattr(fonts, "find_font_file", lambda family: None)
 
     def test_local_family_hit(self, monkeypatch):
-        from src.builtins import export
-        from src.resource import fonts
+        from lectora.builtins import export
+        from lectora.resource import fonts
         monkeypatch.setattr(
             fonts, "find_font_file",
             lambda family: ("Microsoft YaHei", "C:/f/msyh.ttc"))
@@ -117,31 +117,31 @@ class TestPdfFontResolution:
             "Microsoft YaHei", "C:/f/msyh.ttc")
 
     def test_explicit_path(self, tmp_path):
-        from src.builtins import export
+        from lectora.builtins import export
         p = tmp_path / "My Font.ttf"
         p.write_bytes(b"x")
         assert export._resolve_pdf_font(str(p)) == ("MyFont", str(p))
 
     def test_missing_path_raises(self, tmp_path):
-        from src.builtins import export
+        from lectora.builtins import export
         with pytest.raises(FileNotFoundError):
             export._resolve_pdf_font(str(tmp_path / "nope.ttf"))
 
     def test_cid_builtin_still_reachable(self, monkeypatch):
         """两个无文件的 CID 内置字体不能被本机清单挡掉。"""
-        from src.builtins import export
+        from lectora.builtins import export
         self._no_local(monkeypatch)
         assert export._resolve_pdf_font("内置宋体 (CID STSong-Light)") == (
             "STSong-Light", "")
 
     def test_unknown_falls_back_to_sans(self, monkeypatch):
-        from src.builtins import export
+        from lectora.builtins import export
         self._no_local(monkeypatch)
         assert export._resolve_pdf_font("No Such Font") == ("sans-serif", "")
 
     def test_empty_means_renderer_default(self, monkeypatch):
         """没指定字体 → 渲染器默认（sans-serif），不写死任何字体名。"""
-        from src.builtins import export
+        from lectora.builtins import export
         self._no_local(monkeypatch)
         assert export._resolve_pdf_font("") == ("sans-serif", "")
         assert export._resolve_pdf_font("   ") == ("sans-serif", "")
@@ -153,7 +153,7 @@ class TestDocxFontApplication:
     @staticmethod
     def _run(font: str, size=None):
         from docx import Document
-        from src.builtins.export import _run_font
+        from lectora.builtins.export import _run_font
         run = Document().add_paragraph().add_run("x")
         _run_font(run, font, size)
         return run
@@ -239,18 +239,18 @@ class TestXmlSafeTextOutlets:
     """PDF / EPUB 的 HTML 出口：转义与渲染入口都要剔除控制字符。"""
 
     def test_esc_strips_control_chars(self):
-        from src.builtins.export import _esc
+        from lectora.builtins.export import _esc
         assert _esc(f"卷{_CTRL}名") == "卷名"
         assert _esc(f"<b>{_CTRL}</b>") == "&lt;b&gt;&lt;/b&gt;"
 
     def test_render_markdown_strips_control_chars(self):
-        from src.resource.render import render_markdown
+        from lectora.resource.render import render_markdown
         html_out = render_markdown(f"正文{_CTRL}段落", stream=True)
         _assert_ctrl_cleaned(html_out)
 
     def test_export_side_render_strips_control_chars(self):
         """``store`` 非空（导出）分支：正文清洗 + 缺图占位。"""
-        from src.resource.render import render_markdown
+        from lectora.resource.render import render_markdown
 
         class _Store:
             def local(self, src, token=None, allow_download=True):
@@ -264,7 +264,7 @@ class TestXmlSafeTextOutlets:
 
     def test_txt_path_keeps_raw_chars(self):
         """纯文本不进 XML 系，不过 ``xml_safe``：``\\x02`` 原样留在输出里。"""
-        from src.builtins.export import _txt_body
+        from lectora.builtins.export import _txt_body
         ch = _ChapterStub(f"正文{_CTRL}段落")
         body = _txt_body(
             cast(Any, None),
@@ -279,7 +279,7 @@ class TestDocxXmlSafe:
 
     @staticmethod
     def _chapter() -> object:
-        from src.content.model import Chapter
+        from lectora.content.model import Chapter
         # 直接给 title / body：前端 matter 的 YAML 解析器本身拒绝控制字符，
         # 而缺陷来自正文与标题里的字符（语料原文即如此）。
         return Chapter(rel="0001/0001", title=f"章{_CTRL}标题",
@@ -288,7 +288,7 @@ class TestDocxXmlSafe:
 
     def _export(self, tmp_path, volume_title: str = ""):
         from docx import Document
-        from src.builtins.export import _write_docx
+        from lectora.builtins.export import _write_docx
 
         lib: Any = SimpleNamespace(asset_store=_FakeAssetStore())
         target = tmp_path / "out.docx"
@@ -319,7 +319,7 @@ def _multi_group(n_chapters: int, n_lines: int) -> list[dict]:
     正文用**空行**分隔（``\\n\\n``）：Markdown 里单个换行是段内软换行，
     空行才是段落边界。
     """
-    from src.content.model import Chapter
+    from lectora.content.model import Chapter
 
     out: list[dict] = []
     for i in range(n_chapters):
@@ -350,7 +350,7 @@ class TestDocxParagraphInsertion:
     def _write(self, tmp_path, n_chapters: int = 2):
         from docx import Document
 
-        from src.builtins.export import _write_docx
+        from lectora.builtins.export import _write_docx
 
         lib: Any = SimpleNamespace(asset_store=_FakeAssetStore())
         target = tmp_path / "big.docx"
@@ -394,7 +394,7 @@ class TestDocxRealStructure:
 
     @staticmethod
     def _chapter():
-        from src.content.model import Chapter
+        from lectora.content.model import Chapter
         return Chapter(rel="0001/0001", title="章", body=(
             "# 小标题\n\n"
             "| A | B |\n| --- | --- |\n| a1 | b1 |\n\n"
@@ -406,7 +406,7 @@ class TestDocxRealStructure:
         from docx import Document
         from docx.oxml.ns import qn
 
-        from src.builtins.export import _write_docx
+        from lectora.builtins.export import _write_docx
 
         lib: Any = SimpleNamespace(asset_store=_FakeAssetStore())
         target = tmp_path / "struct.docx"
@@ -433,8 +433,8 @@ class TestEpubXmlSafe:
     def test_control_chars_stripped(self, tmp_path):
         import zipfile
 
-        from src.builtins.export import _write_epub
-        from src.content.model import Chapter
+        from lectora.builtins.export import _write_epub
+        from lectora.content.model import Chapter
 
         vol_node = {"title": f"卷{_CTRL}名", "is_volume": True}
         ch = Chapter(rel="0001/0001", title=f"章{_CTRL}标题",
@@ -514,13 +514,13 @@ class TestDocxImageBranch:
 
     @staticmethod
     def _chapter():
-        from src.content.model import Chapter
+        from lectora.content.model import Chapter
         return Chapter(rel="0001/0001", title="章", body="正文\n\n![图注](a/x.png)\n")
 
     def _export(self, tmp_path, store):
         from docx import Document
 
-        from src.builtins.export import _write_docx
+        from lectora.builtins.export import _write_docx
 
         lib: Any = SimpleNamespace(asset_store=store)
         target = tmp_path / "img.docx"
@@ -563,8 +563,8 @@ class TestDocxOptions:
     def _export(tmp_path, opts: dict):
         from docx import Document
 
-        from src.builtins.export import _write_docx
-        from src.content.model import Chapter
+        from lectora.builtins.export import _write_docx
+        from lectora.content.model import Chapter
 
         ch = Chapter(rel="0001/0001", title="章", body="正文\n")
         lib: Any = SimpleNamespace(asset_store=_FakeAssetStore())
@@ -648,7 +648,7 @@ class TestWeasyprintDllDirs:
     def test_from_env_var(self, tmp_path, monkeypatch):
         if os.name != "nt":
             pytest.skip("Windows 专属（os.add_dll_directory）")
-        from src.builtins.export import _prepare_weasyprint
+        from lectora.builtins.export import _prepare_weasyprint
         assert self._fake_gtk(tmp_path, monkeypatch, env_dir=True) \
             in _prepare_weasyprint()
 
@@ -656,7 +656,7 @@ class TestWeasyprintDllDirs:
         """装了 GTK runtime 但没设环境变量时，从 PATH 里认。"""
         if os.name != "nt":
             pytest.skip("Windows 专属（os.add_dll_directory）")
-        from src.builtins.export import _prepare_weasyprint
+        from lectora.builtins.export import _prepare_weasyprint
         assert self._fake_gtk(tmp_path, monkeypatch, env_dir=False) \
             in _prepare_weasyprint()
 
@@ -664,7 +664,7 @@ class TestWeasyprintDllDirs:
         """目录里没有 GTK → 不登记（免得把无关目录塞进 DLL 搜索路径）。"""
         if os.name != "nt":
             pytest.skip("Windows 专属（os.add_dll_directory）")
-        from src.builtins.export import _prepare_weasyprint
+        from lectora.builtins.export import _prepare_weasyprint
         empty = tmp_path / "empty"
         empty.mkdir()
         monkeypatch.delenv("WEASYPRINT_DLL_DIRECTORIES", raising=False)

@@ -10,13 +10,13 @@ from typing import Any
 
 import pytest
 
-from src.content.vfs import VFS
-from src.module import bundle as B
-from src.core.http import default_http
-from src.module.policy import ParallelPolicy
-from src.module.context import ModuleContext
-from src.module.module import Module, ModuleManifest
-from src.pipeline.steps import run_steps
+from lectora.content.vfs import VFS
+from lectora.module import bundle as B
+from lectora.core.http import default_http
+from lectora.module.policy import ParallelPolicy
+from lectora.module.context import ModuleContext
+from lectora.module.module import Module, ModuleManifest
+from lectora.pipeline.steps import run_steps
 
 
 def _ctx(tmp_path: Path) -> ModuleContext:
@@ -339,7 +339,7 @@ class TestBuiltinSinks:
     """update-library / export-files 是普通模块：吃组并按自己语义汇总。"""
 
     def test_update_library_writes_whole_group(self, tmp_path):
-        from src.module.registry import ModuleRegistry
+        from lectora.module.registry import ModuleRegistry
 
         ctx = _ctx(tmp_path)
         out = run_steps([(_mod("produce", lambda b, c: _group("a", "b")), {}),
@@ -353,7 +353,7 @@ class TestBuiltinSinks:
         assert ctx.vfs.read("b") is not None
 
     def test_export_files_aggregates_group(self, tmp_path):
-        from src.module.registry import ModuleRegistry
+        from lectora.module.registry import ModuleRegistry
 
         def produce(bundle, ctx):
             return B.BundleGroup(items=[
@@ -373,7 +373,7 @@ class TestBuiltinSinks:
         assert [Path(p).name for p in out.meta["files"]] == ["a.txt", "b.txt"]
 
     def test_export_files_rejects_duplicate_across_branches(self, tmp_path):
-        from src.module.registry import ModuleRegistry
+        from lectora.module.registry import ModuleRegistry
 
         def produce(bundle, ctx):
             same = _item("same.txt")
@@ -405,7 +405,7 @@ class TestSourceScheduling:
         return {"id": "s", "pipeline": []}
 
     def test_exclusive_blocks_source_parallelism(self, monkeypatch):
-        import src.pipeline.source as src_mod
+        import lectora.pipeline.source as src_mod
 
         monkeypatch.setattr(src_mod, "build_steps", lambda d, modules=None: [
             (_mod("m", lambda b, c: None,
@@ -413,7 +413,7 @@ class TestSourceScheduling:
         assert src_mod._can_parallel(self._source()) is False
 
     def test_default_policy_allows_source_parallelism(self, monkeypatch):
-        import src.pipeline.source as src_mod
+        import lectora.pipeline.source as src_mod
 
         monkeypatch.setattr(src_mod, "build_steps", lambda d, modules=None: [
             (_mod("m", lambda b, c: None), {})])

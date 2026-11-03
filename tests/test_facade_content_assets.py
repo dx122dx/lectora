@@ -13,10 +13,10 @@ from typing import Any
 import pytest
 
 from tests.support import make_config
-from src.config import AppConfig
-from src.facade import Facade, FacadeNotFound
-from src.resource.uri import Response
-from src.security import Token, TokenKind
+from lectora.config import AppConfig
+from lectora.facade import Facade, FacadeNotFound
+from lectora.resource.uri import Response
+from lectora.security import Token, TokenKind
 
 
 class _Recorder:
@@ -133,7 +133,7 @@ class TestContentMapping:
         assert facade.content.exists("Nope") is False
 
     def test_exists_propagates_other_errors(self, facade, rec):
-        from src.facade import FacadeUnauthorized
+        from lectora.facade import FacadeUnauthorized
 
         rec.response = Response.fail("unauthorized", "无权")
         with pytest.raises(FacadeUnauthorized):
@@ -257,7 +257,7 @@ def content_root(tmp_path) -> Any:
 
 @pytest.fixture
 def real(tmp_path, app_env, root_token, session, content_root):
-    from src.content.library import Library
+    from lectora.content.library import Library
 
     app_env(lib=Library(make_config(root=tmp_path)), content=content_root)
     tok = session.security.derive(

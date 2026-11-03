@@ -10,7 +10,7 @@ const path = require('path');
 const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
-const STATIC = path.join(ROOT, 'src', 'static');
+const STATIC = path.join(ROOT, 'src', 'lectora', 'static');
 const INDEX = path.join(STATIC, 'index.html');
 
 const problems = [];

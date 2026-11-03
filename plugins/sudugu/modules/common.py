@@ -11,7 +11,7 @@
 :class:`SiteResolver` 因此按「配置 > 缓存 > 默认」的候选域名探测，并采用
 重定向终点域名；发现过的域名落进 plugin assets 的网址缓存。
 
-同时，站点相关的请求头 / 节流默认值一律留在插件内，不改动 ``src/``。
+同时，站点相关的请求头 / 节流默认值一律留在插件内，不改动 ``lectora/``。
 """
 from __future__ import annotations
 

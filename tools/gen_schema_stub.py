@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "src"))
 
 HEADER = "# 由 tools/gen_schema_stub.py 生成，勿手改。\n"
 
@@ -42,19 +42,19 @@ class Target:
 TARGETS: tuple[Target, ...] = (
     Target(
         name="config",
-        module="src.config.structure",
+        module="lectora.config.structure",
         table="FIELDS",
         root_class="ConfigSnapshot",
         schema_name="schema",
-        output=ROOT / "src" / "config" / "schema.pyi",
+        output=ROOT / "src" / "lectora" / "config" / "schema.pyi",
     ),
     Target(
         name="boot",
-        module="src.core.bootstrap.structure",
+        module="lectora.core.bootstrap.structure",
         table="BOOT_FIELDS",
         root_class="BootSnapshot",
         schema_name="boot_schema",
-        output=ROOT / "src" / "core" / "bootstrap" / "schema.pyi",
+        output=ROOT / "src" / "lectora" / "core" / "bootstrap" / "schema.pyi",
     ),
 )
 
@@ -96,7 +96,7 @@ def _render(target: Target) -> str:
         "from __future__ import annotations\n\n",
         "from pathlib import Path\n",
         "from typing import Any, Final, Optional\n\n",
-        "from src.core.util.config import ConfigSchema\n",
+        "from lectora.core.util.config import ConfigSchema\n",
     ]
     for prefix, sub in _nodes(table):
         cls = _class_name(prefix, target.root_class)

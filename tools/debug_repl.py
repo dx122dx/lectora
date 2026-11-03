@@ -20,7 +20,7 @@
 丢弃当前行，求值时它被注入成 :class:`KeyboardInterrupt` 打断语句。
 
 模块顶层只依赖标准库：客户端会 ``import`` 本模块复用 :func:`normalize_pipe_name`
-与 :func:`stream_pipes`，不能在这里触发 ``src`` 的 import hook。
+与 :func:`stream_pipes`，不能在这里触发 ``lectora`` 的 import hook。
 """
 from __future__ import annotations
 
@@ -331,7 +331,7 @@ class _ReplConsole(code.InteractiveConsole):
 
 def _namespace() -> dict[str, Any]:
     """构造求值命名空间：活对象直接取，未就绪就抛 ``SessionError``。"""
-    from src.core.session import Session        # 延迟导入：顶层不碰 src
+    from lectora.core.session import Session        # 延迟导入：顶层不碰 lectora
 
     session = Session.current()
     return {

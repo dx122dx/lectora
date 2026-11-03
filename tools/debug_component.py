@@ -18,16 +18,23 @@ import pydoc
 import sys
 from typing import TYPE_CHECKING, Any, Optional
 
-from src.core import session
-from src.core.session import marks
-from src.facade import Facade
-from src.security import TokenLike, TokenStr
+import sys as _sys
+from pathlib import Path as _Path
+
+_SRC = _Path(__file__).resolve().parent.parent / "src"
+if str(_SRC) not in _sys.path:
+    _sys.path.insert(0, str(_SRC))
+
+from lectora.core import session  # noqa: E402
+from lectora.core.session import marks
+from lectora.facade import Facade
+from lectora.security import TokenLike, TokenStr
 
 if TYPE_CHECKING:
-    from src.content.library import ChildrenView, NavResult, SearchResult
-    from src.resource.types import Chapter
-    from src.resource.uri import Response
-    from src.task.manager import TaskSnapshot
+    from lectora.content.library import ChildrenView, NavResult, SearchResult
+    from lectora.resource.types import Chapter
+    from lectora.resource.uri import Response
+    from lectora.task.manager import TaskSnapshot
 
 #: 调试视图持有的权限：能摸到任何 URI。调试专用，不要用在非受信环境。
 DEBUG_PERMISSIONS = ("*://**",)
@@ -109,7 +116,7 @@ class DebugView:
 
         ``rel`` 为空 = 全清；``index=True`` 连标题索引一起丢（下次搜索重建，
         全库扫描，慢）。缓存是 Library / VFS 的私有状态，调试工具直接读它们的
-        字段比在 src 上开一个「清缓存」API 更合适——后者只为调试而存在。
+        字段比在 lectora 上开一个「清缓存」API 更合适——后者只为调试而存在。
         """
         lib = self.session.library
         rel = rel.strip("/")

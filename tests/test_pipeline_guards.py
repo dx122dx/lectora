@@ -9,13 +9,13 @@ from typing import Any, cast
 
 import pytest
 
-from src.module import bundle as B
-from src.module.policy import ParallelPolicy
-from src.content.model import Chapter
-from src.module.bundle import Bundle, BundleGroup
-from src.module.context import ModuleContext
-from src.module.module import Module, ModuleManifest
-from src.pipeline.guards import (only_as_group, only_bundle, only_bundle_group,
+from lectora.module import bundle as B
+from lectora.module.policy import ParallelPolicy
+from lectora.content.model import Chapter
+from lectora.module.bundle import Bundle, BundleGroup
+from lectora.module.context import ModuleContext
+from lectora.module.module import Module, ModuleManifest
+from lectora.pipeline.guards import (only_as_group, only_bundle, only_bundle_group,
                                  only_bundle_or_group, optional_as_group,
                                  optional_bundle, optional_bundle_group,
                                  optional_bundle_or_group)
@@ -323,7 +323,7 @@ class TestWiring:
 class TestLazyExport:
     def test_importing_guards_skips_export_stack(self):
         root = Path(__file__).resolve().parents[1]
-        code = ("import sys, src.pipeline.guards\n"
+        code = ("import sys, lectora.pipeline.guards\n"
                 "print(','.join(m for m in ('weasyprint', 'docx', 'ebooklib')\n"
                 "               if m in sys.modules))")
         out = subprocess.run([sys.executable, "-c", code], cwd=root,
@@ -331,8 +331,8 @@ class TestLazyExport:
         assert out.stdout.strip() == ""
 
     def test_lazy_names_still_resolve(self):
-        import src.pipeline as pipeline
+        import lectora.pipeline as pipeline
 
         assert callable(pipeline.run_steps)
-        assert pipeline.guards is sys.modules["src.pipeline.guards"]
+        assert pipeline.guards is sys.modules["lectora.pipeline.guards"]
         assert {"run_steps", "guards", "export"} <= set(dir(pipeline))

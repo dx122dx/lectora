@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-_STATIC = Path(__file__).resolve().parent.parent / "src" / "static"
+_STATIC = Path(__file__).resolve().parent.parent / "src" / "lectora" / "static"
 
 
 def _read(name: str) -> str:
@@ -66,7 +66,7 @@ def test_markdown_structure_classes_have_styles():
     这条守的是「渲染器加了新结构、CSS 忘了跟」这类静默错位：类名对不上时
     页面不会报错，只会看起来没生效。
     """
-    from src.markdown import offline_image, parse_safe, render_html
+    from lectora.markdown import offline_image, parse_safe, render_html
 
     class _NullStore:
         def local(self, src, token="", *, allow_download=True):

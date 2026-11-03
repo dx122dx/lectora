@@ -8,10 +8,10 @@
 
 - **import**：由各 Component 上的 ``@stub_import`` 声明（绝对路径），
   这里转成相对路径并按模块合并；
-- **字段**：由 :data:`src.core.session.marks._REGISTRY` 派生。
+- **字段**：由 :data:`lectora.core.session.marks._REGISTRY` 派生。
 
 组件的参数类型由 ``@marks.params(...)`` 声明，同一份注册表据此生成
-``src/core/bootstrap/params.pyi`` —— ``ComponentParams`` 的字段名与
+``lectora/core/bootstrap/params.pyi`` —— ``ComponentParams`` 的字段名与
 ``@field`` 一一对应，值是各组件自己的 TypedDict。
 
 为什么 Session 不用 ``.pyi`` 存根：``session.pyi`` 会遮蔽同名的
@@ -30,26 +30,26 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "src"))
 
 # 导入 = 注册：组件分散在各子包，模块被导入时 @field 才写入 _REGISTRY。
-# 这是「入口负责导入」在工具里的对应实现，不放进 src 以免造成反向依赖。
-import src.config.component  # noqa: E402,F401
-import src.content.library  # noqa: E402,F401
-import src.module.registry  # noqa: E402,F401
-import src.paths.component  # noqa: E402,F401
-import src.plugin.registry  # noqa: E402,F401
-import src.plugin.view  # noqa: E402,F401
-import src.resource.uri  # noqa: E402,F401
-import src.runtime.catalog  # noqa: E402,F401
-import src.security  # noqa: E402,F401
-import src.task.manager  # noqa: E402,F401
-from src.core.session import marks  # noqa: E402
+# 这是「入口负责导入」在工具里的对应实现，不放进 lectora 以免造成反向依赖。
+import lectora.config.component  # noqa: E402,F401
+import lectora.content.library  # noqa: E402,F401
+import lectora.module.registry  # noqa: E402,F401
+import lectora.paths.component  # noqa: E402,F401
+import lectora.plugin.registry  # noqa: E402,F401
+import lectora.plugin.view  # noqa: E402,F401
+import lectora.resource.uri  # noqa: E402,F401
+import lectora.runtime.catalog  # noqa: E402,F401
+import lectora.security  # noqa: E402,F401
+import lectora.task.manager  # noqa: E402,F401
+from lectora.core.session import marks  # noqa: E402
 
-TARGET = ROOT / "src" / "core" / "session" / "session.py"
-PARAMS_TARGET = ROOT / "src" / "core" / "bootstrap" / "params.pyi"
+TARGET = ROOT / "src" / "lectora" / "core" / "session" / "session.py"
+PARAMS_TARGET = ROOT / "src" / "lectora" / "core" / "bootstrap" / "params.pyi"
 
-CURRENT_PACKAGE = ("src", "core", "session")
+CURRENT_PACKAGE = ("lectora", "core", "session")
 INDENT = " " * 4          # 类体内：字段注解 / maybe 重载
 IMPORT_INDENT = " " * 8   # 类体内 if TYPE_CHECKING: 之下
 
@@ -72,7 +72,7 @@ PARAMS_HEADER = (
 # --------------------------------------------------------------------------- #
 
 def _relative(module: str) -> str:
-    """把 ``src.a.b`` 转成相对 ``src/core/session`` 的 import 模块名。"""
+    """把 ``lectora.a.b`` 转成相对 ``lectora/core/session`` 的 import 模块名。"""
     parts = module.split(".")
     common = 0
     for here, there in zip(parts, CURRENT_PACKAGE):

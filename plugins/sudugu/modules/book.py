@@ -25,11 +25,11 @@ import re
 from typing import Any, Optional, Required, TypedDict
 from urllib.parse import urljoin, urlsplit
 
-from src.module.bundle import Bundle
-from src.module.context import ModuleContext
-from src.module.module import Module, ModuleManifest
-from src.module.policy import ParallelPolicy, RetryPolicy
-from src.pipeline.guards import optional_bundle
+from lectora.module.bundle import Bundle
+from lectora.module.context import ModuleContext
+from lectora.module.module import Module, ModuleManifest
+from lectora.module.policy import ParallelPolicy, RetryPolicy
+from lectora.pipeline.guards import optional_bundle
 
 from .common import (BASE_URL, DEFAULT_JITTER, DEFAULT_MIN_INTERVAL,
                      DEFAULT_READ_TIMEOUT, SiteResolver, anchors, clean_text,

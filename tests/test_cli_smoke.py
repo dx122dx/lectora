@@ -104,8 +104,8 @@ class TestParserClass:
     def test_subparsers_inherit_rich_parser(self):
         import argparse
 
-        from src.cli._help import RichArgumentParser
-        from src.cli._parser import build_parser
+        from lectora.cli._help import RichArgumentParser
+        from lectora.cli._parser import build_parser
 
         subs = [a for a in build_parser()._actions
                 if isinstance(a, argparse._SubParsersAction)]
@@ -120,8 +120,8 @@ class TestHelpRenderer:
     def test_color_on_tty_adds_ansi(self, monkeypatch):
         import io
 
-        from src.cli import _help
-        from src.cli._parser import build_parser
+        from lectora.cli import _help
+        from lectora.cli._parser import build_parser
 
         monkeypatch.setattr(_help, "_use_color", lambda: True)
         buf = io.StringIO()
@@ -134,7 +134,7 @@ class TestHelpRenderer:
     def test_explicit_file_is_honoured(self, capsys):
         import io
 
-        from src.cli._parser import build_parser
+        from lectora.cli._parser import build_parser
 
         buf = io.StringIO()
         build_parser().print_help(file=buf)
@@ -145,7 +145,7 @@ class TestHelpRenderer:
         import argparse
         import io
 
-        from src.cli._parser import build_parser
+        from lectora.cli._parser import build_parser
 
         subs = [a for a in build_parser()._actions
                 if isinstance(a, argparse._SubParsersAction)]
@@ -159,8 +159,8 @@ class TestHelpRenderer:
         import argparse
         import io
 
-        from src.cli._parser import build_parser
-        from src.config import AppConfig
+        from lectora.cli._parser import build_parser
+        from lectora.config import AppConfig
 
         (tmp_path / "data").mkdir()
         (tmp_path / "data" / "exports.json").write_text(

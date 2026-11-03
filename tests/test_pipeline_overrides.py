@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""覆盖引擎（src/pipeline/overrides.py）：解析、匹配、应用、目录加载。
+"""覆盖引擎（lectora/pipeline/overrides.py）：解析、匹配、应用、目录加载。
 
 覆盖计划里的全部要点：两种规则形态（点赋值 / replace）、category 解析与上下文补齐、
 逗号列表与切分、`!` 废弃、对象键校验、五形态匹配（含裸名唯一性）、三入口 apply、
@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from src.config import ConfigError, FormatItem, SourceInfo, UpdatePolicy
-from src.core.identifier import Identifier, match_names
-from src.pipeline.overrides import (OverrideError, Selector,
+from lectora.config import ConfigError, FormatItem, SourceInfo, UpdatePolicy
+from lectora.core.identifier import Identifier, match_names
+from lectora.pipeline.overrides import (OverrideError, Selector,
                                     apply_format_rules, apply_pipeline_rules,
                                     apply_source_rules, load_rules,
                                     parse_rule, parse_scalar, parse_selector,
@@ -471,7 +471,7 @@ def test_load_rules_rule_syntax_error_is_config_error(tmp_path: Path):
 
 
 def test_load_rules_caches_by_signature(tmp_path: Path, monkeypatch):
-    import src.pipeline.overrides as mod
+    import lectora.pipeline.overrides as mod
 
     d = tmp_path / "o"
     d.mkdir()

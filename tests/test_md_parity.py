@@ -22,7 +22,7 @@ import zipfile
 
 import markdown as py_markdown
 
-from src.markdown import (collect_images, offline_image, parse, parse_safe,
+from lectora.markdown import (collect_images, offline_image, parse, parse_safe,
                           render_html, render_text)
 
 # 语料形态取样：标题 / 粗斜体 / 引用（搬运帖）/ 表格 / 列表 / 代码块 /
@@ -159,7 +159,7 @@ def test_text_has_no_structural_markup():
 def test_docx_has_no_literal_markup(tmp_path):
     from docx import Document
 
-    from src.markdown.docx import DocxRenderer, DocxStyle, table_factory
+    from lectora.markdown.docx import DocxRenderer, DocxStyle, table_factory
 
     doc = Document()
     renderer = DocxRenderer(add_para=doc.add_paragraph,

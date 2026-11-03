@@ -12,19 +12,19 @@ import re
 from pathlib import Path
 
 # 导入 = 注册：与入口一致，模块被导入时 @field 才写入 _REGISTRY
-import src.config.component  # noqa: F401
-import src.content.library  # noqa: F401
-import src.module.registry  # noqa: F401
-import src.paths.component  # noqa: F401
-import src.plugin.registry  # noqa: F401
-import src.plugin.view  # noqa: F401
-import src.resource.uri  # noqa: F401
-import src.runtime.catalog  # noqa: F401
-import src.security  # noqa: F401
-import src.task.manager  # noqa: F401
-from src.core.session import marks
+import lectora.config.component  # noqa: F401
+import lectora.content.library  # noqa: F401
+import lectora.module.registry  # noqa: F401
+import lectora.paths.component  # noqa: F401
+import lectora.plugin.registry  # noqa: F401
+import lectora.plugin.view  # noqa: F401
+import lectora.resource.uri  # noqa: F401
+import lectora.runtime.catalog  # noqa: F401
+import lectora.security  # noqa: F401
+import lectora.task.manager  # noqa: F401
+from lectora.core.session import marks
 
-SOURCE = Path(__file__).resolve().parent.parent / "src" / "core" / "session" / \
+SOURCE = Path(__file__).resolve().parent.parent / "src" / "lectora" / "core" / "session" / \
     "session.py"
 
 FIELD_RE = re.compile(r'^\s+(\w+): "(.+)"$')
@@ -57,4 +57,4 @@ def test_declarations_match_registry_types():
 def test_stub_imports_are_absolute_and_collected():
     """``stub_import`` 声明一律写绝对路径，生成器才不用猜包层级。"""
     for line in marks.collected_stub_imports():
-        assert line.startswith("from src."), line
+        assert line.startswith("from lectora."), line

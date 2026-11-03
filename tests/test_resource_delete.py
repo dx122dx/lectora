@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from src.resource.runners import DeleteRunner
-from src.core.session import Session
+from lectora.resource.runners import DeleteRunner
+from lectora.core.session import Session
 
 
 def _runner() -> DeleteRunner:
@@ -32,7 +32,7 @@ class TestRunnerGuards:
 
     def test_no_app_context(self):
         """环境缺失 → internal（不是把相对路径当目标乱删）。"""
-        from src.core.session import reset_session
+        from lectora.core.session import reset_session
         reset_session()
         resp = _runner().run(Path("a.png"), {})
         assert not resp.ok
