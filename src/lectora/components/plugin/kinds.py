@@ -24,8 +24,11 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Optional
 
 from lectora.components.config import ConfigError
-from lectora.components.catalog import FormatItem, SourceItem, format_identifier, normalize_formats, parse_json_list, source_from_item
+from lectora.components.catalog import (FormatItem, SourceItem,
+                                        format_identifier, normalize_formats,
+                                        source_from_item)
 from lectora.utils.identifier import Identifier
+from lectora.utils.json_list import parse_json_list
 from lectora.components.module import Module
 from lectora.components.module.bundle import BundleManifest
 from lectora.components.module.bundle import register as register_bundle
@@ -150,13 +153,14 @@ def _expand_bundle(decl: ContributionDecl, root: "PluginRoot",
 
 
 def _read_list(root: "PluginRoot", decl: ContributionDecl, *,
-               what: str) -> list[dict[str, Any]]:
+               what: str,
+               list_fields: Iterable[str] = ()) -> list[dict[str, Any]]:
     """读声明指向的 JSON 列表文件（失败信息带类别名，便于定位）。"""
     try:
         text = root.read_text(decl.rel)
     except (OSError, ValueError, KeyError) as e:
         raise RuntimeError(f"读取 {what} 文件 {decl.rel} 失败：{e}") from e
-    return parse_json_list(decl.rel, text, kind=what)
+    return parse_json_list(decl.rel, text, list_fields=list_fields)
 
 
 def items_to_contributions(kind: str, items: list[dict[str, Any]], ns: str, *,
@@ -201,7 +205,8 @@ def _expand_source(decl: ContributionDecl, root: "PluginRoot",
 def _expand_format(decl: ContributionDecl, root: "PluginRoot",
                    ns: str) -> list[Contribution]:
     return items_to_contributions(
-        decl.kind, _read_list(root, decl, what="导出格式"), ns,
+        decl.kind,
+        _read_list(root, decl, what="导出格式", list_fields=("pipeline",)), ns,
         source=source_plugin(ns))
 
 

@@ -10,7 +10,6 @@ from __future__ import annotations
 from .contracts import (FormatItem, MethodSpec, PipelineStepRaw, SourceItem,
                         UpdatePolicyItem)
 from .errors import FormatConfigError, SourceConfigError
-from .io import parse_json_list
 from .sources import (SourceInfo, UpdatePolicy, collect_formats, collect_sources,
                       find_format, format_identifier, load_formats,
                       load_sources, normalize_formats, parse_tags,
@@ -27,7 +26,7 @@ __all__ = [
     # 加载
     "source_from_item", "load_sources", "normalize_formats", "load_formats",
     "collect_sources", "collect_formats", "format_identifier", "find_format",
-    "parse_tags", "parse_update_policy", "parse_json_list",
+    "parse_tags", "parse_update_policy",
     # 错误
     "SourceConfigError", "FormatConfigError",
     # 外部 JSON 文档契约

@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, Callable, Optional
 from lectora.components.config import ConfigError
 from lectora.utils.console import Progress, get_logger
 from lectora.utils.identifier import Identifier
-from lectora.components.module.permissions import resolve_placeholders
+from lectora.utils.permissions import resolve_placeholders
 
 if TYPE_CHECKING:  # 仅类型：运行期懒 import（避免与 resource / security 循环）
     from lectora.facade import Facade
@@ -49,7 +49,7 @@ class ScriptManifest:
     name: str = ""
     description: str = ""
     usage: str = ""
-    #: 本脚本运行所需的 URI 权限（``{ns}`` / ``{name}`` 占位，见 module.permissions）
+    #: 本脚本运行所需的 URI 权限（``{ns}`` / ``{name}`` 占位，见 lectora.utils.permissions）
     uri_permissions: tuple[str, ...] = ()
 
     def resolve_uri_permissions(self, ns: str = "",

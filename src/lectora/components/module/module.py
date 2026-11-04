@@ -10,7 +10,7 @@ from .bundle import Bundle, BundleGroup
 from .context import ModuleContext
 from .params import (ParamProperty, ParamsSchema, TypedDictType,
                      schema_from_typeddict)
-from .permissions import resolve_placeholders
+from lectora.utils.permissions import resolve_placeholders
 from .policy import ParallelPolicy, RetryPolicy
 
 
@@ -101,8 +101,8 @@ class ModuleManifest:
         """把 ``uri_permissions`` 里的 ``{ns}`` / ``{name}`` 换成实际值。
 
         ns / name 为空时该项被丢弃（拼出来的授权模式没有意义）。实现见
-        :func:`..module.permissions.resolve_placeholders` —— 脚本模型共用同一处，
-        避免两套授权口径。
+        :func:`lectora.utils.permissions.resolve_placeholders` —— 脚本模型共用
+        同一处，避免两套授权口径。
         """
         return resolve_placeholders(self.uri_permissions, ns, name)
 

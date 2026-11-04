@@ -12,7 +12,7 @@ from lectora.utils.config import to_bool
 from lectora.utils.identifier import BUILTIN_NAMESPACE, Identifier
 from .contracts import FormatItem, MethodSpec, SourceItem
 from .errors import FormatConfigError, SourceConfigError
-from .io import _as_path_list, _load_json_list
+from lectora.utils.json_list import as_path_list, load_json_list
 
 if TYPE_CHECKING:  # 仅类型：plugin 侧运行期依赖 lectora.components.plugin
     from lectora.components.plugin.registry import PluginRegistry
@@ -187,11 +187,11 @@ def source_from_item(item: dict, *,
 def load_sources(
         sources_files: str | Path | Iterable[str | Path]) -> list[SourceInfo]:
     out: list[SourceInfo] = []
-    for p in _as_path_list(sources_files):
+    for p in as_path_list(sources_files):
         if not p.is_file():
             continue
         try:
-            raw = _load_json_list(p, kind="数据源", schema=SourceItem)
+            raw = load_json_list(p, schema=SourceItem)
             out.extend(source_from_item(item) for item in raw)
         except ConfigError as e:
             raise SourceConfigError(str(e), path=p) from e
@@ -233,11 +233,12 @@ def load_formats(config_files: str | Path | Iterable[str | Path], *,
                  namespace: str = BUILTIN_NAMESPACE) -> list[FormatItem]:
     """读导出格式：``id`` 归一成 ``ns:bare``，pipeline 归一成 dict 列表。"""
     out: list[FormatItem] = []
-    for p in _as_path_list(config_files):
+    for p in as_path_list(config_files):
         if not p.is_file():
             continue
         try:
-            raw = _load_json_list(p, kind="导出格式", schema=FormatItem)
+            raw = load_json_list(p, schema=FormatItem,
+                                 list_fields=("pipeline",))
             out.extend(normalize_formats(raw, namespace=namespace))
         except ConfigError as e:
             raise FormatConfigError(str(e), path=p) from e

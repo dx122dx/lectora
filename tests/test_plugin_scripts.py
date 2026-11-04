@@ -36,7 +36,7 @@ from lectora.utils.identifier import Identifier
 from lectora.components.module.policy import ParallelPolicy
 from lectora.core.session import Session, session_scope
 from lectora.components.module.module import ModuleManifest
-from lectora.components.module.permissions import resolve_placeholders
+from lectora.utils.permissions import resolve_placeholders
 from lectora.components.plugin.contribution import KIND_SCRIPT, KIND_SOURCE
 from lectora.components.plugin.kinds import KIND_SPECS, parse_provides
 from lectora.components.plugin.script import (PluginScript, ScriptContext, ScriptManifest,

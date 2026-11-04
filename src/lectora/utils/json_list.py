@@ -1,5 +1,10 @@
 # -*- coding: utf-8 -*-
-"""配置文档解析：JSON 数组契约（sources / exports）。"""
+"""JSON 数组文档的通用解析：顶层数组 + 逐项对象 + 必填 ``id``。
+
+数据源 / 导出格式 / 插件贡献声明都是这个形态，各写一份就会在「缺 id 报什么」
+这类边界上分叉。``list_fields`` 表达「这些键若出现必须是数组」，由调用方给键名，
+本模块不认任何具体文档的字段语义。
+"""
 from __future__ import annotations
 
 import json
@@ -10,9 +15,10 @@ from lectora.utils.errors import ConfigError
 from lectora.utils.json import read_text_smart
 
 
-def parse_json_list(name: str, text: str, *, kind: str,
+def parse_json_list(name: str, text: str, *,
                     path: Optional[Path] = None,
-                    schema: Any = None) -> list[dict[str, Any]]:
+                    schema: Any = None,
+                    list_fields: Iterable[str] = ()) -> list[dict[str, Any]]:
     try:
         raw = json.loads(text)
     except json.JSONDecodeError as e:
@@ -42,17 +48,17 @@ def parse_json_list(name: str, text: str, *, kind: str,
                 f"{name} 第 {i} 项缺少 id 字段"
                 f"（旧字段 name 不再作标识：把 \"name\" 改成 \"id\"；"
                 f"人读名另写在 \"name\"，可省）", path=path)
-        if kind == "导出格式":
-            pipeline = item.get("pipeline")
-            if pipeline is not None and not isinstance(pipeline, list):
+        for field in list_fields:
+            value = item.get(field)
+            if value is not None and not isinstance(value, list):
                 raise ConfigError(
-                    f"{name} 第 {i} 项（{item_id}）pipeline 必须是数组",
+                    f"{name} 第 {i} 项（{item_id}）{field} 必须是数组",
                     path=path)
     return raw
 
 
-def _load_json_list(p: Path, *, kind: str,
-                    schema: Any = None) -> list[dict[str, Any]]:
+def load_json_list(p: Path, *, schema: Any = None,
+                   list_fields: Iterable[str] = ()) -> list[dict[str, Any]]:
     try:
         data = p.read_bytes()
     except OSError as e:
@@ -61,13 +67,14 @@ def _load_json_list(p: Path, *, kind: str,
         text = read_text_smart(p.name, data)
     except ValueError as e:
         raise ConfigError(f"{p.name} 无法解码为文本：{e}", path=p) from e
-    return parse_json_list(p.name, text, kind=kind, path=p, schema=schema)
+    return parse_json_list(p.name, text, path=p, schema=schema,
+                           list_fields=list_fields)
 
 
-def _as_path_list(files: str | Path | Iterable[str | Path]) -> list[Path]:
+def as_path_list(files: str | Path | Iterable[str | Path]) -> list[Path]:
     if isinstance(files, (str, Path)):
         return [Path(files)]
     return [Path(f) for f in files]
 
 
-__all__ = ["parse_json_list"]
+__all__ = ["parse_json_list", "load_json_list", "as_path_list"]
