@@ -18,11 +18,9 @@ from lectora.core.session import SessionBound
 from lectora.utils.console import Progress, ProgressSink, get_logger, get_rich_hub
 from .index import (_INDEX_FILE, TaskMeta, meta_from_task, read_records,
                     should_persist, wall_to_mono, write_records)
-from .model import Task, TaskCancelled, TaskSnapshot, TaskState
-from .paths import _dir_size, _rmtree, _safe_segment, tasks_root
-from .policy import TaskPolicy, default_task_policy, task_policy_from_config
-from .retention import (prune_product_orphans, prune_temp_orphans,
-                        select_expired, select_overflow, select_oversize)
+from .model import Task, TaskCancelled, TaskSnapshot, TaskState, _has_product
+from .paths import _ZONES, _dir_size, _rmtree, _safe_segment
+from .policy import TaskPolicy, task_policy_from_config
 
 _log = get_logger("tasks")
 
@@ -36,11 +34,9 @@ class TaskManager(SessionBound):
     收尾时要吊销子 token，因此持有绑定后的会话环境。
     """
 
-    def __init__(self, root: str | Path | None = None, *,
-                 policy: Optional[TaskPolicy] = None,
+    def __init__(self, root: str | Path, policy: TaskPolicy, *,
                  render: bool = True) -> None:
-        self._root: Path = (Path(root).expanduser()
-                            if root is not None else tasks_root())
+        self._root: Path = Path(root).expanduser()
         self._render_default: bool = bool(render)
         self._tasks: dict[tuple[str, str], Task] = {}
         self._finished_at: dict[tuple[str, str], float] = {}
@@ -51,17 +47,10 @@ class TaskManager(SessionBound):
         self._stop_sweeper: threading.Event = threading.Event()
         self._closing: bool = False
 
-        if policy is None:
-            from lectora.core.session import maybe_current
-            sess = maybe_current()
-            config = sess.config if sess is not None else None
-            policy = task_policy_from_config(config) or default_task_policy()
         self.policy: TaskPolicy = policy
 
-        self._persist_enabled: bool = (root is not None
-                                       or self._session_present())
-        if self._persist_enabled:
-            self._load_index()
+        self._persist_enabled: bool = True
+        self._load_index()
         # 构造不清理：只读命令（tasks list/info）不能因为 new 一个 manager
         # 就删产物。需要清理的调用方显式 cleanup(force_sweep=True)。
 
@@ -80,13 +69,12 @@ class TaskManager(SessionBound):
     def _index_path(self) -> Path:
         return self._root_path() / _INDEX_FILE
 
-    @staticmethod
-    def _session_present() -> bool:
-        try:
-            from lectora.core.session import maybe_current
-            return maybe_current() is not None
-        except Exception:
-            return False
+    def task_root(self, zone: str, kind: str, task_id: str) -> Path:
+        """``<root>/<zone>/<kind>/<task-id>``（zone ∈ temp / product）。"""
+        if zone not in _ZONES:
+            raise ValueError(
+                f"未知任务分区：{zone!r}（可选：{', '.join(_ZONES)}）")
+        return self._root_path() / zone / kind / task_id
 
     def close(self, *, timeout: float = 30.0) -> None:
         """停机：拒绝新任务 → 等在跑任务 → 超时取消 → 停 sweeper（幂等）。
@@ -445,10 +433,70 @@ class TaskManager(SessionBound):
         now_mono = time.monotonic() if now is None else now
         now_wall = time.time() if now_wall is None else now_wall
         with self._lock:
-            drop, stale = select_expired(list(self._tasks.items()),
-                                         self._finished_at, self.policy,
-                                         now_mono, now_wall)
+            drop, stale = self._select_expired(now_mono, now_wall)
         return {(t.kind, t.key) for t in drop + stale}
+
+    def _select_expired(self, now_mono: float,
+                        now_wall: float) -> tuple[list[Task], list[Task]]:
+        """挑出 TTL / 心跳超时的任务（调用方须持 ``self._lock``）。
+
+        返回 ``(要删的, 心跳超时判死的)``：后者只转成 ERROR 并回收 temp，
+        产物仍按 TTL 走后续淘汰。
+        """
+        policy = self.policy
+        drop: list[Task] = []
+        stale: list[Task] = []
+        for key, task in self._tasks.items():
+            if task.state in (TaskState.PENDING, TaskState.RUNNING):
+                if (not task.persistent
+                        and policy.stale_after > 0
+                        and now_mono - task.last_progress_at
+                        > policy.stale_after):
+                    stale.append(task)
+                continue
+            finished = self._finished_at.get(key, task.finished_at)
+            if _has_product(task):
+                ttl = (policy.web_product_ttl if task.web
+                       else policy.product_ttl)
+                anchor = max(task.finished_wall, task.last_access_wall)
+                if ttl > 0 and now_wall - anchor > ttl:
+                    drop.append(task)
+            elif (policy.task_ttl > 0 and finished
+                  and now_mono - finished > policy.task_ttl):
+                drop.append(task)
+        return drop, stale
+
+    def _select_overflow(self) -> list[Task]:
+        """容量淘汰候选：无产物的结束态任务，按完成时间从旧到新。"""
+        policy = self.policy
+        if policy.max_tasks <= 0:
+            return []
+        overflow = len(self._tasks) - policy.max_tasks
+        if overflow <= 0:
+            return []
+        ended = sorted(
+            (t for t in self._tasks.values()
+             if t.state not in (TaskState.PENDING, TaskState.RUNNING)
+             and not t.persistent and not _has_product(t)),
+            key=lambda t: t.finished_at)
+        return ended[:overflow]
+
+    def _select_oversize(self) -> list[Task]:
+        """总量超限时按完成时间从旧到新挑出要删的任务。"""
+        limit = self.policy.product_max_size
+        if limit <= 0:
+            return []
+        products = [t for t in self._tasks.values() if _has_product(t)]
+        total = sum(max(0, t.product_size) for t in products)
+        if total <= limit:
+            return []
+        out: list[Task] = []
+        for task in sorted(products, key=lambda t: t.finished_wall):
+            if total <= limit:
+                break
+            out.append(task)
+            total -= max(0, task.product_size)
+        return out
 
     def cleanup(self, now: Optional[float] = None,
                 now_wall: Optional[float] = None,
@@ -458,9 +506,7 @@ class TaskManager(SessionBound):
         now_wall = time.time() if now_wall is None else now_wall
 
         with self._lock:
-            drop, stale = select_expired(list(self._tasks.items()),
-                                         self._finished_at, self.policy,
-                                         now_mono, now_wall)
+            drop, stale = self._select_expired(now_mono, now_wall)
 
             for task in stale:
                 task.state = TaskState.ERROR
@@ -476,12 +522,10 @@ class TaskManager(SessionBound):
                 self._finished_at.pop(key, None)
 
             # 容量：只淘汰无产物的结束态任务；产物由 TTL / 体积上限约束
-            drop.extend(self._remove_locked(
-                select_overflow(list(self._tasks.values()), self.policy)))
+            drop.extend(self._remove_locked(self._select_overflow()))
 
             # 总体积上限：按完成时间从旧到新淘汰
-            drop.extend(self._remove_locked(
-                select_oversize(list(self._tasks.values()), self.policy)))
+            drop.extend(self._remove_locked(self._select_oversize()))
 
         root = self._root_path()
         for task in drop:
@@ -503,15 +547,46 @@ class TaskManager(SessionBound):
         return len(drop)
 
     def _prune_temp_orphans(self, now_wall: float) -> None:
+        """清理任务表里没有、且超过 TTL 的 temp 目录（崩溃残留）。"""
+        ttl = self.policy.task_ttl
+        if ttl <= 0:
+            return
         with self._lock:
             live = {(t.kind, t.id) for t in self._tasks.values()}
-        prune_temp_orphans(self._root_path(), live, self.policy, now_wall)
+        temp_root = self._root_path() / "temp"
+        if not temp_root.is_dir():
+            return
+        cutoff = now_wall - ttl
+        for path in temp_root.glob("*/*"):
+            if not path.is_dir() or (path.parent.name, path.name) in live:
+                continue
+            try:
+                if path.stat().st_mtime > cutoff:
+                    continue
+            except OSError:
+                continue
+            _rmtree(path)
 
     def _prune_product_orphans(self, now_wall: float) -> None:
+        """清理索引里没有归属、且超过宽限期的 product 目录。"""
+        span = max(self.policy.product_ttl, self.policy.orphan_grace)
+        if span <= 0:
+            return
         with self._lock:
             known = {(t.kind, t.id) for t in self._tasks.values()}
-        prune_product_orphans(self._root_path(), known, self.policy,
-                              now_wall)
+        product_root = self._root_path() / "product"
+        if not product_root.is_dir():
+            return
+        cutoff = now_wall - span
+        for path in product_root.glob("*/*"):
+            if not path.is_dir() or (path.parent.name, path.name) in known:
+                continue
+            try:
+                if path.stat().st_mtime > cutoff:
+                    continue
+            except OSError:
+                continue
+            _rmtree(path)
 
     def start_sweeper(self) -> None:
         """按 ``sweep_interval`` 启动后台清理（0 = 不启动）。"""
@@ -620,9 +695,10 @@ class TaskComponent:
 
     def __init__(self, session: "Session", params: dict,
                  *, token: object = None) -> None:
-        policy = task_policy_from_config(session.config) or default_task_policy()
+        policy = task_policy_from_config(session.config)
+        assert policy is not None, "Session 必有 config 快照"
         self.session: "Session" = session
-        self.value: TaskManager = TaskManager(policy=policy)
+        self.value: TaskManager = TaskManager(session.paths.tasks_dir, policy)
 
     def cleanup(self) -> None:
         self.value.close()

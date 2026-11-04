@@ -11,8 +11,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
 from lectora.components.config import ConfigError
-from lectora.core.session import marks
+from lectora.core.session import SessionBound, marks
 from lectora.utils.json import read_text_smart
+from . import naming
 from .overrides import CATEGORIES, OverrideError, Rule, log_warning, parse_rule
 
 if TYPE_CHECKING:
@@ -66,7 +67,7 @@ def _load_file(path: Path) -> list[Rule]:
     return rules
 
 
-class Pipeline:
+class Pipeline(SessionBound):
     """覆盖表与占位符 pipeline 名的缓存宿主（``session.pipeline`` 的值）。
 
     缓存键是目录内容签名（文件名 + mtime + size）：文件变了签名就变，
@@ -126,6 +127,39 @@ class Pipeline:
             return
         self._warned.add(key)
         log_warning(rule, reason)
+
+    def auto_name(self, targets: list[dict], mds: list[dict]) -> str:
+        """根据导出目标自动生成输出文件名（不含扩展名）。
+
+        目录链来自本会话的内容库，因此归属这里而不是散在命名工具里。
+        """
+        lib = self.session.library
+        dir_t = [t for t in targets if t.get("kind") == "dir"]
+        md_t = [t for t in targets if t.get("kind") == "md"]
+
+        if len(dir_t) == 1 and not md_t:
+            return naming.dir_name(lib, str(dir_t[0].get("path", "")))
+
+        if not dir_t and len(mds) == 1:
+            c = lib.get_md(mds[0]["path"])
+            dir_display = naming.dir_name(lib, mds[0]["path"])
+            return f"{dir_display}_{c['title']}" if c else dir_display
+
+        if not dir_t and len(mds) > 1:
+            dir_display = naming.dir_name(lib, mds[0]["path"])
+            names = [m["path"].rsplit("/", 1)[-1] for m in mds]
+            if all(n.isdigit() for n in names):
+                return (f"{dir_display}_第{min(int(n) for n in names)}"
+                        f"-{max(int(n) for n in names)}章")
+            return f"{dir_display}_选集"
+
+        chains = [lib.dir_chain(m["path"]) for m in mds]
+        common = naming.join_chains(chains)
+        sub = common[1:] if len(common) > 1 else common
+        if sub:
+            return naming.chain_label(sub, " ") + "_选集"
+        return (chains[0][0].get("title", "") if chains and chains[0] else "") \
+            + "_选集"
 
     def reload(self) -> None:
         """清空缓存与告警去重（会话重载时调用）。"""

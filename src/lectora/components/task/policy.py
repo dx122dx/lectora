@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
 """任务生命周期策略：TTL / 容量 / 心跳 / 日志上限 / 体积 / 宽限 / 清理周期。
 
-默认值只存在于 ``lectora.components.config.FIELDS``：本模块不写死任何生命周期数值，
-缺失配置时经 :func:`default_task_policy` 惰性读取。
+默认值只存在于 ``lectora.components.config.FIELDS``：本模块不写死任何生命周期
+数值，由 :func:`task_policy_from_config` 从配置快照读取。
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
     from lectora.components.config import AppConfig
@@ -26,26 +26,6 @@ class TaskPolicy:
     product_max_size: int
     orphan_grace: float
     sweep_interval: float
-
-
-def default_task_policy() -> TaskPolicy:
-    """从配置字段默认值组装策略（唯一来源：``lectora.components.config.FIELDS``）。"""
-    from lectora.components.config import FIELD_BY_PATH
-
-    def default(key: str) -> Any:
-        return FIELD_BY_PATH[("tasks", key)].default
-
-    return TaskPolicy(
-        task_ttl=float(default("task-ttl")),
-        max_tasks=int(default("max-tasks")),
-        stale_after=float(default("stale-after")),
-        log_limit=int(default("log-limit")),
-        product_ttl=float(default("product-ttl")),
-        web_product_ttl=float(default("web-product-ttl")),
-        product_max_size=int(default("product-max-size")),
-        orphan_grace=float(default("orphan-grace")),
-        sweep_interval=float(default("sweep-interval")),
-    )
 
 
 def task_policy_from_config(

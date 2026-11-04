@@ -209,6 +209,12 @@ class _FakeAssetStore:
     def local(self, src, token=None, allow_download=False) -> Any:
         return None
 
+    def render_markdown(self, md_text, token=None, *, allow_download=True,
+                        stream=False) -> str:
+        from lectora.lib.markdown import parse_safe, render_html
+
+        return render_html(parse_safe(md_text))
+
 
 def _group_for(chapter, volume_title: str = "") -> list[dict]:
     """手工构造 ``_write_docx`` 需要的分卷组（不经 VFS 扫描分卷）。"""
@@ -243,22 +249,23 @@ class TestXmlSafeTextOutlets:
         assert _esc(f"卷{_CTRL}名") == "卷名"
         assert _esc(f"<b>{_CTRL}</b>") == "&lt;b&gt;&lt;/b&gt;"
 
-    def test_render_markdown_strips_control_chars(self):
-        from lectora.components.resource.render import render_markdown
-        html_out = render_markdown(f"正文{_CTRL}段落", stream=True)
+    def test_render_markdown_strips_control_chars(self, tmp_path: Path):
+        from lectora.components.resource.asset import AssetStore
+        from tests.support import make_registry
+
+        store = AssetStore(tmp_path / "assets", make_registry())
+        html_out = store.render_markdown(f"正文{_CTRL}段落", stream=True)
         _assert_ctrl_cleaned(html_out)
 
-    def test_export_side_render_strips_control_chars(self):
-        """``store`` 非空（导出）分支：正文清洗 + 缺图占位。"""
-        from lectora.components.resource.render import render_markdown
+    def test_export_side_render_strips_control_chars(self, tmp_path: Path):
+        """导出分支：正文清洗 + 缺图占位。"""
+        from lectora.components.resource.asset import AssetStore
+        from tests.support import make_registry
 
-        class _Store:
-            def local(self, src, token=None, allow_download=True):
-                return None
-
-        html_out = render_markdown(
+        store = AssetStore(tmp_path / "assets", make_registry())
+        html_out = store.render_markdown(
             f"正文{_CTRL}段落\n\n![图{_CTRL}注](assets/nope.png)",
-            cast(Any, _Store()))
+            allow_download=False)
         _assert_ctrl_cleaned(html_out)
         assert "img-missing" in html_out
 

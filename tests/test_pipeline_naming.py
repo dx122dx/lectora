@@ -7,7 +7,8 @@ import pytest
 from tests.support import make_config, make_library
 from lectora.components.content.library import ChainNode, Library
 from lectora.components.config import AppConfig
-from lectora.components.pipeline.naming import (DEFAULT_CONFIG, _trim_to_volume, auto_name,
+from lectora.core.session import Session
+from lectora.components.pipeline.naming import (DEFAULT_CONFIG, _trim_to_volume,
                                  chain_label, safe_name, total_items)
 
 # --------------------------------------------------------------------------- #
@@ -158,23 +159,27 @@ def content_root(tmp_path):
 
 
 @pytest.fixture
-def lib(tmp_path, content_root):
-    return make_library(make_config(root=tmp_path))
+def lib(tmp_path, content_root, app_env):
+    library = make_library(make_config(root=tmp_path))
+    app_env(lib=library)
+    return library
 
 
 class TestAutoName:
     def test_single_dir(self, lib):
-        n = auto_name(lib, [{"kind": "dir", "path": "Halu/0001"}], [])
+        n = Session.current().pipeline.auto_name(
+            [{"kind": "dir", "path": "Halu/0001"}], [])
         assert n == "Halu 第一卷"
 
     def test_single_md(self, lib):
         mds = [{"path": "Halu/0001/0001"}]
-        n = auto_name(lib, [{"kind": "md", "path": "Halu/0001/0001"}], mds)
+        n = Session.current().pipeline.auto_name(
+            [{"kind": "md", "path": "Halu/0001/0001"}], mds)
         assert n == "Halu 第一卷_第一章"
 
     def test_md_range_numeric(self, lib):
         mds = [{"path": "Halu/0001/0001"}, {"path": "Halu/0001/0002"}]
-        n = auto_name(lib, [], mds)
+        n = Session.current().pipeline.auto_name([], mds)
         assert n == "Halu 第一卷_第1-2章"
 
 

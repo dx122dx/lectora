@@ -15,7 +15,7 @@ from lectora.facade import Facade
 from lectora.utils.json_file import JsonFile
 from lectora.components.resource.uri import AssetRef, UriRegistry
 from lectora.core.session import Session
-from tests.support import make_registry
+from tests.support import make_registry, make_task_policy
 
 
 @pytest.fixture
@@ -625,7 +625,7 @@ class TestExportTokenTtl:
     @staticmethod
     def _task(tmp_path, parent):
         from lectora.components.task import TaskManager
-        mgr = TaskManager(root=tmp_path / "tasks", render=False)
+        mgr = TaskManager(tmp_path / "tasks", make_task_policy(), render=False)
         mgr.bind(Session.current())
         return mgr.create("export", "k", token=parent)
 

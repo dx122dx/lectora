@@ -11,8 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .export import export, plan_groups
-    from .naming import (DEFAULT_CONFIG, auto_name, chain_label, safe_name,
-                         total_items)
+    from .naming import (DEFAULT_CONFIG, chain_label, safe_name, total_items)
     from .source import (download_source, ensure_root_index, update_sources,
                          write_index_if_missing)
     from .steps import (PipelineFile, build_steps, derive_pipeline_token,
@@ -34,7 +33,7 @@ __all__ = [
     "export", "plan_groups",
     # naming
     "DEFAULT_CONFIG", "total_items",
-    "safe_name", "auto_name", "chain_label",
+    "safe_name", "chain_label",
 ]
 
 #: 名字 → 所属子模块。子模块名自身也在这里，``lectora.components.pipeline.steps`` 之类的
@@ -52,7 +51,7 @@ _ATTRS: dict[str, str] = {
     # export
     "export": "export", "plan_groups": "export",
     # naming
-    "DEFAULT_CONFIG": "naming", "auto_name": "naming",
+    "DEFAULT_CONFIG": "naming",
     "chain_label": "naming", "safe_name": "naming", "total_items": "naming",
     # 子模块
     "steps": "steps", "source": "source", "export": "export",

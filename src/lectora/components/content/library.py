@@ -32,7 +32,6 @@ from lectora.lib.markdown import (LibraryLinks, parse_safe, render_html,
                         render_with_notes, stream_image)
 from lectora.components.resource.asset import AssetStore
 from lectora.components.resource.uri import UriRegistry
-from lectora.components.resource.render import render_markdown
 from lectora.typecheck import FreeDict
 from .frontmatter import natural_key, norm_tags
 from .vfs import VFS
@@ -198,13 +197,6 @@ class TitleIndexEntry(TypedDict):
     """``_title_index`` 缓存项。"""
     title: str
     tags: list[str]
-
-
-def md_to_html(md: str, store: Optional[AssetStore] = None,
-               ctx: Optional["TokenLike"] = None,
-               md_path: str = "") -> str:
-    """``ctx`` 实为调用者身份（转手给 ``render_markdown`` 的 ``token``）。"""
-    return render_markdown(md, store, ctx, md_path)
 
 
 class Library:

@@ -684,5 +684,27 @@ class AssetStore(SessionBound):
         """只查缓存（``allow_download=False``）；语义同 ``local``。"""
         return self.local(src, token, allow_download=False, depth=depth)
 
+    # ------------------------------------------------------------------ #
+    # Markdown → HTML（图片经本仓库解析）
+    # ------------------------------------------------------------------ #
+
+    def render_markdown(self, md_text: str,
+                        token: "TokenLike | None" = None, *,
+                        allow_download: bool = True,
+                        stream: bool = False) -> str:
+        """Markdown → HTML5 片段；图片按本仓库的能力处置。
+
+        - ``stream=True``：图片只把**内部** src（assets / content）包装成
+          ``/api/internal?uri=``，其余原样；不下载、不阻塞；
+        - ``stream=False``：同步解析 → ``file://``，未命中给 ``img-missing``
+          占位，``data:`` 保留内联（``allow_download`` 控制是否允许下载补全）。
+        """
+        from lectora.lib.markdown import (offline_image, parse_safe,
+                                          render_html, stream_image)
+
+        images = (stream_image if stream
+                  else offline_image(self, token, allow_download=allow_download))
+        return render_html(parse_safe(md_text), images=images)
+
 
 __all__ = ["Asset", "HttpGetter", "AssetStore"]

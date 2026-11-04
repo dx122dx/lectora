@@ -13,7 +13,6 @@ import pytest
 
 from tests.support import make_registry
 from lectora.components.resource.asset import AssetStore
-from lectora.components.resource.render import render_markdown
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
@@ -132,48 +131,47 @@ class TestRecursion:
 
 class TestRenderMarkdown:
     def test_placeholder_when_missing(self, env):
-        out = render_markdown(f"![alt]({URL_BASES})", env.store, env.token)
+        out = env.store.render_markdown(f"![alt]({URL_BASES})", env.token)
         assert "img-missing" in out
         assert "图片加载失败" in out
 
     def test_hit_rewrites_to_file_url(self, env):
         env.http.mapping["http://a/x.png"] = PNG
-        out = render_markdown(f"![alt]({URL_BASES})", env.store, env.token)
+        out = env.store.render_markdown(f"![alt]({URL_BASES})", env.token)
         assert "file://" in out
         assert "img-missing" not in out
 
     def test_external_cached(self, env):
         env.http.mapping["https://x/y.png"] = PNG
-        out = render_markdown("![alt](https://x/y.png)",
-                              env.store, env.token)
+        out = env.store.render_markdown("![alt](https://x/y.png)", env.token)
         assert "file://" in out
 
     def test_data_uri_untouched(self, env):
-        out = render_markdown("![alt](data:image/png;base64,AAAA)",
-                              env.store, env.token)
+        out = env.store.render_markdown("![alt](data:image/png;base64,AAAA)",
+                                        env.token)
         assert 'src="data:image/png;base64,AAAA"' in out
 
     def test_allow_download_false_placeholder(self, env):
         env.http.mapping["http://a/x.png"] = PNG
-        out = render_markdown(f"![alt]({URL_BASES})", env.store, env.token,
+        out = env.store.render_markdown(f"![alt]({URL_BASES})", env.token,
                               allow_download=False)
         assert "img-missing" in out
         assert env.http.calls == []
 
     def test_stream_wraps_internal(self, env):
-        out = render_markdown(f"![alt]({URL_BASES})", env.store, env.token,
+        out = env.store.render_markdown(f"![alt]({URL_BASES})", env.token,
                               stream=True)
         assert "/api/internal?uri=" in out
         assert env.http.calls == []
 
     def test_stream_http_untouched(self, env):
-        out = render_markdown("![alt](https://x/y.png)", env.store, env.token,
+        out = env.store.render_markdown("![alt](https://x/y.png)", env.token,
                               stream=True)
         assert 'src="https://x/y.png"' in out
 
     def test_stream_data_untouched(self, env):
-        out = render_markdown("![alt](data:image/png;base64,AAAA)",
-                              env.store, env.token, stream=True)
+        out = env.store.render_markdown("![alt](data:image/png;base64,AAAA)",
+                                        env.token, stream=True)
         assert 'src="data:image/png;base64,AAAA"' in out
 
 

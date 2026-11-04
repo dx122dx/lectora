@@ -2,12 +2,12 @@
 """Paths：目录布局的唯一拼写处，以及 TaskManager 的根目录固化。"""
 from __future__ import annotations
 
-import tempfile
 from pathlib import Path
 
-from tests.support import make_boot, make_config, make_session_from
+from tests.support import (make_boot, make_config, make_session_from,
+                           make_task_policy)
 from lectora.components.config import AppConfig
-from lectora.core.session import Session, install_session, reset_session
+from lectora.core.session import Session, install_session
 from lectora.components.paths import (PLUGIN_TRUST_FILENAME, SOURCES_LOCK_FILENAME,
                        TOKENS_FILENAME, Paths, lock_dir)
 from lectora.components.task import TaskManager
@@ -55,16 +55,17 @@ def test_overrides_flow_into_paths(tmp_path: Path):
     assert paths.overrides_dir == overrides
 
 
-def test_task_manager_root_follows_session_at_construction(tmp_path: Path,
-                                                           session: Session):
-    mgr = TaskManager()
+def test_task_manager_root_comes_from_assembler(tmp_path: Path,
+                                                session: Session):
+    """根目录由装配方给定：会话把 ``paths.tasks_dir`` 交给它。"""
+    mgr = TaskManager(session.paths.tasks_dir, make_task_policy())
     assert mgr.root == session.paths.tasks_dir
 
 
 def test_task_manager_root_does_not_follow_session_swap(tmp_path: Path,
                                                         session: Session):
     """构造期固化：换一个 Session 不影响已建 manager 的根目录。"""
-    mgr = TaskManager()
+    mgr = TaskManager(session.paths.tasks_dir, make_task_policy())
     root = mgr.root
 
     other = tmp_path / "other-tasks"
@@ -72,17 +73,8 @@ def test_task_manager_root_does_not_follow_session_swap(tmp_path: Path,
     swapped = make_session_from(cfg)
     try:
         install_session(swapped)
-        assert TaskManager().root == other
+        assert TaskManager(other, make_task_policy()).root == other
         assert mgr.root == root
     finally:
         swapped.close()
-        install_session(session)
-
-
-def test_task_manager_root_without_session(session: Session):
-    reset_session()
-    try:
-        mgr = TaskManager()
-        assert mgr.root == Path(tempfile.gettempdir()) / "reader-tasks"
-    finally:
         install_session(session)

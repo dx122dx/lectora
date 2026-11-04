@@ -15,7 +15,7 @@
 
 所有可调策略来自 :class:`TaskPolicy`（TTL / 容量 / 心跳 / 日志上限 / 体积 /
 宽限 / 清理周期）。默认值只存在于 ``lectora.components.config.FIELDS``：本包不写死
-任何生命周期数值，缺失配置时经 :func:`default_task_policy` 惰性读取。
+任何生命周期数值，一律经 :func:`task_policy_from_config` 从配置快照读取。
 
 **分层约束**：本包只能依赖标准库与 ``lectora.utils.console``。
 ``SecurityManager`` / ``lectora.components.config`` 一律在方法内惰性导入，
@@ -24,12 +24,9 @@
 from .index import TaskMeta
 from .manager import TaskManager
 from .model import Task, TaskCancelled, TaskSnapshot, TaskState
-from .paths import task_root, tasks_root
-from .policy import (TaskPolicy, default_task_policy,
-                     task_policy_from_config)
+from .policy import TaskPolicy, task_policy_from_config
 
 __all__ = [
     "Task", "TaskManager", "TaskPolicy", "TaskMeta", "TaskSnapshot",
-    "TaskState", "TaskCancelled", "default_task_policy",
-    "tasks_root", "task_root", "task_policy_from_config",
+    "TaskState", "TaskCancelled", "task_policy_from_config",
 ]

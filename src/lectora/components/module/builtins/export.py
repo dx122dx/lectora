@@ -777,8 +777,6 @@ def _write_pdf_inner(lib: "Library", groups: list[dict], opts: dict,
             "GTK3 的 bin 目录（含 "
             f"{_GTK_PROBE_DLL}）") from e
 
-    from lectora.components.resource.render import render_markdown
-
     before_failed = lib.asset_store.failed_count
     n_submitted = _warm_submit(lib, groups, opts, _tok(ctx))
     warm_images = _warm_opts(opts)
@@ -807,9 +805,9 @@ def _write_pdf_inner(lib: "Library", groups: list[dict], opts: dict,
                     vol_rel = g.get("volume_rel") or ""
                     _wait_chapter(lib, g["volume_body"], vol_rel, _tok(ctx))
                     html_parts.append(
-                        render_markdown(g["volume_body"], lib.asset_store,
-                                        _tok(ctx), vol_rel,
-                                        allow_download=warm_images))
+                        lib.asset_store.render_markdown(
+                            g["volume_body"], _tok(ctx),
+                            allow_download=warm_images))
 
             for ch in g["chapters"]:
                 _wait_chapter(lib, ch.body, ch.rel, _tok(ctx))
@@ -817,9 +815,8 @@ def _write_pdf_inner(lib: "Library", groups: list[dict], opts: dict,
                 title = f"〔{name}〕 {ch.display_title}"
                 html_parts.append(f'<h2 class="chapter">{_esc(title)}</h2>')
                 html_parts.append(
-                    render_markdown(ch.body, lib.asset_store,
-                                    _tok(ctx), ch.rel,
-                                    allow_download=warm_images))
+                    lib.asset_store.render_markdown(
+                        ch.body, _tok(ctx), allow_download=warm_images))
                 done_ch += 1
                 _emit(st, done_ch, ch.rel)
 
@@ -901,8 +898,6 @@ def _write_epub(lib: "Library", groups: list[dict], opts: dict, target: Path,
 
     from ebooklib import epub
 
-    from lectora.components.resource.render import render_markdown
-
     def _file_url_to_path(url: str) -> Optional[Path]:
         """``file:///abs/path`` → ``Path``；非 file:// → ``None``。"""
         from urllib.parse import urlparse
@@ -980,9 +975,9 @@ def _write_epub(lib: "Library", groups: list[dict], opts: dict, target: Path,
                 vol_rel = g.get("volume_rel") or ""
                 vol_title = xml_safe(vol_node.get("title") or "前言")
                 _wait_chapter(lib, g["volume_body"], vol_rel, _tok(ctx))
-                vol_html = render_markdown(g["volume_body"], lib.asset_store,
-                                           _tok(ctx), vol_rel,
-                                           allow_download=warm_images)
+                vol_html = lib.asset_store.render_markdown(
+                    g["volume_body"], _tok(ctx),
+                    allow_download=warm_images)
                 vol_html = rewrite_images(vol_html)
                 chapters_out.append(_section_item(
                     epub, title=vol_title, html=vol_html,
@@ -993,9 +988,8 @@ def _write_epub(lib: "Library", groups: list[dict], opts: dict, target: Path,
             for ch in g["chapters"]:
                 ch.parse()
                 _wait_chapter(lib, ch.body, ch.rel, _tok(ctx))
-                html = render_markdown(ch.body, lib.asset_store,
-                                       _tok(ctx), ch.rel,
-                                       allow_download=warm_images)
+                html = lib.asset_store.render_markdown(
+                    ch.body, _tok(ctx), allow_download=warm_images)
                 html = rewrite_images(html)
                 ch_title = xml_safe(
                     f"〔{ch.rel.rsplit('/', 1)[-1] if ch.rel else ''}〕 "

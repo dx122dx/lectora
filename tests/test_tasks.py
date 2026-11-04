@@ -12,18 +12,18 @@ from pathlib import Path
 import pytest
 
 from lectora.utils.console import Progress
-from lectora.components.task import (Task, TaskManager, TaskPolicy, default_task_policy,
-                       task_root)
+from lectora.components.task import Task, TaskManager, TaskPolicy
 from lectora.core.session import Session
+from tests.support import make_task_policy
 
 
 def _policy(**overrides) -> TaskPolicy:
-    return replace(default_task_policy(), **overrides)
+    return make_task_policy(**overrides)
 
 
 @pytest.fixture
 def mgr(tmp_path: Path) -> TaskManager:
-    m = TaskManager(root=tmp_path / "tasks", render=False)
+    m = TaskManager(tmp_path / "tasks", make_task_policy(), render=False)
     m.bind(Session.current())
     return m
 
@@ -274,7 +274,7 @@ class TestCleanup:
 class TestPersistence:
     def test_index_survives_restart(self, tmp_path):
         root = tmp_path / "tasks"
-        mgr = TaskManager(root=root, render=False)
+        mgr = TaskManager(root, make_task_policy(), render=False)
         t = mgr.create("export", "k")
         p = t.product_dir() / "a.txt"
         p.write_text("hello", encoding="utf-8")
@@ -282,7 +282,7 @@ class TestPersistence:
         mgr.finish(t)
         assert (root / "index.json").is_file()
 
-        mgr2 = TaskManager(root=root, render=False)
+        mgr2 = TaskManager(root, make_task_policy(), render=False)
         restored = mgr2.get("export", "k")
         assert restored is not None
         snap = restored.snapshot
@@ -293,19 +293,19 @@ class TestPersistence:
 
     def test_running_entry_interrupted_on_restart(self, tmp_path):
         root = tmp_path / "tasks"
-        mgr = TaskManager(root=root, render=False)
+        mgr = TaskManager(root, make_task_policy(), render=False)
         t = mgr.create("export", "k")
         (t.temp_dir("out") / "part").write_text("x", encoding="utf-8")
         t.product_dir()
 
-        mgr2 = TaskManager(root=root, render=False)
+        mgr2 = TaskManager(root, make_task_policy(), render=False)
         assert mgr2.get("export", "k") is None
         assert not (root / "temp" / "export" / t.id).exists()
         assert not (root / "product" / "export" / t.id).exists()
 
     def test_task_without_dirs_not_persisted(self, tmp_path):
         root = tmp_path / "tasks"
-        mgr = TaskManager(root=root, render=False)
+        mgr = TaskManager(root, make_task_policy(), render=False)
         mgr.finish(mgr.create("demo", "k"))
         data = json.loads((root / "index.json").read_text(encoding="utf-8"))
         assert data["tasks"] == []
@@ -327,7 +327,7 @@ class TestProductLifecycle:
         return task
 
     def test_product_ttl_removes_dir_and_metadata(self, tmp_path):
-        mgr = TaskManager(root=tmp_path / "tasks", render=False)
+        mgr = TaskManager(tmp_path / "tasks", make_task_policy(), render=False)
         task = self._export(mgr, "k")
         task.finished_wall = time.time() - mgr.policy.product_ttl - 1
         assert mgr.cleanup() == 1
@@ -335,8 +335,8 @@ class TestProductLifecycle:
         assert not (mgr.root / "product" / "export" / task.id).exists()
 
     def test_web_ttl_and_access_refresh(self, tmp_path):
-        mgr = TaskManager(root=tmp_path / "tasks", render=False,
-                          policy=_policy(web_product_ttl=10.0))
+        mgr = TaskManager(tmp_path / "tasks",
+                          _policy(web_product_ttl=10.0), render=False)
         task = self._export(mgr, "web", web=True)
         task.finished_wall = time.time() - 20
         task.touch_product()               # 访问续期：仍保留
@@ -348,8 +348,8 @@ class TestProductLifecycle:
         assert mgr.get("export", "web") is None
 
     def test_size_cap_evicts_oldest(self, tmp_path):
-        mgr = TaskManager(root=tmp_path / "tasks", render=False,
-                          policy=_policy(product_max_size=10))
+        mgr = TaskManager(tmp_path / "tasks",
+                          _policy(product_max_size=10), render=False)
         old = self._export(mgr, "old", size=8)
         old.finished_wall = time.time() - 10
         new = self._export(mgr, "new", size=8)
@@ -360,7 +360,7 @@ class TestProductLifecycle:
 
     def test_orphan_product_old_removed_fresh_kept(self, tmp_path):
         root = tmp_path / "tasks"
-        mgr = TaskManager(root=root, render=False)
+        mgr = TaskManager(root, make_task_policy(), render=False)
         old = root / "product" / "export" / "old"
         old.mkdir(parents=True)
         (old / "a.bin").write_bytes(b"x")
@@ -393,8 +393,9 @@ class TestToken:
         assert t.derive_token(["get://assets/**"]) is None
 
 
-def test_task_root_layout():
-    p = task_root("temp", "demo", "abc")
+def test_task_root_layout(tmp_path):
+    mgr = TaskManager(tmp_path / "tasks", make_task_policy(), render=False)
+    p = mgr.task_root("temp", "demo", "abc")
     assert p.parts[-3:] == ("temp", "demo", "abc")
     with pytest.raises(ValueError):
-        task_root("bogus", "demo", "abc")
+        mgr.task_root("bogus", "demo", "abc")

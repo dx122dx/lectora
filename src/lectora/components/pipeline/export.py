@@ -34,7 +34,7 @@ from lectora.components.module import bundle as B
 from lectora.components.module.bundle import Bundle, BundleGroup
 from lectora.components.module.context import ModuleContext
 from lectora.components.module.registry import ModuleRegistry
-from .naming import (auto_name, chain_label, safe_name,  # noqa: F401
+from .naming import (chain_label, safe_name,  # noqa: F401
                      total_items)
 
 if TYPE_CHECKING:  # 仅类型：security / tasks 在运行期懒 import（避免循环）
@@ -189,7 +189,7 @@ def export(lib: Library, targets: list[dict], fmt_name: str,
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     fname = safe_name(name) if name else safe_name(
-        auto_name(lib, targets, items))
+        env.pipeline.auto_name(targets, items))
 
     ctx = ModuleContext(
         vfs=lib.vfs, http=default_http(),
@@ -246,6 +246,6 @@ def export_task(task: "Task", lib: Library, targets: list[dict], fmt_name: str,
 
 __all__ = [
     "export", "export_task", "plan_groups", "ensure_export_files",
-    "safe_name", "auto_name", "chain_label", "total_items",
+    "safe_name", "chain_label", "total_items",
     "EXPORT_PERMISSIONS", "EXPORT_TOKEN_TTL",
 ]

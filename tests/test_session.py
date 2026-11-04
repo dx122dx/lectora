@@ -261,7 +261,8 @@ def test_resources_build_once_and_cache(tmp_path):
     assert set(sess._resources) == {"config"}
     mgr = sess.tasks
     assert sess.tasks is mgr
-    assert set(sess._resources) == {"config", "tasks"}
+    # tasks 的根目录来自 paths，因此装配任务表会连带建出 paths
+    assert set(sess._resources) == {"config", "paths", "tasks"}
     assert "security" not in sess._resources
 
 

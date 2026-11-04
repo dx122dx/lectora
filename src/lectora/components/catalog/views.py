@@ -131,25 +131,21 @@ class FormatCatalog:
 # --------------------------------------------------------------------------- #
 
 
-def _plugin_registry(session: "Session") -> Optional["PluginRegistry"]:
-    """插件贡献聚合；未启用 → ``None``（可用性由组件以异常表达）。
-
-    不判 ``plugin.enabled``：那是 ``plugin`` 域的知识，本层只关心「拿不拿得到」。
-    """
-    return session.maybe("plugin_registry")
-
-
 @_session.marks.field("sources", "SourceCatalog")
 @_session.marks.stub_import(
     ["from lectora.components.catalog import SourceCatalog"])
 class SourcesComponent:
-    """数据源视图（``session.sources``）：本地配置 + 插件贡献。"""
+    """数据源视图（``session.sources``）：本地配置 + 插件贡献。
+
+    ``maybe("plugin_registry")`` 不判 ``plugin.enabled``：那是 ``plugin`` 域的
+    知识，本层只关心「拿不拿得到」。
+    """
 
     def __init__(self, session: "Session", params: dict,
                  *, token: object = None) -> None:
         self.session: "Session" = session
         self.value: SourceCatalog = SourceCatalog(
-            session.config, _plugin_registry(session))
+            session.config, session.maybe("plugin_registry"))
 
     def reload(self) -> None:
         """丢弃缓存（下次访问重新读文件）。"""
@@ -166,7 +162,7 @@ class FormatsComponent:
                  *, token: object = None) -> None:
         self.session: "Session" = session
         self.value: FormatCatalog = FormatCatalog(
-            session.config, _plugin_registry(session))
+            session.config, session.maybe("plugin_registry"))
 
     def reload(self) -> None:
         """丢弃缓存（下次访问重新读文件）。"""

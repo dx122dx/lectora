@@ -62,6 +62,20 @@ def make_session_from(config: AppConfig, *, enable_logging: bool = False,
     return session
 
 
+def make_task_policy(root: str | Path | None = None, **overrides: Any) -> Any:
+    """按配置默认值构造任务策略，可选覆盖若干字段。
+
+    默认值唯一来源是 ``components.config.FIELDS``，所以走 ``make_config``
+    而不是在测试里另抄一份数字。
+    """
+    from dataclasses import replace
+
+    from lectora.components.task import task_policy_from_config
+
+    policy = task_policy_from_config(make_config(root=root))
+    return replace(policy, **overrides) if overrides else policy
+
+
 def make_registry(*, builtin: bool = True) -> Any:
     """构造并绑定当前会话的 URI 注册表。
 
@@ -107,4 +121,5 @@ def make_session(root: str | Path, overrides: dict[str, str] | None = None, *,
 
 
 __all__: list[Any] = ["make_boot", "make_config", "make_library",
-                      "make_registry", "make_session", "make_session_from"]
+                      "make_registry", "make_session", "make_session_from",
+                      "make_task_policy"]
