@@ -21,7 +21,6 @@ pipeline 概念文件允许两种形态（写者用 ``write_pipeline_file``、
 from __future__ import annotations
 from lectora.core.session import Session
 
-import copy
 import json
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -55,7 +54,6 @@ from lectora.components.module.pipeline import link_modules, normalize_pipeline,
 from lectora.components.module.policy import (ParallelPolicy, RetryPolicy, parallel_resolve,
                              retry_resolve)
 from lectora.components.module.registry import ModuleRegistry
-from lectora.utils.sentinels import UNSET
 from lectora.components.security import TokenLike, TokenStr
 from .executor import pmap
 from .overrides import DEFAULT_DIRNAME, apply_pipeline_rules
@@ -230,23 +228,29 @@ class _BranchSink:
                             current=current))
 
 
-def _branch_ctx(ctx: ModuleContext, module: Module,
-                label: str) -> ModuleContext:
-    """分派分支的执行上下文：独立副本 + 标识分支的进度。
+def _module_ctx(step_ctx: ModuleContext, module: Module) -> ModuleContext:
+    """插件模块只拿收窄视图（core 层对象不下发）；内置模块用完整 ctx。
 
-    副本让惰性缓存（``reader`` / ``constants``）不跨线程共享；插件模块仍只
-    拿收窄视图。
+    cast：``PluginContext`` 是 ``ModuleContext`` 的子集门面，运行期由它自己
+    拦越界属性（见 ``module/context.py``）。
     """
-    sub = copy.copy(ctx)
-    sub._uri_cache = None
-    sub._constants_cache = UNSET
-    sub.progress = _BranchSink(ctx.progress, label)
     if module.manifest.namespace == BUILTIN_NAMESPACE:
-        return sub
-    return cast(ModuleContext, PluginContext(sub))
+        return step_ctx
+    return cast(ModuleContext, PluginContext(step_ctx))
 
 
-def _dispatch_group(module: Module, group: BundleGroup, ctx: ModuleContext,
+def _branch_ctx(step_ctx: ModuleContext, module: Module,
+                label: str) -> ModuleContext:
+    """分派分支的执行上下文：派生副本 + 标识分支的进度。
+
+    ``replace`` 走 ``__post_init__``，惰性缓存（``reader`` / ``constants``）
+    自然重建，不会跨线程共享。
+    """
+    sub = replace(step_ctx, progress=_BranchSink(step_ctx.progress, label))
+    return _module_ctx(sub, module)
+
+
+def _dispatch_group(module: Module, group: BundleGroup, step_ctx: ModuleContext,
                     policy: ParallelPolicy, jobs: int) -> BundleGroup:
     """组按策略展开：每个元素各调一次 ``run``，结果按原始顺序归位。"""
     items = list(group.items)
@@ -258,7 +262,7 @@ def _dispatch_group(module: Module, group: BundleGroup, ctx: ModuleContext,
         results = pmap(
             pairs,
             lambda pair: module.run(
-                pair[1], _branch_ctx(ctx, module, f"#{pair[0]}")),
+                pair[1], _branch_ctx(step_ctx, module, f"#{pair[0]}")),
             workers, name=f"{module.manifest.id}-branch")
         try:
             for res in results:
@@ -275,7 +279,8 @@ def _dispatch_group(module: Module, group: BundleGroup, ctx: ModuleContext,
     else:
         for label, bundle in enumerate(items, 1):
             try:
-                res = module.run(bundle, _branch_ctx(ctx, module, f"#{label}"))
+                res = module.run(bundle,
+                                 _branch_ctx(step_ctx, module, f"#{label}"))
                 out.extend(_result_bundles(module, res))
             except BaseException:
                 _cleanup_items(out)
@@ -289,16 +294,17 @@ def _dispatch_group(module: Module, group: BundleGroup, ctx: ModuleContext,
 
 
 def _run_step(module: Module, value: Bundle | BundleGroup | None,
-              ctx: ModuleContext, step_ctx: ModuleContext,
-              policy: ParallelPolicy, jobs: int
+              step_ctx: ModuleContext, policy: ParallelPolicy, jobs: int
               ) -> Bundle | BundleGroup | None:
     """执行一步：单值直调；组按本步策略分派。"""
     if isinstance(value, BundleGroup):
         if policy.is_raw():
-            return _accept_result(module, module.run(value, step_ctx))
-        return _dispatch_group(module, value, ctx, policy, jobs)
+            return _accept_result(
+                module, module.run(value, _module_ctx(step_ctx, module)))
+        return _dispatch_group(module, value, step_ctx, policy, jobs)
 
-    return _accept_result(module, module.run(value, step_ctx))
+    return _accept_result(module,
+                          module.run(value, _module_ctx(step_ctx, module)))
 
 
 def _check_terminated(value: Any) -> Bundle:
@@ -333,18 +339,32 @@ def run_steps(steps: list[tuple[Module, dict]], ctx: ModuleContext,
         return _run_steps(steps, ctx, initial=initial, cancel=cancel, jobs=jobs)
 
 
+@dataclass
+class StepRun:
+    """一次 pipeline 执行的现场：当前值、上一步的值、并发策略与取消检查点。
+
+    执行上下文不在字段里：每步由 :func:`dataclasses.replace` 派生独立 ctx，
+    共享 ctx 只读，不再是「改了再还原」的寄存器。
+    """
+
+    value: Bundle | BundleGroup | None = None
+    prev: Bundle | BundleGroup | None = None
+    cancel: Optional[Callable[[], None]] = None
+    jobs: int = 0
+
+
 def _run_steps(steps: list[tuple[Module, dict]], ctx: ModuleContext,
                initial: Bundle[Any, Any] | BundleGroup[Any, Any] | None = None, *,
                cancel: Optional[Callable[[], None]] = None,
                jobs: int = 0) -> Bundle:
-    value: Bundle | BundleGroup | None = initial
+    state = StepRun(value=initial, cancel=cancel, jobs=jobs)
     n = len(steps)
 
     # 外层 = 步骤 i/N（主轨，最下）；各模块自己的进度经步骤 sink 落到上一层。
     with stage(ctx.progress, "总进度", total=n) as run:
         for i, (module, params) in enumerate(steps, 1):
-            if cancel is not None:
-                cancel()                 # 协作式取消：步骤边界检查
+            if state.cancel is not None:
+                state.cancel()           # 协作式取消：步骤边界检查
             errs = module.manifest.validate_params(params)
             if errs:
                 raise ValueError(
@@ -361,42 +381,38 @@ def _run_steps(steps: list[tuple[Module, dict]], ctx: ModuleContext,
             _log.debug("step %d/%d → %s params=%s",
                        i, n, module.manifest.qualified_name, params)
 
-            ctx.retry = retry_resolve(module.manifest.retry,
-                                      params.get("retry"))
-            ctx.params = params
             run.update(done=i - 1, current=module.manifest.name)
 
             # 本步骤的进度落到 depth+1：模块仍按老方式上报 Progress，由
             # ScopedSink 抬层；步骤结束收掉这一层，不影响主轨。
             step_sink = run.sub_sink()
-            saved_progress = ctx.progress
-            ctx.progress = step_sink
-            # 插件模块只拿收窄视图（core 层对象不下发）；内置模块用完整 ctx。
-            # cast：PluginContext 是 ModuleContext 的子集门面，运行期由它自己
-            # 拦越界属性（见 lectora/module/context.py）。
-            step_ctx = (ctx if module.manifest.namespace == BUILTIN_NAMESPACE
-                        else cast(ModuleContext, PluginContext(ctx)))
+            step_ctx = replace(
+                ctx,
+                retry=retry_resolve(module.manifest.retry, params.get("retry")),
+                params=params,
+                progress=step_sink)
 
-            prev = value
+            state.prev = state.value
             try:
-                value = _run_step(module, value, ctx, step_ctx, policy, jobs)
-                _validate_output(module, value)
-                _dispose_prev(prev, value)
+                state.value = _run_step(module, state.value, step_ctx,
+                                        policy, state.jobs)
+                _validate_output(module, state.value)
+                _dispose_prev(state.prev, state.value)
             except BaseException:
                 # 失败 / Ctrl-C：值里的临时目录（mkdtemp）必须就地回收，
                 # 否则管线不会再有「下一位」来 dispose 它。
-                _cleanup(prev)
-                if value is not prev:
-                    _cleanup(value)
+                _cleanup(state.prev)
+                if state.value is not state.prev:
+                    _cleanup(state.value)
                 raise
             finally:
-                ctx.progress = saved_progress
                 step_sink(Progress(phase="done"))
 
             run.advance(1)
-            _log.debug("step %d/%d done → kind=%s", i, n, _kind_of(value))
+            _log.debug("step %d/%d done → kind=%s", i, n,
+                       _kind_of(state.value))
 
-    return _check_terminated(value)
+    return _check_terminated(state.value)
 
 
 # --------------------------------------------------------------------------- #
