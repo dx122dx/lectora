@@ -28,11 +28,9 @@ data URI：
 from __future__ import annotations
 from lectora.core.session import Session
 
-import base64
 import queue
 import threading
 import time
-import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import (IO, TYPE_CHECKING, Any, Iterable, Optional, Protocol,
@@ -40,8 +38,10 @@ from typing import (IO, TYPE_CHECKING, Any, Iterable, Optional, Protocol,
 
 from lectora.utils.console import Progress, ProgressSink, get_logger
 from lectora.utils.http import default_http
+from lectora.utils.images import (MAX_IMAGE_BYTES, is_http_url,
+                                  looks_like_image, quote_url,
+                                  save_image_bytes, url_to_cache_name)
 from lectora.utils.paths import has_dotdot, is_contained
-from lectora.utils.text import short_digest
 from .types import ERROR_CODE_MALFORMED, ORIGIN_ASSET
 from .uri import ParsedURI, Parser, Response, UriRegistry
 
@@ -49,111 +49,6 @@ if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环�
     from lectora.components.security import TokenLike
 
 _log = get_logger("resource.asset")
-
-
-def _is_http_url(u: str) -> bool:
-    """是否为下载队列处理的 http(s) URL（其余 scheme 不进队列）。"""
-    low = (u or "").strip().lower()
-    return low.startswith("http://") or low.startswith("https://")
-
-
-# =========================================================================== #
-# 图片字节原语
-# =========================================================================== #
-
-MAX_IMAGE_BYTES = 20 * 1024 * 1024
-
-
-def looks_like_image(data: bytes) -> bool:
-    """按 magic number 粗判是否为图片字节。"""
-    if not data:
-        return False
-    head = data[:16]
-    return (
-        head[:8] == b"\x89PNG\r\n\x1a\n"
-        or head[:3] == b"\xff\xd8\xff"
-        or head[:6] in (b"GIF87a", b"GIF89a")
-        or (head[:4] == b"RIFF" and data[8:12] == b"WEBP")
-        or head[:2] == b"BM"
-        or head[:4] == b"\x00\x00\x01\x00"
-        or b"<svg" in head.lower()
-    )
-
-
-def sniff_image_ext(data: bytes) -> str:
-    """从 magic 推扩展名；未识别 → ``".img"``。"""
-    head = data[:16]
-    if head[:8] == b"\x89PNG\r\n\x1a\n":
-        return ".png"
-    if head[:3] == b"\xff\xd8\xff":
-        return ".jpg"
-    if head[:6] in (b"GIF87a", b"GIF89a"):
-        return ".gif"
-    if head[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return ".webp"
-    if b"<svg" in head.lower():
-        return ".svg"
-    if head[:2] == b"BM":
-        return ".bmp"
-    if head[:4] == b"\x00\x00\x01\x00":
-        return ".ico"
-    return ".img"
-
-
-def image_cache_name(data: bytes, cache_key: str) -> Optional[str]:
-    """cache 文件名（``<sha16><ext>``）；非图片 / 超限 → ``None``。
-
-    命名规则归 core（布局的一部分）；写盘可以走 FS（core 内部）也可以走
-    ``open://assets/cache/<name>``（internal 层，见 ``ModuleContext.save_image``）。
-    """
-    if not data or len(data) > MAX_IMAGE_BYTES:
-        return None
-    if not looks_like_image(data):
-        return None
-    ext = sniff_image_ext(data)
-    return f"{short_digest(cache_key)}{ext}"
-
-
-def save_image_bytes(assets_dir: Path | str,
-                     data: bytes,
-                     cache_key: str) -> Optional[str]:
-    """把 ``data`` 落盘到 ``<assets_dir>/cache/{name}``（core 内部直写）。
-
-    返回文件名（不含目录）；失败 / 非图片 / 超限 → ``None``。
-    已存在同名文件 → 不重复写，直接返回文件名。
-    """
-    name = image_cache_name(data, cache_key)
-    if not name:
-        return None
-    dest = Path(assets_dir) / "cache" / name
-    if not dest.is_file():
-        try:
-            # 原子写（同 _download）：避免半截文件被当成有效缓存
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            tmp = dest.parent / f".{dest.name}.{threading.get_ident()}.part"
-            try:
-                tmp.write_bytes(data)
-                tmp.replace(dest)
-            finally:
-                tmp.unlink(missing_ok=True)
-        except OSError:
-            return None
-    return name
-
-
-def decode_data_uri(src: str) -> Optional[bytes]:
-    """``data:<mime>[;base64],<payload>`` → bytes；非 base64 / 格式错误 → None。"""
-    if not src or not src.startswith("data:"):
-        return None
-    head, sep, payload = src[5:].partition(",")
-    if not sep or not head or not payload:
-        return None
-    if not head.endswith(";base64"):
-        return None
-    try:
-        return base64.b64decode(payload, validate=False)
-    except Exception:
-        return None
 
 
 # =========================================================================== #
@@ -217,11 +112,6 @@ class HttpGetter(Protocol):
 # 常量
 # =========================================================================== #
 
-_EXT_MAP = {
-    ".jpg": ".jpg", ".jpeg": ".jpg", ".png": ".png", ".gif": ".gif",
-    ".webp": ".webp", ".svg": ".svg", ".bmp": ".bmp", ".ico": ".ico",
-}
-
 _DOWNLOAD_TIMEOUT = 8
 _DOWNLOAD_WORKERS = 8
 _RESOLVE_DEPTH = 5
@@ -229,22 +119,6 @@ _WARM_TICK_SEC = 0.1          # 进度上报节流（秒）
 _WAIT_TIMEOUT = 120.0         # wait 默认超时（秒）；负值 = 不限
 
 _MIN_BATCH = 5                # 窗口小于此数不画进度条
-
-
-def _url_to_cache_name(url: str) -> Optional[str]:
-    path_part = url.split("?", 1)[0].split("#", 1)[0]
-    ext = Path(path_part).suffix.lower()
-    ext = _EXT_MAP.get(ext, ".img")
-    return f"{short_digest(url)}{ext}"
-
-
-def _quote_url(url: str) -> str:
-    try:
-        parts = urllib.parse.urlsplit(url)
-        path = urllib.parse.quote(parts.path, safe="/%:@&=+$,;~*'()!-._")
-        return urllib.parse.urlunsplit(parts._replace(path=path))
-    except ValueError:
-        return url
 
 
 
@@ -349,14 +223,14 @@ class AssetStore:
                 if not u or u in seen:
                     continue
                 # submit 只处理 http(s)；内部 URI 交调用方先 expand
-                if not _is_http_url(u):
+                if not is_http_url(u):
                     continue
                 seen.add(u)
                 if u in self._dl_done or u in self._dl_inflight:
                     continue
                 if u in self._dl_failed:
                     continue
-                name = _url_to_cache_name(u)
+                name = url_to_cache_name(u)
                 if not name:
                     continue
                 if (self.cache_dir / name).is_file():
@@ -390,7 +264,7 @@ class AssetStore:
         若留在 pending，每次请求都会挂满 ``_WAIT_TIMEOUT``，把
         ThreadingHTTPServer 的线程池耗光。
         """
-        pending = {str(u) for u in urls if u and _is_http_url(u)}
+        pending = {str(u) for u in urls if u and is_http_url(u)}
         if not pending:
             return
         if timeout is None:
@@ -462,7 +336,7 @@ class AssetStore:
                 return
             if u is None:
                 return
-            name = _url_to_cache_name(u) or "x.img"
+            name = url_to_cache_name(u) or "x.img"
             dest = self.cache_dir / name
             try:
                 ok = self._download(u, dest)
@@ -589,7 +463,7 @@ class AssetStore:
             return url in self._dl_inflight
 
     def _cache_http(self, url: str, allow_download: bool) -> Optional[Asset]:
-        name = _url_to_cache_name(url)
+        name = url_to_cache_name(url)
         if not name:
             return None
         asset = self._cache_asset(name)
@@ -632,7 +506,7 @@ class AssetStore:
 
         low = s.lower()
         if low.startswith("http://") or low.startswith("https://"):
-            return self._cache_http(_quote_url(s), allow_download)
+            return self._cache_http(quote_url(s), allow_download)
 
         parsed = Parser.parse(s)
         if parsed.origin_type in ("assets", "content"):
@@ -722,7 +596,7 @@ class AssetStore:
                 origin=ORIGIN_ASSET), None
         low = s.lower()
         if low.startswith("http://") or low.startswith("https://"):
-            asset = self._cache_http(_quote_url(s), allow_download)
+            asset = self._cache_http(quote_url(s), allow_download)
             return Response(kind="url", data=s), asset
         resp = self.registry.resolve(s, token=token)
         if not resp.ok:
@@ -782,7 +656,7 @@ class AssetStore:
             return []
         low = s.lower()
         if low.startswith("http://") or low.startswith("https://"):
-            return [_quote_url(s)]
+            return [quote_url(s)]
 
         parsed = Parser.parse(s)
         if parsed.origin_type not in ("assets", "content"):
@@ -812,10 +686,4 @@ class AssetStore:
         return self.local(src, token, allow_download=False, depth=depth)
 
 
-__all__ = [
-    # 图片字节工具
-    "MAX_IMAGE_BYTES", "looks_like_image", "sniff_image_ext",
-    "save_image_bytes", "decode_data_uri",
-    # 数据类 & 协议 & Store
-    "Asset", "HttpGetter", "AssetStore",
-]
+__all__ = ["Asset", "HttpGetter", "AssetStore"]

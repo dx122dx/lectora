@@ -34,7 +34,7 @@ from lectora.components.module.context import ModuleContext
 from lectora.components.module.module import Module, ModuleManifest
 from lectora.components.module.policy import ParallelPolicy, RetryPolicy
 from lectora.components.pipeline.guards import only_as_group
-from lectora.components.resource.asset import decode_data_uri
+from lectora.utils.images import decode_data_uri
 from lectora.components.resource.links import find_urls, is_headless, join_urls
 from lectora.typecheck import check_meta
 

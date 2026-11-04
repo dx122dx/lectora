@@ -24,7 +24,8 @@ import urllib.parse
 from typing import Any, Callable, Optional, Protocol
 
 from lectora.utils.console import get_logger
-from lectora.components.resource.uri import Parser, is_anchor, is_external
+from lectora.components.resource.uri import Parser
+from lectora.utils.uri_classify import is_anchor, is_external
 from lectora.components.security import TokenLike
 
 _log = get_logger("markdown.policy")

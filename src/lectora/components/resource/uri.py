@@ -38,25 +38,6 @@ from .types import (ERROR_CODE_INTERNAL, ERROR_CODE_MALFORMED,
                     ORIGIN_RUNNER, ORIGIN_SECURITY, ErrorInfo, ResourceError)
 
 # =========================================================================== #
-# 链接分类（唯一真相）
-# =========================================================================== #
-
-# 锚点 / 页面内跳转 / 浏览器特殊协议（非 URL，不参与 SSRF 判定）
-_ANCHOR_PREFIXES = ("#", "mailto:", "javascript:", "tel:", "data:")
-
-
-def is_anchor(href: str) -> bool:
-    """锚点 / 浏览器特殊协议（``#`` / ``mailto:`` / ``data:`` / ...）。"""
-    return bool(href) and href.startswith(_ANCHOR_PREFIXES)
-
-
-def is_external(href: str) -> bool:
-    """可交给浏览器打开的 URL（``http://`` / ``https://`` / ``//``）。"""
-    low = (href or "").lower()
-    return low.startswith(("http://", "https://", "//"))
-
-
-# =========================================================================== #
 # ParsedURI / Response
 # =========================================================================== #
 
@@ -314,5 +295,4 @@ __all__ = [
     "AssetRef", "ORIGIN_RESOLVERS", "register_origin", "parse_resource",
     "ParsedURI", "Response", "Parser",
     "UriRegistry", "UriRegistryComponent",
-    "is_anchor", "is_external",
 ]

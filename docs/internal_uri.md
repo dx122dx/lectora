@@ -50,7 +50,7 @@
 
 判定是**白名单**——只有 `assets` / `content` 会被后端解引用；其余（未知 origin / 无 scheme / `data:` / `mailto:` / `#`）一律不代理。
 
-`http` / `https` 不是 origin，也不是内部协议；用户 md 里的 `http://...` 由 `is_external` 判定（`src/lectora/components/resource/uri.py`）→ 浏览器原样加载。
+`http` / `https` 不是 origin，也不是内部协议；用户 md 里的 `http://...` 由 `is_external` 判定（`src/lectora/utils/uri_classify.py`）→ 浏览器原样加载。
 
 ## Runner × origin_type 矩阵
 

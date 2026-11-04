@@ -21,7 +21,7 @@ from typing import Any, Optional
 from markdown_it import MarkdownIt
 
 from lectora.components.content.frontmatter import strip_front_matter
-from lectora.components.resource.uri import is_external
+from lectora.utils.uri_classify import is_external
 from . import plugins
 from .nodes import BK, IK, Block, Inline, number_footnotes
 

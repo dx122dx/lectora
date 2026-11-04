@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import IO, Any, Optional
 
 from lectora.utils.json_file import JsonFile
-from lectora.components.resource.asset import image_cache_name
+from lectora.utils.images import image_cache_name
 from .base import Domain
 from .errors import FacadeNotFound
 
