@@ -69,7 +69,7 @@ class ContributionsDomain(Domain):
     def add(self, kind: str, ns: str, bare: str, data: FreeDict, *,
             name: str = "", description: str = "") -> ContributionView:
         """写入 / 同名覆盖一条数据型登记项（返回视图，含 ``replaced``）。"""
-        params: dict[str, Any] = {
+        params: dict[str, str] = {
             "data": json.dumps(data, ensure_ascii=False)}
         if name:
             params["name"] = name

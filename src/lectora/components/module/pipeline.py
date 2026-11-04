@@ -43,14 +43,15 @@ def normalize_pipeline(raw: Any) -> list[PipelineStepRaw]:
     return out
 
 
-def parse_pipeline(raw: list[Any]) -> list[tuple[str, FreeDict]]:
+def parse_pipeline(raw: list[PipelineStepRaw]
+                   ) -> list[tuple[str, FreeDict]]:
     """把 pipeline 定义压成 ``[(module_name, params), ...]``。
 
     兼容 str / dict 两种形态（防御性：正常路径应先 normalize_pipeline）。
     """
     if not isinstance(raw, list):
         raise PipelineError(f"pipeline 应为数组，实际 {type(raw).__name__}")
-    out: list[tuple[str, dict]] = []
+    out: list[tuple[str, FreeDict]] = []
     for i, item in enumerate(raw):
         if isinstance(item, str):
             name, params = item, {}

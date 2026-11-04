@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from lectora.components.content.library import ChainNode, Library
+from lectora.typecheck import FreeDict
 from lectora.utils.paths import DANGEROUS_FILENAME_CHARS
 
 DEFAULT_CONFIG = "exportConfig.json"
 
 
-def total_items(groups: list[dict]) -> int:
+def total_items(groups: list[FreeDict]) -> int:
     """统计所有分组的 items 数量之和。"""
     return sum(len(g["items"]) for g in groups)
 

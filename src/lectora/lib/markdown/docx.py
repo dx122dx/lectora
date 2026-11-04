@@ -28,10 +28,14 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Callable, Iterator, Optional
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Optional
 
 from lectora.utils.text import xml_safe
 from .nodes import BK, IK, Block, Inline
+
+if TYPE_CHECKING:  # 仅类型：python-docx 在各渲染函数内惰性 import
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
 
 __all__ = ["DocxStyle", "DocxRenderer", "xml_text", "table_factory"]
 
@@ -146,12 +150,12 @@ def table_factory(doc: Any) -> Callable[..., Any]:
 class DocxRenderer:
     """节点树 → docx。调用方提供段落工厂 / 表格工厂 / 图片加载器。"""
 
-    def __init__(self, *, add_para: Callable[[], Any],
-                 table_factory: Callable[..., Any],
+    def __init__(self, *, add_para: Callable[[], Paragraph],
+                 table_factory: Callable[[int, int], Table],
                  load_image: Optional[Callable[[str], Optional[bytes]]] = None,
                  style: Optional[DocxStyle] = None) -> None:
-        self.add_para: Callable[[], Any] = add_para
-        self.add_table: Callable[[int, int], Any] = table_factory
+        self.add_para: Callable[[], Paragraph] = add_para
+        self.add_table: Callable[[int, int], Table] = table_factory
         self.load_image: Optional[Callable[[str], Optional[bytes]]] = load_image
         self.style: DocxStyle = style or DocxStyle()
         self._links: Any = None
@@ -400,7 +404,7 @@ class DocxRenderer:
             run.font.size = Pt(max(self.style.size - 1, 6))
             run.font.color.rgb = RGBColor(0x66, 0x66, 0x66)
 
-    def _collect_text(self, blocks: list[Block], out: list[Any]) -> None:
+    def _collect_text(self, blocks: list[Block], out: list[str]) -> None:
         for b in blocks:
             if b.inline:
                 out.append(self._plain(b.inline))
@@ -408,7 +412,7 @@ class DocxRenderer:
                 self._collect_text(b.items, out)
 
     # ---- 行内 ---- #
-    def _run_nodes(self, para: Any, node: Inline, *, bold: bool = False,
+    def _run_nodes(self, para: Paragraph, node: Inline, *, bold: bool = False,
                    italic: bool = False, size: Optional[float] = None,
                    mono: bool = False, strike: bool = False) -> None:
         kind = node.kind
@@ -623,8 +627,8 @@ def _iter(blocks: Optional[list[Block]]) -> Iterator[Block]:
 
 
 def render_docx(blocks: list[Block], *,                         # noqa: A002
-                add_para: Callable[[], Any],
-                table_factory: Callable[[int, int], Any],
+                add_para: Callable[[], Paragraph],
+                table_factory: Callable[[int, int], Table],
                 load_image: Optional[Callable[[str], Optional[bytes]]] = None,
                 style: Optional[DocxStyle] = None,
                 links: Any = None) -> None:

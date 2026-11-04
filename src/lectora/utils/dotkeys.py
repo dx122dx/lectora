@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from lectora.typecheck import FreeDict
+
 from lectora.utils.sentinels import MISSING
 
 
@@ -18,7 +20,7 @@ def dot_parts(key: str) -> list[str]:
     return parts
 
 
-def dot_get(data: dict[str, Any], key: str) -> Any:
+def dot_get(data: FreeDict, key: str) -> Any:
     cur: Any = data
     for p in dot_parts(key):
         if isinstance(cur, dict) and p in cur:
@@ -28,7 +30,7 @@ def dot_get(data: dict[str, Any], key: str) -> Any:
     return cur
 
 
-def dot_set(data: dict[str, Any], key: str, value: Any) -> None:
+def dot_set(data: FreeDict, key: str, value: Any) -> None:
     cur = data
     parts = dot_parts(key)
     for p in parts[:-1]:
@@ -40,7 +42,7 @@ def dot_set(data: dict[str, Any], key: str, value: Any) -> None:
     cur[parts[-1]] = value
 
 
-def dot_unset(data: dict[str, Any], key: str) -> bool:
+def dot_unset(data: FreeDict, key: str) -> bool:
     cur: Any = data
     parts = dot_parts(key)
     for p in parts[:-1]:

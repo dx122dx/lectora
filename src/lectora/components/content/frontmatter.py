@@ -51,10 +51,10 @@ class FrontMatter(TypedDict, total=False):
     wiki_base: str
     wiki_path: str
     pipeline: str
-    pipeline_params: dict[str, Any]
+    pipeline_params: FreeDict
 
 
-def parse_front_matter(text: str) -> dict[str, Any]:
+def parse_front_matter(text: str) -> FreeDict:
     """解析文本开头的 Front Matter；失败 / 非 dict → 返回 {}。"""
     m = _FM_RE.match(text)
     if not m:

@@ -45,7 +45,7 @@ class TasksDomain(Domain):
                    options: Optional[FreeDict] = None, name: str = "",
                    output: str = "") -> str:
         """创建并提交导出任务，返回任务 URI（``get://task/item/export/<key>``）。"""
-        params: dict[str, Any] = {"targets": list(targets)}
+        params: dict[str, object] = {"targets": list(targets)}
         if options:
             params["options"] = dict(options)
         if name:

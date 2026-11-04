@@ -39,6 +39,8 @@ from typing import Any, NotRequired, TypedDict
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
+from lectora.typecheck import FreeDict
+
 from lectora.components.config import ConfigError
 from lectora.utils.identifier import Identifier
 from lectora.utils.json import read_text_smart
@@ -62,9 +64,9 @@ class ProvidesSpec(TypedDict, total=False):
     结构校验在 ``parse_provides`` 里做（那里能报出「哪个类别、哪个标识」）。
     """
 
-    modules: dict[str, str | dict[str, Any]]
-    bundles: dict[str, str | dict[str, Any]]
-    scripts: dict[str, str | dict[str, Any]]
+    modules: dict[str, str | FreeDict]
+    bundles: dict[str, str | FreeDict]
+    scripts: dict[str, str | FreeDict]
     sources: list[str]
     formats: list[str]
 

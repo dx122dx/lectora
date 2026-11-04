@@ -9,7 +9,9 @@ from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict
 
 from lectora.components.content.vfs import VFS
 from lectora.components.config.contracts import PipelineStepRaw
-from lectora.utils.console import Progress, ProgressSink, default_sink, get_logger
+from lectora.typecheck import FreeDict
+from lectora.utils.console import (Progress, ProgressSink, default_sink,
+                            get_logger)
 from lectora.utils.http import default_http
 from lectora.utils.log_scope import tag_scope
 from lectora.core.session import Session
@@ -327,7 +329,7 @@ def write_index_if_missing(source: SourceSpec,
         return
     bare = str(source.get("_bare_name") or source.get("id") or "")
     desc = str(source.get("description", "") or "")
-    data: dict[str, Any] = {
+    data: FreeDict = {
         "type": "volume",
         "title": desc or bare,
         "source": bare,

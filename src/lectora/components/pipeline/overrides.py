@@ -51,6 +51,8 @@ from typing import (TYPE_CHECKING, Any, Callable, Iterable, Mapping, Optional,
 
 from lectora.components.config import ConfigError
 from lectora.components.catalog import FormatItem, MethodSpec
+from lectora.components.config.contracts import PipelineStepRaw
+from lectora.typecheck import FreeDict
 from lectora.utils.console import get_logger
 from lectora.utils.identifier import match_names
 
@@ -236,7 +238,7 @@ def _parse_selector_str(text: str, *, prefix: str,
     return Selector(categories=categories, targets=targets, modules=modules)
 
 
-def _parse_selector_dict(raw: dict[str, Any], *, prefix: str,
+def _parse_selector_dict(raw: FreeDict, *, prefix: str,
                          default_category: Optional[str]) -> Selector:
     unknown = set(raw) - {"category", "identifier", "module"}
     if unknown:
@@ -255,7 +257,8 @@ def _parse_selector_dict(raw: dict[str, Any], *, prefix: str,
     )
 
 
-def parse_selector(spec: str | dict, *, default_category: Optional[str] = None,
+def parse_selector(spec: str | FreeDict, *,
+                   default_category: Optional[str] = None,
                    where: str = "") -> Selector:
     """解析 selector（字符串 / 对象），不含 path。"""
     prefix = f"{where}：" if where else ""
@@ -272,7 +275,7 @@ def parse_selector(spec: str | dict, *, default_category: Optional[str] = None,
 # 解析：规则
 # =========================================================================== #
 
-def _parse_replace(raw: Any, *, prefix: str) -> dict[str, Any]:
+def _parse_replace(raw: Any, *, prefix: str) -> FreeDict:
     if not isinstance(raw, dict) or not raw:
         raise OverrideError(
             f"{prefix}replace 必须是非空对象（可含 name / params）")
@@ -280,7 +283,7 @@ def _parse_replace(raw: Any, *, prefix: str) -> dict[str, Any]:
     if unknown:
         raise OverrideError(
             f"{prefix}replace 只允许 name / params，得到：{sorted(unknown)}")
-    out: dict[str, Any] = {}
+    out: FreeDict = {}
     if "name" in raw:
         name = str(raw["name"] or "").strip()
         if not name:
@@ -304,7 +307,8 @@ def _rule_text(item: Any) -> str:
     return text if len(text) <= 160 else text[:157] + "..."
 
 
-def parse_rule(item: str | dict, *, default_category: Optional[str] = None,
+def parse_rule(item: str | FreeDict, *,
+               default_category: Optional[str] = None,
                where: str = "") -> Rule:
     """解析一条规则（字符串便捷写法 / 对象形态）。"""
     prefix = f"{where}：" if where else ""
@@ -379,18 +383,18 @@ def parse_rule(item: str | dict, *, default_category: Optional[str] = None,
                 origin=origin, text=text)
 
 
-def _select_items(items: list[dict[str, Any]],
+def _select_items(items: list[FreeDict],
                   modules: tuple[str, ...] | None
-                  ) -> tuple[list[dict[str, Any]], list[str]]:
+                  ) -> tuple[list[FreeDict], list[str]]:
     """按模块条件挑选 pipeline 项；返回 ``(命中项, 未命中原因)``。"""
     if modules is None:
         return list(items), []
-    hits: list[dict[str, Any]] = []
+    hits: list[FreeDict] = []
     reasons: list[str] = []
     seen: set[int] = set()
     names = [str(it.get("module") or "") for it in items]
 
-    def _take(found: list[dict[str, Any]]) -> None:
+    def _take(found: list[FreeDict]) -> None:
         for it in found:
             if id(it) not in seen:
                 seen.add(id(it))
@@ -419,7 +423,7 @@ def _select_items(items: list[dict[str, Any]],
 # 写入
 # =========================================================================== #
 
-def _set_path(target: dict[str, Any], path: list[str], value: Any) -> None:
+def _set_path(target: FreeDict, path: list[str], value: Any) -> None:
     """按 dot 路径写值（相对 params）；中间缺失的 dict / list 自动补。"""
     cur: Any = target
     for p in path[:-1]:
@@ -451,7 +455,7 @@ def _set_path(target: dict[str, Any], path: list[str], value: Any) -> None:
             cur[idx] = value
 
 
-def _apply_rule_to_items(items: list[dict[str, Any]], rule: Rule, *,
+def _apply_rule_to_items(items: list[FreeDict], rule: Rule, *,
                          warn_missing: bool = True,
                          warn: Optional[WarnFn] = None) -> None:
     """把一条规则作用到 pipeline 项列表（就地修改）。
@@ -510,14 +514,14 @@ def _rules_for(rules: Iterable[Rule], category: str) -> list[Rule]:
     return [r for r in rules if category in r.selector.categories]
 
 
-def _source_raw(source: "SourceInfo") -> dict[str, Any]:
+def _source_raw(source: "SourceInfo") -> FreeDict:
     raw = asdict(source)
     if source.pipeline is not None:
         raw["pipeline"] = copy.deepcopy(source.pipeline)
     return raw
 
 
-def _source_from_raw(source: "SourceInfo", raw: dict[str, Any]) -> "SourceInfo":
+def _source_from_raw(source: "SourceInfo", raw: FreeDict) -> "SourceInfo":
     from lectora.components.catalog import SourceInfo
     return SourceInfo(
         id=source.id,                     # 标识不可被覆盖（它是身份）
@@ -535,7 +539,7 @@ def _source_from_raw(source: "SourceInfo", raw: dict[str, Any]) -> "SourceInfo":
     )
 
 
-def _apply_rule_to_container(raw: Mapping[str, Any], rule: Rule, *,
+def _apply_rule_to_container(raw: Mapping[str, object], rule: Rule, *,
                              warn_missing: bool = True,
                              warn: Optional[WarnFn] = None) -> None:
     pipeline = raw.get("pipeline")
@@ -584,7 +588,7 @@ def apply_source_rules(sources: list["SourceInfo"],
                           for it in (s.pipeline or [])
                           if isinstance(it, dict)} - {""})
 
-    raws: dict[str, dict[str, Any]] = {}
+    raws: dict[str, FreeDict] = {}
     for rule in active:
         hits, reason = match_names(rule.selector.targets, pool)
         if reason:
@@ -629,11 +633,12 @@ def apply_format_rules(fmt: FormatItem, rules: Iterable[Rule], *,
     return raw
 
 
-def apply_pipeline_rules(steps: list[Any], rules: Iterable[Rule], *,
+def apply_pipeline_rules(steps: list[PipelineStepRaw],
+                         rules: Iterable[Rule], *,
                          pipeline_name: str,
                          all_names: Optional[Iterable[str]] = None,
                          warn: Optional[WarnFn] = None
-                         ) -> list[Any]:
+                         ) -> list[PipelineStepRaw]:
     """对单个占位符 pipeline 的步骤应用 ``category=pipeline`` 的规则。
 
     ``pipeline_name`` 是该 pipeline 的名字（``pipeline-<hash>.json`` 的 hash）。

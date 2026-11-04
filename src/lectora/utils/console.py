@@ -775,10 +775,10 @@ class RichHub:
 
         self._Text: type["_RichText"] = Text
         self._progress: "_RichProgress" = _build_progress(get_output_console())
-        self._tasks: dict[tuple, "TaskID"] = {}
-        self._task_mode: dict[tuple, str] = {}
-        self._task_phase: dict[tuple, str] = {}
-        self._task_desc: dict[tuple, str] = {}
+        self._tasks: dict[tuple[str, int], "TaskID"] = {}
+        self._task_mode: dict[tuple[str, int], str] = {}
+        self._task_phase: dict[tuple[str, int], str] = {}
+        self._task_desc: dict[tuple[str, int], str] = {}
 
         self._lock: threading.Lock = threading.Lock()
         self._started: bool = False

@@ -169,6 +169,7 @@ class SearchHit(TypedDict, total=False):
     name: str
     path: str
     title: str
+    # 开放形态：章节 front matter，已知键见 FrontMatter，未知键保留
     meta: dict[str, Any]
     chain: list[ChainLink]
 
@@ -216,7 +217,7 @@ class Library:
             # 工厂拿得到 VFS：占位符执行要往同一个 VFS 写回章节
             self.vfs.set_runner(placeholder_factory(self.vfs))
 
-        self._chapter_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._chapter_cache: dict[str, tuple[float, FreeDict]] = {}
         self._title_index: Optional[dict[str, TitleIndexEntry]] = None
         self._index_lock: threading.Lock = threading.Lock()
         # 注意：Library **不持有 token**（身份是调用链级的，谁调用用谁的）。
@@ -273,7 +274,7 @@ class Library:
     # ------------------------------------------------------------------ #
 
     def get_md(self, rel: str, render_html: bool = True,
-               *, token: "TokenLike | None" = None) -> Optional[dict]:
+               *, token: "TokenLike | None" = None) -> Optional[FreeDict]:
         """读取章节（可选渲染 HTML）。
 
         ``token`` = **本次调用的调用者身份**（``TokenLike | None``；渲染时

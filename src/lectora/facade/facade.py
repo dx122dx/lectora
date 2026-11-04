@@ -13,9 +13,10 @@
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable, TypeVar, cast
 
 from lectora.components.resource.uri import Response
+from .base import Domain
 
 if TYPE_CHECKING:  # 仅类型：子域在属性里惰性 import（避免循环）
     from lectora.components.resource.uri import UriRegistry
@@ -28,6 +29,9 @@ if TYPE_CHECKING:  # 仅类型：子域在属性里惰性 import（避免循环�
     from .fonts import FontsDomain
     from .tasks import TasksDomain
     from .tokens import TokensDomain
+
+
+_D = TypeVar("_D", bound=Domain)
 
 
 class Facade:
@@ -49,7 +53,7 @@ class Facade:
                  registry: "UriRegistry | None" = None) -> None:
         self._token = token
         self._registry = registry
-        self._domains: dict[str, Any] = {}
+        self._domains: dict[str, Domain] = {}
 
     # ------------------------------------------------------------------ #
     # 身份
@@ -89,12 +93,12 @@ class Facade:
     # 子域
     # ------------------------------------------------------------------ #
 
-    def _domain(self, key: str, factory: Any) -> Any:
+    def _domain(self, key: str, factory: "Callable[[Facade], _D]") -> "_D":
         obj = self._domains.get(key)
         if obj is None:
             obj = factory(self)
             self._domains[key] = obj
-        return obj
+        return cast("_D", obj)
 
     @property
     def content(self) -> "ContentDomain":

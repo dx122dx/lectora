@@ -24,6 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Optional, TypedDict
 
+from lectora.typecheck import FreeDict
 from lectora.utils.console import get_logger
 from lectora.utils.identifier import Identifier, IdentifierError
 from lectora.utils.identifier import resolve as resolve_ident
@@ -193,7 +194,7 @@ class ContributionRegistry:
         """``{ns: {bare: Contribution}}`` 快照（交 ``Identifier.resolve`` 下钻）。"""
         return self.domain(kind).table()
 
-    def data_tables(self, kind: str) -> dict[str, dict[str, Any]]:
+    def data_tables(self, kind: str) -> dict[str, FreeDict]:
         """``{ns: {bare: data}}`` 快照（只读投影用，如模块表）。"""
         return {ns: {bare: c.data for bare, c in items.items()}
                 for ns, items in self.tables(kind).items()}

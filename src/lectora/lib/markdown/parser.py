@@ -19,6 +19,7 @@ import urllib.parse
 from typing import Any, Optional
 
 from markdown_it import MarkdownIt
+from markdown_it.token import Token
 
 from lectora.components.content.frontmatter import strip_front_matter
 from lectora.utils.uri_classify import is_external
@@ -124,7 +125,7 @@ class _Builder:
         return sum(1 for b in self._stack if b.kind == BK.LIST) + 1
 
     # ---- 主循环 ---- #
-    def build(self, tokens: list[Any]) -> list[Block]:
+    def build(self, tokens: list[Token]) -> list[Block]:
         cur_cell: Optional[list[Inline]] = None
         cur_row: Optional[list[list[Inline]]] = None
         in_head = False
@@ -262,7 +263,7 @@ def _start_of(attrs: Any) -> int:
 # 行内 token → 行内节点
 # --------------------------------------------------------------------------- #
 
-def _inline_nodes(children: list[Any]) -> list[Inline]:
+def _inline_nodes(children: Optional[list[Token]]) -> list[Inline]:
     root: list[Inline] = []
     stack: list[list[Inline]] = [root]
 
@@ -380,7 +381,7 @@ def _href(raw: Any) -> str:
         return s
 
 
-def _alt_text(children: list[Any]) -> str:
+def _alt_text(children: Optional[list[Token]]) -> str:
     """图片 alt 的纯文本（markdown-it 把 alt 放在 image 的子节点里）。"""
     out: list[str] = []
     for c in children or ():

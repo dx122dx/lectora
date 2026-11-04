@@ -11,6 +11,7 @@ from typing import Any
 
 from lectora.utils.config import (BOOL_OPT, BOOL_STRICT, PATH, PATH_OPT, STR_OPT,
                            AdaptFallback, Field)
+from lectora.utils.config.fields import ConfigTable
 
 
 def _type_mode(value: Any) -> Any:
@@ -28,7 +29,7 @@ def _type_mode(value: Any) -> Any:
     return value
 
 
-BOOT_FIELDS: dict[str, Any] = {
+BOOT_FIELDS: ConfigTable = {
     "root": Field(
         PATH, None,
         description="项目根目录"),

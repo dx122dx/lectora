@@ -35,7 +35,7 @@ from typing import Any, Optional, Sequence
 
 from lectora.core.bootstrap import BOOT_KEYS
 from lectora.utils.console import err_console
-from lectora.typecheck import split_flag
+from lectora.typecheck import FreeDict, split_flag
 from ._exit import Exit
 
 _TERMINATOR = "--"
@@ -80,7 +80,7 @@ class ReservedArgs:
 
     overrides: dict[str, str] = field(default_factory=dict)
     defines: dict[str, str] = field(default_factory=dict)
-    plugin_settings: dict[str, dict[str, Any]] = field(default_factory=dict)
+    plugin_settings: dict[str, FreeDict] = field(default_factory=dict)
     argv: list[str] = field(default_factory=list)
     tail: Optional[list[str]] = None
 
@@ -103,7 +103,7 @@ def extract_reserved(argv: Sequence[str]) -> ReservedArgs:
     head, tail = split_terminator(argv)
     overrides: dict[str, str] = {}
     defines: dict[str, str] = {}
-    plugin_settings: dict[str, dict[str, Any]] = {}
+    plugin_settings: dict[str, FreeDict] = {}
     rest: list[str] = []
 
     i = 0

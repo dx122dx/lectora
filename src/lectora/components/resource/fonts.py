@@ -18,9 +18,12 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
-from typing import Any, Optional, TypedDict
+from typing import TYPE_CHECKING, Any, Callable, Optional, TypedDict
 
 from lectora.utils.console import get_logger
+
+if TYPE_CHECKING:  # 仅类型：fontTools 在打开字体文件时才 import
+    from fontTools.ttLib import TTFont
 
 _log = get_logger("resource.fonts")
 
@@ -133,7 +136,8 @@ def _has_cjk(font: Any) -> bool:
     return hits >= _CJK_MIN_HITS
 
 
-def _open_fonts(path: Path) -> tuple[list[Any], Any]:
+def _open_fonts(path: Path
+                ) -> tuple[list["TTFont"], Callable[[], None]]:
     """打开字体文件里的所有 face；返回 ``(fonts, 关闭函数)``。
 
     TTC/OTC 用 ``TTCollection`` 一次读入并复用（逐面重开会读两遍目录）。
@@ -182,7 +186,7 @@ def _faces_in(path: Path) -> list[FontFace]:
 # 扫描（进程内缓存，按目录 mtime 失效）
 # --------------------------------------------------------------------------- #
 
-_cache: dict[tuple, list[FontFace]] = {}
+_cache: dict[tuple[tuple[str, int], ...], list[FontFace]] = {}
 
 
 def _stamp(dirs: list[Path]) -> tuple[tuple[str, int], ...]:

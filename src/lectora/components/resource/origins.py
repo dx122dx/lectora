@@ -33,7 +33,8 @@ import urllib.parse
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict, cast
+from typing import (TYPE_CHECKING, Any, Callable, NotRequired, Optional,
+                    TypedDict, cast)
 
 from lectora.components.config.adapters import to_bool
 from lectora.utils.console import get_logger, warn_once
@@ -50,7 +51,8 @@ from .types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL, ERROR_CODE_MALFORMED,
 if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
     from lectora.components.plugin.contribution import Contribution
     from lectora.components.resource.fonts import FontFace
-    from lectora.components.security import TokenLike, TokenStr
+    from lectora.components.security import (SecurityManager, TokenDigest,
+                                            TokenLike, TokenStr)
     from lectora.components.task import TaskSnapshot
 
 _log = get_logger("resource.origins")
@@ -363,7 +365,7 @@ def _resolve_external(path: str, params: FreeDict,
 # config：配置内容（json）
 # =========================================================================== #
 
-def _config_data(name: str) -> tuple[dict, Path]:
+def _config_data(name: str) -> tuple[FreeDict, Path]:
     env = _env()
     if name in ("exports", "export", "formats"):
         files = list(env.config.snapshot.export_config)
@@ -693,7 +695,8 @@ def _sec_renew(target: "TokenLike", sec: Any) -> TokenInfoView:
     return _sec_view(info)
 
 
-def _sec_digest_target(rest: list[str], sec: Any) -> "Any":
+def _sec_digest_target(rest: list[str], sec: "SecurityManager"
+                       ) -> "TokenDigest":
     """``@digest/<prefix>/<digestPrefix>`` → TokenDigest（同区唯一匹配）。"""
     if len(rest) < 3 or rest[0] != "@digest":
         raise ResourceError("@digest 形态：@digest/<prefix>/<digestPrefix>",
@@ -854,7 +857,7 @@ def _resolve_security(path: str, params: FreeDict,
 # =========================================================================== #
 
 #: 层 → 允许的动作。静态层（内置 + 插件声明）只读；动态层（本地追加）可增删。
-_CONTRIB_VERBS: dict[str, tuple] = {
+_CONTRIB_VERBS: dict[str, tuple[str, ...]] = {
     # all = 合并读（静态 + 动态，动态覆盖静态）；写动作只在 dynamic
     "all": ("list", "info"),
     "static": ("list", "info"),
@@ -923,7 +926,7 @@ def _contrib_data_dir() -> Path:
     return Path(env.paths.data_dir)
 
 
-def _builtin_contribs(kind: str) -> list[Any]:
+def _builtin_contribs(kind: str) -> list[Contribution]:
     """内置模块的静态贡献（``static/.../module/builtin/*``）。
 
     惰性 import 内置模块以取描述 —— 单条失败只记 warning 并跳过，不让一条坏
@@ -935,7 +938,7 @@ def _builtin_contribs(kind: str) -> list[Any]:
     if kind != KIND_MODULE:
         return []
     registry = ModuleRegistry()
-    out: list[Any] = []
+    out: list[Contribution] = []
     for name in registry.list_builtin():
         try:
             mod = registry.get(name)
@@ -955,7 +958,7 @@ def _static_contribs(kinds: list[str]) -> list[Contribution]:
     from lectora.components.plugin.contribution import is_dynamic
 
     reg = _contrib_registry()
-    out: list[Any] = []
+    out: list[Contribution] = []
     for kind in kinds:
         out.extend(_builtin_contribs(kind))
         if reg is not None:
@@ -993,7 +996,7 @@ def _all_contribs(ns: str, kinds: list[str]) -> list[Contribution]:
     与加载期 ``loader._merge_overlay`` 同一套覆盖语义（用户本地决定优先）；
     差别是这里**现场读文件** —— 刚写进去的条目立刻看得到，不必重启。
     """
-    merged: dict[tuple, Any] = {}
+    merged: dict[tuple[str, str, str], Contribution] = {}
     for c in _static_contribs(kinds):
         if ns and c.ident.namespace != ns:
             continue
@@ -1231,7 +1234,10 @@ def _resolve_contribution(path: str, params: FreeDict,
 # 注册表
 # =========================================================================== #
 
-ORIGIN_RESOLVERS: dict[str, Any] = {
+OriginResolver = Callable[[str, FreeDict, Optional["TokenLike"]], object]
+"""``(path, query, caller token) -> 内容``；具体产出形态由 origin 决定。"""
+
+ORIGIN_RESOLVERS: dict[str, OriginResolver] = {
     "assets":   _resolve_assets,    # -> Path | value
     "content":  _resolve_content,   # -> Chapter (dict)
     "external": _resolve_external,  # -> str

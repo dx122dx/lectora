@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Mapping, Optional
 
 from lectora.components.config import ConfigError
+from lectora.typecheck import FreeDict
 from lectora.utils.console import get_logger
 from lectora.utils.dotkeys import dot_set
 from lectora.utils.json import read_text_smart, write_json_atomic
@@ -64,17 +65,17 @@ class PluginSettingsStore:
     """
 
     def __init__(self, data_dir: Path | str, *,
-                 overrides: Optional[Mapping[str, Mapping[str, Any]]] = None
+                 overrides: Optional[Mapping[str, FreeDict]] = None
                  ) -> None:
         self._data_dir: Path = Path(data_dir)
-        self._cache: dict[tuple[str, int, int], dict[str, Any]] = {}
-        self._overrides: dict[str, dict[str, Any]] = {}
+        self._cache: dict[tuple[str, int, int], FreeDict] = {}
+        self._overrides: dict[str, FreeDict] = {}
         self.set_overrides(overrides)
 
     # ---- 命令行覆盖 ---- #
 
     def set_overrides(self,
-                      mapping: Optional[Mapping[str, Mapping[str, Any]]]) -> None:
+                      mapping: Optional[Mapping[str, FreeDict]]) -> None:
         """装配命令行临时覆盖（``-cplugin:<ns>:<key>=<v>``）。
 
         **本次运行生效、不落盘**：优先级 ``-cplugin:`` > ``config.json`` > 默认；
@@ -85,7 +86,7 @@ class PluginSettingsStore:
             if kv:
                 self._overrides.setdefault(str(ns), {}).update(kv)
 
-    def overrides(self, ns: str) -> dict[str, Any]:
+    def overrides(self, ns: str) -> FreeDict:
         """该插件当前的命令行覆盖（副本；测试与诊断用）。"""
         return copy.deepcopy(self._overrides.get(str(ns), {}))
 
@@ -105,7 +106,7 @@ class PluginSettingsStore:
 
     # ---- 读写 ---- #
 
-    def load(self, ns: str, *, with_overrides: bool = True) -> dict[str, Any]:
+    def load(self, ns: str, *, with_overrides: bool = True) -> FreeDict:
         """读插件配置；文件不存在 → 空 dict；语法错 → ``ConfigError``。
 
         返回**副本**：调用方（插件）改了不会污染缓存，也不会写回磁盘。
@@ -120,7 +121,7 @@ class PluginSettingsStore:
                 dot_set(data, key, copy.deepcopy(value))
         return data
 
-    def save(self, ns: str, data: dict[str, Any]) -> Path:
+    def save(self, ns: str, data: FreeDict) -> Path:
         """原子写插件配置（父目录自动创建）；返回写入路径。"""
         if not isinstance(data, dict):
             raise ValueError("插件配置必须是对象")
@@ -131,7 +132,7 @@ class PluginSettingsStore:
 
     # ---- 内部 ---- #
 
-    def _load_file(self, ns: str) -> dict[str, Any]:
+    def _load_file(self, ns: str) -> FreeDict:
         """文件本身（mtime 缓存 + 副本）—— 覆盖层绝不进缓存。"""
         path = settings_path(self._data_dir, ns)
         self._migrate_legacy(ns, path)
@@ -149,7 +150,7 @@ class PluginSettingsStore:
         return copy.deepcopy(cached)
 
     @staticmethod
-    def _read_file(path: Path) -> dict[str, Any]:
+    def _read_file(path: Path) -> FreeDict:
         try:
             text = read_text_smart(path.name, path.read_bytes())
         except (OSError, ValueError) as e:

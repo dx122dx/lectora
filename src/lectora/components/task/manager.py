@@ -293,7 +293,7 @@ class TaskManager(SessionBound):
 
     # ---- 执行 ----
 
-    def submit(self, task: Task, fn: Callable[[Task], Any]) -> Task:
+    def submit(self, task: Task, fn: Callable[[Task], object]) -> Task:
         """后台执行 ``fn(task)``；返回 / 异常 / 取消都会自动收尾。"""
         with self._lock:
             if task.state is not TaskState.PENDING:
@@ -311,7 +311,7 @@ class TaskManager(SessionBound):
         self._write_index()
         return task
 
-    def _run(self, task: Task, fn: Callable[[Task], Any]) -> None:
+    def _run(self, task: Task, fn: Callable[[Task], object]) -> None:
         state, error = TaskState.DONE, ""
         try:
             fn(task)

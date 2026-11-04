@@ -73,7 +73,7 @@ def _lookup(spec: marks.FieldSpec, sess: "Session") -> Any:
             return built[spec.name]
         if spec.guard is not None and not spec.guard(sess):
             raise SessionError(f"资源 {spec.name} 当前未启用（enable_if 为假）")
-        kwargs: dict[str, Any] = {}
+        kwargs: dict[str, object] = {}
         if spec.token_permissions is not None:
             kwargs["token"] = _derive_token(sess, spec.token_permissions)
         params = getattr(sess._params, spec.name, None) or {}
@@ -163,9 +163,9 @@ class Session:
         self._closed: bool = False
         self._closing: bool = False
         #: 组件产出的对象（``session.<name>`` 的值）
-        self._resources: dict[str, Any] = {}
+        self._resources: dict[str, object] = {}
         #: 组件实例本身（``reload`` / 诊断用；不对外）
-        self._components: dict[str, Any] = {}
+        self._components: dict[str, marks.ComponentLike] = {}
         #: ROOT 令牌：启动序列注入，供 ``@acquire_token`` 组件派生用
         self._root_token: "TokenLike | None" = None
 

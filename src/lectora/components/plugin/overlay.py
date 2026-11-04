@@ -204,7 +204,8 @@ def remove_overlay(data_dir: str | Path, ns: str, kind: str,
     return True
 
 
-def _items_of(value: Any, *, where: str, schema: Any = None) -> list[dict]:
+def _items_of(value: Any, *, where: str,
+              schema: Any = None) -> list[FreeDict]:
     """覆盖层的取值必须是**内联条目数组**（与 ``provides`` 的文件路径数组不同）。
 
     条目按类别契约（``KindSpec.item_schema``）做已知键校验：覆盖层是手写文件，
@@ -213,7 +214,7 @@ def _items_of(value: Any, *, where: str, schema: Any = None) -> list[dict]:
     if not isinstance(value, list):
         raise ConfigError(
             f"{where} 必须是数组（内联条目；覆盖层不指向文件）：{value!r}")
-    out: list[dict] = []
+    out: list[FreeDict] = []
     for i, item in enumerate(value):
         if not isinstance(item, dict):
             raise ConfigError(f"{where}[{i}] 必须是对象：{item!r}")

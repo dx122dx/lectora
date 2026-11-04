@@ -9,10 +9,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Mapping, Sequence
+from typing import TYPE_CHECKING, Mapping, Sequence, cast
 
 from lectora.typecheck import FreeDict
-from lectora.utils.config import AdaptFallback, Problem
+from lectora.utils.config import AdaptFallback, Field, Problem
 from .schema import boot_schema
 from .structure import BOOT_FIELDS
 
@@ -62,7 +62,7 @@ def load_boot(defines: Mapping[str, str], *,
 def _resolve_dir(key: str, text: str | None, fallback: Path,
                  base: Path, problems: list[Problem]) -> Path:
     """解析一条必需路径：基准由调用点给出，失败回落到 ``fallback``。"""
-    field = BOOT_FIELDS[key]
+    field = cast(Field, BOOT_FIELDS[key])
     raw = text if text is not None else fallback
     try:
         return field.type.adapt(raw, root=base)
@@ -77,7 +77,7 @@ def _resolve_optional(key: str, text: str | None,
     """解析一条可选路径；空文本 / 未给 = 没有。"""
     if text is None:
         return None
-    field = BOOT_FIELDS[key]
+    field = cast(Field, BOOT_FIELDS[key])
     try:
         return field.type.adapt(text, root=base)
     except AdaptFallback as e:

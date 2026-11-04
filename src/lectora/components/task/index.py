@@ -12,6 +12,8 @@ import tempfile
 from pathlib import Path
 from typing import Any, Optional, TypedDict
 
+from lectora.typecheck import FreeDict
+
 from lectora.utils.console import get_logger
 from .model import Task
 
@@ -43,7 +45,7 @@ def wall_to_mono(wall: float, now_wall: float, now_mono: float) -> float:
     return max(0.0, now_mono - (now_wall - wall))
 
 
-def read_records(path: Path) -> list[Any]:
+def read_records(path: Path) -> list[FreeDict]:
     """读索引里的 ``tasks`` 数组；文件缺失 / 损坏 / 结构异常都按空表处理。"""
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))

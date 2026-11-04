@@ -67,7 +67,7 @@ def _merge_placeholder_meta(new_ch: Chapter, old_meta: FreeDict,
     return changed
 
 
-UpdateData = Chapter | dict | str
+UpdateData = Chapter | FreeDict | str
 
 
 def _scan_dir(d: Path) -> Iterator[tuple[Path, str, bool, int, int]]:
@@ -99,7 +99,7 @@ class VFS:
         self._root: Path = Path(root).resolve()
         self._root.mkdir(parents=True, exist_ok=True)
         self._runner: Optional[PlaceholderRunner] = runner
-        self._list_cache: dict[str, tuple] = {}
+        self._list_cache: dict[str, tuple[tuple[int, ...], list[Node]]] = {}
         self._ph_lock: threading.Lock = threading.Lock()
 
     # ------------------------------------------------------------------ #
@@ -334,7 +334,7 @@ class VFS:
     # ------------------------------------------------------------------ #
 
     @staticmethod
-    def _coerce(data: UpdateData) -> tuple[dict, str, bool]:
+    def _coerce(data: UpdateData) -> tuple[FreeDict, str, bool]:
         if isinstance(data, Chapter):
             data.parse()
             return dict(data.meta), data.body, bool(data.is_volume)

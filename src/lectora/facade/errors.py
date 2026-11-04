@@ -16,6 +16,7 @@ from lectora.components.resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTER
                               ERROR_CODE_UNAUTHORIZED, ERROR_CODE_UNSUPPORTED,
                               ORIGIN_ORIGIN)
 from lectora.components.resource.uri import Response
+from lectora.typecheck import FreeDict
 
 #: Facade 自身校验失败的 origin 标签（与 resource 层的 origin 词表并列）。
 ORIGIN_FACADE = "facade"
@@ -30,12 +31,12 @@ class FacadeError(Exception):
 
     def __init__(self, response: Response) -> None:
         self.response: Response = response
-        info: dict[str, Any] = (
+        info: FreeDict = (
             response.data if isinstance(response.data, dict) else {})
         self.code: str = str(info.get("code") or ERROR_CODE_INTERNAL)
         self.message: str = str(info.get("message") or "")
         self.origin: str = str(info.get("origin") or "")
-        self.extra: dict[str, Any] = info.get("extra") or {}
+        self.extra: FreeDict = info.get("extra") or {}
         self.uri: str = str(getattr(response.uri, "raw", "") or "")
         super().__init__(self._describe())
 

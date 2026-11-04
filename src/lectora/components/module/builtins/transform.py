@@ -320,7 +320,7 @@ def _run_process_html(group: BundleGroup[Path],
 class _ProcessHtmlParams(TypedDict, total=False):
     split_on: str
     min_sections: int
-    retry: dict[str, Any]
+    retry: FreeDict
 
 
 PROCESS_HTML = Module(
@@ -395,7 +395,7 @@ def _sub_token(ctx: ModuleContext, pipeline: list[PipelineStepRaw],
 
 
 @only_as_group(kind=B.BUILTIN_PLACEHOLDER_META, data=dict)
-def _run_create_placeholder(group: BundleGroup[dict],
+def _run_create_placeholder(group: BundleGroup[FreeDict],
                             ctx: ModuleContext) -> BundleGroup:
     if ctx.lock_dir is None:
         raise RuntimeError("create-placeholder 需要 ctx.lock_dir")
@@ -403,7 +403,7 @@ def _run_create_placeholder(group: BundleGroup[dict],
     ph_dir = Path(ctx.lock_dir)
     ph_dir.mkdir(parents=True, exist_ok=True)
 
-    items: list[dict] = [b.data for b in group.items]
+    items: list[FreeDict] = [b.data for b in group.items]
     chapters: list[Chapter] = []
 
     with stage(ctx.progress, "生成占位符", total=len(items)) as st:

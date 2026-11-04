@@ -408,7 +408,7 @@ def _fetch_api(content_subdir: str, target: Path, workers: int,
     tree = _fetch_tree(repo, branch, ctx)
     prefix = content_subdir.rstrip("/") + "/"
     # queue.Queue：多线程按序取任务，不必自己拿锁（list.pop(0) 还是 O(n²)）
-    blobs: queue.Queue = queue.Queue()
+    blobs: queue.Queue[tuple[str, str]] = queue.Queue()
     for e in tree:
         if (e.get("type") == "blob"
                 and e.get("path", "").startswith(prefix)):
@@ -494,7 +494,7 @@ class _GetRepoParams(TypedDict, total=False):
     branch: str
     strategy: str
     max_workers: int
-    retry: dict[str, Any]
+    retry: FreeDict
 
 
 GET_REPO = Module(
@@ -578,9 +578,9 @@ def _run_get_web(group: BundleGroup[Any] | None,
 
 class _GetWebParams(TypedDict, total=False):
     url: Required[str]
-    headers: dict[str, Any]
+    headers: dict[str, str]
     timeout: int
-    retry: dict[str, Any]
+    retry: FreeDict
 
 
 GET_WEB = Module(
@@ -601,16 +601,16 @@ GET_WEB = Module(
 # scrap-web
 # =========================================================================== #
 
-def _scrap_meta(rec: FreeDict) -> dict[str, Any]:
+def _scrap_meta(rec: FreeDict) -> dict[str, str | int | float]:
     """只留标量键：列表 / 嵌套结构没有下游读者，塞进 meta 只会膨胀。"""
     return {k: v for k, v in rec.items() if isinstance(v, (str, int, float))}
 
 
 @only_as_group(kind=B.BUILTIN_PATH, data=dict | str,
                msg="scrap-web 需要 path 组（每项 data 是 dict 或 str）")
-def _run_scrap_web(group: BundleGroup[Any],
+def _run_scrap_web(group: BundleGroup[FreeDict | str],
                    ctx: ModuleContext[_ScrapWebParams]) -> Bundle:
-    items: list[Any] = [b.data for b in group.items]
+    items: list[FreeDict | str] = [b.data for b in group.items]
     params = ctx.params
     workers = max(1, min(int(params.get("workers") or 4), 16))
     delay = max(0.0, float(params.get("delay") or 0.0))
@@ -618,12 +618,12 @@ def _run_scrap_web(group: BundleGroup[Any],
     tmp = Path(tempfile.mkdtemp(prefix="lgqm_scrap_"))
     total = len(items)
     state = _Workers()
-    pages: dict[str, dict[str, Any]] = {}
-    jobs: queue.Queue[Any] = queue.Queue()
+    pages: dict[str, FreeDict] = {}
+    jobs: queue.Queue[tuple[int, FreeDict | str]] = queue.Queue()
     for idx, rec in enumerate(items):
         jobs.put((idx, rec))
 
-    def run_one(job: tuple[int, Any]) -> None:
+    def run_one(job: tuple[int, FreeDict | str]) -> None:
         idx, rec = job
         if isinstance(rec, str):
             link, wiki_base = rec, ""
@@ -669,7 +669,7 @@ class _ScrapWebParams(TypedDict, total=False):
     workers: int
     delay: float
     timeout: int
-    retry: dict[str, Any]
+    retry: FreeDict
 
 
 SCRAP_WEB = Module(

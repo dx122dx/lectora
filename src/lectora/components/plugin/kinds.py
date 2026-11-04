@@ -154,7 +154,7 @@ def _expand_bundle(decl: ContributionDecl, root: "PluginRoot",
 
 def _read_list(root: "PluginRoot", decl: ContributionDecl, *,
                what: str,
-               list_fields: Iterable[str] = ()) -> list[dict[str, Any]]:
+               list_fields: Iterable[str] = ()) -> list[FreeDict]:
     """读声明指向的 JSON 列表文件（失败信息带类别名，便于定位）。"""
     try:
         text = root.read_text(decl.rel)
@@ -163,7 +163,7 @@ def _read_list(root: "PluginRoot", decl: ContributionDecl, *,
     return parse_json_list(decl.rel, text, list_fields=list_fields)
 
 
-def items_to_contributions(kind: str, items: list[dict[str, Any]], ns: str, *,
+def items_to_contributions(kind: str, items: list[FreeDict], ns: str, *,
                            source: str) -> list[Contribution]:
     """**内联条目** → 贡献：数据型类别的唯一换算实现。
 

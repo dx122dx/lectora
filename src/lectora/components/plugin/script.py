@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from lectora.components.config import ConfigError
 from lectora.typecheck import FreeDict
-from lectora.utils.console import Progress, get_logger
+from lectora.utils.console import Progress, ProgressSink, get_logger
 from lectora.utils.identifier import Identifier
 from lectora.utils.permissions import resolve_placeholders
 
@@ -84,9 +84,9 @@ class ScriptContext:
     __slots__ = ("_reader", "_ident", "_settings", "_log", "_progress")
 
     def __init__(self, *, reader: "Facade", ident: Identifier,
-                 settings: Optional[dict] = None,
+                 settings: Optional[FreeDict] = None,
                  log: Optional[logging.Logger] = None,
-                 progress: Optional[Callable] = None) -> None:
+                 progress: Optional["ProgressSink"] = None) -> None:
         self._reader = reader
         self._ident = ident
         self._settings = dict(settings or {})
@@ -139,7 +139,7 @@ class ScriptContext:
             self._progress(Progress(phase="info", message=message))
 
     @property
-    def settings(self) -> dict[str, Any]:
+    def settings(self) -> FreeDict:
         """插件配置（``data/plugins/<ns>.json``）的**只读快照**。
 
         改它不会落盘 —— 要改配置请用 ``plugins config set``。

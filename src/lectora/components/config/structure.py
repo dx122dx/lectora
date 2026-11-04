@@ -13,10 +13,11 @@ from typing import Any
 
 from lectora.utils.config import (BOOL, JSON, PATH, PATH_LIST, PATH_OPT, STR,
                                 Field, FloatType, IntType)
+from lectora.utils.config.fields import ConfigTable
 from .validation import (ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS,
                          normalize_auth_groups)
 
-FIELDS: dict[str, Any] = {
+FIELDS: ConfigTable = {
     # -------- 路径 -------- #
     "content": Field(PATH, "content",
                      description="章节库根目录（VFS 根）"),

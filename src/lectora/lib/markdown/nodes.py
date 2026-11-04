@@ -70,6 +70,7 @@ class Inline:
     text: str = ""
     href: str = ""
     children: list["Inline"] = field(default_factory=list)
+    # 开放形态：解析器附加字段，键由扩展插件决定
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -102,6 +103,7 @@ class Block:
     inline: list["Inline"] = field(default_factory=list)
     text: str = ""
     info: str = ""
+    # 开放形态：解析器附加字段，键由扩展插件决定
     extra: dict[str, Any] = field(default_factory=dict)
 
 

@@ -12,7 +12,7 @@ from typing import Any
 from .fields import ConfigTable, attr_name, split_key
 
 
-def build_node(table: ConfigTable, values: dict[tuple[str, ...], Any],
+def build_node(table: ConfigTable, values: dict[tuple[str, ...], object],
                prefix: tuple[str, ...] = ()) -> SimpleNamespace:
     node = SimpleNamespace()
     for key, value in table.items():

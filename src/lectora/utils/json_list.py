@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from lectora.typecheck import FreeDict
 from lectora.utils.errors import ConfigError
 from lectora.utils.json import read_text_smart
 
@@ -18,7 +19,7 @@ from lectora.utils.json import read_text_smart
 def parse_json_list(name: str, text: str, *,
                     path: Optional[Path] = None,
                     schema: Any = None,
-                    list_fields: Iterable[str] = ()) -> list[dict[str, Any]]:
+                    list_fields: Iterable[str] = ()) -> list[FreeDict]:
     try:
         raw = json.loads(text)
     except json.JSONDecodeError as e:
@@ -58,7 +59,7 @@ def parse_json_list(name: str, text: str, *,
 
 
 def load_json_list(p: Path, *, schema: Any = None,
-                   list_fields: Iterable[str] = ()) -> list[dict[str, Any]]:
+                   list_fields: Iterable[str] = ()) -> list[FreeDict]:
     try:
         data = p.read_bytes()
     except OSError as e:

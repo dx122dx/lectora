@@ -159,7 +159,7 @@ def _property(hint: Any, param: Param | None) -> ParamProperty:
     return prop
 
 
-def _globalns(td: Any) -> dict[str, Any]:
+def _globalns(td: Any) -> dict[str, object]:
     """注解求值用的全局命名空间。
 
     插件模块由宿主以 ``spec.loader.exec_module`` 等方式加载，可能不在
@@ -170,13 +170,13 @@ def _globalns(td: Any) -> dict[str, Any]:
     module = sys.modules.get(str(getattr(td, "__module__", "")))
     if module is not None:
         return vars(module)
-    ns: dict[str, Any] = dict(vars(typing))
+    ns: dict[str, object] = dict(vars(typing))
     ns.update(vars(builtins))
     ns["Param"] = Param
     return ns
 
 
-def _hints(td: Any) -> dict[str, Any]:
+def _hints(td: Any) -> dict[str, object]:
     """逐字段求值 ``__annotations__``（含基类）。
 
     不用 ``typing.get_type_hints``：它在 Python 3.15 会优先按模块名去
@@ -184,10 +184,10 @@ def _hints(td: Any) -> dict[str, Any]:
     解析失败。这里的命名空间由 :func:`_globalns` 决定，行为可控。
     """
     ns = _globalns(td)
-    raw: dict[str, Any] = {}
+    raw: dict[str, object] = {}
     for base in reversed(getattr(td, "__mro__", (td,))):
         raw.update(getattr(base, "__annotations__", {}) or {})
-    out: dict[str, Any] = {}
+    out: dict[str, object] = {}
     for key, hint in raw.items():
         arg = getattr(hint, "__forward_arg__", None)
         # 注解来源是已过 hash 信任的插件，ns 又含 builtins：这里的求值等价

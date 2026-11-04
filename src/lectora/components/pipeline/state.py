@@ -81,9 +81,9 @@ class Pipeline(SessionBound):
         self.overrides_dir = Path(overrides_dir)
         self.lock_dir = Path(lock_dir)
         self._rules: Optional[list[Rule]] = None
-        self._rules_sig: Optional[tuple] = None
+        self._rules_sig: Optional[tuple[tuple[str, int, int], ...]] = None
         self._names: Optional[tuple[str, ...]] = None
-        self._names_sig: Optional[tuple] = None
+        self._names_sig: Optional[tuple[tuple[str, int, int], ...]] = None
         self._warned: set[tuple[str, str, str]] = set()
 
     def rules(self) -> list[Rule]:

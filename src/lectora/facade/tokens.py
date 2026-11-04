@@ -40,7 +40,7 @@ class TokensDomain(Domain):
     def list(self, *, prefix: str = "",
              kind: "Union[TokenKind, str, None]" = None) -> list[TokenInfoView]:
         """列出 token 元数据（已排除 ROOT 与 ``internal:`` 内部身份）。"""
-        params: dict[str, Any] = {}
+        params: dict[str, str] = {}
         if prefix:
             params["prefix"] = prefix
         if kind is not None:
@@ -75,7 +75,7 @@ class TokensDomain(Domain):
         if not perms:
             raise FacadeError.local(
                 ERROR_CODE_MALFORMED, "permissions 不能为空（逗号分隔的通配符）")
-        params: dict[str, Any] = {"permissions": perms}
+        params: dict[str, object] = {"permissions": perms}
         if ttl is not None:
             params["ttl"] = ttl
         if note:

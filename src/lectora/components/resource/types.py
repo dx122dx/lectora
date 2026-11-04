@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Optional, Required, TypedDict
 
+from lectora.typecheck import FreeDict
+
 # =========================================================================== #
 # 错误码契约：code 表语义，origin 表产生层（两者正交）
 # =========================================================================== #
@@ -36,6 +38,7 @@ class ErrorInfo(TypedDict, total=False):
     code: str
     message: str
     origin: str
+    # 开放形态：结构化补充的键由产生层决定，见 ERROR_CODE_* 的使用处
     extra: dict[str, Any]
 
 
@@ -49,7 +52,7 @@ class ResourceError(ValueError):
 
     def __init__(self, message: str, *,
                  code: str = ERROR_CODE_NOT_FOUND,
-                 extra: Optional[dict[str, Any]] = None) -> None:
+                 extra: Optional[FreeDict] = None) -> None:
         super().__init__(message)
         self.code: str = code
         self.extra: Optional[dict[str, Any]] = extra
@@ -64,6 +67,7 @@ class Chapter(TypedDict, total=False):
     path: str
     name: str
     title: str
+    # 开放形态：章节 front matter，已知键见 FrontMatter，未知键保留
     meta: dict[str, Any]
     body: str
     chain: list[dict[str, Any]]

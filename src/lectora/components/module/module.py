@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, Generic, TypeVar, TypedDict, cast
 
+from lectora.typecheck import FreeDict
 from lectora.utils.identifier import Identifier
 from .bundle import Bundle, BundleGroup
 from .context import ModuleContext
@@ -120,7 +121,7 @@ class ModuleManifest:
     def accepts(self, kind: str) -> bool:
         return kind in self.io
 
-    def validate_params(self, params: dict[str, Any]) -> list[str]:
+    def validate_params(self, params: FreeDict) -> list[str]:
         errs: list[str] = []
         schema = self.params_schema or {}
         for k in schema.get("required") or []:

@@ -13,6 +13,10 @@ import sys
 from dataclasses import dataclass
 from typing import Any, Callable, Optional, Sequence
 
+from lectora.typecheck import FreeDict
+
+from rich.console import RenderableType
+
 from rich.console import Console
 from rich.table import Table
 
@@ -75,7 +79,7 @@ def print_toc(console: Console, sections: Sequence[HelpSection],
         console.print(f"  {i:>2}. {section.title}{tail}")
 
 
-def table(rows: Sequence[dict], columns: Sequence[tuple[str, str]],
+def table(rows: Sequence[FreeDict], columns: Sequence[tuple[str, str]],
           *, title: str = "") -> Table:
     t = Table(title=title or None, box=None, show_header=True,
               header_style="bold cyan", expand=False)
@@ -86,7 +90,8 @@ def table(rows: Sequence[dict], columns: Sequence[tuple[str, str]],
     return t
 
 
-def emit_sections(title: str, sections: Sequence[tuple[str, Any]], *,
+def emit_sections(title: str, sections: Sequence[tuple[str, RenderableType]],
+                  *,
                   toc_hint: Optional[Callable[[str, int], str]] = None,
                   page: bool = True) -> None:
     """逐节输出，末尾目录；用于 plugins/sources/scripts/contributions info。"""
@@ -114,7 +119,7 @@ def emit_sections(title: str, sections: Sequence[tuple[str, Any]], *,
     emit_text(text)
 
 
-def format_table(rows: Sequence[dict]) -> Table:
+def format_table(rows: Sequence[FreeDict]) -> Table:
     """导出格式表（id / 名称 / 说明）。"""
     from rich import box
     from rich.text import Text

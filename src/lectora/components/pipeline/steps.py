@@ -71,12 +71,12 @@ _log = get_logger("pipeline.steps")
 # 装配
 # --------------------------------------------------------------------------- #
 
-def build_steps(pipeline_def: list[Any], *,
+def build_steps(pipeline_def: list[PipelineStepRaw], *,
                 modules: Optional[ModuleRegistry] = None
-                ) -> list[tuple[Module, dict]]:
+                ) -> list[tuple[Module, FreeDict]]:
     """把 pipeline 定义装配成 ``(模块, 参数)`` 序列。"""
     registry = modules or ModuleRegistry()
-    steps: list[tuple[Module, dict]] = []
+    steps: list[tuple[Module, FreeDict]] = []
     for name, params in parse_pipeline(pipeline_def):
         steps.append((registry.get(name), params))
     link_modules([m for m, _ in steps])
@@ -325,7 +325,7 @@ def _check_terminated(value: Any) -> Bundle:
     return value
 
 
-def run_steps(steps: list[tuple[Module, dict]], ctx: ModuleContext,
+def run_steps(steps: list[tuple[Module, FreeDict]], ctx: ModuleContext,
               initial: Bundle[Any, Any] | BundleGroup[Any, Any] | None = None, *,
               cancel: Optional[Callable[[], None]] = None,
               jobs: int = 0) -> Bundle:
@@ -355,7 +355,7 @@ class StepRun:
     jobs: int = 0
 
 
-def _run_steps(steps: list[tuple[Module, dict]], ctx: ModuleContext,
+def _run_steps(steps: list[tuple[Module, FreeDict]], ctx: ModuleContext,
                initial: Bundle[Any, Any] | BundleGroup[Any, Any] | None = None, *,
                cancel: Optional[Callable[[], None]] = None,
                jobs: int = 0) -> Bundle:
@@ -421,7 +421,8 @@ def _run_steps(steps: list[tuple[Module, dict]], ctx: ModuleContext,
 # 延迟加载
 # --------------------------------------------------------------------------- #
 
-def _merge_pipeline_params(pipeline_def: list[Any], patch: Any) -> None:
+def _merge_pipeline_params(pipeline_def: list[PipelineStepRaw],
+                           patch: FreeDict) -> None:
     if not isinstance(patch, dict):
         return
     for idx_key, fields in patch.items():
@@ -552,7 +553,7 @@ def write_pipeline_file(path: Path, steps: list[PipelineStepRaw],
     return token
 
 
-def required_uri_permissions(steps: list[tuple[Any, FreeDict]], ns: str = "",
+def required_uri_permissions(steps: list[tuple[Module, FreeDict]], ns: str = "",
                              name: str = "") -> tuple[str, ...]:
     """pipeline 里所有模块声明的 URI 权限（通配符模式）并集（去重保序）。"""
     out: list[str] = []
@@ -592,7 +593,7 @@ def derive_pipeline_token(parent: Optional[TokenLike],
     return tok
 
 
-def run_subpipeline(pipeline_def: list[Any], work_dir: str,
+def run_subpipeline(pipeline_def: list[PipelineStepRaw], work_dir: str,
                     vfs: VFS,
                     registry: UriRegistry,
                     sink: Optional[ProgressSink] = None,

@@ -39,6 +39,8 @@ from ..params import Param
 from ..policy import ParallelPolicy, RetryPolicy
 
 if TYPE_CHECKING:  # 仅类型：避免运行期循环导入
+    from docx.document import Document as DocxDocument
+    from docx.text.paragraph import Paragraph
     from lectora.components.content.library import ChainNode, Library
     from lectora.components.security import TokenLike
     from lectora.lib.markdown import LibraryLinks
@@ -242,7 +244,7 @@ def _txt_body(lib: "Library", groups: Sequence[VolumeGroup], opts: "_TxtRenderPa
 
 @only_as_group(kind=B.BUILTIN_CHAPTER, data=Chapter,
                msg="txt-render 需要 chapter bundle")
-def _run_txt_render(group: BundleGroup[Any],
+def _run_txt_render(group: BundleGroup[Chapter],
                     ctx: "ModuleContext[_TxtRenderParams]") -> Bundle[ExportItem]:
     """TXT 渲染：编码校验 / 分卷分组 / 延迟写盘。"""
     chapters: list[Chapter] = [b.data for b in group.items]
@@ -331,7 +333,7 @@ def _run_font(run: Any, font: str, size: Any = None) -> None:
         run.font.size = Pt(size)
 
 
-def _paragraph_adder(doc: Any) -> Callable[[], Any]:
+def _paragraph_adder(doc: DocxDocument) -> Callable[[], Paragraph]:
     """返回 ``add_paragraph() -> Paragraph``，**与文档大小无关（O(1)）**。
 
     python-docx 的 ``Document.add_paragraph`` 每次都要走
@@ -352,7 +354,7 @@ def _paragraph_adder(doc: Any) -> Callable[[], Any]:
     body = doc.element.body
     sect_pr = body.find(qn("w:sectPr"))
 
-    def add_paragraph() -> Any:
+    def add_paragraph() -> Paragraph:
         from docx.oxml import OxmlElement
         from docx.text.paragraph import Paragraph
         p = OxmlElement("w:p")
@@ -426,7 +428,7 @@ def _docx_image_loader(
 
 
 def _docx_links(lib: "Library", rel: str,
-                meta: Optional[dict] = None) -> Optional["LibraryLinks"]:
+                meta: Optional[FreeDict] = None) -> Optional["LibraryLinks"]:
     """章内链接策略：站内链接在 docx 里没有跳转目标（渲染器退化为文字），
     未命中的链接若配了 wiki 路径则拼成绝对地址（与网页口径一致）。
     """
@@ -545,7 +547,7 @@ def _write_docx(lib: "Library", groups: Sequence[VolumeGroup], opts: FreeDict,
 
 @only_as_group(kind=B.BUILTIN_CHAPTER, data=Chapter,
                msg="docx-render 需要 chapter bundle")
-def _run_docx_render(group: BundleGroup[Any],
+def _run_docx_render(group: BundleGroup[Chapter],
                      ctx: "ModuleContext[_DocxRenderParams]") -> Bundle[ExportItem]:
     chapters: list[Chapter] = [b.data for b in group.items]
     targets = (group.meta or {}).get("targets") or []
@@ -848,7 +850,7 @@ def _write_pdf_inner(lib: "Library", groups: Sequence[VolumeGroup], opts: FreeDi
 
 @only_as_group(kind=B.BUILTIN_CHAPTER, data=Chapter,
                msg="pdf-render 需要 chapter bundle")
-def _run_pdf_render(group: BundleGroup[Any],
+def _run_pdf_render(group: BundleGroup[Chapter],
                     ctx: "ModuleContext[_PdfRenderParams]") -> Bundle[ExportItem]:
     chapters: list[Chapter] = [b.data for b in group.items]
     targets = (group.meta or {}).get("targets") or []
@@ -1040,7 +1042,7 @@ def _write_epub(lib: "Library", groups: Sequence[VolumeGroup], opts: FreeDict,
 
 @only_as_group(kind=B.BUILTIN_CHAPTER, data=Chapter,
                msg="epub-render 需要 chapter bundle")
-def _run_epub_render(group: BundleGroup[Any],
+def _run_epub_render(group: BundleGroup[Chapter],
                      ctx: "ModuleContext[_EpubRenderParams]") -> Bundle[ExportItem]:
     chapters: list[Chapter] = [b.data for b in group.items]
     targets = (group.meta or {}).get("targets") or []

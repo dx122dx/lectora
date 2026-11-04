@@ -83,13 +83,13 @@ class PluginView:
 
     def __init__(self, paths: Paths, *, strict: bool = False,
                  assume_trusted: bool = False,
-                 overrides: Optional[Mapping[str, Mapping[str, Any]]] = None
+                 overrides: Optional[Mapping[str, FreeDict]] = None
                  ) -> None:
         self.paths = paths
         self.strict = bool(strict)
         self.assume_trusted = bool(assume_trusted)
         self._infos: Optional[list[PluginInfo]] = None
-        self._trusted: Optional[dict] = None
+        self._trusted: Optional[FreeDict] = None
         #: 插件模块命名空间缓存：与发现结果同生命周期，reload 一并丢弃
         self._module_cache = PluginModuleCache()
         #: 插件配置读写与本次运行的 ``-cplugin:`` 覆盖
@@ -97,7 +97,7 @@ class PluginView:
 
     @classmethod
     def from_boot(cls, boot: "Boot", config: "AppConfig", *,
-                  overrides: Optional[Mapping[str, Mapping[str, Any]]] = None
+                  overrides: Optional[Mapping[str, FreeDict]] = None
                   ) -> "PluginView":
         snap = config.snapshot
         return cls(Paths.from_boot(boot, snap),
@@ -280,7 +280,7 @@ class PluginViewParams(TypedDict, total=False):
     """``PluginViewComponent`` 的构造参数。"""
 
     #: ``-cplugin:<ns>:<dot.key>=<v>``：本次运行生效、不落盘
-    overrides: dict[str, dict[str, Any]]
+    overrides: dict[str, FreeDict]
 
 
 @session.marks.field("plugin_view", "PluginView")

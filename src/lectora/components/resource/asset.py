@@ -86,7 +86,7 @@ class Asset:
     def read_bytes(self) -> bytes:
         return self._path.read_bytes()
 
-    def open(self, **kwargs: Any) -> IO:
+    def open(self, **kwargs: Any) -> IO[bytes] | IO[str]:
         """``open(self._path, **kwargs)``。"""
         return open(self._path, **kwargs)
 
@@ -104,7 +104,7 @@ class HttpGetter(Protocol):
     """AssetStore 需要的最小 HTTP 能力：GET → bytes。"""
 
     def get_bytes(self, url: str, timeout: int = 30,
-                  headers: Optional[dict] = None,
+                  headers: Optional[dict[str, str]] = None,
                   impersonate: str = "chrome") -> bytes: ...
 
 

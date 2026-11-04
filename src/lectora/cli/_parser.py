@@ -234,7 +234,7 @@ _EXIT_HINTS = {
 
 
 def _set_help(parser: RichArgumentParser, cmd: str,
-              blocks: list[Any]) -> None:
+              blocks: list[HelpSection]) -> None:
     parser.help_blocks = [
         *blocks,
         HelpSection("全局选项", f"{cmd}-global-options", _GLOBAL_OPTIONS_TEXT),

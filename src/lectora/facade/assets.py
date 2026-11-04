@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import IO, Any, Optional
 
+from lectora.typecheck import FreeDict
 from lectora.utils.json_file import JsonFile
 from lectora.utils.images import image_cache_name
 from .base import Domain
@@ -39,7 +40,7 @@ class AssetsDomain(Domain):
              encoding: Optional[str] = None, buffering: Optional[int] = None,
              newline: Optional[str] = None) -> IO[Any]:
         """打开（含写模式）：父目录不存在时自动创建。"""
-        params: dict[str, Any] = {"mode": mode}
+        params: dict[str, str | int] = {"mode": mode}
         if encoding is not None:
             params["encoding"] = encoding
         if buffering is not None:
@@ -74,7 +75,7 @@ class AssetsDomain(Domain):
     # 写
     # ------------------------------------------------------------------ #
 
-    def delete(self, path: str, *, recursive: bool = False) -> dict[str, Any]:
+    def delete(self, path: str, *, recursive: bool = False) -> FreeDict:
         """删除文件 / 目录（目录必须 ``recursive=True``）。"""
         params = {"recursive": "1"} if recursive else {}
         return self._call(f"delete://assets/{_rel(path)}", **params)

@@ -34,6 +34,7 @@ import importlib
 import sys
 import zipfile
 from contextlib import contextmanager
+from types import ModuleType
 from pathlib import Path
 from typing import Any, Generator, Iterator, Optional
 
@@ -56,7 +57,7 @@ class PluginModuleCache:
     """
 
     def __init__(self) -> None:
-        self._namespaces: dict[str, dict[str, Any]] = {}
+        self._namespaces: dict[str, dict[str, ModuleType]] = {}
         self._tops: dict[str, set[str]] = {}
 
     def clear(self) -> None:
@@ -90,7 +91,7 @@ class PluginModuleCache:
         tops = self._tops.setdefault(entry, set())
         tops.add(top_pkg)
 
-        stashed: dict[str, Any] = {}
+        stashed: dict[str, ModuleType] = {}
         for key in list(sys.modules.keys()):
             if key.split(".", 1)[0] in tops:
                 stashed[key] = sys.modules.pop(key)

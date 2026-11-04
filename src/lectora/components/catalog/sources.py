@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable, Optional, cast
 
 from lectora.components.config.errors import ConfigError
+from lectora.components.config.contracts import PipelineStepRaw
 from lectora.components.module.pipeline import normalize_pipeline
 from lectora.utils.config import to_bool
 from lectora.typecheck import FreeDict
@@ -43,7 +44,7 @@ class SourceInfo:
     path: str = "."
     #: 取数方式：``{"type": ..., "params": {...}}``；也接受把 param 平铺在同一层。
     method: MethodSpec = field(default_factory=lambda: cast(MethodSpec, {}))
-    pipeline: Optional[list] = None
+    pipeline: Optional[list[PipelineStepRaw]] = None
     parallel: Optional[bool] = None
     #: 标签（裸名已按源自身命名空间补齐）；用于 ``sources update -t`` 筛选。
     tags: list[Identifier] = field(default_factory=list)
@@ -156,7 +157,7 @@ def source_from_item(item: FreeDict, *,
         MethodSpec, method_raw if isinstance(method_raw, dict) else {})
 
     pipeline_raw = item.get("pipeline")
-    pipeline: Optional[list] = None
+    pipeline: Optional[list[PipelineStepRaw]] = None
     if isinstance(pipeline_raw, list):
         pipeline = normalize_pipeline(pipeline_raw)
 
@@ -199,7 +200,7 @@ def load_sources(
     return out
 
 
-def normalize_formats(items: list[dict[str, Any]], *,
+def normalize_formats(items: list[FreeDict], *,
                       namespace: str = BUILTIN_NAMESPACE) -> list[FormatItem]:
     """归一导出格式：``id`` → ``ns:bare``，``pipeline`` str 项 → dict。
 

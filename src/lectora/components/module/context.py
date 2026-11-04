@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+
+from lectora.typecheck import FreeDict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Generic, Optional, TypeVar, cast
 
@@ -58,7 +60,7 @@ class ModuleContext(Generic[_ParamsT]):
     source_name: str = ""
 
     # 插件配置（data/plugins/<ns>.json；由 pipeline 层注入，插件只读）
-    settings: dict[str, Any] = field(default_factory=dict)
+    settings: FreeDict = field(default_factory=dict)
 
     # 本次执行持有的 URI 访问 token（由 ROOT 派生；无 → None）
     access_token: Optional["TokenLike"] = None

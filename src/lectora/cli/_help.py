@@ -234,7 +234,8 @@ class RichArgumentParser(argparse.ArgumentParser):
 
     @staticmethod
     def _render_subcommands(table: Table,
-                            action: "argparse._SubParsersAction") -> None:
+                            action: "argparse._SubParsersAction[argparse.ArgumentParser]"
+                ) -> None:
         """子命令列表（名字 + 说明）。
 
         说明文字由 ``add_parser(help=...)`` 登记在 argparse 的伪 action 上，
@@ -246,7 +247,8 @@ class RichArgumentParser(argparse.ArgumentParser):
                           Text(sub.help or ""))
 
 
-def _sub_choices(parser: argparse.ArgumentParser) -> dict[str, Any]:
+def _sub_choices(parser: argparse.ArgumentParser
+                 ) -> dict[str, argparse.ArgumentParser]:
     for action in getattr(parser, "_actions", ()):
         choices = getattr(action, "choices", None)
         if isinstance(choices, dict):

@@ -2,6 +2,7 @@
 """CLI 主入口：剥离保留参数 → Boot → Session → parser → 授予身份 → 派发。"""
 from __future__ import annotations
 
+import argparse
 import sys
 from typing import Any, Callable, Literal, Optional, Tuple
 
@@ -26,7 +27,7 @@ Grant = Optional[Literal["cli", "app"]]
 
 #: 命令 → 授予身份。身份由**入口**决定：命令自己既不选择也不派生，
 #: 只收到一枚 ``token``（缺项由 test_cli_smoke 的覆盖性用例守住）。
-_GRANTS: dict[str, Callable[[Any], Grant]] = {
+_GRANTS: dict[str, Callable[["argparse.Namespace"], Grant]] = {
     "browse": lambda _a: "cli",
     "list": lambda _a: "app",
     "read": lambda _a: "app",

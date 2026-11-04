@@ -93,7 +93,7 @@ def _load_chapters(lib: Library, items: list[CollectedItem],
 
 
 def _merge_options(pipeline_def: list[PipelineStepRaw],
-                   options: dict[str, Any],
+                   options: FreeDict,
                    modules: ModuleRegistry,
                    ) -> list[PipelineStepRaw]:
     """把用户 options 里的键，按模块的 user_params 白名单分发。"""
@@ -101,7 +101,7 @@ def _merge_options(pipeline_def: list[PipelineStepRaw],
         return pipeline_def
     result: list[PipelineStepRaw] = []
     for item in pipeline_def:
-        d: dict[str, Any]
+        d: FreeDict
         if isinstance(item, str):
             try:
                 mod = modules.get(item)
@@ -117,7 +117,7 @@ def _merge_options(pipeline_def: list[PipelineStepRaw],
             except Exception:
                 result.append(d)
                 continue
-        params: dict[str, Any] = dict(d.get("params") or {})
+        params: FreeDict = dict(d.get("params") or {})
         for k in mod.manifest.user_params:
             v = options.get(k)
             if v is not None and v != "":

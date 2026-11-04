@@ -10,11 +10,13 @@ from __future__ import annotations
 
 from typing import Any, NotRequired, TypedDict
 
+from lectora.typecheck import FreeDict
+
 
 class MethodSpec(TypedDict, total=False):
     """sources.json 里 ``method`` 的已知键。"""
     type: str
-    params: dict[str, Any]
+    params: FreeDict
 
 
 # pipeline 单步的**原始形态**（归一化前）：模块名字符串，或任意 dict 步骤。

@@ -201,7 +201,7 @@ class OpenRunner:
             return Response.fail(ERROR_CODE_INTERNAL, f"创建父目录失败：{e}",
                                  origin=ORIGIN_RUNNER)
 
-        kwargs: dict[str, Any] = {}
+        kwargs: dict[str, object] = {}
         for k in self._ALLOWED:
             if k not in params or params[k] == "":
                 continue

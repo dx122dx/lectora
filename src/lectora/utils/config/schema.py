@@ -83,7 +83,7 @@ class ConfigSchema(Generic[T]):
         problems += value_problems
         return problems, self.build_snapshot(values)
 
-    def build_snapshot(self, values: dict[tuple[str, ...], Any]) -> T:
+    def build_snapshot(self, values: dict[tuple[str, ...], object]) -> T:
         """「路径 → 已适配值」→ 快照（值的唯一存储，不做拷贝）。"""
         return build_node(self._table, values)  # type: ignore[return-value]
 
@@ -180,14 +180,14 @@ class ConfigSchema(Generic[T]):
 
     def adapt_all(self, data: FreeDict, *, root: Path,
                   from_text: Collection[tuple[str, ...]] = ()) \
-            -> tuple[dict[tuple[str, ...], Any], list[Problem]]:
+            -> tuple[dict[tuple[str, ...], object], list[Problem]]:
         """逐字段 adapt + validate，返回 ``({路径: 值}, 诊断列表)``。
 
         值不合形态时（适配器 / validator 抛 :class:`AdaptFallback`）**回落**：
         回落值取信号里的替代值，没有就用 ``Field.default``，再走一遍 adapt +
         validator（与「字段缺失」同一条路径）。配置写错不该让程序起不来。
         """
-        values: dict[tuple[str, ...], Any] = {}
+        values: dict[tuple[str, ...], object] = {}
         problems: list[Problem] = []
         for path, f in self._fields:
             value = lookup(data, path)

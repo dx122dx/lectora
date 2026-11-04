@@ -89,7 +89,7 @@ class Response:
 
     @classmethod
     def fail(cls, code: str, message: str, *, origin: str = "",
-             extra: Optional[dict] = None,
+             extra: Optional[FreeDict] = None,
              uri: Optional[ParsedURI] = None) -> "Response":
         """构造失败响应（唯一入口；禁止再手写 ``kind="error"``）。"""
         info: ErrorInfo = {

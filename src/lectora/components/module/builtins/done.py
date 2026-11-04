@@ -37,7 +37,7 @@ def _norm_volume_rel(rel: str) -> str:
 @only_as_group(kind=B.BUILTIN_CHAPTER, data=Chapter,
                msg="update-library 需要 chapter bundle")
 def _run_update_library(
-    group: BundleGroup[Any],
+    group: BundleGroup[Chapter],
     ctx: ModuleContext,
 ) -> Bundle:
     chapters: list[Chapter] = [b.data for b in group.items]
@@ -112,7 +112,7 @@ UPDATE_LIBRARY = Module(
 @only_as_group(kind=B.BUILTIN_EXPORTABLE, data=ExportItem,
                msg="export-files 需要 exportable bundle")
 def _run_export_files(
-    group: BundleGroup[Any],
+    group: BundleGroup[ExportItem],
     ctx: ModuleContext,
 ) -> Bundle:
     if ctx.out_dir is None:

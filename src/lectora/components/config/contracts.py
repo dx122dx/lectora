@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import Any, NotRequired, TypedDict
 
+from lectora.typecheck import FreeDict
+
 
 class AuthGroupSpec(TypedDict):
     """单个权限组（``server.auth.groups.<组名>``）的已知键契约。
@@ -25,7 +27,7 @@ class AuthGroupSpec(TypedDict):
 class PipelineStepDef(TypedDict, total=False):
     """pipeline 单步（归一化后的形态：``{"module", "params"}``）。"""
     module: str
-    params: dict[str, Any]
+    params: FreeDict
 
 
 # pipeline 单步的**原始形态**（归一化前）：模块名字符串，或任意 dict 步骤。

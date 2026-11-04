@@ -18,6 +18,7 @@ from lectora.utils.paths import is_contained, is_valid_rel_path
 from lectora.components.resource.asset import Asset
 from lectora.components.security import TokenLike, TokenStr
 from lectora.typecheck import FreeDict, check_out, typecheck_enabled
+from lectora.utils._typing import TypedDictType
 from lectora.core.session import Session
 from .http_util import (_CLIENT_GONE, _COOKIE_NAME, _as_dict, _is_svg,
                         _json_safe, _read_cookie)
@@ -161,7 +162,7 @@ class ExportHandler(BaseHTTPRequestHandler):
 
     def _stream_items(self, stream: ChildrenStream | SearchStream, *,
                       head: Optional[FreeDict] = None,
-                      item_type: type[Any] | None = None,
+                      item_type: Optional[TypedDictType] = None,
                       tail: Optional[Callable[[], FreeDict]] = None) -> None:
         """把惰性条目流写成 NDJSON：``head``（可选）→ 逐条 → ``tail`` → ``done``。
 

@@ -16,6 +16,7 @@ from ..module import Module, ModuleManifest
 from ..policy import ParallelPolicy, RetryPolicy
 from lectora.components.pipeline.executor import retry_call
 from lectora.components.pipeline.guards import optional_as_group
+from lectora.typecheck import FreeDict
 
 
 class WikiCell(TypedDict, total=False):
@@ -89,12 +90,12 @@ def _fetch_page(url: str, ctx: ModuleContext, headers: dict[str, str],
 
 
 def _parse_wikitable(page: str, header_keys: list[tuple[str, str]]
-                     ) -> list[dict[str, Any]]:
+                     ) -> list[FreeDict]:
     tm = _TABLE_RE.search(page) or _TABLE_FB_RE.search(page)
     if not tm:
         return []
     rows = _ROW_RE.findall(tm.group(1))
-    parsed: list[list[dict]] = []
+    parsed: list[list[FreeDict]] = []
     for row in rows:
         cells = [{"text": strip_tags(c), "href": _first_href(c),
                   "is_header": t.lower() == "h"}
@@ -113,9 +114,9 @@ def _parse_wikitable(page: str, header_keys: list[tuple[str, str]]
                 mapping[i] = key
                 break
     all_keys = [k for _, k in header_keys]
-    out: list[dict[str, Any]] = []
+    out: list[FreeDict] = []
     for cells in data:
-        rec: dict[str, Any] = {k: "" for k in all_keys}
+        rec: FreeDict = {k: "" for k in all_keys}
         rec["link"] = ""
         for i, c in enumerate(cells):
             k = mapping.get(i)
@@ -128,7 +129,7 @@ def _parse_wikitable(page: str, header_keys: list[tuple[str, str]]
     return out
 
 
-def _try_select(page: str, selector: str) -> Optional[list[Any]]:
+def _try_select(page: str, selector: str) -> Optional[list[object]]:
     """尝试用 selectolax 或 bs4 做 CSS 选择；不可用则返回 None。"""
     try:
         from selectolax.parser import HTMLParser  # type: ignore
@@ -174,11 +175,11 @@ def _extract_field(node: Any, rule: str) -> str:
 
 
 def _parse_css(page: str, row_selector: str,
-               fields: dict[str, str]) -> list[dict[str, Any]]:
+               fields: dict[str, str]) -> list[FreeDict]:
     rows = _try_select(page, row_selector)
     if not rows:
         raise RuntimeError(f"row_selector 未命中：{row_selector}")
-    out: list[dict[str, Any]] = []
+    out: list[FreeDict] = []
     for row in rows:
         rec = {k: _extract_field(row, v) for k, v in fields.items()}
         if not rec.get("title") and not rec.get("href"):
@@ -234,12 +235,12 @@ class _ScanHtmlParams(TypedDict, total=False):
     url: Required[str]
     mode: str
     wiki_base: str
-    headers: dict[str, Any]
+    headers: dict[str, str]
     min_interval: float
     row_selector: str
-    fields: dict[str, Any]
+    fields: dict[str, str]
     header_keys: list[Any]
-    retry: dict[str, Any]
+    retry: FreeDict
 
 
 SCAN_HTML = Module(

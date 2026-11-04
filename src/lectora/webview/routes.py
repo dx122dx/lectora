@@ -22,7 +22,8 @@ from lectora.components.resource.origins import RenewView
 from lectora.components.resource.types import Chapter
 from lectora.components.resource.uri import Parser
 from lectora.components.security import RenewPolicy
-from lectora.typecheck import check_meta, check_out, typecheck_enabled
+from lectora.typecheck import (FreeDict, check_meta, check_out,
+                               typecheck_enabled)
 from .assets import _collect_internal_uris, _warm_internal_uris
 from .auth import (_AUTH_CLIENT_RE, _AUTH_GATE, _auth_code_len,
                    _auth_code_shown, _auth_cookie_max_age, _auth_groups,
@@ -105,7 +106,7 @@ def _get_search(h: ExportHandler, qs: dict[str, list[str]]) -> None:
         q, offset=offset, limit=limit)
     # 首行就可能还报不出总数：索引未建好时命中是**边扫边出**的，total 只能
     # 在扫完后补发（尾行，仍排在 done 之前）
-    def _count_tail() -> dict[str, Any]:
+    def _count_tail() -> FreeDict:
         return {"total": stream.count}
 
     h._stream_items(stream, head={"total": stream.total}, item_type=SearchHit,
