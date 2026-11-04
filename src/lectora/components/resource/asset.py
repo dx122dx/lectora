@@ -26,7 +26,7 @@ data URI：
     **不**参与本模块——它是"自包含 payload"，由 render 层内联保留。
 """
 from __future__ import annotations
-from lectora.core.session import Session
+from lectora.core.session import SessionBound
 
 import queue
 import threading
@@ -128,7 +128,7 @@ _MIN_BATCH = 5                # 窗口小于此数不画进度条
 # AssetStore
 # =========================================================================== #
 
-class AssetStore:
+class AssetStore(SessionBound):
     """资源仓库：URI 解析 + 常驻下载器 + 缓存。
 
     唯一 scheme 分派点：
@@ -142,9 +142,8 @@ class AssetStore:
     本地 Path，也无需再判断 scheme。
     """
 
-    def __init__(self, assets_dir: str | Path,
+    def __init__(self, assets_dir: str | Path, registry: UriRegistry,
                  http: Optional[HttpGetter] = None,
-                 registry: Optional[UriRegistry] = None,
                  workers: int = _DOWNLOAD_WORKERS) -> None:
         self.assets_dir: Path = Path(assets_dir)
         self.cache_dir: Path = self.assets_dir / "cache"
@@ -152,7 +151,7 @@ class AssetStore:
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.local_dir.mkdir(parents=True, exist_ok=True)
         self.http: HttpGetter = http or default_http()
-        self.registry: UriRegistry = registry or Session.current().uri_registry
+        self.registry: UriRegistry = registry
 
         # ---- 常驻下载器（懒启动） ---- #
         self._dl_workers_n: int = max(1, int(workers))
@@ -363,7 +362,7 @@ class AssetStore:
         if self._sink is not None:
             return self._sink
         try:
-            task = Session.current().tasks.get_or_create(
+            task = self.session.tasks.get_or_create(
                 "image-cache", "image-cache", title="图片预热",
                 persistent=True)
             self._task = task
@@ -400,7 +399,7 @@ class AssetStore:
             self._sink = None
             if task is not None:
                 try:
-                    Session.current().tasks.finish(task)
+                    self.session.tasks.finish(task)
                 except Exception:
                     pass
             return

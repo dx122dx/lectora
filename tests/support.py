@@ -62,6 +62,34 @@ def make_session_from(config: AppConfig, *, enable_logging: bool = False,
     return session
 
 
+def make_registry(*, builtin: bool = False) -> Any:
+    """构造并绑定当前会话的 URI 注册表。
+
+    生产侧由 ``UriRegistryComponent`` 装配并自动绑定；测试里直接构造的注册表
+    需要显式绑定，鉴权点才拿得到安全域。
+    """
+    from lectora.components.resource.uri import UriRegistry
+
+    registry = UriRegistry()
+    if builtin:
+        from lectora.components.resource.runners import register_builtin_runners
+
+        register_builtin_runners(registry)
+    registry.bind(Session.current())
+    return registry
+
+
+def make_library(config: AppConfig, **kwargs: Any) -> Any:
+    """构造 ``Library``：显式传入当前会话的 URI 注册表。
+
+    生产侧由 ``LibraryComponent`` 装配同一个依赖；测试里没有装配方，这里补上，
+    避免 ``Library`` 回头查全局会话。
+    """
+    from lectora.components.content.library import Library
+
+    return Library(config, uri_registry=Session.current().uri_registry, **kwargs)
+
+
 def make_session(root: str | Path, overrides: dict[str, str] | None = None, *,
                  config_file: str | None = None,
                  enable_logging: bool = False,
@@ -77,5 +105,5 @@ def make_session(root: str | Path, overrides: dict[str, str] | None = None, *,
     return session
 
 
-__all__: list[Any] = ["make_boot", "make_config", "make_session",
-                      "make_session_from"]
+__all__: list[Any] = ["make_boot", "make_config", "make_library",
+                      "make_registry", "make_session", "make_session_from"]

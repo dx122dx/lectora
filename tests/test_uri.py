@@ -17,6 +17,7 @@ from lectora.components.resource.uri import (ORIGIN_RESOLVERS, AssetRef, ParsedU
                               register_origin)
 from lectora.components.security import TokenStr
 from lectora.core.session import Session
+from tests.support import make_registry
 
 # =========================================================================== #
 # Parser（纯语法：不碰资源）
@@ -207,7 +208,7 @@ class _BadRunner:
 class TestRegistry:
 
     def test_register_dispatch(self, tmp_path):
-        reg = UriRegistry()
+        reg = make_registry()
         stub = _EchoRunner()
         reg.register("get", "assets", stub)
         assert reg.has("get", "assets")
@@ -215,25 +216,25 @@ class TestRegistry:
         assert reg.keys() == [("get", "assets")]
 
     def test_case_insensitive(self):
-        reg = UriRegistry()
+        reg = make_registry()
         reg.register("GET", "Assets", _EchoRunner())
         assert reg.has("get", "assets")
 
     def test_unregister(self):
-        reg = UriRegistry()
+        reg = make_registry()
         reg.register("get", "assets", _EchoRunner())
         assert reg.unregister("get", "assets")
         assert not reg.unregister("get", "assets")
 
     def test_unknown_combination(self, default_token):
-        reg = UriRegistry()
+        reg = make_registry()
         resp = reg.resolve("get://assets/cache/x.png", token=default_token)
         assert resp.kind == "error"
         assert "不支持" in resp.data["message"]
 
     def test_unknown_origin(self, default_token, make_token):
         """未知 origin 应当在**分派层**失败，故先给该 origin 授权。"""
-        reg = UriRegistry()
+        reg = make_registry()
         reg.register("get", "assets", _EchoRunner())
         tok = make_token(["get://bogus/**"], note="test")
         resp = reg.resolve("get://bogus/foo", token=tok)
@@ -241,7 +242,7 @@ class TestRegistry:
         assert "不支持" in resp.data["message"] or "未知" in resp.data["message"]
 
     def test_runner_exception(self, default_token, app_env):
-        reg = UriRegistry()
+        reg = make_registry()
         reg.register("get", "assets", _BoomRunner())
         app_env()
         resp = reg.resolve("get://assets/cache/x.png", token=default_token)
@@ -249,7 +250,7 @@ class TestRegistry:
         assert "boom" in resp.data["message"]
 
     def test_runner_bad_return(self, default_token, app_env):
-        reg = UriRegistry()
+        reg = make_registry()
         reg.register("get", "assets", _BadRunner())
         app_env()
         resp = reg.resolve("get://assets/cache/x.png", token=default_token)
@@ -257,7 +258,7 @@ class TestRegistry:
         assert "返回类型" in resp.data["message"]
 
     def test_params_merge(self, default_token, app_env):
-        reg = UriRegistry()
+        reg = make_registry()
         reg.register("get", "assets", _EchoRunner())
         app_env()
         app_env()
@@ -269,7 +270,7 @@ class TestRegistry:
         assert params == {"a": "2", "b": "3"}
 
     def test_uri_auto_filled(self, default_token, app_env):
-        reg = UriRegistry()
+        reg = make_registry()
         reg.register("get", "assets", _EchoRunner())
         app_env()
         app_env()
@@ -288,7 +289,7 @@ class TestFacade:
     """facade **只带身份**（token），环境由 Session 资源提供。"""
 
     def test_invoke(self, default_token, app_env):
-        reg = UriRegistry()
+        reg = make_registry()
         reg.register("get", "assets", _EchoRunner())
         app_env()
         app_env()
@@ -298,7 +299,7 @@ class TestFacade:
         assert resp.ok
 
     def test_invoke_carries_caller_token(self, default_token, app_env):
-        reg = UriRegistry()
+        reg = make_registry()
         reg.register("get", "assets", _EchoRunner())
         app_env()
         app_env()
@@ -311,7 +312,7 @@ class TestFacade:
 
     def test_bind_switches_identity(self, default_token, make_token, app_env):
         """bind 派生换身份的 facade（registry 不变）。"""
-        reg = UriRegistry()
+        reg = make_registry()
         reg.register("get", "assets", _EchoRunner())
         app_env()
         other = make_token(["get://assets/**"], prefix="other")
@@ -331,7 +332,7 @@ class TestFacade:
         (d / "constants.json").write_text(
             json.dumps({"halu": {"bases": ["http://a"]}}),
             encoding="utf-8")
-        reg = UriRegistry()
+        reg = make_registry()
         reg.register("url-bases", "assets", _EchoRunner())
         facade = Facade(default_token, registry=reg)
         resp = facade.invoke(
@@ -341,7 +342,7 @@ class TestFacade:
         assert params == {"path": "x.png"}
 
     def test_no_registry_api(self):
-        facade = Facade(None, registry=UriRegistry())
+        facade = Facade(None, registry=make_registry())
         assert not hasattr(facade, "register")
         assert not hasattr(facade, "keys")
 

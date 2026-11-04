@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.support import make_config
+from tests.support import make_config, make_library
 from lectora.components.content.library import ChainNode, Library
 from lectora.components.config import AppConfig
 from lectora.components.pipeline.naming import (DEFAULT_CONFIG, _trim_to_volume, auto_name,
@@ -159,7 +159,7 @@ def content_root(tmp_path):
 
 @pytest.fixture
 def lib(tmp_path, content_root):
-    return Library(make_config(root=tmp_path))
+    return make_library(make_config(root=tmp_path))
 
 
 class TestAutoName:

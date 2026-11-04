@@ -23,7 +23,9 @@ def _policy(**overrides) -> TaskPolicy:
 
 @pytest.fixture
 def mgr(tmp_path: Path) -> TaskManager:
-    return TaskManager(root=tmp_path / "tasks", render=False)
+    m = TaskManager(root=tmp_path / "tasks", render=False)
+    m.bind(Session.current())
+    return m
 
 
 def _run(mgr: TaskManager, key: str = "k", fn=None, **kw):

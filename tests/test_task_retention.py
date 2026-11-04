@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from lectora.core.session import Session
 from lectora.components.task import Task, TaskManager, default_task_policy
 from lectora.components.task.model import TaskState
 from lectora.components.task.retention import (select_expired, select_overflow,
@@ -16,7 +17,9 @@ from lectora.components.task.retention import (select_expired, select_overflow,
 
 @pytest.fixture
 def mgr(tmp_path: Path) -> TaskManager:
-    return TaskManager(root=tmp_path / "tasks", render=False)
+    m = TaskManager(root=tmp_path / "tasks", render=False)
+    m.bind(Session.current())
+    return m
 
 
 def _policy(**overrides):

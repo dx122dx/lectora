@@ -16,15 +16,12 @@ from lectora.components.resource.types import (ERROR_CODE_MALFORMED,
                                 ERROR_CODE_UNSUPPORTED)
 from lectora.components.security import (DEFAULT_PERMISSIONS, RenewPolicy, TokenKind, TokenStr)
 from lectora.core.session import Session
+from tests.support import make_registry
 
 
 @pytest.fixture
 def reg():
-    from lectora.components.resource.uri import UriRegistry
-    from lectora.components.resource.runners import register_builtin_runners
-    r = UriRegistry()
-    register_builtin_runners(r)
-    return r
+    return make_registry(builtin=True)
 
 
 @pytest.fixture

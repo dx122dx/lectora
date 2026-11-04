@@ -26,6 +26,7 @@ from typing import (TYPE_CHECKING, Any, Callable, Generator, Literal, Optional,
 from ..bootstrap import Boot, ComponentParams
 from lectora.utils.console import get_logger
 from . import marks
+from .bound import SessionBound, SessionError
 
 if TYPE_CHECKING:  # 仅类型：模块内签名自用，组件类型见类内生成区
     from lectora.components.plugin.registry import PluginRegistry
@@ -47,10 +48,6 @@ _current: contextvars.ContextVar[Optional["Session"]] = \
 
 #: 进程级回退：请求线程看不到注入线程的 contextvar，靠这份拿到 Session。
 _fallback: Optional["Session"] = None
-
-
-class SessionError(RuntimeError):
-    """未安装 Session 时读取 ``Session.current()``，或组件不可用。"""
 
 
 # --------------------------------------------------------------------------- #
@@ -81,7 +78,11 @@ def _lookup(spec: marks.FieldSpec, sess: "Session") -> Any:
             kwargs["token"] = _derive_token(sess, spec.token_permissions)
         params = getattr(sess._params, spec.name, None) or {}
         component = spec.cls(sess, params, **kwargs)
-        built[spec.name] = component.value
+        value = component.value
+        # 运行期对象在此统一拿到会话环境，业务类不必手写 self._session = …
+        if isinstance(value, SessionBound):
+            value.bind(sess)
+        built[spec.name] = value
         sess._components[spec.name] = component
         cleanup = getattr(component, "cleanup", None)
         if cleanup is not None:

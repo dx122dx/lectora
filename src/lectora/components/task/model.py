@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, TypedDict
 
 from lectora.utils.console import Progress, ProgressSink, Stage, get_logger
-from lectora.core.session import Session
 
 if TYPE_CHECKING:
     from .manager import TaskManager
@@ -209,7 +208,7 @@ class Task:
         if self.owner is None:
             return None
         from lectora.components.security import TokenKind
-        sec = Session.current().security
+        sec = self._manager.session.security
         grants = sec.granted_subset(self.owner, permissions)
         if not grants:
             _log.warning("任务 %s:%s 的创建者不具备所需权限，派生为空",

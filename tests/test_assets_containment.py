@@ -15,9 +15,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support import make_registry
 from lectora.components.content.model import Chapter
 from lectora.components.resource.origins import AssetRef, _parse_assets_path, is_contained
-from lectora.components.resource.runners import register_builtin_runners
 from lectora.components.resource.uri import UriRegistry
 from lectora.core.session import Session
 
@@ -43,8 +43,7 @@ def env(tmp_path, token, app_env):
     # 根之外的秘密：拼借用 tmp_path 根目录
     secret = tmp_path / "secret.txt"
     secret.write_text(_SECRET_TEXT, encoding="utf-8")
-    reg = UriRegistry()
-    register_builtin_runners(reg)
+    reg = make_registry(builtin=True)
     # 环境（assets 根）由 Session 资源提供；身份显式传参
     app_env(assets=assets, content=content, tasks=content)
     return SimpleNamespace(assets=assets, content=content, reg=reg,
@@ -251,6 +250,7 @@ def _make_store(env):
     from lectora.components.resource.asset import AssetStore
     store = AssetStore(env.assets, http=_FakeNoopHttp(),
                        registry=env.reg)
+    store.bind(Session.current())
     store._dl_workers_n = 0
     return store
 

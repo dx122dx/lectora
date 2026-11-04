@@ -21,7 +21,7 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-from tests.support import make_config
+from tests.support import make_config, make_library
 from lectora.components.content.library import Library
 from lectora.components.config import AppConfig
 from lectora.webview.server import ExportServer
@@ -71,7 +71,7 @@ def env(tmp_path, app_env, root_token):
             f"---\ntitle: {title}\n---\n正文\n", encoding="utf-8")
 
     config = make_config(root=tmp_path)
-    lib = Library(config)
+    lib = make_library(config)
 
     from lectora.components.security import DEFAULT_PERMISSIONS
     setattr(lib, "_test_token", str(Session.current().security.derive(

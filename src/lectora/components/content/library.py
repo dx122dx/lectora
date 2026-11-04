@@ -211,8 +211,8 @@ class Library:
     """content/ 的视图层。"""
 
     def __init__(self, config: AppConfig, *,
-                 placeholder_factory: Optional[PlaceholderFactory] = None,
-                 uri_registry: Optional[UriRegistry] = None) -> None:
+                 uri_registry: UriRegistry,
+                 placeholder_factory: Optional[PlaceholderFactory] = None) -> None:
         self.vfs: VFS = VFS(config.snapshot.content)
         self.content_dir: Path = self.vfs.root
         self.assets_dir: Path = config.snapshot.assets
@@ -675,6 +675,8 @@ class LibraryComponent:
                 modules=session.modules, token=token),
             uri_registry=session.uri_registry,
         )
+        # AssetStore 不在组件表里，绑定由创建点负责（进度窗口要用 session.tasks）
+        self.value.asset_store.bind(session)
         self._warn_legacy_exports()
 
     def _warn_legacy_exports(self) -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
+from tests.support import make_registry
 from lectora.components.resource.asset import AssetStore
 
 _PREFIX = "lgqm-img-dl-"
@@ -16,7 +17,7 @@ def _alive() -> list[str]:
 
 
 def test_close_stops_workers(tmp_path: Path):
-    store = AssetStore(tmp_path / "assets", workers=2)
+    store = AssetStore(tmp_path / "assets", make_registry(), workers=2)
     store._ensure_workers()
     assert len(_alive()) == 2
 
@@ -25,7 +26,7 @@ def test_close_stops_workers(tmp_path: Path):
 
 
 def test_close_is_idempotent_and_prestart_safe(tmp_path: Path):
-    store = AssetStore(tmp_path / "assets", workers=1)
+    store = AssetStore(tmp_path / "assets", make_registry(), workers=1)
 
     store.close()          # 从未启动过 worker
     store._ensure_workers()

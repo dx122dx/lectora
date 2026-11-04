@@ -11,10 +11,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support import make_registry
 from lectora.components.resource.asset import AssetStore
 from lectora.components.resource.render import render_markdown
-from lectora.components.resource.runners import register_builtin_runners
-from lectora.components.resource.uri import UriRegistry
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
@@ -49,8 +48,7 @@ def env(tmp_path, default_token, app_env):
         "halu": {"image_bases": ["http://a/", "http://b/"]},
     })
 
-    reg = UriRegistry()
-    register_builtin_runners(reg)
+    reg = make_registry(builtin=True)
 
     http = _FakeHttp()
     store = AssetStore(assets, http=http, registry=reg)

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from lectora.core import session
+from lectora.core.session import SessionBound
 from lectora.utils.console import Progress, ProgressSink, get_logger, get_rich_hub
 from .index import (_INDEX_FILE, TaskMeta, meta_from_task, read_records,
                     should_persist, wall_to_mono, write_records)
@@ -29,8 +30,11 @@ if TYPE_CHECKING:  # 仅类型：core.session 运行期不依赖任务层
     from lectora.core.session import Session
 
 
-class TaskManager:
-    """进程级任务表：创建 / 执行 / 进度 / 收尾 / 淘汰 / 元数据持久化。"""
+class TaskManager(SessionBound):
+    """进程级任务表：创建 / 执行 / 进度 / 收尾 / 淘汰 / 元数据持久化。
+
+    收尾时要吊销子 token，因此持有绑定后的会话环境。
+    """
 
     def __init__(self, root: str | Path | None = None, *,
                  policy: Optional[TaskPolicy] = None,
@@ -401,7 +405,7 @@ class TaskManager:
                 pass
         for tok in tokens:
             try:
-                session.Session.current().security.revoke(tok)
+                self.session.security.revoke(tok)
             except Exception:
                 pass
         _rmtree(temp_dir)

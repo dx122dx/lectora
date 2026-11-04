@@ -13,16 +13,14 @@ import pytest
 from lectora.components.content.library import ChildrenStream, SearchStream
 from lectora.facade import Facade
 from lectora.utils.json_file import JsonFile
-from lectora.components.resource.runners import register_builtin_runners
 from lectora.components.resource.uri import AssetRef, UriRegistry
 from lectora.core.session import Session
+from tests.support import make_registry
 
 
 @pytest.fixture
 def reg():
-    r = UriRegistry()
-    register_builtin_runners(r)
-    return r
+    return make_registry(builtin=True)
 
 
 # 本文件测的是「Runner 矩阵」（含写路径与非法组合），故用一个宽授权 token：
@@ -628,6 +626,7 @@ class TestExportTokenTtl:
     def _task(tmp_path, parent):
         from lectora.components.task import TaskManager
         mgr = TaskManager(root=tmp_path / "tasks", render=False)
+        mgr.bind(Session.current())
         return mgr.create("export", "k", token=parent)
 
     def test_clamped_to_parent_remaining(self, tmp_path, root_token):

@@ -14,7 +14,7 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-from tests.support import make_config
+from tests.support import make_config, make_library
 from lectora.components.content.library import Library
 from lectora.core.session import Session
 from lectora.components.config import AppConfig
@@ -206,7 +206,7 @@ def env(tmp_path, app_env, root_token):
         encoding="utf-8")
 
     config = make_config(root=tmp_path)
-    lib = Library(config)
+    lib = make_library(config)
 
     # 供测试使用的浏览器会话 token（模拟 cookie）：由 ROOT 派生
     from lectora.components.security import DEFAULT_PERMISSIONS

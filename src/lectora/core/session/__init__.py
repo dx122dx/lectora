@@ -12,11 +12,12 @@
 from __future__ import annotations
 
 from . import marks
-from .session import (Session, SessionError, current, install, install_session,
+from .bound import SessionBound, SessionError
+from .session import (Session, current, install, install_session,
                       maybe_current, reset_session, session_scope)
 
 __all__ = [
-    "Session", "SessionError",
+    "Session", "SessionError", "SessionBound",
     "install", "install_session", "current", "maybe_current", "reset_session",
     "session_scope", "marks",
 ]

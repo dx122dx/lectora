@@ -25,7 +25,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Optional
 
 from lectora.core import session
-from lectora.core.session import Session
+from lectora.core.session import Session, SessionBound
 from .origins import (ORIGIN_RESOLVERS, AssetRef, parse_resource,
                       register_origin)
 
@@ -139,11 +139,13 @@ class Parser:
 # Registry
 # =========================================================================== #
 
-class UriRegistry:
+class UriRegistry(SessionBound):
     """(runner, origin_type) → runner impl。
 
     键是两段自由字符串而不是 ``Identifier``，且运行期可注册 / 注销（热替换），
     因此不并入 :class:`~lectora.utils.registry_domain.RegistryDomain`。
+
+    鉴权点需要会话环境的安全域，由注册器在登记 value 时绑定。
     """
 
     def __init__(self) -> None:
@@ -210,7 +212,7 @@ class UriRegistry:
 
         # ---- 鉴权（显式 token）：唯一鉴权点 ----
         caller = token                    # TokenLike | None（边界已归一，无裸 str）
-        denial = Session.current().security.check(caller, uri)
+        denial = self.session.security.check(caller, uri)
         if denial is not None:
             return Response.fail(
                 denial.code, denial.message,
