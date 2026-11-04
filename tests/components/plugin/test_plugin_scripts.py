@@ -221,7 +221,7 @@ class TestScriptContext:
         seen: list = []
         ctx = ScriptContext(reader=cast(Any, _FakeFacade()),
                             ident=Identifier("plug", "add-book"),
-                            progress=seen.append)
+                            progress=cast(Any, seen.append))
         ctx.progress("开始")
         ctx.progress("下载", done=1, total=3)
         assert [(p.phase, p.message or p.current, p.done, p.total)

@@ -415,7 +415,7 @@ class TestOriginResolvers:
         app_env(assets=tmp_path)
         (tmp_path / "cache").mkdir()
         (tmp_path / "cache" / "x.png").write_bytes(b"x")
-        got = ORIGIN_RESOLVERS["assets"]("/cache/x.png", {}, "")
+        got = ORIGIN_RESOLVERS["assets"]("/cache/x.png", {}, None)
         assert isinstance(got, Path)
         assert got == tmp_path / "cache" / "x.png"
 
@@ -424,14 +424,14 @@ class TestOriginResolvers:
         app_env(assets=tmp_path)
         (tmp_path / "c.json").write_text(
             json.dumps({"a": {"b": 1}}), encoding="utf-8")
-        got = ORIGIN_RESOLVERS["assets"]("/c.json$a.b", {}, "")
+        got = ORIGIN_RESOLVERS["assets"]("/c.json$a.b", {}, None)
         assert got == 1          # 字段值，不是 Path
 
     def test_content_chapter(self, patch_env, app_env):
         app_env()
         patch_env(lib=SimpleNamespace(
             get_md=lambda rel, token="": {"path": rel, "title": "T"}))
-        got = ORIGIN_RESOLVERS["content"]("/Halu/0001", {}, "")
+        got = ORIGIN_RESOLVERS["content"]("/Halu/0001", {}, None)
         assert isinstance(got, dict)
         assert got["path"] == "Halu/0001"
 
@@ -440,7 +440,8 @@ class TestOriginResolvers:
         app_env()
         patch_env(lib=SimpleNamespace(
             get_md=lambda rel, token="": {"path": rel, "is_dir": True}))
-        got = ORIGIN_RESOLVERS["content"]("/", {}, "")
+        got = ORIGIN_RESOLVERS["content"]("/", {}, None)
+        assert isinstance(got, dict)
         assert got["path"] == ""
         assert got["is_dir"] is True
 
@@ -450,26 +451,26 @@ class TestOriginResolvers:
         from lectora.components.resource.types import ERROR_CODE_INTERNAL
         reset_session()
         try:
-            ORIGIN_RESOLVERS["content"]("/Halu/0001", {}, "")
+            ORIGIN_RESOLVERS["content"]("/Halu/0001", {}, None)
         except Exception as e:          # noqa: BLE001
             assert getattr(e, "code", "") == ERROR_CODE_INTERNAL
         else:
             raise AssertionError("应当因缺少环境而失败")
 
     def test_external_url(self):
-        got = ORIGIN_RESOLVERS["external"]("/http%3A%2F%2Fx%2F", {}, "")
+        got = ORIGIN_RESOLVERS["external"]("/http%3A%2F%2Fx%2F", {}, None)
         assert isinstance(got, str)
         assert got == "http://x/"
 
     def test_bad_path_raises_valueerror(self, tmp_path, app_env):
         app_env(assets=tmp_path)
         with pytest.raises(ValueError):
-            ORIGIN_RESOLVERS["assets"]("/sources/only_ident", {}, "")
+            ORIGIN_RESOLVERS["assets"]("/sources/only_ident", {}, None)
 
     def test_register_origin(self):
         register_origin("dummy", lambda path, params, token: "x")
         try:
-            assert ORIGIN_RESOLVERS["dummy"]("/p", {}, "") == "x"
+            assert ORIGIN_RESOLVERS["dummy"]("/p", {}, None) == "x"
             assert Parser.parse("get://dummy/p").is_legal()
         finally:
             ORIGIN_RESOLVERS.pop("dummy", None)

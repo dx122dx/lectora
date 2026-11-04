@@ -6,6 +6,7 @@ from pathlib import Path
 
 from lectora.core.bootstrap import BOOT_KEYS, Boot, load_boot
 from lectora.core.bootstrap.structure import BOOT_FIELDS
+from lectora.utils.config.fields import iter_fields
 
 
 def _boot(root: str | Path, defines: dict[str, str] | None = None) -> Boot:
@@ -103,8 +104,8 @@ class TestDeclaration:
         assert BOOT_KEYS == tuple(BOOT_FIELDS)
 
     def test_every_key_has_description(self):
-        for key, field in BOOT_FIELDS.items():
-            assert field.description, key
+        for key, field in iter_fields(BOOT_FIELDS):
+            assert field.description, ".".join(key)
 
     def test_no_relative_paths_in_snapshot(self, tmp_path: Path):
         boot = _boot(tmp_path, {"root": ".", "data": "."})

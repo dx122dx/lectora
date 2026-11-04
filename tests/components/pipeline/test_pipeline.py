@@ -43,7 +43,7 @@ def test_parse_missing_module_raises():
 
 def test_parse_bad_item_raises():
     with pytest.raises(PipelineError):
-        parse_pipeline([123])
+        parse_pipeline([123])  # type: ignore[arg-type]
 
 
 def test_parse_non_list_raises():
