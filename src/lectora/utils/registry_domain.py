@@ -127,7 +127,7 @@ class RegistryDomain(Generic[T]):
     def match(self, patterns: Optional[Iterable[str]]) -> list[Identifier]:
         """按五形态匹配**键**（``*`` / ``ns:*`` / ``*:bare`` / ``ns:bare`` / 裸名）。
 
-        语义与覆盖表同一套（``core.identifier.match_names``）；未命中不抛错，
+        语义与覆盖表同一套（``lectora.utils.identifier.match_names``）；未命中不抛错，
         由调用方决定提示方式。
         """
         hits, _reason = match_names(patterns, [k.qualified for k in self.keys()])

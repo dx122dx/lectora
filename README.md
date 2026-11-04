@@ -183,8 +183,6 @@ coverage run -m pytest -q              # 串行，尊重 pyproject.toml 的 [too
 coverage report
 ```
 
-注意：`-n auto`（xdist 并行）下 coverage 会在合并各 worker 数据文件时丢弃部分文件
-（`coverage report` 显示 `skipped N`），导致 `builtins/` / `webview/` / `fonts` 等模块显示 0%、
-总覆盖率被严重低估（约 27%，真实约 68%）。因此并行跑出的覆盖率只能看趋势，不可当作真实数字。
-不要在 `.coveragerc` 加 `concurrency = multiprocessing`——在该项目（Windows + xdist spawn）
-下会让覆盖率更差（跌到约 19%）。
+注意：`-n auto`（xdist 并行）下 coverage 合并 worker 数据时会丢弃部分文件，`builtins/` /
+`webview/` / `fonts` 等模块显示 0%，总覆盖率被严重低估（约 27%，真实约 68%）—— 并行数字只能
+看趋势。`.coveragerc` 加 `concurrency = multiprocessing` 会更差（约 19%）。

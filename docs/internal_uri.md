@@ -287,7 +287,7 @@ placeholder / scripts 从 `cli` 另行派生。运行期环境不含任何 token
 - **鉴权同其它 URI**：`get://contribution/...` 不在任何默认权限集里，必须显式声明。
   写侧另有第二道约束（只放行数据型类别 + 调用者 token 前缀为 `script/<ns>` 时只能
   写自己命名空间）；
-- `ScriptContext.contribute()` 就是 `dynamic/new` 的薄包装 —— 写路径只有这一条。
+- `ctx.contribute(kind, ident, data)` 就是 `dynamic/new` 的薄包装 —— 写路径只有这一条。
 
 ### web 端点（routes.py / server.py）
 

@@ -94,7 +94,7 @@ class TestHelpRendering:
         for kw in ("KEY", "TYPE", "DEFAULT", "log.level",
                    "data/sources.json"):
             assert kw in r.stdout, f"{kw!r} 未出现在 --help"
-        # 旧手写空格表在超长 key 上会与 TYPE 粘连的回归守卫
+        # 超长 key 不得与 TYPE 粘连（列宽表回归守卫）
         assert "server.auth.cookie-daysint" not in r.stdout
 
 

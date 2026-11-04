@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """URI 核心（Parser / ParsedURI / Resource / Response / Registry / Facade）测试。
 
-新语义：``<runner>://<origin_type>/<path>``
+URI 形态：``<runner>://<origin_type>/<path>``
 """
 
 from __future__ import annotations

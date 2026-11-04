@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""``core.http`` 流式入口：open_stream / StreamResponse / transport_errors。
+"""``lectora.utils.http`` 流式入口：open_stream / StreamResponse / transport_errors。
 
 用本机慢速 HTTP server 验证：
 - 分块读取按到达速率逐块返回（不是一次性缓冲）；

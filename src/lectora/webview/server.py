@@ -56,7 +56,7 @@ class ExportServer(ThreadingHTTPServer):
 class ExportHandler(BaseHTTPRequestHandler):
     server: ExportServer  # pyright: ignore[reportIncompatibleVariableOverride]
 
-    # 任务 id / 产物文件名 / rel 路径的合法性统一在 ``core.util.paths``：
+    # 任务 id / 产物文件名 / rel 路径的合法性统一在 ``lectora.utils.paths``：
     # 只禁**危险**字符（分隔符 / Windows 非法字符 / 控制字符）——中文书名里的
     # ·（）《》 等标点是正常文件名。`\w` 白名单会把它们判成"路径不合法"
     # → 403 / 静默丢弃。`..` 由 _safe_rel 与 VFS._abs 另行拦截。

@@ -354,7 +354,7 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 - 前三条是字符串形态：单目标 + 指定模块、逗号多目标、占位符流水线（按 hash）；
 - 第 4、5 条按模块 / 命名空间圈定范围（第 4 条不写 `identifier` = 所有源）；
 - 第 6 条演示数组 selector（`identifier` / `module` 都可给列表）；
-- 最后两条是 `replace`：源侧换模块参数，导出格式把 `txt-render` 换成 legacy。
+- 最后两条是 `replace`：模块名不变，参数整块替换（源侧 `split_on`、导出格式 `encoding`）。
 
 - **字符串**：`[category/]NAME[,NAME...][@M1,M2]$PATH=VALUE`
   - `$` 之后是**相对 `params`** 的 dot 路径（支持数字索引，如 `a.0.b`）；
@@ -393,7 +393,7 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 | `assets/` | 缓存 / 插件 / 模块**多方** | 可能较大但非必须 | 删了可重建（缓存、中转、渲染产物） |
 
 一句话：**用户意图放 `data`，运行期产物放 `assets`**。逐条落点见
-`src/lectora/core/config/__init__.py` 模块 docstring 的目录表；插件自己的可写数据一律在
+`src/lectora/components/config/__init__.py` 模块 docstring 的目录表；插件自己的可写数据一律在
 `data/plugins/<ns>/` 下（`config.json` + `contributions.json`）。
 
 内容侧的一条相关口径：`content/<卷>/` 若**只有子目录、自己没有 `_index.md`**
@@ -449,7 +449,7 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 
 - 落 `data/`（不是 `assets/`）的依据是**谁管理、能不能重建**：`assets` 是缓存 /
   插件 / 模块多方管理的可重建资源，而「我要追加速读谷的第 3 本书」是用户意图，
-  不可重建 —— 属于 `data`（主体管理的明确文件，见 `core/config.py` 的目录表）；
+  不可重建 —— 属于 `data`（主体管理的明确文件，见 `components/config/__init__.py` 的目录表）；
 - 插件目录是**代码**、参与信任指纹（`compute_hash`），写它会让每次操作都要求
   重新确认信任；覆盖层落在插件自己的数据目录里，插件自带声明因此保持只读；
 - 同一标识**覆盖**插件自带的同名贡献（用户本地决定优先）；
@@ -557,7 +557,7 @@ CLI 的贡献 / token / 任务管理见 [`cli.md`](cli.md)。
     "groups": {
       "reader": {
         "label": "阅读正文与目录",
-        "permission": ["get://content/", "library://content/"],
+        "permission": ["get://content/**", "library://content/**"],
         "type": "required"
       },
       "export": {
@@ -738,10 +738,11 @@ main(argv)
 收尾**期间**资源仍可读（任务取消要用 security / tasks），全部跑完才置
 「已收尾」；此后任何惰性属性都直接抛错，不会再悄悄重建资源。
 
-**资源表**（`src/lectora/core/resources.py`）是资源的**唯一声明处**：每项写明属性名、
-类型、惰性 init、可选的 reload 与 close。类型侧由 `tools/gen_session_stub.py`
-生成 `src/lectora/core/_session_resources.pyi`（生成物入库，勿手改），
-`tests/test_session_stub.py` 守着它与声明表一致。
+**资源表**（`src/lectora/core/session/marks.py` 的 `_REGISTRY`）是资源的**唯一声明处**：
+每项写明属性名、类型与构建方式（构造期 / 惰性），组件可选实现 `cleanup` / `reload`。
+类型侧由 `tools/gen_session_stub.py` 写入 `src/lectora/core/session/session.py` 的
+`# >>> BEGIN >>>` 生成区（生成物入库，勿手改），
+`tests/contract/test_session_stub.py` 守着它与声明表一致。
 
 **分级由调用栈决定**：命令不声明"要哪一级环境"——`sources list` 只碰
 `session.config` 与 `session.catalog`，不会建 VFS；`export` / `list` / `read`

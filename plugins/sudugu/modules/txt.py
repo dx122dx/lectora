@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """``get-txt`` / ``split-txt``：整本 TXT 分包的下载与切章。
 
-切章策略（2026-09-24 拍板）：**书籍页目录是唯一权威**，TXT 只提供正文。
+切章策略：**书籍页目录是唯一权威**，TXT 只提供正文。
 做法是拿目录里的标题当「扫描指针」去走文本：
 
     - 标题必须按目录顺序逐个出现；
@@ -24,9 +24,8 @@
 ``force: true`` 强制全量重下。
 
 所有缓存读写都经 ``ctx.reader.assets``（用本插件自己的 token）：插件不拼 assets
-路径、不写 content/，也没有指向任意目录的 ``cache_dir`` 逃生口。``split-txt``
-消费的是 get-txt 在任务临时目录下开出的子目录（流式拷自缓存），管线 dispose 它
-不影响缓存。
+路径、不写 content/。``split-txt`` 消费的是 get-txt 在任务临时目录下开出的
+子目录（流式拷自缓存），管线 dispose 它不影响缓存。
 """
 from __future__ import annotations
 

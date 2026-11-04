@@ -133,7 +133,7 @@ def _inline(n: Inline) -> str:
         idx = int(n.extra.get("index") or 0)
         return f"[{idx}]" if idx > 0 else f"[^{n.extra.get('label') or ''}]"
     if kind == IK.SOFTBREAK:
-        return "\n"          # 保留软换行（旧 TXT 同样逐行保留，诗歌/引用更易读）
+        return "\n"          # 保留软换行（诗歌 / 引用更易读）
     if kind == IK.HARDBREAK:
         return "\n"
     if kind == IK.HTML:

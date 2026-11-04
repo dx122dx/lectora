@@ -5,7 +5,7 @@
 
     python main.py scripts run sudugu:clear-cache 51
 
-走 ``facade.assets.delete``（目录删除需显式 ``recursive`` —— 由脚本自己声明，
+走 ``ctx.reader.assets.delete``（目录删除需显式 ``recursive`` —— 由脚本自己声明，
 不劳使用者操心）；所需权限声明在 ``plugin.json`` 的
 ``provides.scripts.clear-cache``。**已入库内容不受影响**。
 """

@@ -341,7 +341,7 @@ def _paragraph_adder(doc: DocxDocument) -> Callable[[], Paragraph]:
     **从头遍历 body 的全部子元素**（sectPr 恒定是最后一个）→ 每段 O(n)、
     整篇 O(n²)：整本导出会慢到十几分钟量级。
 
-    这里自己造 ``w:p`` 直接插到 sectPr 之前（位置语义与原来一致），再用
+    这里自己造 ``w:p`` 直接插到 sectPr 之前，再用
     ``Paragraph`` 包一层，段落 / run 的 API 与 ``doc.add_paragraph()`` 完全
     一致。
 
@@ -765,7 +765,7 @@ def _write_pdf(lib: "Library", groups: Sequence[VolumeGroup], opts: FreeDict,
     """PDF 渲染：外层只负责收掉 GTK 从 C 层写进 stderr 的噪声。
 
     那几行 ``GLib-GIO-WARNING`` 绕开 Python 与 rich，会把进度条的排版撕开
-    （接口细节见 :func:`..core.console.capture_foreign_stderr`）。
+    （接口细节见 :func:`lectora.utils.console.capture_foreign_stderr`）。
     """
     from lectora.utils.console import capture_foreign_stderr
 

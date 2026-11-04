@@ -1,10 +1,6 @@
 # -*- coding: utf-8 -*-
 """占位符 pipeline 的凭证：派生最小权限 persistent token、存进概念文件、
 延迟执行时装回 ModuleContext。
-
-覆盖 lectora/pipeline/steps.py 的 PipelineFile / write_pipeline_file /
-load_pipeline_file / derive_pipeline_token / required_uri_permissions，以及
-builtin:create-placeholder 在写盘时派生 token 的行为。
 """
 from __future__ import annotations
 

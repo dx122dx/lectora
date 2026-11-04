@@ -1,11 +1,5 @@
 # -*- coding: utf-8 -*-
-"""插件配置：``data/plugins/<ns>/config.json`` 读写 + ``ctx.settings`` 注入。
-
-覆盖：路径校验、不存在 → 空、返回副本、原子写往返、语法 / 形态错误、
-mtime 缓存、旧布局一次性搬迁、``download_source`` 注入、``PluginContext`` 白名单。
-
-（``plugins config`` 子命令的用例在 CLI 子命令化后追加。）
-"""
+"""插件配置：``data/plugins/<ns>/config.json`` 读写 + ``ctx.settings`` 注入。"""
 from __future__ import annotations
 from lectora.core.session import Session
 

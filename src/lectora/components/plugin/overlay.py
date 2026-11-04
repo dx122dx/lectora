@@ -186,7 +186,7 @@ def remove_overlay(data_dir: str | Path, ns: str, kind: str,
                    ident: Any) -> bool:
     """按身份删掉一条动态条目；不存在 → ``False``（**不动文件**）。
 
-    ``ident`` 收 :class:`..core.identifier.Identifier`（调用方已完成解析与
+    ``ident`` 收 :class:`lectora.utils.identifier.Identifier`（调用方已完成解析与
     命名空间校验）—— 与 :func:`upsert_overlay` 的"按条目换算身份"互补。
     """
     spec = _safe_spec(kind)

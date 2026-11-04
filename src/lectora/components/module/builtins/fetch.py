@@ -359,7 +359,7 @@ def _fetch_tree(repo: str, branch: str, ctx: ModuleContext) -> list[TreeEntry]:
     q = urllib.parse.quote(branch, safe="")
     url = (f"https://api.github.com/repos/{repo}/git/trees/{q}?recursive=1")
     _log.debug("tree API %s", url)
-    # UA 由 HttpHelper 统一附加（core.http._BROWSER_UA）
+    # UA 由 HttpHelper 统一附加（lectora.utils.http._BROWSER_UA）
     headers = {"Accept": "application/vnd.github+json"}
     text = retry_call(
         ctx.retry,

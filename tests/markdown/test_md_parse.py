@@ -1,9 +1,5 @@
 # -*- coding: utf-8 -*-
-"""统一 md 层：解析与节点归一化（``lectora/markdown``）。
-
-覆盖：块级结构、行内结构、表格对齐、任务列表、脚注（含未定义引用）、
-原始 HTML 保留为节点（白名单在渲染期做）、front matter 剥离。
-"""
+"""统一 md 层：解析与节点归一化（``lectora.lib.markdown``）。"""
 from __future__ import annotations
 
 from lectora.lib.markdown import BK, IK, iter_footnote_defs, iter_footnote_refs, parse

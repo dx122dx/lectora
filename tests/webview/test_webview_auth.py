@@ -358,8 +358,8 @@ class TestApiAuth:
     def test_cookie_persisted_max_age(self, env, monkeypatch):
         """授权 cookie 持久化：Max-Age 跟随 token 续期绝对上限。
 
-        默认 ``token-max-ttl`` = 2592000 秒（30 天），与旧 ``cookie-days``
-        的默认值相同 —— 数值不变，语义已改为"活到 token 的绝对上限"。
+        默认 ``token-max-ttl`` = 2592000 秒（30 天），语义是「活到 token 的
+        绝对上限」。
         """
         srv, _, _ = env
         calls = _patch_ask(monkeypatch, answer=True)

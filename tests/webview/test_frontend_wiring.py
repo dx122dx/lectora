@@ -191,8 +191,8 @@ def test_tree_reveal_renders_rows_before_target():
 def test_export_status_label_follows_state():
     """跑起来以后结果行要换成「正在导出…」。
 
-    旧行为：``正在创建导出任务…`` 一直挂到任务结束（进度条在动、文案却停在
-    「创建」），看起来像卡在创建阶段。
+    创建文案若一直挂到任务结束（进度条在动、文案却停在「创建」），看起来
+    像卡在创建阶段。
     """
     js = _js_all()
     start = js.index("function pollExport(taskId)")

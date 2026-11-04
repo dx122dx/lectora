@@ -1,8 +1,6 @@
 # -*- coding: utf-8 -*-
 """``get://contribution/...``：统一登记项的 URI 管理面。
 
-覆盖三件事：
-
 - **静态层**（内置 + 插件声明）只读：``list`` / ``info``，含 ``module/builtin/*``；
 - **动态层**（``data/plugins/<ns>/contributions.json``）可增删，且写入必须
   **显式授权**：权限模式 + 可写类别白名单 + 命名空间第二道约束；

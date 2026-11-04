@@ -166,9 +166,9 @@ def _permission_lines(picked: tuple[str, ...], ttl: float = 0,
                       max_ttl: float = 0) -> list[str]:
     """控制台询问用的说明行：``▸`` 树状列表（组名 + 组内授权模式）。
 
-    出参是**已排版**的 rich 标记行，由 ``core.console`` 的 ``ask_confirm`` /
+    出参是**已排版**的 rich 标记行，由 ``utils.console`` 的 ``ask_confirm`` /
     ``ask_code`` 原样打印；用户可控的组名 / 模式一律
-    :func:`..core.console.markup_escape` 转义后再拼进标记里。
+    :func:`..utils.console.markup_escape` 转义后再拼进标记里。
 
     ``ttl`` / ``max_ttl`` 是本次签发的有效期与续期上限（秒；0 = 不限制）：
     用户有权知道授出去的凭证能活多久、会不会自动续。

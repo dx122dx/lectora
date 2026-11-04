@@ -17,7 +17,7 @@ def total_items(groups: list[FreeDict]) -> int:
 def safe_name(s: str) -> str:
     """清洗字符串以用作文件名（保留中英文、数字与少量符号）。
 
-    危险字符（``core.util.paths.DANGEROUS_FILENAME_CHARS``）一律换成 ``_``，
+    危险字符（``lectora.utils.paths.DANGEROUS_FILENAME_CHARS``）一律换成 ``_``，
     而不是删掉：删掉会让 ``a:b`` 与 ``ab`` 变成同一个名字。
     """
     keep: list[str] = []

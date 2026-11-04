@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""``lectora.core.links`` 工具函数单元测试。"""
+"""``lectora.components.resource.links`` 工具函数单元测试。"""
 from __future__ import annotations
 
 import pytest

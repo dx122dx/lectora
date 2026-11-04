@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""内置 Runner 单元测试（新 URI 语义：<runner>://<origin_type>/<path>）。"""
+"""内置 Runner 单元测试（URI 语义：<runner>://<origin_type>/<path>）。"""
 
 from __future__ import annotations
 

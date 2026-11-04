@@ -1,10 +1,5 @@
 # -*- coding: utf-8 -*-
-"""security origin：URI 化 token 管理。
-
-覆盖：derive（派生 + kind/zone 在 path 中）、query / test / revoke、@self
-锁定调用者、kind=root 禁止（ROOT 是启动级凭证）、DEFAULT_PERMISSIONS 无
-security 权限、划区（A 区不能操作 B 区）。
-"""
+"""security origin：URI 化 token 管理。"""
 from __future__ import annotations
 
 import pytest

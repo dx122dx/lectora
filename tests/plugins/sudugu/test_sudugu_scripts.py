@@ -293,9 +293,6 @@ class TestAddBook:
         assert _add_book.run(_Replaced(), ["51"]) == 0
         assert "覆盖" in capsys.readouterr().out
 
-    # 书名清洗（_safe）随「path 改用 book_id」一起下线：目录名不再由书名生成
-    # ——书名会变，还可能是 Windows 保留名 / 超长串。
-
 
 class TestClearCache:
     """清缓存是**独立脚本**（名字与功能严格对应）。"""

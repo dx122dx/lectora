@@ -16,7 +16,7 @@
 标签只有两层语义：**静态**（内置 / 插件声明）与**动态**（本地追加，可写），
 与贡献 URI 的 ``static`` / ``dynamic`` 一一对应。
 
-裸名解析**复用** ``core.identifier.resolve``：内置优先 + 插件间唯一匹配、
+裸名解析**复用** ``lectora.utils.identifier.resolve``：内置优先 + 插件间唯一匹配、
 同名多命名空间明确报错；命名语义全仓只有一处实现，这里不新写一套匹配。
 """
 from __future__ import annotations
@@ -163,7 +163,7 @@ class ContributionRegistry:
     def resolve(self, kind: str, spec: "Identifier | str") -> Contribution:
         """按 ``ns:bare`` / 裸名解析（内置优先 + 插件间唯一匹配）。
 
-        未命中抛 :class:`..core.identifier.IdentifierError`；``spec`` 形态
+        未命中抛 :class:`..utils.identifier.IdentifierError`；``spec`` 形态
         非法抛 ``ValueError``（``Identifier.parse`` 的原样行为）。
         """
         return resolve_ident(spec, self.tables(kind))

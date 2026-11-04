@@ -2,7 +2,7 @@
 """插件数据目录：``data/plugins/<ns>/`` 下的配置与贡献声明。
 
 布局（``data`` = 由**主体**管理的、明确的、重要的文件；``assets`` 才是多方管理的
-**可重建资源**，判据见 ``core/config.py`` 的目录表）::
+**可重建资源**，判据见 ``components/config/__init__.py`` 的目录表）::
 
     data/plugins/<ns>/config.json          插件配置（``plugins config`` 读写）
     data/plugins/<ns>/contributions.json   本地贡献声明（见 ``plugin/overlay.py``）

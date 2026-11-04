@@ -188,7 +188,7 @@ class TestAutoName:
 
 
 # --------------------------------------------------------------------------- #
-# core.util.paths：文件名 / rel 路径规则（唯一口径）
+# lectora.utils.paths：文件名 / rel 路径规则（唯一口径）
 # --------------------------------------------------------------------------- #
 
 class TestFilenameRules:
@@ -212,6 +212,6 @@ class TestFilenameRules:
         assert not is_valid_rel_path("")
 
     def test_safe_name_replaces_all_dangerous_chars(self):
-        # 以前只把 / \ 换成 _，`a:b` 会被删成 `ab` 与 `ab` 撞名
+        # 危险字符一律换成 _：直接删掉会让 `a:b` 与 `ab` 撞名
         assert safe_name("a:b") == "a_b"
         assert safe_name("a*b?c") == "a_b_c"

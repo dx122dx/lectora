@@ -114,7 +114,6 @@ class PluginModuleCache:
                     tops.add(key.split(".", 1)[0])
             for key in namespace:
                 sys.modules.pop(key, None)
-            # 恢复暂存的旧条目
             sys.modules.update(stashed)
 
 
@@ -238,7 +237,7 @@ class PluginRoot:
 # --------------------------------------------------------------------------- #
 
 def _norm_rel(rel: str) -> str:
-    """rel 归一（唯一实现在 ``core.util.paths.norm_rel``）。"""
+    """rel 归一（唯一实现在 ``lectora.utils.paths.norm_rel``）。"""
     return norm_rel(rel)
 
 
@@ -285,17 +284,12 @@ def _belongs_to(mod: Any, entry: str) -> bool:
     """模块是否来自本插件。
 
     按**落点前缀**判定，文件夹与 zip 两种形态同口径（zip 形态的 entry 是
-    ``<zip>/<inner>``，不是真实目录，所以这里不能用 ``core.util.paths.is_contained``：
-    判的是 import 来源归属，不是文件系统包含性）。
+    ``<zip>/<inner>``，不是真实目录，所以这里不能用
+    ``lectora.utils.paths.is_contained``：判的是 import 来源归属，不是文件系统包含性）。
     """
     origin = _module_origin(mod)
     base = _norm_origin(entry)
     return bool(origin) and (origin == base or origin.startswith(base + "/"))
-
-
-# --------------------------------------------------------------------------- #
-# 路径 / zpath 工具
-# --------------------------------------------------------------------------- #
 
 
 # --------------------------------------------------------------------------- #

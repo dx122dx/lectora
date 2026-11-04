@@ -165,14 +165,14 @@ class TestAuthProbe:
         assert parsed.runner == "get"
         assert parsed.origin_type == "security"
         assert parsed.origin_type in ORIGIN_RESOLVERS
-        # 不再是必然抛「assets path 为空」的空 path
+        # 探针 path 不能为空（空 path 让 resolve 直接失败）
         assert parsed.path.strip("/") != ""
 
     def test_probe_covered_by_required_group(self):
         """required 组的权限必须覆盖探针。
 
-        旧探针用 ``config`` 组 —— 那是可取消的 default 组：用户不勾选
-        config 时 ``authed`` 恒为 False，前端会反复弹授权面板。
+        探针必须落在 required 组：``config`` 是可取消的 default 组，用户不勾选
+        时 ``authed`` 恒为 False，前端会反复弹授权面板。
         """
         from lectora.components.config import DEFAULT_AUTH_GROUPS
         from lectora.components.security import SecurityManager
@@ -185,7 +185,7 @@ class TestAuthProbe:
 
 
 class TestSafePathCharset:
-    """rel 路径口径已收敛到 ``core.util.paths.is_valid_rel_path``（唯一实现）：
+    """rel 路径口径已收敛到 ``lectora.utils.paths.is_valid_rel_path``（唯一实现）：
     只禁危险字符，正常中文标点不能被判"路径不合法"。"""
 
     @pytest.mark.parametrize("rel", [

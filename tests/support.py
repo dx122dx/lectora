@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """测试侧的 Session 构造辅助。
 
-``Session`` 只接收引导期事实（``Boot``）与组件参数；原来直接传
-``AppConfig`` / ``args`` 的写法统一走这里，避免每个测试重复拆 -D / -c。
+``Session`` 只接收引导期事实（``Boot``）与组件参数；测试统一走这里构造，
+避免各自重复拆 -D / -c。
 """
 from __future__ import annotations
 

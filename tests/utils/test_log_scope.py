@@ -1,11 +1,5 @@
 # -*- coding: utf-8 -*-
-"""日志作用域标签（lectora/core/log_scope.py）：作用域栈、消息前缀、跨线程继承。
-
-覆盖：无作用域不加前缀 / 单层 / 嵌套 ``a/b/c`` / 空标签沿用外层 /
-相邻同名不重复 / 异常退出还原 / ``%`` 参数日志不被二次格式化 /
-同一条 record 经多个 handler 只前缀一次 / ``install`` 幂等 /
-``spawn`` 继承调用方栈且互不干扰。
-"""
+"""日志作用域标签（lectora/utils/log_scope.py）：作用域栈、消息前缀、跨线程继承。"""
 from __future__ import annotations
 
 import logging

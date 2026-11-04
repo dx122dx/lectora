@@ -1,8 +1,6 @@
 # -*- coding: utf-8 -*-
 """pick-content：从目录里挑出 halu 格式文章，规范化。
 
-从 ``lectora/builtins/transform.py::PICK_HALU`` 迁移。K8 后新增：
-
 - 从 ``ctx.params[_PARAM_KEY]`` 读 base 列表，写入当前源的
   ``constants.json`` 的 ``_CONSTANTS_KEY`` 路径（经 ``ctx.reader.assets``）；
 - 把正文里的**无头图片链接**归一化为
@@ -14,7 +12,7 @@
 
 - 具体目标 URI 由 ``_URL_BASES_PREFIX`` / ``_CONSTANTS_KEY`` 决定；
 - 未来换 base 字段、存别的位置、区分多种 bases —— 改**本文件**即可，
-  ``lectora/resource/links.py`` 不用动。
+  ``lectora/components/resource/links.py`` 不用动。
 """
 from __future__ import annotations
 
@@ -113,7 +111,7 @@ def _normalize_image_links(text: str, qualified: str, *,
     """本插件的策略：改写无头图片 + 落盘 data URI 图片。
 
     - ``qualified`` 为空 且 ``saver`` 也为空 → 原样返回（跳过）。
-    - data URI：解码 → 落盘 → 改写为 ``get://assets/cache/images/...``；
+    - data URI：解码 → 落盘 → 改写为 ``get://assets/cache/<name>``；
       失败则保持原样（不阻断归一化）。
     - 无头路径：改写为 ``url-bases://assets/.../@<key>?path=<rel>``；
       含 ``..`` → ``ValueError``。

@@ -168,7 +168,7 @@ def test_fetch_api_no_match_raises(monkeypatch, tmp_path: Path):
 
 
 # --------------------------------------------------------------------------- #
-# 流式下载：_download_once / _download_single（经 core.http.open_stream）
+# 流式下载：_download_once / _download_single（经 utils.http.open_stream）
 # --------------------------------------------------------------------------- #
 
 BODY = b"hello-stream" * 100

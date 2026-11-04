@@ -134,7 +134,7 @@ def _run_export_files(
         if item.filename in written:
             raise RuntimeError(
                 f"export-files 收到重复文件名: {item.filename}")
-        # 产物名是唯一落盘入口：只禁危险字符（唯一口径在 core.util.paths）。
+        # 产物名是唯一落盘入口：只禁危险字符（唯一口径在 lectora.utils.paths）。
         # 内置 writer 有 safe_name 兜底，但插件产出的 ExportItem 没有。
         if not is_valid_filename(item.filename):
             raise RuntimeError(

@@ -10,7 +10,7 @@
         with tag_scope("ns:name"):    # 内层
             _log.info("开始更新")     # → INFO  [export/ns:name] 开始更新
 
-为什么不进 formatter：``core.console`` 是纯输出层，不该知道「源」「导出」这类
+为什么不进 formatter：``utils.console`` 是纯输出层，不该知道「源」「导出」这类
 业务概念；各模块用模块级 logger 打日志，也不该为了加标签改成带前缀的 logger。
 filter 只改消息文本，level / logger 名 / exc_info 一律不动。
 

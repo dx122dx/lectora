@@ -20,7 +20,7 @@ def _warm_internal_uris(lib: Optional[Library], token: Optional[TokenLike],
     """把内部 URI 展开成 http URL 后提交下载队列（预热）。
 
     用**本次请求的调用者 token**：``url-bases://assets/`` 的展开也要过
-    鉴权（谁调用就用谁的，不再从 lib 上取身份）。
+    鉴权（谁调用就用谁的）。
     """
     if lib is None:
         return

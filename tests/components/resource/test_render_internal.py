@@ -195,7 +195,7 @@ class TestConcurrentFetch:
     def test_later_caller_waits_inflight_download(self, env):
         """预热先入队后，浏览器再取同一张图 → 等到落盘，而不是 404。
 
-        旧行为：``submit`` 对在途 URL 返回 0 → 直接判 ``asset.exists()`` →
+        ``submit`` 对在途 URL 返回 0；此时若直接判 ``asset.exists()`` 会得到
         None（图片加载失败时有时无的根源）。
         """
         url = "http://a/x.png"
