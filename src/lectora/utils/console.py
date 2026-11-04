@@ -20,12 +20,13 @@ import threading
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import (TYPE_CHECKING, Any, Callable, Generator, Optional, Protocol,
-                    Sequence, TypedDict, Unpack)
+from typing import (TYPE_CHECKING, Any, Awaitable, Callable, Generator, Optional,
+                    Protocol, Sequence, TypedDict, Unpack, cast)
 
 from rich.console import Console
 
 if TYPE_CHECKING:
+    import asyncio
     from rich.progress import Progress as _RichProgress
     from rich.progress import Task as _RichTask
     from rich.progress import TaskID
@@ -608,15 +609,18 @@ class ProgressSink(Protocol):
     def __call__(self, p: Progress) -> None: ...
 
 
-def as_sink(fn: Callable) -> Callable[[Progress], None]:
+def as_sink(
+        fn: Callable[[Progress], None]
+        | Callable[[Progress], Awaitable[None]]) -> Callable[[Progress], None]:
     """普通函数原样返回；协程函数惰性挂一个后台事件循环。"""
     import asyncio
     import inspect
 
     if not inspect.iscoroutinefunction(fn):
-        return fn
+        # iscoroutinefunction 不是 TypeGuard：判假即同步 sink，按声明类型返回。
+        return cast(Callable[[Progress], None], fn)
 
-    holder: dict = {"loop": None}
+    holder: dict[str, Optional[asyncio.AbstractEventLoop]] = {"loop": None}
 
     def _ensure_loop() -> asyncio.AbstractEventLoop:
         loop = holder["loop"]

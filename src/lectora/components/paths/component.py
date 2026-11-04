@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from lectora.core.session import marks
+from lectora.typecheck import FreeDict
 from .layout import Paths
 
 if TYPE_CHECKING:
@@ -16,7 +17,7 @@ if TYPE_CHECKING:
 class PathsComponent:
     """``session.paths``：目录布局的唯一拼写处。"""
 
-    def __init__(self, session: "Session", params: dict,
+    def __init__(self, session: "Session", params: FreeDict,
                  *, token: object = None) -> None:
         self.value: Paths = Paths.from_boot(session.boot,
                                             session.config.snapshot)

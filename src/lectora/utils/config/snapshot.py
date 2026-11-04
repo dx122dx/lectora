@@ -9,10 +9,10 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
-from .fields import attr_name, split_key
+from .fields import ConfigTable, attr_name, split_key
 
 
-def build_node(table: dict, values: dict[tuple[str, ...], Any],
+def build_node(table: ConfigTable, values: dict[tuple[str, ...], Any],
                prefix: tuple[str, ...] = ()) -> SimpleNamespace:
     node = SimpleNamespace()
     for key, value in table.items():

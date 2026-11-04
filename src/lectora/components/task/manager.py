@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from lectora.core import session
+from lectora.typecheck import FreeDict
 from lectora.core.session import SessionBound
 from lectora.utils.console import Progress, ProgressSink, get_logger, get_rich_hub
 from .index import (_INDEX_FILE, TaskMeta, meta_from_task, read_records,
@@ -693,7 +694,7 @@ class TaskComponent:
     任务结束再停 sweeper —— 收尾栈按创建顺序逆序调用它。
     """
 
-    def __init__(self, session: "Session", params: dict,
+    def __init__(self, session: "Session", params: FreeDict,
                  *, token: object = None) -> None:
         policy = task_policy_from_config(session.config)
         self.session: "Session" = session

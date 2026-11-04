@@ -194,7 +194,7 @@ class AssetStore(SessionBound):
         with self._dl_cond:
             return list(self._dl_failed_urls)
 
-    def stats(self) -> dict:
+    def stats(self) -> dict[str, int]:
         with self._dl_cond:
             return {
                 "total": self._win_total,
@@ -215,7 +215,7 @@ class AssetStore(SessionBound):
         self._ensure_workers()
 
         pending: list[str] = []
-        seen: set = set()
+        seen: set[str] = set()
         with self._dl_cond:
             for u in urls:
                 u = str(u or "").strip()

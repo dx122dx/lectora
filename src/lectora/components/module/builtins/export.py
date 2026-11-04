@@ -21,13 +21,17 @@ from __future__ import annotations
 import html
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, Callable, Optional, TypedDict
+from typing import (TYPE_CHECKING, Annotated, Any, Callable, Optional,
+                    Sequence, TypedDict)
 
-from lectora.core.session import Session
-from lectora.utils.console import Stage, get_logger, stage
 from lectora.components.content.model import Chapter
-from lectora.utils.text import short_digest, validate_encoding, xml_safe
 from lectora.components.pipeline.guards import only_as_group
+from lectora.components.resource.types import ExportTarget
+from lectora.core.session import Session
+from lectora.typecheck import FreeDict
+from lectora.utils.console import Stage, get_logger, stage
+from lectora.utils.text import short_digest, validate_encoding, xml_safe
+
 from .. import bundle as B
 from ..bundle import Bundle, BundleGroup, ExportItem
 from ..module import Module, ModuleManifest
@@ -35,18 +39,19 @@ from ..params import Param
 from ..policy import ParallelPolicy, RetryPolicy
 
 if TYPE_CHECKING:  # 仅类型：避免运行期循环导入
-    from lectora.lib.markdown import LibraryLinks
-    from lectora.components.content.library import Library
+    from lectora.components.content.library import ChainNode, Library
     from lectora.components.security import TokenLike
+    from lectora.lib.markdown import LibraryLinks
+
     from ..context import ModuleContext
 
 
-class VolumeGroup(TypedDict, total=False):
+class VolumeGroup(TypedDict):
     """``_group_by_volume`` 返回的分卷组（封闭键，供目录/卷导出）。"""
     key: str
-    chain: list[Any]
-    chapters: list[Any]
-    volume_node: dict
+    chain: list[ChainNode]
+    chapters: list[Chapter]
+    volume_node: ChainNode
     volume_rel: str
     emit_volume: bool
     volume_body: str
@@ -57,14 +62,14 @@ _log = get_logger("builtins.export")
 # 通用
 # =========================================================================== #
 
-def _find_volume_node(chain: list) -> dict:
+def _find_volume_node(chain: list[ChainNode]) -> ChainNode:
     for c in reversed(chain):
         if c.get("is_volume"):
             return c
     return {}
 
 
-def _header_label(chain: list[dict], sep: str = " · ") -> str:
+def _header_label(chain: list[ChainNode], sep: str = " · ") -> str:
     sub = list(chain[1:]) if len(chain) > 1 else []
     while sub and not sub[-1].get("is_volume"):
         sub.pop()
@@ -73,12 +78,12 @@ def _header_label(chain: list[dict], sep: str = " · ") -> str:
 
 
 def _group_by_volume(lib: "Library", chapters: list[Chapter],
-                     targets: list) -> list[dict]:
+                     targets: list[ExportTarget]) -> Sequence[VolumeGroup]:
     dir_rels = {str(t.get("path", "")).strip("/")
                 for t in (targets or [])
                 if isinstance(t, dict) and t.get("kind") == "dir"}
 
-    groups: list[dict] = []
+    groups: list[VolumeGroup] = []
     for ch in chapters:
         chain = lib.dir_chain(ch.rel)
         vol_node = _find_volume_node(chain)
@@ -95,6 +100,7 @@ def _group_by_volume(lib: "Library", chapters: list[Chapter],
             "volume_node": vol_node,
             "volume_rel": vol_rel,
             "emit_volume": bool(vol_rel and vol_rel in dir_rels),
+            "volume_body": "",
         })
 
     for g in groups:
@@ -116,7 +122,7 @@ def _emit(st: Optional[Stage], done: int, current: str = "") -> None:
         pass
 
 
-def _warm_opts(opts: dict) -> bool:
+def _warm_opts(opts: FreeDict) -> bool:
     return bool(opts.get("warm_images", True))
 
 
@@ -147,7 +153,7 @@ def _body_image_urls(lib: "Library", body: str, rel: str,
     from lectora.lib.markdown import collect_images, parse_safe
 
     refs = collect_images(parse_safe(body))
-    urls: list = []
+    urls: list[str] = []
     for _alt, src, _title in refs:
         urls.extend(lib.asset_store.expand(src, token))
     if refs:
@@ -156,9 +162,9 @@ def _body_image_urls(lib: "Library", body: str, rel: str,
     return urls
 
 
-def _all_image_urls(lib: "Library", groups: list[dict],
+def _all_image_urls(lib: "Library", groups: Sequence[VolumeGroup],
                     token: Optional["TokenLike"] = None) -> list[str]:
-    urls: list = []
+    urls: list[str] = []
     for g in groups:
         if g.get("emit_volume") and g.get("volume_body"):
             urls.extend(_body_image_urls(
@@ -168,7 +174,7 @@ def _all_image_urls(lib: "Library", groups: list[dict],
     return urls
 
 
-def _warm_submit(lib: "Library", groups: list[dict], opts: dict,
+def _warm_submit(lib: "Library", groups: Sequence[VolumeGroup], opts: FreeDict,
                  token: Optional["TokenLike"] = None) -> int:
     """提交候选 http URL 给 AssetStore；返回实际入队数。
 
@@ -208,7 +214,7 @@ def _wait_chapter(lib: "Library", body: str, rel: str,
 # txt-render
 # =========================================================================== #
 
-def _txt_body(lib: "Library", groups: list[dict], opts: "_TxtRenderParams",
+def _txt_body(lib: "Library", groups: Sequence[VolumeGroup], opts: "_TxtRenderParams",
               st: Optional[Stage] = None) -> str:
     """新 TXT：走统一 md 层（列表 / 表格 / 脚注都有结构）。"""
     from lectora.lib.markdown import parse_safe, render_with_notes
@@ -435,7 +441,8 @@ def _docx_links(lib: "Library", rel: str,
                         wiki_path=str(m.get("wiki_path") or ""))
 
 
-def _write_docx(lib: "Library", groups: list[dict], opts: dict, target: Path,
+def _write_docx(lib: "Library", groups: Sequence[VolumeGroup], opts: FreeDict,
+                target: Path,
                 ctx: Optional["ModuleContext"] = None,
                 st: Optional[Stage] = None) -> None:
     from typing import cast
@@ -446,7 +453,8 @@ def _write_docx(lib: "Library", groups: list[dict], opts: dict, target: Path,
     from docx.shared import Mm, Pt
 
     from lectora.lib.markdown import parse_safe
-    from lectora.lib.markdown.docx import DocxRenderer, DocxStyle, table_factory
+    from lectora.lib.markdown.docx import (DocxRenderer, DocxStyle,
+                                           table_factory)
 
     before_failed = lib.asset_store.failed_count
     n_submitted = _warm_submit(lib, groups, opts, _tok(ctx))
@@ -663,7 +671,7 @@ def _resolve_pdf_font(font_key: str) -> tuple[str, str]:
     return "sans-serif", ""
 
 
-def _css_for_pdf(opts: dict, font_family: str, font_path: str) -> str:
+def _css_for_pdf(opts: FreeDict, font_family: str, font_path: str) -> str:
     size = float(opts.get("size_pt", 12))
     lh = float(opts.get("line_height", 1.5))
     page = str(opts.get("page_size", "A4")).upper()
@@ -748,7 +756,8 @@ def _prepare_weasyprint() -> tuple[str, ...]:
     return tuple(added)
 
 
-def _write_pdf(lib: "Library", groups: list[dict], opts: dict, target: Path,
+def _write_pdf(lib: "Library", groups: Sequence[VolumeGroup], opts: FreeDict,
+               target: Path,
                ctx: Optional["ModuleContext"] = None,
                st: Optional[Stage] = None) -> None:
     """PDF 渲染：外层只负责收掉 GTK 从 C 层写进 stderr 的噪声。
@@ -762,7 +771,7 @@ def _write_pdf(lib: "Library", groups: list[dict], opts: dict, target: Path,
         return _write_pdf_inner(lib, groups, opts, target, ctx, st)
 
 
-def _write_pdf_inner(lib: "Library", groups: list[dict], opts: dict,
+def _write_pdf_inner(lib: "Library", groups: Sequence[VolumeGroup], opts: FreeDict,
                      target: Path, ctx: Optional["ModuleContext"] = None,
                      st: Optional[Stage] = None) -> None:
     _prepare_weasyprint()
@@ -889,7 +898,8 @@ def _section_item(epub: Any, *, title: str, html: str, heading: str,
     return item
 
 
-def _write_epub(lib: "Library", groups: list[dict], opts: dict, target: Path,
+def _write_epub(lib: "Library", groups: Sequence[VolumeGroup], opts: FreeDict,
+                target: Path,
                 ctx: Optional["ModuleContext"] = None,
                 st: Optional[Stage] = None) -> None:
     import html as _html
@@ -928,7 +938,8 @@ def _write_epub(lib: "Library", groups: list[dict], opts: dict, target: Path,
         root_idx = lib.content_dir / "_index.md"
         root_meta = {}
         try:
-            from lectora.components.content.frontmatter import parse_front_matter
+            from lectora.components.content.frontmatter import \
+                parse_front_matter
             if root_idx.is_file():
                 root_meta = parse_front_matter(
                     root_idx.read_text(encoding="utf-8", errors="replace"))
@@ -942,8 +953,8 @@ def _write_epub(lib: "Library", groups: list[dict], opts: dict, target: Path,
         book.set_language("zh")
         book.add_author("临高启明本地阅读器")
 
-        images: dict = {}
-        chapters_out: list = []
+        images: dict[str, Path] = {}
+        chapters_out: list[Any] = []
         idx = 0
         done = 0
 

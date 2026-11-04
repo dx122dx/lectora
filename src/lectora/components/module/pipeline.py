@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from lectora.components.config.contracts import PipelineStepRaw
+from lectora.typecheck import FreeDict
 from lectora.utils.console import get_logger
 from . import bundle as B
 from .module import Module
@@ -15,7 +17,7 @@ class PipelineError(Exception):
     pass
 
 
-def normalize_pipeline(raw: list) -> list:
+def normalize_pipeline(raw: Any) -> list[PipelineStepRaw]:
     """把 pipeline 定义里的 str 项转成 ``{"module": ..., "params": {}}``。
 
     - ``"get-web"`` → ``{"module": "get-web", "params": {}}``
@@ -26,7 +28,7 @@ def normalize_pipeline(raw: list) -> list:
     """
     if not isinstance(raw, list):
         return raw
-    out: list = []
+    out: list[PipelineStepRaw] = []
     for item in raw:
         if isinstance(item, str):
             out.append({"module": item, "params": {}})
@@ -41,7 +43,7 @@ def normalize_pipeline(raw: list) -> list:
     return out
 
 
-def parse_pipeline(raw: list[Any]) -> list[tuple[str, dict]]:
+def parse_pipeline(raw: list[Any]) -> list[tuple[str, FreeDict]]:
     """把 pipeline 定义压成 ``[(module_name, params), ...]``。
 
     兼容 str / dict 两种形态（防御性：正常路径应先 normalize_pipeline）。

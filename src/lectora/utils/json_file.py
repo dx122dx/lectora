@@ -24,6 +24,7 @@ from typing import Any, Optional
 
 from dotty_dict import dotty
 
+from ..typecheck import FreeDict
 from .json import read_json, write_json_atomic
 
 __all__ = ["JsonFile"]
@@ -35,7 +36,7 @@ class JsonFile:
     __slots__ = ("_path", "_dotty")
 
     def __init__(self, path: Path | str,
-                 data: Optional[dict] = None) -> None:
+                 data: Optional[FreeDict] = None) -> None:
         self._path = Path(path)
         self._dotty = dotty(dict(data) if data else {})
 
@@ -92,7 +93,7 @@ class JsonFile:
     # ------------------------------------------------------------------ #
 
     @property
-    def data(self) -> dict:
+    def data(self) -> FreeDict:
         """底层 dict（live；改动反映到下一次 flush）。"""
         return self._dotty.to_dict()
 

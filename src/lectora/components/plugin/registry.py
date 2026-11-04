@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Optional
 
 from lectora.core import session
+from lectora.typecheck import FreeDict
 from lectora.components.catalog import FormatItem, SourceInfo
 from lectora.components.module import Module
 from .contribution import (KIND_FORMAT, KIND_MODULE, KIND_SOURCE,
@@ -81,7 +82,7 @@ class PluginRegistryComponent:
     返回 ``None`` —— 插件关闭是「没有这个资源」，不是「资源为空」。
     """
 
-    def __init__(self, session: "Session", params: dict,
+    def __init__(self, session: "Session", params: FreeDict,
                  *, token: object = None) -> None:
         from .loader import load_plugins
 

@@ -25,6 +25,7 @@ from typing import IO, TYPE_CHECKING, Any
 
 from lectora.components.config.adapters import to_bool
 from lectora.utils.paths import is_contained
+from lectora.typecheck import FreeDict
 from lectora.utils.json_file import JsonFile
 from .types import (ERROR_CODE_INTERNAL, ERROR_CODE_MALFORMED,
                     ERROR_CODE_NOT_FOUND, ERROR_CODE_UNSUPPORTED,
@@ -68,7 +69,7 @@ def _int(value: Any, default: int, lo: int, hi: int) -> int:
 class GetRunner:
     """按**内容类型**分派：文件 → IO；其余按类型原样返回。"""
 
-    def run(self, content: Any, params: dict,
+    def run(self, content: Any, params: FreeDict,
             token: "TokenLike | None" = None) -> Response:
         if isinstance(content, Path):
             return self._file(content)
@@ -114,7 +115,7 @@ class LibraryRunner:
     _LIMIT_MAX = 1000
     _Q_MAX = 200
 
-    def run(self, content: Any, params: dict,
+    def run(self, content: Any, params: FreeDict,
             token: "TokenLike | None" = None) -> Response:
         if not isinstance(content, dict):
             return Response.fail(
@@ -167,7 +168,7 @@ class LibraryRunner:
 
 class ReadRunner:
 
-    def run(self, content: Any, params: dict,
+    def run(self, content: Any, params: FreeDict,
             token: "TokenLike | None" = None) -> Response:
         if not isinstance(content, Path):
             return Response.fail(ERROR_CODE_MALFORMED, "read 只接受文件",
@@ -189,7 +190,7 @@ class OpenRunner:
 
     _ALLOWED = ("mode", "encoding", "buffering", "newline")
 
-    def run(self, content: Any, params: dict,
+    def run(self, content: Any, params: FreeDict,
             token: "TokenLike | None" = None) -> Response:
         if not isinstance(content, Path):
             return Response.fail(ERROR_CODE_MALFORMED, "open 只接受文件",
@@ -200,7 +201,7 @@ class OpenRunner:
             return Response.fail(ERROR_CODE_INTERNAL, f"创建父目录失败：{e}",
                                  origin=ORIGIN_RUNNER)
 
-        kwargs: dict = {}
+        kwargs: dict[str, Any] = {}
         for k in self._ALLOWED:
             if k not in params or params[k] == "":
                 continue
@@ -225,7 +226,7 @@ class OpenRunner:
 
 class JsonRunner:
 
-    def run(self, content: Any, params: dict,
+    def run(self, content: Any, params: FreeDict,
             token: "TokenLike | None" = None) -> Response:
         if not isinstance(content, Path):
             return Response.fail(ERROR_CODE_MALFORMED, "json 只接受文件",
@@ -239,7 +240,7 @@ class JsonRunner:
 
 class UrlBasesRunner:
 
-    def run(self, content: Any, params: dict,
+    def run(self, content: Any, params: FreeDict,
             token: "TokenLike | None" = None) -> Response:
         if not isinstance(content, list):
             return Response.fail(
@@ -281,7 +282,7 @@ class DeleteRunner:
     ``uri_permissions`` 里写 ``delete://assets/modules/<ns>:**``。
     """
 
-    def run(self, content: Any, params: dict,
+    def run(self, content: Any, params: FreeDict,
             token: "TokenLike | None" = None) -> Response:
         if not isinstance(content, Path):
             return Response.fail(ERROR_CODE_MALFORMED, "delete 只接受文件",

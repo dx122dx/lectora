@@ -21,7 +21,9 @@ from ..bundle import Bundle, BundleGroup
 from ..context import ModuleContext
 from ..module import Module, ModuleManifest
 from ..policy import ParallelPolicy, RetryPolicy
+from lectora.components.config.contracts import PipelineStepRaw
 from lectora.components.pipeline.guards import only_as_group
+from lectora.typecheck import FreeDict
 from lectora.components.security import TokenLike
 
 if TYPE_CHECKING:
@@ -201,7 +203,7 @@ def _ph_split_h2(md: str) -> tuple[str, list[tuple[str, str]]]:
     return "\n".join(intro_lines).strip(), sections
 
 
-def _page_meta(item: Bundle, root: Path, page: Path) -> dict:
+def _page_meta(item: Bundle, root: Path, page: Path) -> FreeDict:
     """取当前页的抓取元数据：键是页目录相对根目录的路径（单页为 ``""``）。
 
     抓取与转换之间只隔几步模块调用，元数据挂在该目录的 ``Bundle.meta`` 上
@@ -231,7 +233,7 @@ def _join_rel(prefix: str, name: str) -> str:
     return f"{p}/{name}" if p else name
 
 
-def _chapter(rel: str, fm: dict, body: str,
+def _chapter(rel: str, fm: FreeDict, body: str,
              is_volume: bool = False) -> Chapter:
     raw = front_matter(fm) + "\n" + (body or "").rstrip("\n") + "\n"
     return Chapter.from_raw(rel, raw, is_volume=is_volume)
@@ -343,7 +345,7 @@ PROCESS_HTML = Module(
 _PH_REL_PREFIX = "lock"
 
 
-def _ph_write_pipeline(ctx: ModuleContext, pipeline: list,
+def _ph_write_pipeline(ctx: ModuleContext, pipeline: list[PipelineStepRaw],
                        ph_dir: Path) -> str:
     """把一条 pipeline 定义落成 ``lock/pipeline-<hash>.json``，返回相对 data/ 的路径。
 
@@ -364,7 +366,7 @@ def _ph_write_pipeline(ctx: ModuleContext, pipeline: list,
     return f"{_PH_REL_PREFIX}/{name}"
 
 
-def _sub_token(ctx: ModuleContext, pipeline: list,
+def _sub_token(ctx: ModuleContext, pipeline: list[PipelineStepRaw],
                ph_name: str) -> Optional[TokenLike]:
     """给这条 pipeline 派生一个最小权限 persistent token。
 

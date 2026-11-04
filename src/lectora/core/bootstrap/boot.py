@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Mapping, Sequence
 
+from lectora.typecheck import FreeDict
 from lectora.utils.config import AdaptFallback, Problem
 from .schema import boot_schema
 from .structure import BOOT_FIELDS
@@ -49,7 +50,7 @@ def load_boot(defines: Mapping[str, str], *,
                                     defines.get("config.file"),
                                     Path.cwd(), problems)
 
-    raw: dict = {"root": root, "data": data}
+    raw: FreeDict = {"root": root, "data": data}
     if config_file is not None:
         raw["config"] = {"file": config_file}
 

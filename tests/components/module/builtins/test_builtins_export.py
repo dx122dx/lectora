@@ -16,6 +16,8 @@ from typing import Any, cast
 
 import pytest
 
+from lectora.components.content.library import ChainNode
+from lectora.components.module.builtins.export import VolumeGroup
 from lectora.components.module.registry import ModuleRegistry
 
 
@@ -217,13 +219,13 @@ class _FakeAssetStore:
         return render_html(parse_safe(md_text))
 
 
-def _group_for(chapter, volume_title: str = "") -> list[dict]:
+def _group_for(chapter, volume_title: str = "") -> list[VolumeGroup]:
     """手工构造 ``_write_docx`` 需要的分卷组（不经 VFS 扫描分卷）。"""
-    vol_node = ({"title": volume_title, "is_volume": True}
-                if volume_title else {})
+    vol_node: ChainNode = ({"title": volume_title, "is_volume": True}
+                           if volume_title else {})
     return [{
         "key": "",
-        "chain": [{"title": "根"}, vol_node] if volume_title else [],
+        "chain": cast(list[ChainNode], [{"title": "根"}, vol_node] if volume_title else []),
         "chapters": [chapter],
         "volume_node": vol_node,
         "volume_rel": "",
@@ -274,10 +276,9 @@ class TestXmlSafeTextOutlets:
         """纯文本不进 XML 系，不过 ``xml_safe``：``\\x02`` 原样留在输出里。"""
         from lectora.components.module.builtins.export import _txt_body
         ch = _ChapterStub(f"正文{_CTRL}段落")
-        body = _txt_body(
-            cast(Any, None),
-            [{"key": "", "chain": [], "chapters": [ch], "emit_volume": False}],
-            {"encoding": "utf-8"})
+        groups = cast(list[VolumeGroup], [
+            {"key": "", "chain": [], "chapters": [ch], "emit_volume": False}])
+        body = _txt_body(cast(Any, None), groups, {"encoding": "utf-8"})
         assert "\x02" in body
         assert "正文" in body and "段落" in body
 
@@ -321,7 +322,7 @@ class TestDocxXmlSafe:
         assert doc.sections[0].header.paragraphs[0].text == "卷名"
 
 
-def _multi_group(n_chapters: int, n_lines: int) -> list[dict]:
+def _multi_group(n_chapters: int, n_lines: int) -> list[VolumeGroup]:
     """每章一组（一组 = 一节），用于验证跨分节的插入位置。
 
     正文用**空行**分隔（``\\n\\n``）：Markdown 里单个换行是段内软换行，
@@ -329,11 +330,11 @@ def _multi_group(n_chapters: int, n_lines: int) -> list[dict]:
     """
     from lectora.components.content.model import Chapter
 
-    out: list[dict] = []
+    out: list[VolumeGroup] = []
     for i in range(n_chapters):
         ch = Chapter(rel=f"0001/{i:04d}", title=f"章{i}",
                      body="\n\n".join(f"段{i}-{j}" for j in range(n_lines)))
-        vol = {"title": f"卷{i}", "is_volume": True}
+        vol: ChainNode = {"title": f"卷{i}", "is_volume": True}
         out.append({
             "key": f"v{i}",
             "chain": [{"title": "根"}, vol],
@@ -444,10 +445,10 @@ class TestEpubXmlSafe:
         from lectora.components.module.builtins.export import _write_epub
         from lectora.components.content.model import Chapter
 
-        vol_node = {"title": f"卷{_CTRL}名", "is_volume": True}
+        vol_node: ChainNode = {"title": f"卷{_CTRL}名", "is_volume": True}
         ch = Chapter(rel="0001/0001", title=f"章{_CTRL}标题",
                      body=f"正文{_CTRL}段落\n")
-        groups = [{
+        groups: list[VolumeGroup] = [{
             "key": "v1",
             "chain": [{"title": "根"}, vol_node],
             "chapters": [ch],

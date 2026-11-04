@@ -18,6 +18,8 @@ from lectora.core import session
 from lectora.utils.console import get_logger
 from lectora.components.paths.layout import Paths
 from lectora.utils.deps import check_requirements
+from lectora.typecheck import FreeDict
+
 from .manifest import PluginManifest, parse_manifest
 from .root import PluginModuleCache, PluginRoot
 from .settings import PluginSettingsStore
@@ -144,7 +146,7 @@ class PluginView:
     def trust_path(self) -> Path:
         return self.paths.plugin_trust
 
-    def trusted(self) -> dict:
+    def trusted(self) -> FreeDict:
         """信任表（首次访问才读；坏表按空表处理）。"""
         if self._trusted is None:
             self._trusted = load_trusted(self.trust_path)
@@ -183,7 +185,7 @@ class PluginView:
 # 发现（纯文件读取）
 # --------------------------------------------------------------------------- #
 
-def discover(plugins_dir: Path, trusted: dict,
+def discover(plugins_dir: Path, trusted: FreeDict,
              module_cache: PluginModuleCache) -> list[PluginInfo]:
     """只读发现插件：manifest 解析 + 依赖检查 + 信任状态。
 

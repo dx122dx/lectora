@@ -29,7 +29,7 @@ from ..params import Param
 from ..policy import ParallelPolicy, RetryPolicy
 from lectora.components.pipeline.executor import retry_call
 from lectora.components.pipeline.guards import only_as_group, optional_as_group
-from lectora.typecheck import is_meta
+from lectora.typecheck import FreeDict, is_meta
 
 _log = get_logger("builtins.fetch")
 
@@ -601,7 +601,7 @@ GET_WEB = Module(
 # scrap-web
 # =========================================================================== #
 
-def _scrap_meta(rec: dict) -> dict[str, Any]:
+def _scrap_meta(rec: FreeDict) -> dict[str, Any]:
     """只留标量键：列表 / 嵌套结构没有下游读者，塞进 meta 只会膨胀。"""
     return {k: v for k, v in rec.items() if isinstance(v, (str, int, float))}
 

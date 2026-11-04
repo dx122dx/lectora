@@ -20,8 +20,8 @@ from lectora.core.session import Session
 from lectora.components.pipeline.overrides import apply_source_rules
 from lectora.components.pipeline.source import (SourceSpec, ensure_root_index, update_sources,
                                 write_index_if_missing)
-from lectora.components.pipeline.sources_lock import (failures_blocked, is_due, load, record,
-                                      save)
+from lectora.components.pipeline.sources_lock import (LockEntry, failures_blocked, is_due,
+                                      load, record, save)
 from lectora.components.security import TokenLike
 from .._errors import fail
 from .._exit import Exit
@@ -49,7 +49,7 @@ def _resolve_targets(sources: list[SourceInfo], wanted: list[str]
         tables.setdefault(s.namespace, {})[s.id] = s
 
     todo: list[SourceInfo] = []
-    seen: set = set()
+    seen: set[int] = set()
     missing: list[tuple[str, str]] = []
     for w in wanted:
         try:
@@ -168,7 +168,7 @@ def _select(sources: list[SourceInfo], *,
             domain: "RegistryDomain[Identifier]",
             out_of_date: bool,
             force: bool,
-            table: dict,
+            table: dict[str, LockEntry],
             now: "datetime") -> tuple[list[SourceInfo], list[tuple[str, str]],
                                       list[SourceInfo], list[SourceInfo]]:
     """NAME ∩ tag ∩ 到期 ∩ 未超失败上限（``-f`` 解除最后一道）。

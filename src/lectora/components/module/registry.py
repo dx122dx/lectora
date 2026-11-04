@@ -11,6 +11,7 @@ import importlib
 from typing import TYPE_CHECKING, Optional
 
 from lectora.core import session
+from lectora.typecheck import FreeDict
 from lectora.utils.identifier import (BUILTIN_NAMESPACE, Identifier, IdentifierError,
                                resolve)
 from .module import Module
@@ -117,7 +118,7 @@ class ModulesComponent:
     不存在，这里按「插件表可为空」处理而不是让它成为硬依赖。
     """
 
-    def __init__(self, session: "Session", params: dict,
+    def __init__(self, session: "Session", params: FreeDict,
                  *, token: object = None) -> None:
         self.session: "Session" = session
         # 插件未启用时只解析内置模块

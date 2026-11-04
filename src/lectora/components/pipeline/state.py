@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
 from lectora.components.config import ConfigError
+from lectora.components.resource.types import CollectedItem, ExportTarget
+from lectora.typecheck import FreeDict
 from lectora.core.session import SessionBound, marks
 from lectora.utils.json import read_text_smart
 from . import naming
@@ -24,7 +26,8 @@ _PIPELINE_PREFIX = "pipeline-"
 _PIPELINE_GLOB = "pipeline-*.json"
 
 
-def _dir_signature(d: Path, *, pattern: str = _FILE_GLOB) -> tuple:
+def _dir_signature(d: Path, *, pattern: str = _FILE_GLOB
+                   ) -> tuple[tuple[str, int, int], ...]:
     """目录内容签名：``(文件名, mtime_ns, size)``；不读文件内容。"""
     if not d.is_dir():
         return ()
@@ -128,7 +131,8 @@ class Pipeline(SessionBound):
         self._warned.add(key)
         log_warning(rule, reason)
 
-    def auto_name(self, targets: list[dict], mds: list[dict]) -> str:
+    def auto_name(self, targets: list[ExportTarget],
+                  mds: list[CollectedItem]) -> str:
         """根据导出目标自动生成输出文件名（不含扩展名）。
 
         目录链来自本会话的内容库，因此归属这里而不是散在命名工具里。
@@ -175,7 +179,7 @@ class Pipeline(SessionBound):
 class PipelineComponent:
     """``session.pipeline``：覆盖表与占位符 pipeline 名的缓存宿主。"""
 
-    def __init__(self, session: "Session", params: dict,
+    def __init__(self, session: "Session", params: FreeDict,
                  *, token: object = None) -> None:
         paths = session.paths
         self.value: Pipeline = Pipeline(paths.overrides_dir, paths.lock_dir)

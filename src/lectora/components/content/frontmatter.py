@@ -11,7 +11,7 @@ from typing import Any, TypedDict
 
 import yaml
 
-from lectora.typecheck import meta_errors
+from lectora.typecheck import FreeDict, meta_errors
 
 _FM_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
 _FM_STRIP_RE = re.compile(r"\A---\s*\n.*?\n---\s*\n?", re.DOTALL)
@@ -71,7 +71,7 @@ def strip_front_matter(text: str) -> str:
     return _FM_STRIP_RE.sub("", text, count=1)
 
 
-def front_matter(data: dict) -> str:
+def front_matter(data: FreeDict) -> str:
     """dict → front matter 块（``---`` 包裹，末尾带换行，无空行）。
 
     加不加引号、多行字符串、``:``/``[`` 开头等特殊字符全交给 PyYAML 按规范
@@ -90,7 +90,7 @@ def front_matter_errors(value: Any) -> list[str]:
     return meta_errors(value, FrontMatter)
 
 
-def natural_key(s: str) -> list:
+def natural_key(s: str) -> list[int | str]:
     return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", s)]
 
 

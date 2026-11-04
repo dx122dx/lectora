@@ -10,6 +10,7 @@ from lectora.utils.console import console, err_console, get_logger
 from lectora.core.session import Session
 from lectora.facade import Facade, FacadeError, FacadeNotFound
 from lectora.components.security import TokenLike
+from lectora.typecheck import FreeDict
 from .._errors import fail, fail_from_facade
 from .._exit import Exit
 
@@ -42,7 +43,7 @@ def cmd_browse(session: Session, token: TokenLike | None) -> None:
 # list
 # --------------------------------------------------------------------------- #
 
-def _meta_of(ch: Any) -> dict:
+def _meta_of(ch: Any) -> FreeDict:
     """章节的 ``meta``（TypedDict 的键可能缺失，一律降级成空 dict）。"""
     meta = ch.get("meta")
     return meta if isinstance(meta, dict) else {}

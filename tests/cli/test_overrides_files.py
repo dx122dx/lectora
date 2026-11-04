@@ -230,6 +230,13 @@ def _chapter(name: str) -> Chapter:
     return Chapter(rel="", meta={"pipeline": f"lock/{name}"})
 
 
+def _step_params(pf, index: int = 0) -> dict:
+    """规范化后的步骤参数（``load_pipeline_file`` 保证 str → dict）。"""
+    step = pf.steps[index]
+    assert isinstance(step, dict)
+    return step["params"]
+
+
 def test_pipeline_override_applied(tmp_path: Path):
     data_dir = tmp_path / "data"
     _write_pipeline(data_dir, "pipeline-abc.json",
@@ -239,7 +246,7 @@ def test_pipeline_override_applied(tmp_path: Path):
         "pipeline/abc@builtin:get-repo$strategy=tarball"])
 
     pf = load_pipeline_file(_chapter("pipeline-abc.json"), data_dir)
-    assert pf.steps[0]["params"]["strategy"] == "tarball"
+    assert _step_params(pf)["strategy"] == "tarball"
 
 
 def test_pipeline_override_wildcard(tmp_path: Path):
@@ -249,7 +256,7 @@ def test_pipeline_override_wildcard(tmp_path: Path):
     _write_json(data_dir / "overrides" / "p.json", ["pipeline/*$force=true"])
 
     pf = load_pipeline_file(_chapter("pipeline-abc.json"), data_dir)
-    assert pf.steps[0]["params"]["force"] is True
+    assert _step_params(pf)["force"] is True
 
 
 def test_pipeline_override_other_target_skipped(tmp_path: Path):
@@ -261,7 +268,7 @@ def test_pipeline_override_other_target_skipped(tmp_path: Path):
     _write_json(data_dir / "overrides" / "p.json", ["pipeline/zzz$force=true"])
 
     pf = load_pipeline_file(_chapter("pipeline-abc.json"), data_dir)
-    assert pf.steps[0]["params"] == {}                 # 目标存在但不匹配 → skip
+    assert _step_params(pf) == {}                      # 目标存在但不匹配 → skip
 
 
 def test_pipeline_override_uses_appctx_dir(tmp_path: Path, app_env):
@@ -279,7 +286,7 @@ def test_pipeline_override_uses_appctx_dir(tmp_path: Path, app_env):
             data=data_dir, assets=tmp_path / "assets")
 
     pf = load_pipeline_file(_chapter("pipeline-abc.json"), data_dir)
-    assert pf.steps[0]["params"]["force"] is True      # alt 目录生效
+    assert _step_params(pf)["force"] is True           # alt 目录生效
 
 
 def test_pipeline_override_broken_file_raises(tmp_path: Path):

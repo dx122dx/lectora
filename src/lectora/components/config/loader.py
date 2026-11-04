@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional, Sequence
 
+from lectora.typecheck import FreeDict
 from lectora.utils.console import get_logger
 from lectora.utils.config import Problem
 from lectora.utils.json import deep_merge, read_json
@@ -20,7 +21,7 @@ def load_config(
     *,
     config_file: Optional[str | Path] = None,
     data_dir: Optional[str | Path] = None,
-) -> dict:
+) -> FreeDict:
     """读配置来源，返回合并后的普通 dict。
 
     优先级（从低到高）：
@@ -29,7 +30,7 @@ def load_config(
 
     ``-c`` 覆盖由 schema 合并，不在这里。
     """
-    merged: dict = {}
+    merged: FreeDict = {}
 
     if config_file is None and data_dir is not None:
         default_cfg = Path(data_dir) / "config.json"

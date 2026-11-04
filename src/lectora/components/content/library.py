@@ -28,9 +28,10 @@ from lectora.utils.console import get_logger
 from lectora.utils.paths import is_hidden_name, norm_rel
 from lectora.components.resource.permissions import PLACEHOLDER_PERMISSIONS
 from .model import Node, PlaceholderRunner
-from lectora.lib.markdown import (LibraryLinks, parse_safe, render_html,
+from lectora.lib.markdown import (Block, LibraryLinks, parse_safe, render_html,
                         render_with_notes, stream_image)
 from lectora.components.resource.asset import AssetStore
+from lectora.components.resource.types import CollectedItem, ExportTarget
 from lectora.components.resource.uri import UriRegistry
 from lectora.typecheck import FreeDict
 from .frontmatter import natural_key, norm_tags
@@ -322,7 +323,7 @@ class Library:
             self._chapter_cache[rel] = (self.vfs.mtime(rel), out)
         return out
 
-    def _html_from(self, blocks: list, rel: str, meta: dict) -> str:
+    def _html_from(self, blocks: list[Block], rel: str, meta: FreeDict) -> str:
         """节点树 → 网页 HTML。
 
         图片走 stream 策略（内部 src → ``/api/internal``，不下载、不阻塞首屏）；
@@ -359,7 +360,8 @@ class Library:
                 return
             yield self._node_to_dict(n)
 
-    def children(self, rel: str = "", offset: int = 0, limit: int = 250) -> dict:
+    def children(self, rel: str = "", offset: int = 0,
+                 limit: int = 250) -> FreeDict:
         stream = self.iter_children(rel, offset, limit)
         return {"children": list(stream.items), "total": stream.total}
 
@@ -482,7 +484,7 @@ class Library:
             "chain": [*prefix, ChainLink(name=leaf, title=info["title"])],
         }
 
-    def search(self, q: str, offset: int = 0, limit: int = 100) -> dict:
+    def search(self, q: str, offset: int = 0, limit: int = 100) -> FreeDict:
         """分页搜索视图（要知道确切 ``total``，所以先把命中扫完再切片）。"""
         q = (q or "").strip().lower()
         if not q:
@@ -581,7 +583,7 @@ class Library:
     # 导航 / 展开
     # ------------------------------------------------------------------ #
 
-    def nav(self, rel: str) -> dict:
+    def nav(self, rel: str) -> FreeDict:
         dir_path = rel.rsplit("/", 1)[0] if "/" in rel else ""
         nodes = self.vfs.list(dir_path, limit=0)
         chapters = [n.rel for n in nodes if n.kind == "chapter"]
@@ -594,9 +596,9 @@ class Library:
             "total": len(chapters),
         }
 
-    def collect(self, targets: list[dict]) -> list[dict]:
-        out: list[dict] = []
-        seen: set = set()
+    def collect(self, targets: list[ExportTarget]) -> list[CollectedItem]:
+        out: list[CollectedItem] = []
+        seen: set[str] = set()
         for t in targets:
             if not isinstance(t, dict):
                 continue
@@ -649,7 +651,7 @@ class LibraryComponent:
     占位符流水线的装配输入，不是身份入口（身份是调用链级的）。
     """
 
-    def __init__(self, session: "Session", params: dict, *,
+    def __init__(self, session: "Session", params: FreeDict, *,
                  token: "TokenLike | None" = None) -> None:
         from functools import partial
 

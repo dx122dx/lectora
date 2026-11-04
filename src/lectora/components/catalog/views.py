@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional
 
 from lectora.components.config.app import AppConfig
+from lectora.typecheck import FreeDict
 from lectora.components.config.errors import ConfigError
 from .sources import (FormatItem, SourceInfo, collect_formats, collect_sources,
                     find_format)
@@ -141,7 +142,7 @@ class SourcesComponent:
     知识，本层只关心「拿不拿得到」。
     """
 
-    def __init__(self, session: "Session", params: dict,
+    def __init__(self, session: "Session", params: FreeDict,
                  *, token: object = None) -> None:
         self.session: "Session" = session
         self.value: SourceCatalog = SourceCatalog(
@@ -158,7 +159,7 @@ class SourcesComponent:
 class FormatsComponent:
     """导出格式视图（``session.formats``）：文件 + 插件贡献。"""
 
-    def __init__(self, session: "Session", params: dict,
+    def __init__(self, session: "Session", params: FreeDict,
                  *, token: object = None) -> None:
         self.session: "Session" = session
         self.value: FormatCatalog = FormatCatalog(

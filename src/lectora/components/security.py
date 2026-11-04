@@ -83,6 +83,7 @@ from typing import (TYPE_CHECKING, Any, Iterable, NotRequired, Optional,
                     Protocol, TypedDict)
 
 from lectora.core import session
+from lectora.typecheck import FreeDict
 from lectora.components.resource.types import ERROR_CODE_UNAUTHENTICATED, ERROR_CODE_UNAUTHORIZED
 
 if TYPE_CHECKING:  # 仅类型：core.session 运行期不依赖本模块
@@ -1039,7 +1040,7 @@ class SecurityComponent:
     它是所有派生的根，自己不需要令牌。
     """
 
-    def __init__(self, session: "Session", params: dict,
+    def __init__(self, session: "Session", params: FreeDict,
                  *, token: object = None) -> None:
         self.session: "Session" = session
         self.value: SecurityManager = SecurityManager(

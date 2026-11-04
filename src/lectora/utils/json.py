@@ -8,10 +8,11 @@ import tempfile
 from pathlib import Path
 from typing import Any, Optional
 
+from ..typecheck import FreeDict
 from .errors import ConfigError
 
 
-def read_json(path: str | Path) -> dict:
+def read_json(path: str | Path) -> FreeDict:
     """读取 JSON 文件为 dict。
 
     - 空文件 → ``{}``（宽容；用户可能刚创建了空文件）
@@ -90,7 +91,7 @@ def write_json_atomic(path: str | Path, data: Any) -> None:
                 pass
 
 
-def deep_merge(base: dict, patch: dict) -> dict:
+def deep_merge(base: FreeDict, patch: FreeDict) -> FreeDict:
     """递归合并两个 dict。
 
     - dict + dict → 递归合并

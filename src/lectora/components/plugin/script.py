@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from lectora.components.config import ConfigError
+from lectora.typecheck import FreeDict
 from lectora.utils.console import Progress, get_logger
 from lectora.utils.identifier import Identifier
 from lectora.utils.permissions import resolve_placeholders
@@ -145,7 +146,8 @@ class ScriptContext:
         """
         return dict(self._settings)
 
-    def contribute(self, kind: str, ident: "Identifier | str", data: dict, *,
+    def contribute(self, kind: str, ident: "Identifier | str",
+                   data: FreeDict, *,
                    name: str = "",
                    description: str = "") -> "ContributionView":
         """把一条**数据型**贡献写进本插件的动态层。

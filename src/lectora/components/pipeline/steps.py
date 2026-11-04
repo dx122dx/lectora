@@ -27,7 +27,9 @@ from pathlib import Path
 from typing import (TYPE_CHECKING, Any, Callable, Iterable, NotRequired,
                     Optional, TypedDict, cast)
 
+from lectora.components.config.contracts import PipelineStepRaw
 from lectora.components.content.vfs import VFS
+from lectora.typecheck import FreeDict
 from lectora.utils.console import (Progress, ProgressSink, default_sink, get_logger,
                             stage, warn_once)
 
@@ -443,7 +445,7 @@ def _merge_pipeline_params(pipeline_def: list[Any], patch: Any) -> None:
 @dataclass
 class PipelineFile:
     """占位符 pipeline 文件的内容：步骤 + 它自己的 token（可空）。"""
-    steps: list = field(default_factory=list)
+    steps: list[PipelineStepRaw] = field(default_factory=list)
     token: Optional[TokenLike] = None
 
 
@@ -527,12 +529,13 @@ def load_pipeline_file(chapter: Chapter, data_dir: Path) -> PipelineFile:
     return PipelineFile(steps=pipeline_def, token=token)
 
 
-def load_pipeline_def(chapter: Chapter, data_dir: Path) -> list:
+def load_pipeline_def(chapter: Chapter, data_dir: Path
+                      ) -> list[PipelineStepRaw]:
     """``load_pipeline_file(...).steps``（不带 token 的便捷入口）。"""
     return load_pipeline_file(chapter, data_dir).steps
 
 
-def write_pipeline_file(path: Path, steps: list,
+def write_pipeline_file(path: Path, steps: list[PipelineStepRaw],
                         token: Optional[TokenLike] = None
                         ) -> Optional[TokenLike]:
     """落盘占位符 pipeline；带 token 时写成 ``{"steps","token"}``。
@@ -549,7 +552,7 @@ def write_pipeline_file(path: Path, steps: list,
     return token
 
 
-def required_uri_permissions(steps: list[tuple[Any, dict]], ns: str = "",
+def required_uri_permissions(steps: list[tuple[Any, FreeDict]], ns: str = "",
                              name: str = "") -> tuple[str, ...]:
     """pipeline 里所有模块声明的 URI 权限（通配符模式）并集（去重保序）。"""
     out: list[str] = []

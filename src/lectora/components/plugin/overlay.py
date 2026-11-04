@@ -32,7 +32,7 @@ from typing import Any, Optional
 
 from lectora.components.config import ConfigError
 from lectora.utils.json import write_json_atomic
-from lectora.typecheck import check_meta
+from lectora.typecheck import FreeDict, check_meta
 from .contribution import Contribution, source_dynamic
 from .kinds import (KIND_SPECS, KIND_SPECS_BY_KEY, items_to_contributions,
                     overlay_keys)
@@ -128,7 +128,8 @@ def _ident_of(kind: str, ns: str, item: Any) -> Any:
     return got[0].ident if got else None
 
 
-def _find_index(items: list, kind: str, ns: str, ident: Any) -> Optional[int]:
+def _find_index(items: list[FreeDict], kind: str, ns: str,
+                ident: Any) -> Optional[int]:
     """在条目数组里按身份定位（坏条目跳过 —— 留给读路径统一报错）。"""
     for i, old in enumerate(items):
         if _ident_of(kind, ns, old) == ident:
@@ -137,7 +138,7 @@ def _find_index(items: list, kind: str, ns: str, ident: Any) -> Optional[int]:
 
 
 def upsert_overlay(data_dir: str | Path, ns: str, kind: str,
-                   item: dict) -> Path:
+                   item: FreeDict) -> Path:
     """把一条内联条目写进动态层（贡献 URI 面的**唯一写入口**）。
 
     - 只接受数据型类别（白名单与读取同源）；

@@ -12,6 +12,7 @@ from typing import Any
 
 from lectora.components.plugin.contribution import ContributionView
 from lectora.components.resource.types import ERROR_CODE_MALFORMED
+from lectora.typecheck import FreeDict
 from .base import Domain, path_segment
 from .errors import FacadeError
 
@@ -65,7 +66,7 @@ class ContributionsDomain(Domain):
     # 写（只在动态层）
     # ------------------------------------------------------------------ #
 
-    def add(self, kind: str, ns: str, bare: str, data: dict, *,
+    def add(self, kind: str, ns: str, bare: str, data: FreeDict, *,
             name: str = "", description: str = "") -> ContributionView:
         """写入 / 同名覆盖一条数据型登记项（返回视图，含 ``replaced``）。"""
         params: dict[str, Any] = {
@@ -77,7 +78,7 @@ class ContributionsDomain(Domain):
         return self._call(
             self._path("dynamic", "new", kind, ns, bare), **params)
 
-    def remove(self, kind: str, ns: str, bare: str) -> dict:
+    def remove(self, kind: str, ns: str, bare: str) -> FreeDict:
         """删除一条动态登记项（静态层不可删）。"""
         return self._call(self._path("dynamic", "remove", kind, ns, bare))
 

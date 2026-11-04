@@ -24,6 +24,7 @@ import threading
 from pathlib import Path
 from typing import Generator, Iterator, Optional
 
+from lectora.typecheck import FreeDict
 from lectora.utils.console import get_logger
 from lectora.utils.paths import (has_dotdot, is_contained, is_hidden_name,
                                norm_rel)
@@ -42,7 +43,7 @@ def _norm(rel: str) -> str:
 _PIPELINE_KEYS = ("pipeline", "pipeline_params")
 
 
-def _merge_placeholder_meta(new_ch: Chapter, old_meta: dict,
+def _merge_placeholder_meta(new_ch: Chapter, old_meta: FreeDict,
                             old_body: str) -> bool:
     """把旧占位符 front matter 的业务字段并入新章节。
 
@@ -143,7 +144,7 @@ class VFS:
                     return 0
         return 0
 
-    def read_meta(self, rel: str) -> dict:
+    def read_meta(self, rel: str) -> FreeDict:
         """只读 front matter（前 8KB），不解析正文。
 
         与 :meth:`read` 的差别只在**读多少**：章节页要正文，索引 / 列表只要
@@ -484,7 +485,7 @@ class VFS:
     # 私有：目录扫描
     # ------------------------------------------------------------------ #
 
-    def _signature(self, d: Path) -> tuple:
+    def _signature(self, d: Path) -> tuple[int, ...]:
         sig = []
         try:
             sig.append(d.stat().st_mtime_ns)
@@ -541,7 +542,7 @@ class VFS:
             kind=kind, meta=meta, n=0,
         )
 
-    def _read_meta_path(self, p: Path) -> dict:
+    def _read_meta_path(self, p: Path) -> FreeDict:
         try:
             with open(p, "rb") as f:
                 head = f.read(8192)

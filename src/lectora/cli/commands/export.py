@@ -25,7 +25,9 @@ from .._render import emit, format_table
 from lectora.core.session import Session
 from lectora.facade import Facade, FacadeNotFound
 from lectora.facade.content import ContentDomain
+from lectora.components.resource.types import ExportTarget
 from lectora.components.security import TokenLike
+from lectora.typecheck import FreeDict
 
 
 class ExportOpts(TypedDict, total=False):
@@ -44,9 +46,10 @@ class ExportOpts(TypedDict, total=False):
     warm_images: str
 
 
-def _expand_targets(content: ContentDomain, specs: list[str]) -> list[dict]:
+def _expand_targets(content: ContentDomain,
+                    specs: list[str]) -> list[ExportTarget]:
     """把位置参数展开成 ``[{path, kind}, ...]``。"""
-    targets: list[dict] = []
+    targets: list[ExportTarget] = []
     for spec in specs:
         if not spec:
             continue
@@ -77,8 +80,8 @@ def _expand_targets(content: ContentDomain, specs: list[str]) -> list[dict]:
 
         targets.append(_spec_target(content, s))
 
-    seen: set = set()
-    out: list[dict] = []
+    seen: set[str] = set()
+    out: list[ExportTarget] = []
     for t in targets:
         if t["path"] not in seen:
             seen.add(t["path"])
@@ -86,7 +89,7 @@ def _expand_targets(content: ContentDomain, specs: list[str]) -> list[dict]:
     return out
 
 
-def _spec_target(content: ContentDomain, spec: str) -> dict:
+def _spec_target(content: ContentDomain, spec: str) -> ExportTarget:
     """按节点类型判 dir / md（读不到就按单章处理，交给导出链报错）。"""
     try:
         ch = content.read(spec, raw=True)
@@ -155,7 +158,7 @@ def _resolve_format(session: Session, args: argparse.Namespace,
 
 
 def _resolve_targets(args: argparse.Namespace,
-                     token: TokenLike | None) -> list[dict]:
+                     token: TokenLike | None) -> list[ExportTarget]:
     """把 --spec 展开成目标列表；一个都没解析出来就按 NOT_FOUND 退出。"""
     targets = _expand_targets(
         Facade(token).content, args.spec or [""])
@@ -165,7 +168,7 @@ def _resolve_targets(args: argparse.Namespace,
 
 
 def _build_opts(args: argparse.Namespace,
-                config: AppConfig) -> tuple[dict, "Path | None"]:
+                config: AppConfig) -> tuple[FreeDict, "Path | None"]:
     """文档格式参数 → 导出链 opts，并解析 --output 的绝对路径。"""
     warm_images = (config.snapshot.export.warm_images
                    if args.warm_images is None
@@ -190,7 +193,7 @@ def _build_opts(args: argparse.Namespace,
 
 
 def _submit_and_wait(*, session: Session, args: argparse.Namespace,
-                     lib: Library, targets: list[dict], opts: dict,
+                     lib: Library, targets: list[ExportTarget], opts: FreeDict,
                      fmt: FormatItem, overridden: bool,
                      token: TokenLike | None) -> tuple[Task, TaskSnapshot]:
     """建任务、派生子 token、提交并等结束；返回 ``(任务, 快照)``。"""

@@ -278,7 +278,7 @@ class Session:
 # --------------------------------------------------------------------------- #
 
 
-def install(cls: type) -> None:
+def install(cls: type[object]) -> None:
     """把当前已注册的字段装成 ``cls`` 的惰性属性（幂等）。"""
     for spec in marks._REGISTRY.values():
         setattr(cls, spec.name, property(partial(_lookup, spec)))

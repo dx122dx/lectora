@@ -40,6 +40,7 @@ from lectora.utils.console import get_logger, warn_once
 from lectora.utils.identifier import BUILTIN_NAMESPACE, Identifier
 from lectora.utils.paths import has_dotdot, is_contained
 from lectora.core.session import Session, SessionError
+from lectora.typecheck import FreeDict
 from lectora.utils.json_file import JsonFile
 from .types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL, ERROR_CODE_MALFORMED,
                     ERROR_CODE_NOT_FOUND, ERROR_CODE_UNAUTHENTICATED,
@@ -47,7 +48,10 @@ from .types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL, ERROR_CODE_MALFORMED,
                     ExportTarget, ResourceError, Url)
 
 if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
+    from lectora.components.plugin.contribution import Contribution
+    from lectora.components.resource.fonts import FontFace
     from lectora.components.security import TokenLike, TokenStr
+    from lectora.components.task import TaskSnapshot
 
 _log = get_logger("resource.origins")
 
@@ -287,7 +291,7 @@ def _parse_assets_path(path: str) -> AssetRef:
                     rel=file_rel, dot_path=dot_path)
 
 
-def _resolve_assets(path: str, params: dict,
+def _resolve_assets(path: str, params: FreeDict,
                     token: "TokenLike | None" = None) -> Any:
     """``assets/...`` -> ``Path``；带 ``$`` / ``@`` -> 字段值。"""
     ref = _parse_assets_path(path)
@@ -308,7 +312,7 @@ def _resolve_assets(path: str, params: dict,
 _NO_LOAD_QUERIES = ("children", "search", "count", "nav")
 
 
-def _resolve_content(path: str, params: dict,
+def _resolve_content(path: str, params: FreeDict,
                      token: "TokenLike | None" = None) -> Chapter:
     """``content/...`` → Chapter。
 
@@ -347,7 +351,7 @@ def _resolve_content(path: str, params: dict,
 # external
 # =========================================================================== #
 
-def _resolve_external(path: str, params: dict,
+def _resolve_external(path: str, params: FreeDict,
                       token: "TokenLike | None" = None) -> Url:
     s = (path or "").strip().lstrip("/")
     if not s:
@@ -368,7 +372,7 @@ def _config_data(name: str) -> tuple[dict, Path]:
     raise ResourceError(f"未知 config：{name}", code=ERROR_CODE_NOT_FOUND)
 
 
-def _resolve_config(path: str, params: dict,
+def _resolve_config(path: str, params: FreeDict,
                     token: "TokenLike | None" = None) -> Any:
     raw = (path or "").strip().lstrip("/")
     if not raw:
@@ -385,8 +389,8 @@ def _resolve_config(path: str, params: dict,
 # fonts：本机字体清单
 # =========================================================================== #
 
-def _resolve_fonts(path: str, params: dict,
-                   token: "TokenLike | None" = None) -> list:
+def _resolve_fonts(path: str, params: FreeDict,
+                   token: "TokenLike | None" = None) -> list[FontFace]:
     """``fonts/local`` → 本机字体清单（``list[FontFace]``，见 ``resource.fonts``）。
 
     只读本机字体目录、不联网；清单是**建议值**：任意族名 / 任意
@@ -451,7 +455,7 @@ class TokenInfoView(TypedDict, total=False):
 
 
 def _task_item(segs: list[str], dot_path: tuple[str, ...],
-               params: dict) -> Any:
+               params: FreeDict) -> Any:
     """item/<type>/<id>[/<fname>]：任务数据 -> JsonFile / value / Path。"""
     if len(segs) < 2:
         raise ResourceError("task/item 缺少 type 或 id",
@@ -491,7 +495,7 @@ def _task_item(segs: list[str], dot_path: tuple[str, ...],
     return JsonFile(_task_file(f"task-{ttype}-{tid}"), data)
 
 
-def _task_new(segs: list[str], params: dict,
+def _task_new(segs: list[str], params: FreeDict,
               token: "TokenLike | None" = None) -> str:
     """new/export/<fmt>：创建导出任务并提交，返回任务 URI。
 
@@ -542,14 +546,14 @@ def _task_new(segs: list[str], params: dict,
     return Url(f"get://task/item/export/{key}")
 
 
-def _task_list(params: dict) -> list[dict]:
+def _task_list(params: FreeDict) -> list[TaskSnapshot]:
     """list?kind=&state=：任务快照列表（只读）。"""
     return _task_manager().list(
         kind=str(params.get("kind") or params.get("type") or ""),
         state=str(params.get("state") or ""))
 
 
-def _task_cancel(segs: list[str]) -> dict:
+def _task_cancel(segs: list[str]) -> FreeDict:
     """cancel/<kind>/<key>：请求取消（协作式），返回取消后的快照。"""
     if len(segs) < 2:
         raise ResourceError("task/cancel 缺少 kind 或 key",
@@ -564,7 +568,7 @@ def _task_cancel(segs: list[str]) -> dict:
     return dict(task.snapshot)
 
 
-def _resolve_task(path: str, params: dict,
+def _resolve_task(path: str, params: FreeDict,
                   token: "TokenLike | None" = None) -> Any:
     raw = (path or "").strip().lstrip("/")
     if not raw:
@@ -595,7 +599,7 @@ def _security_manager() -> Any:
     return Session.current().security
 
 
-def _sec_derive(rest: list[str], params: dict,
+def _sec_derive(rest: list[str], params: FreeDict,
                 token: "TokenLike | None", sec: Any) -> TokenStr:
     """``tokens/derive/<tokenKind>/<prefix>/?permissions=a,b[&ttl=...]``。
 
@@ -709,7 +713,7 @@ def _sec_digest_target(rest: list[str], sec: Any) -> "Any":
     return digest
 
 
-def _resolve_security(path: str, params: dict,
+def _resolve_security(path: str, params: FreeDict,
                       token: "TokenLike | None" = None) -> Any:
     """``security/tokens/<op>/...``：URI 化的 token 管理。
 
@@ -882,7 +886,7 @@ def _payload_view(kind: str, data: Any) -> Any:
     return data
 
 
-def _contrib_view(c: Any, **extra: Any) -> dict:
+def _contrib_view(c: Any, **extra: Any) -> FreeDict:
     """贡献 → 对外视图（``id`` / ``name`` / ``desc`` 三件套，见 ContributionView）。
 
     ``name`` 是**人读名原样**（可空）—— 回落 id 是消费方的事、在展示层做，
@@ -946,7 +950,7 @@ def _builtin_contribs(kind: str) -> list[Any]:
     return out
 
 
-def _static_contribs(kinds: list) -> list[Any]:
+def _static_contribs(kinds: list[str]) -> list[Contribution]:
     """静态层：内置 + 插件声明（登记表里 ``source`` 不是动态层的那些）。"""
     from lectora.components.plugin.contribution import is_dynamic
 
@@ -960,7 +964,7 @@ def _static_contribs(kinds: list) -> list[Any]:
     return out
 
 
-def _dynamic_namespaces(data_dir: Path) -> list:
+def _dynamic_namespaces(data_dir: Path) -> list[str]:
     """``data/plugins/*/contributions.json`` 的插件名（``list`` 不带 ns 时用）。"""
     from lectora.components.plugin.overlay import FILENAME
     from lectora.components.plugin.settings import plugins_root
@@ -971,7 +975,7 @@ def _dynamic_namespaces(data_dir: Path) -> list:
     return sorted(p.name for p in root.iterdir() if (p / FILENAME).is_file())
 
 
-def _dynamic_contribs(ns: str, kinds: list) -> list[Any]:
+def _dynamic_contribs(ns: str, kinds: list[str]) -> list[Contribution]:
     """动态层：**现场读文件**（不读登记表快照 —— 写完要立刻看得到）。"""
     from lectora.components.plugin.overlay import load_overlay
 
@@ -983,7 +987,7 @@ def _dynamic_contribs(ns: str, kinds: list) -> list[Any]:
     return out
 
 
-def _all_contribs(ns: str, kinds: list) -> list[Any]:
+def _all_contribs(ns: str, kinds: list[str]) -> list[Contribution]:
     """合并读：静态 + 动态，按 ``(kind, ns, bare)`` 去重、**动态层覆盖静态层**。
 
     与加载期 ``loader._merge_overlay`` 同一套覆盖语义（用户本地决定优先）；
@@ -1055,8 +1059,8 @@ def _contrib_guard(token: "TokenLike | None", kind: str, ns: str) -> None:
                 code=ERROR_CODE_UNAUTHORIZED)
 
 
-def _contrib_payload(params: dict, ns: str, ident: Identifier,
-                     kind: str) -> dict:
+def _contrib_payload(params: FreeDict, ns: str, ident: Identifier,
+                     kind: str) -> FreeDict:
     """``new`` 的载荷：``data``（JSON 文本或对象）+ 可选 ``description``。
 
     条目自带 ``name`` 时**必须**与 URI 身份一致（URI 是权威，条目不许自说自话）；
@@ -1106,7 +1110,7 @@ def _contrib_payload(params: dict, ns: str, ident: Identifier,
     return item
 
 
-def _resolve_contribution(path: str, params: dict,
+def _resolve_contribution(path: str, params: FreeDict,
                           token: "TokenLike | None" = None) -> Any:
     """``contribution/<layer>/<verb>/...``：URI 化的贡献登记项管理。
 

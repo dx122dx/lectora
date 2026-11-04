@@ -2,7 +2,7 @@
 """资源「内容」的类型标注与错误码契约（类型零开销；错误码常量运行时可用）。"""
 from __future__ import annotations
 
-from typing import Any, Optional, TypedDict
+from typing import Any, Optional, Required, TypedDict
 
 # =========================================================================== #
 # 错误码契约：code 表语义，origin 表产生层（两者正交）
@@ -85,12 +85,19 @@ class ExportTarget(TypedDict, total=False):
     """导出目标（来自目录树勾选 / pipeline 产出）。
 
     ``task/new/export`` 的入参契约：已知键在这里，未知键保留（调用方
-    ``check_meta`` 做宽容校验）。
+    ``check_meta`` 做宽容校验）。``path`` / ``kind`` 是每个目标的必备键，
+    其余键按来源可选。
     """
-    path: str                       # 相对库根的内容路径
-    kind: str                       # "dir" | "md"
+    path: Required[str]             # 相对库根的内容路径
+    kind: Required[str]             # "dir" | "md"
     title: str
     rel: str
+
+
+class CollectedItem(TypedDict):
+    """``Library.collect`` 的产出：展开后的真实章节路径 + 来源目标。"""
+    path: str                       # 相对库根的内容路径
+    src_target: Optional[str]       # 命中自哪个目录目标；显式指定的章节为 None
 
 
 __all__ = [
@@ -103,6 +110,6 @@ __all__ = [
     "ErrorInfo", "ResourceError",
     # 内容类型
     "Chapter", "Url",
-    # 导出任务入参
-    "ExportTarget",
+    # 导出任务入参 / 产出
+    "ExportTarget", "CollectedItem",
 ]

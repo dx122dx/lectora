@@ -11,8 +11,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Iterator, Optional
+from typing import Any, Callable, Iterator, Optional, TypeAlias
 
+from ...typecheck import FreeDict
 from ..sentinels import MISSING
 from .adapters import ValueType
 
@@ -31,6 +32,10 @@ class Field:
     validator: Optional[Callable[[Any], Any]] = None
 
 
+ConfigTable: TypeAlias = dict[str, "Field | ConfigTable"]
+"""配置表：键 → 子表或字段元数据；层级由嵌套表达。"""
+
+
 def split_key(s: str) -> tuple[str, ...]:
     """把 ``-c`` / ``-D`` 的 key 字符串拆成 tuple；不拆 ``-``。
 
@@ -47,7 +52,7 @@ def attr_name(key: str) -> str:
 
 
 def iter_fields(
-        table: dict, prefix: tuple[str, ...] = (),
+        table: ConfigTable, prefix: tuple[str, ...] = (),
 ) -> Iterator[tuple[tuple[str, ...], Field]]:
     """按声明顺序产出 ``(键路径, Field)``；点分键按段拆开。"""
     for key, value in table.items():
@@ -57,7 +62,7 @@ def iter_fields(
             yield split_key(".".join(prefix + (key,))), value
 
 
-def lookup(data: dict, path: tuple[str, ...]) -> Any:
+def lookup(data: FreeDict, path: tuple[str, ...]) -> Any:
     """按 path 从嵌套 dict 取值；缺失返回 ``MISSING``。
 
     与 ``data.get(k)`` 的区别：显式写入 ``None`` 也视为"命中"（返回 None）。

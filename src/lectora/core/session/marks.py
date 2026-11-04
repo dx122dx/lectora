@@ -26,6 +26,8 @@ from dataclasses import dataclass
 from typing import (TYPE_CHECKING, Any, Callable, Iterable, Protocol, TypeVar,
                     runtime_checkable)
 
+from lectora.typecheck import FreeDict
+
 if TYPE_CHECKING:
     from lectora.components.security import TokenLike
     from .session import Session
@@ -49,6 +51,8 @@ else:
 # --------------------------------------------------------------------------- #
 
 T_co = TypeVar("T_co", covariant=True)
+_Cls = TypeVar("_Cls", bound=type[object])
+"""被装饰的组件类：装饰器原样返回同一个类，类型因此保持不变。"""
 
 # --------------------------------------------------------------------------- #
 # 标记属性名（以下划线开头，避免与 Component 类自身属性冲突）
@@ -85,12 +89,12 @@ class FieldSpec:
     """
 
     name: str
-    cls: type
+    cls: type[Any]                 # 组件的构造签名由各组件自己决定
     py_type: str
     guard: Guard | None = None
     token_permissions: tuple[str, ...] | None = None
     bootstrap: bool = False
-    params_type: type | None = None
+    params_type: type[Any] | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -118,7 +122,7 @@ class TokenInit(Protocol[T_co]):
     PEP 612 禁止在 ``P.args`` 之后再插入关键字参数，无法表达该形态。
     """
 
-    def __call__(self, session: SessionLike, params: dict,
+    def __call__(self, session: SessionLike, params: FreeDict,
                  *, token: Tokenish | None = None) -> T_co: ...
 
 
@@ -127,7 +131,7 @@ class TokenInit(Protocol[T_co]):
 # --------------------------------------------------------------------------- #
 
 
-def field(name: str, py_type: str = "Any") -> Callable[[type], type]:
+def field(name: str, py_type: str = "Any") -> Callable[[_Cls], _Cls]:
     """注册一个 Component 类为 Session 的惰性属性。
 
     装饰时直接构建 :class:`FieldSpec` 并写入 :data:`_REGISTRY`。
@@ -137,7 +141,7 @@ def field(name: str, py_type: str = "Any") -> Callable[[type], type]:
     ``py_type`` = 生成 pyi 用的注解文本。
     """
 
-    def decorator(cls: type) -> type:
+    def decorator(cls: _Cls) -> _Cls:
         spec = FieldSpec(
             name=name,
             cls=cls,
@@ -155,21 +159,21 @@ def field(name: str, py_type: str = "Any") -> Callable[[type], type]:
     return decorator
 
 
-def enable_if(guard: Guard) -> Callable[[type], type]:
+def enable_if(guard: Guard) -> Callable[[_Cls], _Cls]:
     """声明资源的启用条件。
 
     ``guard`` 返回 ``False`` 时，首次访问报
     :class:`~lectora.core.session.SessionError`（不创建实例）。
     """
 
-    def decorator(cls: type) -> type:
+    def decorator(cls: _Cls) -> _Cls:
         setattr(cls, _GUARD_ATTR, guard)
         return cls
 
     return decorator
 
 
-def acquire_token(permissions: Iterable[str]) -> Callable[[type], type]:
+def acquire_token(permissions: Iterable[str]) -> Callable[[_Cls], _Cls]:
     """声明资源需要持有这些权限的令牌。
 
     注册器实例化时从 ``session.security`` 派生令牌：
@@ -182,14 +186,14 @@ def acquire_token(permissions: Iterable[str]) -> Callable[[type], type]:
 
     perms = tuple(permissions)
 
-    def decorator(cls: type) -> type:
+    def decorator(cls: _Cls) -> _Cls:
         setattr(cls, _TOKEN_PERMS_ATTR, perms)
         return cls
 
     return decorator
 
 
-def bootstrap(cls: type) -> type:
+def bootstrap(cls: _Cls) -> _Cls:
     """声明组件在 Session 构造期立即构建（不等首次访问）。
 
     与 ``field`` / ``acquire_token`` 一样通过类属性传递，必须写在
@@ -199,21 +203,21 @@ def bootstrap(cls: type) -> type:
     return cls
 
 
-def params(spec: type) -> Callable[[type], type]:
+def params(spec: type[object]) -> Callable[[_Cls], _Cls]:
     """声明组件构造参数的 ``TypedDict`` 类型。
 
     ``Session._lookup`` 传入的仍是 dict；``spec`` 只用于存根生成器写
     ``ComponentParams`` 的字段注解。同样必须写在 ``@field`` 之下。
     """
 
-    def decorator(cls: type) -> type:
+    def decorator(cls: _Cls) -> _Cls:
         setattr(cls, _PARAMS_ATTR, spec)
         return cls
 
     return decorator
 
 
-def stub_import(imports: list[str]) -> Callable[[type], type]:
+def stub_import(imports: list[str]) -> Callable[[_Cls], _Cls]:
     """声明存根 import 行（绝对路径）。
 
     声明时写绝对路径（如 ``from lectora.components.content.library import Library``），
@@ -221,7 +225,7 @@ def stub_import(imports: list[str]) -> Callable[[type], type]:
     ``field`` 装饰器执行时从类属性收集这些声明。
     """
 
-    def decorator(cls: type) -> type:
+    def decorator(cls: _Cls) -> _Cls:
         setattr(cls, _STUB_IMPORTS_ATTR, tuple(imports))
         return cls
 

@@ -185,7 +185,7 @@ def _faces_in(path: Path) -> list[FontFace]:
 _cache: dict[tuple, list[FontFace]] = {}
 
 
-def _stamp(dirs: list[Path]) -> tuple:
+def _stamp(dirs: list[Path]) -> tuple[tuple[str, int], ...]:
     parts = []
     for d in dirs:
         try:

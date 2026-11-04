@@ -12,19 +12,20 @@ import difflib
 from pathlib import Path
 from typing import Any, Collection, Generic, Mapping, TypeVar
 
+from ...typecheck import FreeDict
 from ..sentinels import MISSING, UNSET
 from ..errors import ConfigError
 from .errors import AdaptFallback
-from .fields import Field, iter_fields, lookup, split_key
+from .fields import ConfigTable, Field, iter_fields, lookup, split_key
 from .problem import Problem
 from .snapshot import build_node
 
 T = TypeVar("T")
 
 
-def _shape_of(fields: Collection[tuple[tuple[str, ...], Field]]) -> dict:
+def _shape_of(fields: Collection[tuple[tuple[str, ...], Field]]) -> ConfigTable:
     """扁平 ``(路径, Field)`` → 嵌套键树（未知键遍历用）。"""
-    tree: dict = {}
+    tree: ConfigTable = {}
     for path, field in fields:
         cur = tree
         for seg in path[:-1]:
@@ -44,7 +45,7 @@ class ConfigSchema(Generic[T]):
     :class:`types.SimpleNamespace`。
     """
 
-    def __init__(self, table: dict[str, Any]) -> None:
+    def __init__(self, table: ConfigTable) -> None:
         self._table = table
         self._fields: tuple[tuple[tuple[str, ...], Field], ...] = tuple(
             iter_fields(table))
@@ -64,7 +65,7 @@ class ConfigSchema(Generic[T]):
 
     # ---- 统一入口 ---- #
 
-    def load(self, data: dict, overrides: Mapping[str, str] | None = None, *,
+    def load(self, data: FreeDict, overrides: Mapping[str, str] | None = None, *,
              root: Path | str | None = None) -> tuple[list[Problem], T]:
         """装载：``(-c 键校验 → 覆盖合并 → 结构检查 → 逐字段适配 → 快照)``。
 
@@ -109,8 +110,9 @@ class ConfigSchema(Generic[T]):
 
     # ---- 来源合并 ---- #
 
-    def merge_overrides(self, data: dict,
-                        overrides: Mapping[str, str]) -> tuple[dict, list[Problem]]:
+    def merge_overrides(self, data: FreeDict,
+                        overrides: Mapping[str, str]
+                        ) -> tuple[FreeDict, list[Problem]]:
         """把命令行覆盖写进原始 dict（点分键按层展开）。
 
         不经过 JSON 中转：表里可以有 ``Path`` 这类非 JSON 值（引导键就是），
@@ -142,7 +144,7 @@ class ConfigSchema(Generic[T]):
 
     # ---- 结构检查 ---- #
 
-    def check_structure(self, data: dict) -> list[Problem]:
+    def check_structure(self, data: FreeDict) -> list[Problem]:
         """按表的键树走一遍：未知键 / 段形态异常 → 诊断条目。
 
         不抛错、不改 data：被忽略的段在下游取值时自然取不到，从而回落该字段
@@ -152,7 +154,7 @@ class ConfigSchema(Generic[T]):
         self._walk(data, self._shape, (), problems)
         return problems
 
-    def _walk(self, raw: dict, table: dict, prefix: tuple[str, ...],
+    def _walk(self, raw: FreeDict, table: ConfigTable, prefix: tuple[str, ...],
               problems: list[Problem]) -> None:
         for key, value in raw.items():
             child = table.get(key)
@@ -176,7 +178,7 @@ class ConfigSchema(Generic[T]):
 
     # ---- 逐字段适配 ---- #
 
-    def adapt_all(self, data: dict, *, root: Path,
+    def adapt_all(self, data: FreeDict, *, root: Path,
                   from_text: Collection[tuple[str, ...]] = ()) \
             -> tuple[dict[tuple[str, ...], Any], list[Problem]]:
         """逐字段 adapt + validate，返回 ``({路径: 值}, 诊断列表)``。

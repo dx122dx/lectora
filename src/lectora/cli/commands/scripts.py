@@ -222,7 +222,7 @@ def _cmd_run(session: Session, token: TokenLike | None) -> int:
 
     from lectora.facade import Facade
 
-    box: dict = {}
+    box: dict[str, int] = {}
 
     def _run(t: Task) -> None:
         ctx = ScriptContext(

@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
+from lectora.typecheck import FreeDict
+
 from .kinds import summarize
 from .manifest import PluginManifest
 from .root import PluginRoot
@@ -36,7 +38,7 @@ def compute_hash(root: PluginRoot) -> str:
     return "sha256:" + h.hexdigest()
 
 
-def load_trusted(path: Path) -> dict:
+def load_trusted(path: Path) -> FreeDict:
     if not path.is_file():
         return {}
     try:
@@ -53,18 +55,18 @@ def load_trusted(path: Path) -> dict:
     return data
 
 
-def save_trusted(path: Path, data: dict) -> None:
+def save_trusted(path: Path, data: FreeDict) -> None:
     """原子写（半写会留下坏 JSON，``load_trusted`` 会整体放弃该表）。"""
     from lectora.utils.json import write_json_atomic
     write_json_atomic(path, data)
 
 
-def is_trusted(name: str, hash_: str, table: dict) -> bool:
+def is_trusted(name: str, hash_: str, table: FreeDict) -> bool:
     entry = table.get(name)
     return bool(entry) and entry.get("hash") == hash_
 
 
-def make_trusted_entry(hash_: str, version: str) -> dict:
+def make_trusted_entry(hash_: str, version: str) -> TrustEntry:
     return {
         "hash": hash_,
         "version": version,

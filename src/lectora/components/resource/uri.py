@@ -25,6 +25,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Optional
 
 from lectora.core import session
+from lectora.typecheck import FreeDict
 from lectora.core.session import Session, SessionBound
 from .origins import (ORIGIN_RESOLVERS, AssetRef, parse_resource,
                       register_origin)
@@ -283,7 +284,7 @@ class UriRegistryComponent:
     避免 ``uri`` ↔ ``runners`` 的模块级循环。
     """
 
-    def __init__(self, session: "Session", params: dict,
+    def __init__(self, session: "Session", params: FreeDict,
                  *, token: object = None) -> None:
         from .runners import register_builtin_runners
 

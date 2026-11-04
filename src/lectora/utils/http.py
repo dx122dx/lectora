@@ -489,7 +489,7 @@ class HttpHelper:
 
     def probe_range(self, url: str, timeout: int = 15,
                     headers: Optional[dict[str, str]] = None
-                    ) -> tuple:
+                    ) -> tuple[int, bool]:
         h = self._build_headers(url, headers)
         h["Range"] = "bytes=0-0"
 

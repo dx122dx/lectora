@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import (TYPE_CHECKING, Any, Callable, NotRequired, Optional,
                     TypedDict)
 
-from lectora.components.content.library import Library
+from lectora.components.content.library import ChainNode, Library
 from lectora.components.config import ConfigError
 from lectora.components.catalog import FormatItem
 from lectora.components.config.contracts import PipelineStepRaw
@@ -30,6 +30,8 @@ from lectora.utils.identifier import same_identifier
 from lectora.utils.http import default_http
 from lectora.components.module.policy import RetryPolicy
 from lectora.components.content.model import Chapter
+from lectora.components.resource.types import CollectedItem, ExportTarget
+from lectora.typecheck import FreeDict
 from lectora.components.module import bundle as B
 from lectora.components.module.bundle import Bundle, BundleGroup
 from lectora.components.module.context import ModuleContext
@@ -51,16 +53,16 @@ EXPORT_PERMISSIONS = (
 EXPORT_TOKEN_TTL = 30 * 60.0
 
 
-class PlanGroup(TypedDict, total=False):
+class PlanGroup(TypedDict):
     """``plan_groups`` 返回的分卷计划组（封闭键）。"""
-    key: tuple
-    chain: list[Any]
-    items: list[Any]
+    key: tuple[tuple[str | None, str | None], ...]
+    chain: list[ChainNode]
+    items: list[CollectedItem]
 from .steps import build_steps, run_steps
 
 
-def plan_groups(lib: Library, items: list[dict]) -> list[dict]:
-    groups: list[dict] = []
+def plan_groups(lib: Library, items: list[CollectedItem]) -> list[PlanGroup]:
+    groups: list[PlanGroup] = []
     for it in items:
         chain = lib.dir_chain(it["path"])
         key = tuple((c.get("name"), c.get("title")) for c in chain)
@@ -71,7 +73,8 @@ def plan_groups(lib: Library, items: list[dict]) -> list[dict]:
     return groups
 
 
-def _load_chapters(lib: Library, items: list[dict], progress: ProgressSink,
+def _load_chapters(lib: Library, items: list[CollectedItem],
+                   progress: ProgressSink,
                    cancel: Optional[Callable[[], None]] = None
                    ) -> list[Chapter]:
     out: list[Chapter] = []
@@ -124,7 +127,8 @@ def _merge_options(pipeline_def: list[PipelineStepRaw],
     return result
 
 
-def ensure_export_files(pipeline_def: list) -> list:
+def ensure_export_files(pipeline_def: list[PipelineStepRaw]
+                        ) -> list[PipelineStepRaw]:
     """保证管线最后一步是 ``export-files``（已存在则原样返回）。
 
     模块引用是 ``ns:bare``（裸名按 builtin），比较走 :func:`same_identifier`
@@ -143,8 +147,8 @@ def ensure_export_files(pipeline_def: list) -> list:
     return [*pipeline_def, "builtin:export-files"]
 
 
-def export(lib: Library, targets: list[dict], fmt_name: str,
-           options: Optional[dict], out_dir: str | Path, name: str = "",
+def export(lib: Library, targets: list[ExportTarget], fmt_name: str,
+           options: Optional[FreeDict], out_dir: str | Path, name: str = "",
            progress: Optional[ProgressSink] = None,
            fmt_override: Optional[FormatItem] = None,
            token: Optional["TokenLike"] = None,
@@ -218,8 +222,8 @@ def export(lib: Library, targets: list[dict], fmt_name: str,
     return files
 
 
-def export_task(task: "Task", lib: Library, targets: list[dict], fmt_name: str,
-                options: Optional[dict], name: str = "",
+def export_task(task: "Task", lib: Library, targets: list[ExportTarget],
+                fmt_name: str, options: Optional[FreeDict], name: str = "",
                 token: Optional["TokenLike"] = None,
                 fmt_override: Optional[FormatItem] = None) -> list[Path]:
     """任务版导出：staging → product，并把产物登记到 task。

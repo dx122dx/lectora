@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Optional, cast
 from lectora.components.config.errors import ConfigError
 from lectora.components.module.pipeline import normalize_pipeline
 from lectora.utils.config import to_bool
+from lectora.typecheck import FreeDict
 from lectora.utils.identifier import BUILTIN_NAMESPACE, Identifier
 from .contracts import FormatItem, MethodSpec, SourceItem
 from .errors import FormatConfigError, SourceConfigError
@@ -125,7 +126,7 @@ def parse_tags(raw: Any, *, namespace: str, source: str) -> list[Identifier]:
     return out
 
 
-def source_from_item(item: dict, *,
+def source_from_item(item: FreeDict, *,
                      namespace: str = BUILTIN_NAMESPACE) -> SourceInfo:
     """把 sources.json 里的一项转成 ``SourceInfo``。
 
