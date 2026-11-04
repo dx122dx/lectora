@@ -17,14 +17,12 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
 from lectora.cli._reserved import BOOT_KEYS, extract_reserved, split_terminator
 from lectora.typecheck import Mode, resolve_mode, resolve_strict, split_flag
-
-ROOT = Path(__file__).resolve().parent.parent
+from tests._paths import ROOT
 _PY = sys.executable
 _TIMEOUT = 60
 

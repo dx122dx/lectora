@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import threading
-from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -26,8 +25,9 @@ from lectora.components.content.library import Library
 from lectora.components.config import AppConfig
 from lectora.webview.server import ExportServer
 from lectora.core.session import Session
+from tests._paths import SRC
 
-_STATIC = Path(__file__).resolve().parent.parent / "src" / "lectora" / "webview" / "static"
+_STATIC = SRC / "lectora" / "webview" / "static"
 
 
 def _get(srv, path: str, *, token: str = ""):

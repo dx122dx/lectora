@@ -18,13 +18,14 @@ from pathlib import Path
 
 import pytest
 
-_PLUG_DIR = (Path(__file__).resolve().parent.parent
-             / "plugins" / "sudugu")
+from tests._paths import PLUGINS, ROOT
+
+_PLUG_DIR = PLUGINS / "sudugu"
 _MOD_DIR = _PLUG_DIR / "modules"
 _PKG = "sdgmods"
 
 # 让 `plugins.sudugu.add_book` 这类绝对导入可达（repo 根未必在 sys.path）
-_REPO_ROOT = _PLUG_DIR.parents[1]
+_REPO_ROOT = ROOT
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 

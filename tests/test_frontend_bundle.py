@@ -7,18 +7,19 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from pathlib import Path
 
 import pytest
 
-_SCRIPT = Path(__file__).resolve().parent / "frontend_smoke.js"
+from tests._paths import FIXTURES, ROOT
+
+_SCRIPT = FIXTURES / "frontend_smoke.js"
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="本机无 node")
 def test_frontend_scripts_load_in_order():
     """按 index.html 的顺序载入全部前端脚本：查语法、重名与漏引用。"""
     proc = subprocess.run(
-        ["node", str(_SCRIPT)],
+        ["node", str(_SCRIPT), str(ROOT)],
         capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, (
         "前端冒烟检查未通过：" + chr(10)

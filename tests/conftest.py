@@ -14,16 +14,18 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Iterator, cast
 
-# 让 `import lectora.*` 可用（pytest 不一定自动加 rootdir）
+# 引导期：`tests` 包尚不可导入，这里必须自己算根
 _ROOT = Path(__file__).resolve().parent.parent
 for _entry in (_ROOT / "src", _ROOT):
     if str(_entry) not in sys.path:
         sys.path.insert(0, str(_entry))
 
+from tests._paths import SRC  # noqa: E402
+
 # 包在 src/ 下，子进程（python -c / CLI 冒烟）也要能 import：sys.path 不继承，
 # 得经 PYTHONPATH 传下去。
 os.environ["PYTHONPATH"] = os.pathsep.join(
-    p for p in (str(_ROOT / "src"), os.environ.get("PYTHONPATH", "")) if p)
+    p for p in (str(SRC), os.environ.get("PYTHONPATH", "")) if p)
 
 import pytest  # noqa: E402
 

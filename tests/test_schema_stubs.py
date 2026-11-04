@@ -10,8 +10,7 @@ from pathlib import Path
 
 from lectora.components.config import FIELDS
 from lectora.core.bootstrap import BOOT_FIELDS
-
-ROOT = Path(__file__).resolve().parent.parent
+from tests._paths import ROOT
 
 #: (存根路径, 根节点类名, 声明表, schema 变量名)
 STUBS = (

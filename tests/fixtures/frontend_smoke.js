@@ -9,7 +9,11 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const ROOT = path.resolve(__dirname, '..');
+if (!process.argv[2]) {
+  console.error('用法: node frontend_smoke.js <repo-root>');
+  process.exit(2);
+}
+const ROOT = path.resolve(process.argv[2]);
 const STATIC = path.join(ROOT, 'src', 'lectora', 'webview', 'static');
 const INDEX = path.join(STATIC, 'index.html');
 

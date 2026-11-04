@@ -10,13 +10,10 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-from pathlib import Path
-
 import pytest
 
+from tests._paths import ROOT
 from tests.support import make_config
-
-ROOT = Path(__file__).resolve().parent.parent
 _PY = sys.executable
 _TIMEOUT = 60
 

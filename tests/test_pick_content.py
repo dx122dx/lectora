@@ -9,12 +9,12 @@ from __future__ import annotations
 import base64
 import importlib.util
 from datetime import date, datetime
-from pathlib import Path
 
 import pytest
 
 from lectora.components.content.frontmatter import parse_front_matter
 from lectora.core.session import Session
+from tests._paths import PLUGINS
 from tests.support import make_registry
 
 # --------------------------------------------------------------------------- #
@@ -22,8 +22,7 @@ from tests.support import make_registry
 # --------------------------------------------------------------------------- #
 
 _PLUGIN_MOD_PATH = (
-    Path(__file__).resolve().parent.parent
-    / "plugins" / "lgqm.halu.lu" / "modules" / "pick_content.py"
+    PLUGINS / "lgqm.halu.lu" / "modules" / "pick_content.py"
 )
 
 

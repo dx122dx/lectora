@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
 # 导入 = 注册：与入口一致，模块被导入时 @field 才写入 _REGISTRY
 import lectora.components.config.component  # noqa: F401
@@ -23,9 +22,9 @@ import lectora.components.catalog  # noqa: F401
 import lectora.components.security  # noqa: F401
 import lectora.components.task.manager  # noqa: F401
 from lectora.core.session import marks
+from tests._paths import SRC
 
-SOURCE = Path(__file__).resolve().parent.parent / "src" / "lectora" / "core" / "session" / \
-    "session.py"
+SOURCE = SRC / "lectora" / "core" / "session" / "session.py"
 
 FIELD_RE = re.compile(r'^\s+(\w+): "(.+)"$')
 

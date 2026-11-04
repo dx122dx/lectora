@@ -11,9 +11,10 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
-_STATIC = Path(__file__).resolve().parent.parent / "src" / "lectora" / "webview" / "static"
+from tests._paths import SRC
+
+_STATIC = SRC / "lectora" / "webview" / "static"
 
 
 def _read(name: str) -> str:

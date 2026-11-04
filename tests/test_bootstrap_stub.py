@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 
 import lectora.components.config.component  # noqa: F401
 import lectora.components.paths.component  # noqa: F401
@@ -16,9 +15,9 @@ import lectora.components.resource.uri  # noqa: F401
 import lectora.components.security  # noqa: F401
 import lectora.components.task.manager  # noqa: F401
 from lectora.core.session import marks
+from tests._paths import SRC
 
-PARAMS_PYI = (Path(__file__).resolve().parent.parent
-              / "src" / "lectora" / "core" / "bootstrap" / "params.pyi")
+PARAMS_PYI = SRC / "lectora" / "core" / "bootstrap" / "params.pyi"
 
 
 def _attrs() -> dict[str, str]:

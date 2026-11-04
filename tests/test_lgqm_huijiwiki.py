@@ -21,10 +21,10 @@ from tests.support import make_registry
 from lectora.components.module.policy import RetryPolicy
 from lectora.components.module.bundle import Bundle, BundleGroup
 from lectora.components.module.context import ModuleContext
+from tests._paths import PLUGINS
 
 _PLUGIN_MOD_PATH = (
-    Path(__file__).resolve().parent.parent
-    / "plugins" / "lgqm.huijiwiki.com" / "modules" / "make_placeholders.py"
+    PLUGINS / "lgqm.huijiwiki.com" / "modules" / "make_placeholders.py"
 )
 
 

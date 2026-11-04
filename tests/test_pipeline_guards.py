@@ -19,6 +19,7 @@ from lectora.components.pipeline.guards import (only_as_group, only_bundle, only
                                  only_bundle_or_group, optional_as_group,
                                  optional_bundle, optional_bundle_group,
                                  optional_bundle_or_group)
+from tests._paths import ROOT
 
 # 守卫只读 bundle，不碰 ctx；这里给出占位以满足签名，避免为测试造 VFS / HttpHelper。
 _CTX = cast(ModuleContext, None)
@@ -322,7 +323,7 @@ class TestWiring:
 
 class TestLazyExport:
     def test_importing_guards_skips_export_stack(self):
-        root = Path(__file__).resolve().parents[1]
+        root = ROOT
         code = ("import sys, lectora.components.pipeline.guards\n"
                 "print(','.join(m for m in ('weasyprint', 'docx', 'ebooklib')\n"
                 "               if m in sys.modules))")

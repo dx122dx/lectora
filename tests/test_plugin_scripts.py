@@ -44,6 +44,7 @@ from lectora.components.plugin.script import (PluginScript, ScriptContext, Scrip
 from lectora.components.plugin.settings import PluginSettingsStore
 from lectora.facade import Facade
 from lectora.components.security import TokenKind
+from tests._paths import ROOT
 
 
 def _script(**kw) -> PluginScript:
@@ -790,7 +791,7 @@ class TestCmdScriptsRun:
 # -cplugin:<ns>:<key>=<v>（真命令行端到端）
 # --------------------------------------------------------------------------- #
 
-_REPO = Path(__file__).resolve().parent.parent
+_REPO = ROOT
 
 _DUMP_CODE = '''\
 from lectora.components.plugin.script import PluginScript, ScriptManifest
