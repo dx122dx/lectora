@@ -56,7 +56,7 @@ python main.py help exit-codes
 补充：
 
 - `-Dlog.level=DEBUG`（键不存在）→ 3；`-Daaa`（缺 `=`）→ 2。
-- `-Droot=` / `-Dtype.mode=nope` / `-Dtype.strict=abc`（引导键的值非法）→ 3。
+- `-Droot=`（引导键的值非法）→ 3；`-Dtype.mode=trace`（已不是引导键）→ 3。
 - `-croot=…`（引导键用错通道）→ 3；`-cplugin:` 形态错 → 2。
 - `sources update` 无源 / 无目标（都被筛掉）→ 0；部分失败 → 6；全部失败 → 1；
   NAME 未找到 → 4。

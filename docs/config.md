@@ -93,32 +93,30 @@
 - **没有 kebab 别名**：`-clog-level=…` 不等于 `log.level`，会报「未知的 -c 键」并给出就近建议；
 - 顶层 key 本身含 `-` 的原样保留（`-cexport-config=…`）；
 - 引导键（**`-D` 专用**，不属于配置键）：见下节；
-- **Windows PowerShell 断词**：`-Dtype.mode=trace` 会被 PowerShell 拆成 `-Dtype` + `.mode=trace` 两个参数，CLI 两种形态都收（`-c` 同理）。
+- **Windows PowerShell 断词**：`-Dconfig.file=x` 会被 PowerShell 拆成 `-Dconfig` + `.file=x` 两个参数，CLI 两种形态都收（`-c` 同理）。
 
 ### 引导键（`-D`）
 
 声明在 `src/lectora/core/bootstrap/structure.py` 的 `BOOT_FIELDS`（唯一来源）：`-D` 的
 可用键、`Boot.snapshot` 的字段、存根里的类型都由它派生。快照里存的是**合法
-值**——路径一律绝对，模式必属枚举，布尔已解析：
+值**——路径一律绝对，布尔已解析：
 
 | 键 | 值 | 相对基准 / 缺省 |
 |---|---|---|
 | `-Droot` | 绝对路径 | 相对当前目录；缺省为入口给定的项目根 |
 | `-Ddata` | 绝对路径 | 相对项目根；缺省 `<root>/data` |
 | `-Dconfig.file` | 绝对路径 | 相对当前目录；缺省无（退回 `<data>/config.json`） |
-| `-Dtype.mode` | `trace` / `debug` / `productive` / `optimized` | 缺省不覆盖环境变量 / hook 的既有取值 |
-| `-Dtype.strict` | `1`、`true`、`yes`、`on` / `0`、`false`、`no`、`off` | 同上 |
-| `-Dconfig.fail-fast` | 同上 | 缺省 false |
+| `-Dconfig.fail-fast` | `1`、`true`、`yes`、`on` / `0`、`false`、`no`、`off` | 缺省 false |
 
-- 非法值（空路径、未知模式、词表外的布尔）→ 汇总成一条启动参数错误，退出码 3；
-- 空值（`-Dconfig.file=`、`-Dtype.mode=`、`-Dtype.strict=`）等同未给，不报错；
+- 非法值（空路径、词表外的布尔）→ 汇总成一条启动参数错误，退出码 3；
+- 空值（`-Dconfig.file=`）等同未给，不报错；
 - `-c` 写出引导键会按「未知的 -c 键」拒绝。
 
 ## 完整字段表
 
 见 `src/lectora/components/config/structure.py` 的 `FIELDS`（唯一来源）。引导键（`root` / `data` /
-`config.file` / `type.mode` / `type.strict` / `config.fail-fast`）不在表里：
-它们只由 `-D` 传，写进 `config.json` 不生效（会被当未知键告警）。
+`config.file` / `config.fail-fast`）不在表里：它们只由 `-D` 传，写进 `config.json`
+不生效（会被当未知键告警）。
 
 | KEY | 类型 | 默认 | 说明 |
 |---|---|---|---|
@@ -153,6 +151,11 @@
 | `tasks.product-max-size` | int | `2147483648` | 产物总量上限（字节）；`0` = 不限 |
 | `tasks.orphan-grace` | float | `3600` | 无索引归属的产物目录宽限秒数 |
 | `tasks.sweep-interval` | float | `600` | 后台清理周期秒数；`0` = 不启动后台清理 |
+| `type.check.max-rate` | int | `-1` | 边界校验频率：`-1` = 每次都校验，`0` = 关闭，`N` = 每个校验点每秒最多 N 次（超出静默跳过） |
+| `type.check.bucket-capacity` | int | `1024` | 节流桶与跳过计数表的条目上限 |
+| `type.check.bucket-ttl` | int | `300` | 节流桶闲置回收秒数 |
+| `type.check.report-interval` | int | `60` | 节流跳过汇总间隔秒数 |
+| `type.strict` | bool | `false` | 边界校验失败是否抛错 |
 
 ### 任务产物生命周期（tasks.*）
 
@@ -177,7 +180,7 @@
 | `type` | `ValueType` 适配器实例：负责原始值 → Python 值。`IntType` / `FloatType` 可带 `min` / `max`（闭区间）与 `strict`（`False` 时越界钳到边界，用于「负数没意义、归零即可」的字段）；`BoolType(strict=True)` 只认真/假词表；`OptionalType(inner)` 把 `None` / 空文本视为未给 |
 | `default` | 缺省值；配置文件里没写就用它 |
 | `description` | `--help` 键表与本文档字段表里的说明 |
-| `validator` | 特异性处理（权限组归一、模式枚举等）；入参是适配后的值（`None` 跳过），返回替换值，非法抛 `ConfigAdaptFallback` |
+| `validator` | 特异性处理（权限组归一、取值域校验等）；入参是适配后的值（`None` 跳过），返回替换值，非法抛 `ConfigAdaptFallback` |
 
 - 字段 id = 它在 `FIELDS` 里的路径（`".".join(path)`），`Field` 上不重复携带名称；
 - **结构与取值都只告警、不中断**：未知键、段写成标量、值形态不对，一律记 WARNING（logger `reader.config`）后回落，并写明「这是回落」；`-Dconfig.fail-fast=true` 时改为汇总后一次报错退出；
@@ -656,42 +659,44 @@ CLI 的贡献 / token / 任务管理见 [`cli.md`](cli.md)。
   显示核对码；关掉控制台打印意味着你必须看着浏览器窗口把号码敲进终端。
 
 
-## 类型安全模式（type.mode / type.strict）
+## 边界校验（type.*）
 
-reader 内置四级类型安全模式，由环境变量或命令行开关选择：
+外部数据进出内部时按 TypedDict 契约校验形态（trycast）：
 
-| 模式 | 含义 | 边界校验 | 内部运行时检查（typeguard hook） |
-|---|---|---|---|
-| `trace` | 排障最严 | 全开 | 全包 `lectora` + `ALL_ITEMS` + 记录并继续 |
-| `debug` | 开发检查 | 全开 | 仅关键模块白名单 + `FIRST_ITEM` + 失败即抛 |
-| `productive` | **默认** | 仅边界 `trycast` | 关闭 |
-| `optimized` | 最高性能 | 关闭（纯透传） | 关闭 |
+| KEY | 默认 | 含义 |
+|---|---|---|
+| `type.check.max-rate` | `-1` | `-1` = 每次都校验；`0` = 关闭；`N` = 每个校验点每秒最多 N 次，超出**静默跳过**（不等待） |
+| `type.check.bucket-capacity` | `1024` | 节流桶与跳过计数表的条目上限 |
+| `type.check.bucket-ttl` | `300` | 冷桶闲置回收秒数 |
+| `type.check.report-interval` | `60` | 跳过汇总间隔秒数 |
+| `type.strict` | `false` | 校验失败是否抛错；`false` 只记 WARNING，数据原样返回 |
 
-- **边界校验**：对 `sources.json` / `exports.json` / `plugin.json` /
-  `trusted.json` / token 持久文件 / HTTP 入出口 JSON 等外部边界做「已知键宽容」
-  校验——只查声明的已知键类型，**未知键放行、不重建数据**。失败默认只记
-  `WARNING`（日志前缀 `[typecheck]`），不改变任何控制流。
+- 校验范围：`sources.json` / `exports.json` / `plugin.json` / `trusted.json` /
+  token 持久文件 / HTTP 入出口 JSON 等外部边界，只查声明的已知键类型，
+  **未知键放行、不重建数据**。
 - `config.json` **不走**这套契约校验：它的键树与形态由 `FIELDS` 驱动，诊断见
-  「配置诊断（结构与取值）」一节，同样只告警。
-- **内部运行时检查**：`trace` / `debug` 通过 typeguard import hook 对后续 `import`
-  的 `lectora` 模块做注解检查。`trace` 记录并继续（适合排查噪声），`debug` 失败即抛。
-- **热路径豁免**：逐章节渲染等热路径不逐项校验，仅整包 payload / 整个配置文件
-  校验一次；章节响应等高频出口仅在 `trace` / `debug` 下校验。
+  「配置诊断（结构与取值）」一节。
+- 节流按校验点的 `where` 分桶，各点配额独立；`where` 的变量部分（`/`、`:`、
+  `#`、`[`、空白之后）在计数前归一化。首次访问某校验点直接放行一次。
+- 被跳过的校验不写日志、只计数；每 `type.check.report-interval` 秒汇总一条
+  `INFO`，按跳过量取前 8 个校验点。
+- `max-rate = 0` 关闭边界校验；`-1` 是默认值。
 
-### 模式来源（优先级：CLI > 环境变量 > 默认）
+### 内部运行时检查
+
+typeguard import hook 不在主程序里，由 `tools/typeguard_hook.py` 经
+`agent.py --agent:` 加载：
 
 ```bash
-# 环境变量
-export READER_TYPE_MODE=trace
-export READER_TYPE_STRICT=true
-
-# 命令行（-D 引导键，必须早于任何 lectora 子模块加载）
-python main.py -Dtype.mode=trace browse
-python main.py -Dtype.mode=debug -Dtype.strict=true browse
+python agent.py --agent:tools/typeguard_hook.py browse
 ```
 
-> `type.mode` / `type.strict` 只来自引导期（`-D` 或环境变量），配置字段里
-> 没有 `type` 段；写进 `config.json` 会被当未知键告警。
+- 必须在 `agent.py` 入口：hook 只对安装之后导入的模块生效，`main.py` 启动时
+  整条启动链已导入完毕。
+- 全包检查 `lectora`；`lectora.typecheck` / `lectora.cli` /
+  `lectora.components.module.builtins` / `lectora.components.plugin` 排除在外。
+- 失败记录一条 `WARNING` 后继续执行，不中断业务。
+- `python main.py` 没有内部检查；typeguard 是 dev 依赖。
 
 ## 值解析
 

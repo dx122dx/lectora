@@ -36,9 +36,9 @@ if TYPE_CHECKING:
     from lectora.components.security import TokenLike
     from .session import Session
 
-    #: 类型层用真类型；运行期退回 ``Any`` —— typeguard（``type.mode=debug``）
-    #: 会在调用时求值注解，而这些类型只在类型层存在（运行期导入会与
-    #: ``session`` / ``security`` 形成循环）。
+    #: 类型层用真类型；运行期退回 ``Any`` —— agent 装的内检查会在调用时求值
+    #: 注解，而这些类型只在类型层存在（运行期导入会与 ``session`` /
+    #: ``security`` 形成循环）。
     SessionLike = Session
     Tokenish = TokenLike
     Guard = Callable[[Session], bool]

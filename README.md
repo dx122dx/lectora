@@ -47,7 +47,7 @@ python3 main.py plugins trust sudugu     # 信任插件（写入 data/lock/plugi
 - TXT 渲染：`builtin:txt-render`（结构化：列表标记、表格转制表符、脚注注区），由 `data/exports.json` 的格式条目决定是否启用（示例见下）。
 - 数据源 / 格式 / 模块名统一 `命名空间:名字`；本地配置默认 `builtin:`，裸名等价（内置优先 + 插件唯一匹配）。
 - 全局选项（子命令前后均可）：`-cKEY=VALUE` 配置覆盖、`-DKEY=VALUE` 引导键（含 `-Dconfig.file=FILE`）；停用插件用 `-cplugin.enabled=false`。
-- 引导键（`-D` 专用，须早于任何 lectora 子模块加载）：`-Droot=PATH`、`-Ddata=PATH`、`-Dtype.mode=trace`、`-Dtype.strict=true`；`-c` 不接受引导键（会报未知选项）。类型检查模式也可用环境变量 `READER_TYPE_MODE`、`READER_TYPE_STRICT`。
+- 引导键（`-D` 专用）：`-Droot=PATH`、`-Ddata=PATH`、`-Dconfig.file=FILE`、`-Dconfig.fail-fast=true`；`-c` 不接受引导键（会报未知选项）。边界校验用 `-ctype.check.max-rate=N` 或 `config.json` 的 `type.check.*`；内部运行时检查走 `python agent.py --agent:tools/typeguard_hook.py`。
 - `python main.py --help` 打印全部键位表与更多示例；完整命令 / 退出码 / 分页说明见 [`docs/cli.md`](docs/cli.md)。
 
 ## 进程内调试

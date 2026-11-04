@@ -20,7 +20,7 @@
     - ``root``：项目根目录
     - ``data``：data 目录（要在它确定后才能找到 ``data/config.json``）
     - ``config.file``：配置文件（给定时忽略 ``data/config.json``）
-    - ``type.mode`` / ``type.strict``：必须早于 lectora 子模块加载与 hook 安装
+    - ``config.fail-fast``：配置问题汇总后是否报错退出
 
 配置优先级（见 docs/config.md）：
     -cKEY=VALUE  >  -Dconfig.file=FILE  >  data/config.json  >  内置默认

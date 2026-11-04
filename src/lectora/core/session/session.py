@@ -33,8 +33,8 @@ if TYPE_CHECKING:  # 仅类型：模块内签名自用，组件类型见类内�
     from lectora.components.plugin.registry import PluginRegistry
     from lectora.components.security import TokenLike
 else:
-    # typeguard（type.mode=debug）会在运行期求值注解；这两个类型只在类型层
-    # 存在（运行期导入 security / plugin 会与 Session 形成循环）。
+    # agent 装的内检查会在运行期求值注解；这两个类型只在类型层存在
+    # （运行期导入 security / plugin 会与 Session 形成循环）。
     PluginRegistry = Any
     TokenLike = Any
 
