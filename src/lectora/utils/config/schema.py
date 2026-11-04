@@ -46,11 +46,11 @@ class ConfigSchema(Generic[T]):
     """
 
     def __init__(self, table: ConfigTable) -> None:
-        self._table = table
+        self._table: ConfigTable = table
         self._fields: tuple[tuple[tuple[str, ...], Field], ...] = tuple(
             iter_fields(table))
         self._by_path: dict[tuple[str, ...], Field] = dict(self._fields)
-        self._shape = _shape_of(self._fields)
+        self._shape: ConfigTable = _shape_of(self._fields)
 
     # ---- 表 ---- #
 

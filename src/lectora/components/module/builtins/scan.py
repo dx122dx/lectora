@@ -43,7 +43,7 @@ class _HostThrottle:
 
     def __init__(self) -> None:
         self._last: dict[str, float] = {}
-        self._lock = threading.Lock()
+        self._lock: threading.Lock = threading.Lock()
 
     def wait(self, host: str, min_interval: float) -> None:
         if min_interval <= 0:

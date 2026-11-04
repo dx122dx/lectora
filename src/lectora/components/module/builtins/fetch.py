@@ -72,8 +72,8 @@ class _Workers:
     """并发作业共享的账本：计数与错误同锁累加，渲染只读计数。"""
 
     def __init__(self) -> None:
-        self.lock = threading.Lock()
-        self.done = 0
+        self.lock: threading.Lock = threading.Lock()
+        self.done: int = 0
         self.errors: list[str] = []
 
     def finish(self) -> None:

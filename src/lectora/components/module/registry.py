@@ -48,7 +48,7 @@ class ModuleRegistry:
     """
 
     def __init__(self, plugins: Optional["PluginRegistry"] = None) -> None:
-        self.plugins = plugins
+        self.plugins: Optional["PluginRegistry"] = plugins
         self._builtin: dict[str, Module] = {}
 
     # ---- 解析 ---- #

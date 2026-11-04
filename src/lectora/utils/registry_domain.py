@@ -37,10 +37,10 @@ class RegistryDomain(Generic[T]):
         if on_conflict not in ON_CONFLICT:
             raise ValueError(
                 f"on_conflict 只能是 {' / '.join(ON_CONFLICT)}：{on_conflict!r}")
-        self.name = name
-        self.multi = multi
-        self.on_conflict = on_conflict
-        self.default_namespace = default_namespace
+        self.name: str = name
+        self.multi: bool = multi
+        self.on_conflict: str = on_conflict
+        self.default_namespace: str = default_namespace
         self._items: dict[str, dict[str, Any]] = {}
 
     # ---- 键 ---- #

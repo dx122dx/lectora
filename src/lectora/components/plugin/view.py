@@ -85,15 +85,16 @@ class PluginView:
                  assume_trusted: bool = False,
                  overrides: Optional[Mapping[str, FreeDict]] = None
                  ) -> None:
-        self.paths = paths
-        self.strict = bool(strict)
-        self.assume_trusted = bool(assume_trusted)
+        self.paths: Paths = paths
+        self.strict: bool = bool(strict)
+        self.assume_trusted: bool = bool(assume_trusted)
         self._infos: Optional[list[PluginInfo]] = None
         self._trusted: Optional[FreeDict] = None
         #: 插件模块命名空间缓存：与发现结果同生命周期，reload 一并丢弃
-        self._module_cache = PluginModuleCache()
+        self._module_cache: PluginModuleCache = PluginModuleCache()
         #: 插件配置读写与本次运行的 ``-cplugin:`` 覆盖
-        self.settings = PluginSettingsStore(paths.data_dir, overrides=overrides)
+        self.settings: PluginSettingsStore = PluginSettingsStore(
+            paths.data_dir, overrides=overrides)
 
     @classmethod
     def from_boot(cls, boot: "Boot", config: "AppConfig", *,

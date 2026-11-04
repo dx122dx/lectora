@@ -31,12 +31,12 @@ class SourceCatalog:
 
     def __init__(self, config: AppConfig,
                  registry: Optional["PluginRegistry"] = None) -> None:
-        self.config = config
-        self.registry = registry
+        self.config: AppConfig = config
+        self.registry: Optional["PluginRegistry"] = registry
         self._sources: list[SourceInfo] = []
         self._error: Optional[ConfigError] = None
         self._tags: Optional[RegistryDomain[Identifier]] = None
-        self._loaded = False
+        self._loaded: bool = False
 
     def sources(self) -> list[SourceInfo]:
         """已配置的数据源；加载失败时返回空表，原因见 :meth:`error`。"""
@@ -79,7 +79,7 @@ class SourceCatalog:
         self._sources = []
         self._error = None
         self._tags = None
-        self._loaded = False
+        self._loaded: bool = False
 
 
 class FormatCatalog:
@@ -87,8 +87,8 @@ class FormatCatalog:
 
     def __init__(self, config: AppConfig,
                  registry: Optional["PluginRegistry"] = None) -> None:
-        self.config = config
-        self.registry = registry
+        self.config: AppConfig = config
+        self.registry: Optional["PluginRegistry"] = registry
         self._formats: Optional[list[FormatItem]] = None
         self._error: Optional[ConfigError] = None
 
