@@ -27,6 +27,8 @@ from lectora.webview.server import ExportServer
 from lectora.core.session import Session
 from tests._paths import SRC
 
+pytestmark = pytest.mark.e2e
+
 _STATIC = SRC / "lectora" / "webview" / "static"
 
 

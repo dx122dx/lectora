@@ -23,6 +23,8 @@ from lectora.webview.http_util import _json_safe
 from lectora.webview.server import ExportServer
 from lectora.webview.static_assets import _STATIC_DIR
 
+pytestmark = pytest.mark.e2e
+
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
 

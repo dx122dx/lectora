@@ -14,6 +14,9 @@ import pytest
 
 from tests._paths import ROOT
 from tests.support import make_config
+
+pytestmark = pytest.mark.e2e
+
 _PY = sys.executable
 _TIMEOUT = 60
 

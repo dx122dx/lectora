@@ -38,6 +38,10 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-n auto"
+markers = [
+    # 起子进程或真实 HTTP 服务：耗时集中在 I/O 与进程启动。
+    "e2e: 需要子进程或真实 HTTP 服务",
+]
 
 [tool.coverage.run]
 parallel = true

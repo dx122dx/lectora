@@ -12,6 +12,8 @@ import pytest
 
 from tests._paths import FIXTURES, ROOT
 
+pytestmark = pytest.mark.e2e
+
 _SCRIPT = FIXTURES / "frontend_smoke.js"
 
 

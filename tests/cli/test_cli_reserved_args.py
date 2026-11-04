@@ -294,6 +294,7 @@ class TestTypecheckPreScan:
 # 端到端：终止符真的让保留参数失效
 # --------------------------------------------------------------------------- #
 
+@pytest.mark.e2e
 class TestTerminatorEndToEnd:
     """``list`` 子命令带可选位置参数：``--`` 之后的 token 会被它吸收。
 

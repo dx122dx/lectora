@@ -807,6 +807,7 @@ SCRIPT = PluginScript(manifest=ScriptManifest("dump"), run=run)
 '''
 
 
+@pytest.mark.e2e
 class TestCliOverrideEndToEnd:
     """``-cplugin:<ns>:<key>=<v>`` 一路到达脚本的 ``ctx.settings``。
 
