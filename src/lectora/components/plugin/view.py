@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Optional
 from lectora.core import session
 from lectora.utils.console import get_logger
 from lectora.components.paths.layout import Paths
-from .deps import check_requirements
+from lectora.utils.deps import check_requirements
 from .manifest import PluginManifest, parse_manifest
 from .root import PluginRoot
 from .trust import (compute_hash, is_trusted, load_trusted, make_trusted_entry,

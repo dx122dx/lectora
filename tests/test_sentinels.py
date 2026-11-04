@@ -13,8 +13,8 @@ import sys
 from typing_extensions import Sentinel
 
 import lectora.utils.config.fields as fields
+import lectora.utils.dotkeys as dotkeys
 import lectora.components.module.context as context
-import lectora.components.plugin.settings as settings
 from lectora.utils.sentinels import MISSING, UNSET
 
 
@@ -23,7 +23,7 @@ class TestUniqueness:
         """各模块用的是同一枚哨兵。"""
         assert context.UNSET is UNSET
         assert fields.MISSING is MISSING
-        assert settings.MISSING is MISSING
+        assert dotkeys.MISSING is MISSING
 
     def test_constructing_again_is_a_different_object(self):
         """``Sentinel`` 不按名字驻留：重造的不是同一个对象。"""

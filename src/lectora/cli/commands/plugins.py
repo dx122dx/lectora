@@ -28,9 +28,9 @@ from lectora.utils.console import console, err_console, get_logger
 from lectora.core.session import Session
 from lectora.components.pipeline.overrides import parse_scalar
 from lectora.components.plugin.kinds import summarize
-from lectora.components.plugin.settings import (dot_get, dot_set, dot_unset,
-                                load_settings, plugins_root, save_settings,
-                                settings_path)
+from lectora.components.plugin.settings import (load_settings, plugins_root,
+                                                save_settings, settings_path)
+from lectora.utils.dotkeys import dot_get, dot_set, dot_unset
 from lectora.components.plugin.view import PluginInfo, PluginView
 from lectora.components.security import TokenLike
 from lectora.utils.sentinels import MISSING

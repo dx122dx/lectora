@@ -24,8 +24,8 @@ from typing import Any
 
 from lectora.components.config import ConfigError
 from lectora.utils.console import get_logger
+from lectora.utils.dotkeys import dot_set
 from lectora.utils.json import read_text_smart, write_json_atomic
-from lectora.utils.sentinels import MISSING
 
 _log = get_logger("plugin.settings")
 
@@ -54,58 +54,6 @@ def set_cli_overrides(mapping: dict[str, dict[str, Any]] | None) -> None:
 def cli_overrides(ns: str) -> dict[str, Any]:
     """该插件当前的命令行覆盖（副本；测试与诊断用）。"""
     return copy.deepcopy(_CLI_OVERRIDES.get(str(ns), {}))
-
-
-# --------------------------------------------------------------------------- #
-# 点分键（dot 键）语义：配置读写的**唯一实现**
-#
-# CLI 的 ``plugins config`` 与 ``-cplugin:`` 覆盖共用同一套语义
-# （``a.b=1`` 落到嵌套 dict），因此放在数据层而不是命令层。
-# --------------------------------------------------------------------------- #
-
-#: ``dot_get`` 的"没这个键"哨兵见 :data:`lectora.utils.sentinels.MISSING`。
-
-
-def dot_parts(key: str) -> list[str]:
-    parts = [p.strip() for p in str(key or "").split(".") if p.strip()]
-    if not parts:
-        raise ValueError(f"键为空：{key!r}")
-    return parts
-
-
-def dot_get(data: dict[str, Any], key: str) -> Any:
-    cur: Any = data
-    for p in dot_parts(key):
-        if isinstance(cur, dict) and p in cur:
-            cur = cur[p]
-        else:
-            return MISSING
-    return cur
-
-
-def dot_set(data: dict[str, Any], key: str, value: Any) -> None:
-    cur = data
-    parts = dot_parts(key)
-    for p in parts[:-1]:
-        nxt = cur.get(p)
-        if not isinstance(nxt, dict):
-            nxt = {}
-            cur[p] = nxt
-        cur = nxt
-    cur[parts[-1]] = value
-
-
-def dot_unset(data: dict[str, Any], key: str) -> bool:
-    cur: Any = data
-    parts = dot_parts(key)
-    for p in parts[:-1]:
-        if not isinstance(cur, dict) or p not in cur:
-            return False
-        cur = cur[p]
-    if isinstance(cur, dict) and parts[-1] in cur:
-        del cur[parts[-1]]
-        return True
-    return False
 
 
 def plugins_root(data_dir: Path | str) -> Path:
@@ -217,5 +165,4 @@ def _migrate_legacy(data_dir: Path | str, ns: str, path: Path) -> None:
 
 __all__ = ["CONFIG_NAME", "plugins_root", "plugin_dir",
            "settings_path", "load_settings", "save_settings",
-           "set_cli_overrides", "cli_overrides",
-           "dot_parts", "dot_get", "dot_set", "dot_unset"]
+           "set_cli_overrides", "cli_overrides"]

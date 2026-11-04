@@ -13,8 +13,6 @@ from .trust import (
     compute_hash, load_trusted, save_trusted, is_trusted, ask_user,
     make_trusted_entry,
 )
-from .deps import check_requirements
-
 __all__ = [
     "PluginManifest", "parse_manifest", "SUPPORTED_API_VERSIONS",
     "PluginRoot",
@@ -23,5 +21,4 @@ __all__ = [
     "load_plugins",
     "compute_hash", "load_trusted", "save_trusted", "is_trusted",
     "ask_user", "make_trusted_entry",
-    "check_requirements",
 ]

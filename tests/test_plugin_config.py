@@ -19,10 +19,10 @@ from lectora.components.config import ConfigError
 from lectora.utils.http import default_http
 from lectora.components.module.context import ModuleContext, PluginContext
 from lectora.components.pipeline.source import SourceSpec, download_source
-from lectora.components.plugin.settings import (cli_overrides, dot_get, dot_parts,
-                                 dot_set, dot_unset, load_settings,
-                                 save_settings, set_cli_overrides,
-                                 settings_path)
+from lectora.components.plugin.settings import (cli_overrides, load_settings,
+                                                save_settings, set_cli_overrides,
+                                                settings_path)
+from lectora.utils.dotkeys import dot_get, dot_parts, dot_set, dot_unset
 from lectora.utils.sentinels import MISSING
 
 

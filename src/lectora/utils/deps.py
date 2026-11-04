@@ -1,17 +1,28 @@
 # -*- coding: utf-8 -*-
-"""依赖检查：requirements.txt → packaging + importlib.metadata。"""
+"""依赖检查：``requirements.txt`` → ``packaging`` + ``importlib.metadata``。
+
+只要求传入对象能列出 / 读出文本文件，因此文件夹插件与 zip 插件共用同一条路径，
+本模块不认插件目录的组织形态。
+"""
 from __future__ import annotations
 
 import re
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as pkg_version
+from typing import Protocol
 
 from packaging.requirements import InvalidRequirement, Requirement
 
-from .root import PluginRoot
+
+class TextSource(Protocol):
+    """能按相对路径判定并读取文本文件的对象。"""
+
+    def is_file(self, rel: str) -> bool: ...
+
+    def read_text(self, rel: str) -> str: ...
 
 
-def check_requirements(root: PluginRoot) -> list[str]:
+def check_requirements(root: TextSource) -> list[str]:
     """返回不满足的 requirement 描述列表（空 = 全部满足）。
 
     - 逐行解析：剥离整行注释与行内注释（`` # comment``）；
@@ -67,4 +78,4 @@ def check_requirements(root: PluginRoot) -> list[str]:
     return missing
 
 
-__all__ = ["check_requirements"]
+__all__ = ["TextSource", "check_requirements"]

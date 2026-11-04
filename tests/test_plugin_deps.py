@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""``plugin.deps`` 单元测试：requirements.txt 解析 + 版本检查。"""
+"""``utils.deps`` 单元测试：requirements.txt 解析 + 版本检查。"""
 from __future__ import annotations
 
 import pytest
 
-from lectora.components.plugin.deps import check_requirements
+from lectora.utils.deps import check_requirements
 from lectora.components.plugin.root import PluginRoot
 
 
