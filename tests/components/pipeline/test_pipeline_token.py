@@ -24,7 +24,8 @@ from lectora.components.module.module import Module, ModuleManifest
 from lectora.components.pipeline.steps import (derive_pipeline_token, load_pipeline_def,
                                 load_pipeline_file, required_uri_permissions,
                                 run_subpipeline, write_pipeline_file)
-from lectora.components.security import TokenKind, TokenLike, TokenStr
+from lectora.components.security import (_ROOT_TOKEN_ATTR, TokenKind,  # noqa: PLC2701
+                                         TokenLike, TokenStr)
 from lectora.core.session import Session
 
 _SUB = ["get-web",
@@ -33,12 +34,12 @@ _SUB = ["get-web",
 
 
 def _parent_token(permissions: list[str]) -> TokenLike:
-    """经 ROOT 派生一个受限的 runtime token（模拟源更新 / 插件的身份）。
-
-    每个测试只调用一次（``take_root()`` 一次性入口）。
-    """
-    sec = Session.current().security
-    return sec.derive(sec.take_root(), permissions, kind=TokenKind.RUNTIME,
+    """派生一个受限的 runtime token（模拟源更新 / 插件的身份）。"""
+    sess = Session.current()
+    sec = sess.security
+    root = getattr(sess, _ROOT_TOKEN_ATTR)
+    assert root is not None
+    return sec.derive(root, permissions, kind=TokenKind.RUNTIME,
                       prefix="sources/parent")
 
 

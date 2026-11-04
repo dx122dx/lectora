@@ -50,7 +50,7 @@ def test_declares_every_registered_field():
 def test_declarations_match_registry_types():
     declared = _declared()
     for name, spec in marks._REGISTRY.items():
-        assert declared[name] == spec.py_type, name
+        assert declared[name] == spec.stub_spec.py_type, name
 
 
 def test_stub_imports_are_absolute_and_collected():

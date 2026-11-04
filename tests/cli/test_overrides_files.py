@@ -21,7 +21,6 @@ import pytest
 
 from tests.support import make_config
 from tests.support import make_session_from
-from lectora.cli._main import startup_tokens
 from lectora.cli._overrides import _override_type
 from lectora.cli.commands.export import cmd_export
 from lectora.cli.commands.sources import cmd_sources
@@ -64,7 +63,7 @@ def _run_sources(config: AppConfig, *, names=(), cmd="info", jobs=None,
     with session_scope(sess, global_fallback=True):
         token = None
         if cmd == "update":
-            token, _app = startup_tokens(sess)
+            token = sess.cli.token
         cmd_sources(sess, token)
 
 
@@ -184,8 +183,8 @@ def _export_args(**kw) -> argparse.Namespace:
 def _run_export(config: AppConfig, **kw) -> None:
     sess = make_session_from(config, args=_export_args(**kw))
     with session_scope(sess, global_fallback=True):
-        _cli, app_token = startup_tokens(sess)
-        cmd_export(sess, app_token)
+        token = sess.cli.token
+        cmd_export(sess, token)
 
 
 def test_export_file_override(project: Path, monkeypatch):

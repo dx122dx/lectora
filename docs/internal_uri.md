@@ -179,9 +179,10 @@ value，都由 origin 决定；Runner 不认识 origin-type 与 path。文件类
 - 鉴权通过后才解析 path（未授权请求不透露任何布局信息）。
 
 **ROOT** 由 `SecurityManager.take_root()` **一次性取走**（第二次调用抛错；
-manager 手里只剩 digest+元数据，**无法重建**该 token）。启动时由它一次性派生
-cli / app / placeholder 三枚，ROOT 随即丢弃 —— 它是启动级凭证，运行期没有
-途径再造。
+manager 手里只剩 digest+元数据，**无法重建**该 token）。`SecurityComponent`
+装配时取走并交 `Session` 私有持有至收尾；其余 token 都由它派生
+（`component/<name>` / `script/...` / `pipelines/...` 等），运行期没有途径
+再造一枚 root。
 它只是持有通配符授权的**普通 token**（没有 kind 特判，可直接使用）；
 **其余所有 token 都由它派生**：`kind=root` 不可派生（没有"再造一枚 root"的
 途径），也不存在"无父签发"的入口。
@@ -217,22 +218,13 @@ cli / app / placeholder 三枚，ROOT 随即丢弃 —— 它是启动级凭证�
 token → 文本只在出界时 `str(token)`；digest 一律 `TokenDigest`
 （`TokenDigest.of` / `.digest()`，`blake2b(完整 token 原始字节)`）。
 
-### CLI 身份（cli / app / placeholder）
+### CLI 身份（cli / placeholder）
 
 ROOT 只作为派生根；命令层不再直接使用 ROOT：
 
-- `cli`：`runtime`、prefix=`cli`，能力与 ROOT 等价（CLI 是进程
+- `cli`：`runtime`、prefix=`component/cli`，能力与 ROOT 等价（CLI 是进程
   所有者，需覆盖任意源/脚本/导出模块声明的权限）；管理/写路径用它。
-- `app`：由 `cli` 派生的只读子 token（prefix=`app`），
-  沿调用链显式传给 `Library.get_md` / `export`：
-
-      get://assets/
-      get://content/
-      url-bases://assets/
-      library://content/
-      get://config/
-
-- `placeholder`：由 ROOT 派生的最小权限 token（prefix=`placeholder`），
+- `placeholder`：由 ROOT 派生的最小权限 token（prefix=`component/library`），
   只随内容库装配交给占位符流水线（建任务、派生子 token）。
 
 **不含** `open://` / `json://` / `read://` —— 那些是写路径，由 source /
@@ -506,4 +498,4 @@ builtin`）执行时经 `run_steps` 收到 **`PluginContext` 收窄门面**，�
 | SecurityManager / TokenInfo | `src/lectora/components/security.py` |
 | 归一化策略 | `plugins/lgqm.halu.lu/modules/pick_content.py` |
 | Web 代理端点 | `src/lectora/webview/routes.py::/api/internal` |
-| CLI 应用身份（app） | `src/lectora/cli/_main.py::startup_tokens` |
+| CLI 身份（`session.cli`） | `src/lectora/components/cli/__init__.py::CliComponent` |

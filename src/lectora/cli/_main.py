@@ -4,17 +4,16 @@ from __future__ import annotations
 
 import argparse
 import sys
-from typing import Any, Callable, Literal, Optional, Tuple
+from typing import Any, Callable, Literal, Optional
 
 from lectora.components.config import ConfigError, render_problems
 from lectora.components.config.component import ConfigParams
-from lectora.core.bootstrap import Boot, ComponentParams, load_boot
-from lectora.utils.console import err_console, get_logger
-from lectora.core.session import Session, session_scope
 from lectora.components.plugin.view import PluginViewParams
-from lectora.components.resource.permissions import APP_PERMISSIONS, CLI_PERMISSIONS
 from lectora.components.resource.types import ResourceError
-from lectora.components.security import Token, TokenKind
+from lectora.core.bootstrap import Boot, ComponentParams, load_boot
+from lectora.core.session import Session, session_scope
+from lectora.utils.console import err_console, get_logger
+
 from ._errors import exit_for_code, fail
 from ._exit import Exit
 from ._parser import LEGACY_SOURCES_CMD, PROJECT_ROOT, build_parser
@@ -23,15 +22,15 @@ from ._reserved import ReservedArgs, extract_reserved
 _log = get_logger("cli")
 
 #: 入口授予的身份种类；``None`` = 这条命令不需要任何身份。
-Grant = Optional[Literal["cli", "app"]]
+Grant = Optional[Literal["cli"]]
 
 #: 命令 → 授予身份。身份由**入口**决定：命令自己既不选择也不派生，
 #: 只收到一枚 ``token``（缺项由 test_cli_smoke 的覆盖性用例守住）。
 _GRANTS: dict[str, Callable[["argparse.Namespace"], Grant]] = {
     "browse": lambda _a: "cli",
-    "list": lambda _a: "app",
-    "read": lambda _a: "app",
-    "export": lambda _a: "app",
+    "list": lambda _a: "cli",
+    "read": lambda _a: "cli",
+    "export": lambda _a: "cli",
     "sources": lambda a: (
         "cli" if str(getattr(a, "sources_cmd", "")) == "update" else None),
     "contributions": lambda _a: "cli",
@@ -59,22 +58,6 @@ def build_boot(reserved: ReservedArgs) -> Boot:
         raise ConfigError(render_problems(boot.problems, strict=True,
                                           title="启动参数错误。", prefix="-D"))
     return boot
-
-
-def startup_tokens(session: Session) -> Tuple[Token, Token]:
-    """``ROOT → cli → app``。
-
-    ROOT 交给 Session 持有（``set_root_token``）：声明了 ``@acquire_token``
-    的组件在装配时按自己的权限需求从它派生，占位符身份不再由入口预先派生。
-    """
-    sec = session.security
-    root = sec.take_root()
-    session.set_root_token(root)
-    cli_token = sec.derive(root, CLI_PERMISSIONS, kind=TokenKind.RUNTIME,
-                           prefix="cli", note="internal:cli")
-    app_token = sec.derive(cli_token, APP_PERMISSIONS, kind=TokenKind.RUNTIME,
-                           prefix="app", note="internal:app")
-    return cli_token, app_token
 
 
 def _set_pending_errors(parser: Any, errors: list[str]) -> None:
@@ -154,10 +137,7 @@ def main(argv: Optional[list[str]] = None) -> None:
         with session_scope(session, global_fallback=True):
             # 身份在这里授予：命令只收到一枚 token，不自己派生、不自己挑
             grant = _grant_for(args)
-            token = None
-            if grant is not None:
-                cli_token, app_token = startup_tokens(session)
-                token = cli_token if grant == "cli" else app_token
+            token = session.cli.token if grant is not None else None
             args.func(session, token)
     except KeyboardInterrupt:
         err_console.print("\n[yellow]已中断。[/yellow]")

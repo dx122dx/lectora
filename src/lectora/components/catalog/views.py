@@ -132,7 +132,8 @@ class FormatCatalog:
 # --------------------------------------------------------------------------- #
 
 
-@_session.marks.field("sources", "SourceCatalog")
+@_session.register
+@_session.marks.component("sources", "SourceCatalog")
 @_session.marks.stub_import(
     ["from lectora.components.catalog import SourceCatalog"])
 class SourcesComponent:
@@ -153,7 +154,8 @@ class SourcesComponent:
         self.value.reset()
 
 
-@_session.marks.field("formats", "FormatCatalog")
+@_session.register
+@_session.marks.component("formats", "FormatCatalog")
 @_session.marks.stub_import(
     ["from lectora.components.catalog import FormatCatalog"])
 class FormatsComponent:

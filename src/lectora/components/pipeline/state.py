@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Optional
 from lectora.components.config import ConfigError
 from lectora.components.resource.types import CollectedItem, ExportTarget
 from lectora.typecheck import FreeDict
-from lectora.core.session import SessionBound, marks
+from lectora.core.session import SessionBound, marks, register
 from lectora.utils.json import read_text_smart
 from . import naming
 from .overrides import CATEGORIES, OverrideError, Rule, log_warning, parse_rule
@@ -174,7 +174,8 @@ class Pipeline(SessionBound):
         self._warned.clear()
 
 
-@marks.field("pipeline", "Pipeline")
+@register
+@marks.component("pipeline", "Pipeline")
 @marks.stub_import(["from lectora.components.pipeline.state import Pipeline"])
 class PipelineComponent:
     """``session.pipeline``：覆盖表与占位符 pipeline 名的缓存宿主。"""

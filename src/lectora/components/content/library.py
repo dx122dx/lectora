@@ -27,6 +27,7 @@ from lectora.components.config import AppConfig
 from lectora.utils.console import get_logger
 from lectora.utils.paths import is_hidden_name, norm_rel
 from lectora.components.resource.permissions import PLACEHOLDER_PERMISSIONS
+from lectora.components.security import acquire_token
 from .model import Node, PlaceholderRunner
 from lectora.lib.markdown import (Block, LibraryLinks, parse_safe, render_html,
                         render_with_notes, stream_image)
@@ -642,8 +643,9 @@ class Library:
 # --------------------------------------------------------------------------- #
 
 
-@session.marks.field("library", "Library")
-@session.marks.acquire_token(PLACEHOLDER_PERMISSIONS)
+@session.register
+@session.marks.component("library", "Library")
+@acquire_token(PLACEHOLDER_PERMISSIONS)
 @session.marks.stub_import(["from lectora.components.content.library import Library"])
 class LibraryComponent:
     """内容库（``session.library``）：VFS / AssetStore / 占位符执行器。

@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 
 from tests.support import make_config, make_session
-from lectora.cli._main import startup_tokens
 from lectora.cli.commands.contributions import cmd_contributions
 from lectora.components.config import AppConfig
 from lectora.core.session import Session, session_scope
@@ -32,7 +31,7 @@ def _write(tmp_path: Path) -> Path:
 def _run(tmp_path, **kw):
     sess = make_session(tmp_path, args=argparse.Namespace(**kw))
     with session_scope(sess, global_fallback=True):
-        token, _app = startup_tokens(sess)
+        token = sess.cli.token
         cmd_contributions(sess, token)
 
 

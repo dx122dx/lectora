@@ -34,6 +34,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 # 导入 = 注册：组件分散在各子包，模块被导入时 @field 才写入 _REGISTRY。
 # 这是「入口负责导入」在工具里的对应实现，不放进 lectora 以免造成反向依赖。
+import lectora.components.cli  # noqa: E402,F401
 import lectora.components.config.component  # noqa: E402,F401
 import lectora.components.content.library  # noqa: E402,F401
 import lectora.components.module.registry  # noqa: E402,F401
@@ -105,22 +106,23 @@ def _render_block() -> str:
     out = [f"{INDENT}if TYPE_CHECKING:\n"]
     out.extend(_imports_block())
     out.append("\n")
-    out.extend(f'{INDENT}{spec.name}: "{spec.py_type}"\n' for spec in specs)
+    out.extend(f'{INDENT}{spec.name}: "{spec.stub_spec.py_type}"\n'
+               for spec in specs)
     out.append("\n")
     # 可能不可用的字段要多给一个重载：单条 overload 不合法，因此全覆盖
     for spec in specs:
         out.append(
             f'{INDENT}@overload\n'
             f'{INDENT}def maybe(self, name: Literal["{spec.name}"]) -> '
-            f'Optional["{spec.py_type}"]: ...\n')
+            f'Optional["{spec.stub_spec.py_type}"]: ...\n')
     return "".join(out)
 
 
 def _render_params_stub() -> str:
     """``@marks.params`` 声明 → ``ComponentParams`` 的 pyi。"""
-    specs = [(spec.name, spec.params_type)
+    specs = [(spec.name, spec.stub_spec.params_type)
              for spec in sorted(marks._REGISTRY.values(), key=lambda s: s.name)
-             if spec.params_type is not None]
+             if spec.stub_spec.params_type is not None]
     imports: dict[str, str] = {}
     for _, typ in specs:
         assert typ is not None

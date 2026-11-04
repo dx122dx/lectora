@@ -72,7 +72,8 @@ class PluginRegistry:
 # --------------------------------------------------------------------------- #
 
 
-@session.marks.field("plugin_registry", "PluginRegistry")
+@session.register
+@session.marks.component("plugin_registry", "PluginRegistry")
 @session.marks.enable_if(lambda s: s.config.snapshot.plugin.enabled)
 @session.marks.stub_import(["from lectora.components.plugin.registry import PluginRegistry"])
 class PluginRegistryComponent:

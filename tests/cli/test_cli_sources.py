@@ -17,7 +17,6 @@ import pytest
 
 from tests.support import make_config
 from tests.support import make_session_from
-from lectora.cli._main import startup_tokens
 from lectora.cli._overrides import _override_type
 from lectora.cli.commands.sources import cmd_sources
 from lectora.components.config import AppConfig
@@ -62,7 +61,7 @@ def _run(config: AppConfig, *, names=(), cmd="info", jobs=None, override=(),
         # 只有 update 需要身份：list / info 不建 SecurityManager
         token = None
         if cmd == "update":
-            token, _app = startup_tokens(sess)
+            token = sess.cli.token
         cmd_sources(sess, token)
 
 

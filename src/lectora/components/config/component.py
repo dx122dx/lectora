@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, TypedDict
 
 from lectora.utils.console import setup_logging, shutdown_logging
-from lectora.core.session import marks
+from lectora.core.session import marks, register
 from lectora.utils.config import render_problems
 from lectora.utils.errors import ConfigError
 from .app import AppConfig, load_app_config
@@ -22,8 +22,8 @@ class ConfigParams(TypedDict, total=False):
     enable_logging: bool
 
 
-@marks.field("config", "AppConfig")
-@marks.bootstrap
+@register
+@marks.component("config", "AppConfig", bootstrap=True)
 @marks.params(ConfigParams)
 @marks.stub_import(["from lectora.components.config.app import AppConfig"])
 class ConfigComponent:

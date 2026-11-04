@@ -25,7 +25,6 @@ import pytest
 
 from tests.support import make_config
 from tests.support import make_session_from
-from lectora.cli._main import startup_tokens
 from lectora.cli._parser import build_parser
 from lectora.cli._reserved import extract_reserved
 from lectora.cli.commands.scripts import _script_argv, cmd_scripts
@@ -41,7 +40,7 @@ from lectora.components.plugin.script import (PluginScript, ScriptContext, Scrip
                                derive_script_token)
 from lectora.components.plugin.settings import PluginSettingsStore
 from lectora.facade import Facade
-from lectora.components.security import TokenKind
+from lectora.components.security import _ROOT_TOKEN_ATTR, TokenKind  # noqa: PLC2701
 from tests._paths import ROOT
 
 
@@ -57,8 +56,16 @@ class _FakeFacade:
 
 @pytest.fixture
 def sec():
-    """默认 SecurityManager 单例（每个用例重建：ROOT 只能取一次）。"""
+    """默认 SecurityManager 单例（装配 security 时 ROOT 已被取走）。"""
     yield Session.current().security
+
+
+@pytest.fixture
+def root(sec):
+    """Session 持有的 ROOT（SecurityComponent 装配时取走）。"""
+    token = getattr(Session.current(), _ROOT_TOKEN_ATTR)
+    assert token is not None
+    return token
 
 
 # --------------------------------------------------------------------------- #
@@ -391,8 +398,8 @@ class TestScriptContextContribute:
 # --------------------------------------------------------------------------- #
 
 class TestDeriveScriptToken:
-    def test_least_privilege(self, sec):
-        tok = derive_script_token(sec.take_root(), "plug",
+    def test_least_privilege(self, sec, root):
+        tok = derive_script_token(root, "plug",
                                   _script(uri_permissions=("get://assets/**",)))
         assert tok is not None
         info = sec.lookup(tok)
@@ -403,8 +410,8 @@ class TestDeriveScriptToken:
         assert sec.check(tok, "get://assets/cache/a.png") is None
         assert sec.check(tok, "get://content/x") is not None
 
-    def test_empty_declaration_grants_nothing(self, sec):
-        tok = derive_script_token(sec.take_root(), "plug", _script())
+    def test_empty_declaration_grants_nothing(self, sec, root):
+        tok = derive_script_token(root, "plug", _script())
         assert tok is not None
         assert sec.lookup(tok).permissions == ()
         assert sec.check(tok, "get://assets/cache/a.png") is not None
@@ -412,34 +419,31 @@ class TestDeriveScriptToken:
     def test_no_root_is_none(self):
         assert derive_script_token(None, "plug", _script()) is None
 
-    def test_expired_parent_is_none(self, sec):
-        root = sec.take_root()
+    def test_expired_parent_is_none(self, sec, root):
         short = sec.derive(root, ["get://assets/**"], prefix="p", ttl=0.01)
         time.sleep(0.05)
         assert derive_script_token(short, "plug", _script()) is None
 
-    def test_narrower_parent_narrows_grants(self, sec):
+    def test_narrower_parent_narrows_grants(self, sec, root):
         """父覆盖不到的声明**收窄**（派生不得放大），不是照单全收。"""
-        parent = sec.derive(sec.take_root(), ["get://content/**"],
-                            prefix="p", ttl=60)
+        parent = sec.derive(root, ["get://content/**"], prefix="p", ttl=60)
         tok = derive_script_token(parent, "plug",
                                   _script(uri_permissions=("get://assets/**",)))
         assert tok is not None
         assert sec.lookup(tok).permissions == ()
         assert sec.check(tok, "get://assets/x") is not None
 
-    def test_ttl_clamped_to_parent(self, sec):
-        parent = sec.derive(sec.take_root(), ["get://assets/**"],
-                            prefix="p", ttl=5)
+    def test_ttl_clamped_to_parent(self, sec, root):
+        parent = sec.derive(root, ["get://assets/**"], prefix="p", ttl=5)
         tok = derive_script_token(parent, "plug",
                                   _script(uri_permissions=("get://assets/**",)),
                                   ttl=3600)
         assert tok is not None
         assert sec.lookup(tok).expires_at - time.time() <= 5
 
-    def test_bad_ttl_rejected(self, sec):
+    def test_bad_ttl_rejected(self, sec, root):
         with pytest.raises(ValueError, match="TTL"):
-            derive_script_token(sec.take_root(), "plug", _script(), ttl=0)
+            derive_script_token(root, "plug", _script(), ttl=0)
 
 
 # --------------------------------------------------------------------------- #

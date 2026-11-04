@@ -8,7 +8,6 @@ import json
 import pytest
 
 from tests.support import make_config, make_session
-from lectora.cli._main import startup_tokens
 from lectora.cli.commands.tokens import cmd_tokens
 from lectora.components.config import AppConfig
 from lectora.core.session import Session, session_scope
@@ -17,7 +16,7 @@ from lectora.core.session import Session, session_scope
 def _run(tmp_path, **kw):
     sess = make_session(tmp_path, args=argparse.Namespace(**kw))
     with session_scope(sess, global_fallback=True):
-        cli_token, _app = startup_tokens(sess)
+        cli_token = sess.cli.token
         cmd_tokens(sess, cli_token)
 
 
@@ -65,9 +64,9 @@ def test_issue_to_file_refuses_overwrite(tmp_path, capsys):
 
 def test_internal_tokens_are_hidden_and_protected(tmp_path, capsys):
     _run(tmp_path, tokens_cmd="list", prefix="", kind="", long=False)
-    assert "cli" not in capsys.readouterr().out
+    assert "component/cli" not in capsys.readouterr().out
     with pytest.raises(SystemExit) as e:
-        _run(tmp_path, tokens_cmd="revoke", prefix="cli", digest="")
+        _run(tmp_path, tokens_cmd="revoke", prefix="component/cli", digest="")
     assert e.value.code == 7
 
 

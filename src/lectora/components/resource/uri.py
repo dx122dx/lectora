@@ -275,7 +275,8 @@ class UriRegistry(SessionBound):
 # --------------------------------------------------------------------------- #
 
 
-@session.marks.field("uri_registry", "UriRegistry")
+@session.register
+@session.marks.component("uri_registry", "UriRegistry")
 @session.marks.stub_import(["from lectora.components.resource.uri import UriRegistry"])
 class UriRegistryComponent:
     """Session 的 URI 注册表（``session.uri_registry``）。

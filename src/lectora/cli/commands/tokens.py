@@ -176,7 +176,7 @@ def _cmd_revoke(session: Session, token: TokenLike | None) -> None:
     digest = str(getattr(args, "digest", "") or "").strip()
     if not prefix:
         fail(Exit.USAGE, "tokens revoke 需要 PREFIX")
-    if prefix in ("cli", "app"):
+    if prefix.startswith("component/"):
         fail(Exit.DENIED, f"内部身份不可由 CLI 吊销：{prefix}")
     try:
         ok = (_tokens(token).revoke_digest(prefix, digest) if digest

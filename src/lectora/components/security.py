@@ -6,7 +6,7 @@
 - TokenKind 四类::
 
     root        启动时由 ``SecurityManager.take_root()`` **一次性取走**的
-                根 token，只存在于启动序列的局部变量里；**其余所有 token
+                根 token，交给 Session 私有持有到收尾；**其余所有 token
                 都由它派生**（ROOT 不可经 URI 或 ``derive`` 再造，manager
                 取走后也无法再给出）。
     runtime     进程内临时 token，内部标识 / 访问控制，不落盘。
@@ -79,8 +79,8 @@ import time
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
-from typing import (TYPE_CHECKING, Any, Iterable, NotRequired, Optional,
-                    Protocol, TypedDict)
+from typing import (TYPE_CHECKING, Any, Callable, Iterable, NotRequired,
+                    Optional, Protocol, TypedDict)
 
 from lectora.components.resource.types import (ERROR_CODE_UNAUTHENTICATED,
                                                ERROR_CODE_UNAUTHORIZED)
@@ -636,7 +636,7 @@ class SecurityManager:
         """列出现存 token 的元数据（不返回明文）。
 
         排除 ROOT 与 ``note`` 以 ``internal:`` 开头的进程内部身份
-        （cli / app）；过期条目顺带从内存摘掉。
+        （``component/<name>``）；过期条目顺带从内存摘掉。
         """
         with self._lock:
             out: list[TokenInfo] = []
@@ -1035,14 +1035,42 @@ class SecurityManager:
 # Session 组件
 # --------------------------------------------------------------------------- #
 
+_ROOT_TOKEN_ATTR = '_SecurityComponent_root_token'
 
-@session.marks.field("security", "SecurityManager")
+def acquire_token(
+        permissions: Iterable[str]) -> Callable[[type[object]], type[object]]:
+    """声明组件需要一枚从 ROOT 派生的 ``component/<name>`` 令牌。
+
+    令牌在构造前由 preinit 派生并以 ``token=`` 传入 ``__init__``；``name``
+    取 Session 正在构建的字段，同一组件类注册成多个字段时不会串前缀。
+    用法与普通装饰器一致，必须写在 ``@component`` 之下。
+    """
+    perms = tuple(permissions)
+
+    def preinit(sess: "Session", kwargs: dict[str, Any],
+                ctx: "session.marks.HookContext") -> None:
+        sec = sess.security              # 触发组件装配：ROOT 在此取走
+        root = getattr(sess, _ROOT_TOKEN_ATTR)
+        if root is None or not isinstance(root, (Token, TokenStr)):
+            raise session.SessionError("在 Session 内找不到合法 ROOT Token")
+        name = ctx.spec.name
+        kwargs["token"] = sec.derive(
+            root, perms, kind=TokenKind.RUNTIME,
+            prefix=f"component/{name}", note=f"internal:component/{name}")
+
+    return session.marks.hook(
+        lambda hooks: replace(
+            hooks, preinit=tuple(hooks.preinit) + (preinit,)))
+
+
+@session.register
+@session.marks.component("security", "SecurityManager")
 @session.marks.stub_import(["from lectora.components.security import SecurityManager"])
 class SecurityComponent:
     """Session 的 token 管理器（``session.security``）。
 
-    令牌存储落在 ``paths.token_store``；本组件不声明 ``acquire_token`` ——
-    它是所有派生的根，自己不需要令牌。
+    首次装配时一次性取走 ROOT 并交给 Session 私有持有；本组件不声明
+    ``acquire_token`` —— 它是所有派生的根，自己不需要令牌。
     """
 
     def __init__(self, session: "Session", params: FreeDict,
@@ -1050,11 +1078,15 @@ class SecurityComponent:
         self.session: "Session" = session
         self.value: SecurityManager = SecurityManager(
             persist_path=session.paths.token_store)
+        setattr(session, _ROOT_TOKEN_ATTR, self.value.take_root())
+
+    def cleanup(self) -> None:
+        delattr(self.session, _ROOT_TOKEN_ATTR)
 
 
 __all__ = [
     "TokenKind", "Token", "TokenStr", "TokenDigest", "TokenLike",
     "TokenInfo", "RenewPolicy", "Denial",
     "DEFAULT_PERMISSIONS", "DEFAULT_TOKEN_PREFIX", "ROOT_PERMISSIONS",
-    "SecurityManager", "SecurityComponent",
+    "SecurityManager", "SecurityComponent", "acquire_token",
 ]

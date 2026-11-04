@@ -17,7 +17,6 @@ import pytest
 
 from tests.support import make_config
 from tests.support import make_session_from
-from lectora.cli._main import startup_tokens
 from lectora.cli._parser import build_parser
 from lectora.cli._reserved import extract_reserved
 from lectora.cli.commands.scripts import _script_argv, cmd_scripts
@@ -125,7 +124,7 @@ def _open(config: AppConfig, **fields):
     """新 Session + 作用域：命令跑在独立环境里，断言可在作用域内继续。"""
     sess = make_session_from(config, args=argparse.Namespace(**fields))
     with session_scope(sess, global_fallback=True):
-        cli_token, _app = startup_tokens(sess)
+        cli_token = sess.cli.token
         yield sess, cli_token
 
 
@@ -221,7 +220,7 @@ class TestCmdScriptsRun:
         args.reserved_tail = reserved.tail
         sess = make_session_from(config, args=args)
         with session_scope(sess, global_fallback=True):
-            cli_token, _app = startup_tokens(sess)
+            cli_token = sess.cli.token
             with pytest.raises(SystemExit) as e:
                 cmd_scripts(sess, cli_token)
             assert int(e.value.code or 0) == 7

@@ -2,9 +2,9 @@
 """Session：进程级唯一入口（组件注册表 + 懒加载 + LIFO 收尾）。
 
 ``boot`` / ``params`` / ``args`` 在构造时确定；组件由 :mod:`.marks` 的
-``@field`` 声明，首次访问才创建并登记收尾，``close()`` 逆序执行。声明了
-``@marks.bootstrap`` 的组件在构造期立即创建，因此只读命令也只碰配置这类
-必需资源，不会建 VFS。
+``@component`` 声明、``register`` 注册，首次访问才创建并登记收尾，
+``close()`` 逆序执行。``bootstrap=True`` 的组件在构造期立即创建，因此
+只读命令也只碰配置这类必需资源，不会建 VFS。
 
 组件由**入口**（CLI / 测试夹具）提前导入完成注册，``Session.__init__``
 只把「当前已注册的字段」装成惰性属性 —— 本模块不导入任何 Component，
@@ -23,8 +23,9 @@ from functools import partial
 from typing import (TYPE_CHECKING, Any, Callable, Generator, Literal, Optional,
                     overload)
 
-from ..bootstrap import Boot, ComponentParams
 from lectora.utils.console import get_logger
+
+from ..bootstrap import Boot, ComponentParams
 from . import marks
 from .bound import SessionBound, SessionError
 
@@ -55,52 +56,48 @@ _fallback: Optional["Session"] = None
 # --------------------------------------------------------------------------- #
 
 
-def _derive_token(sess: "Session",
-                  permissions: tuple[str, ...]) -> "TokenLike | None":
-    """按声明权限从 ROOT 派生一枚子令牌。"""
-    if sess._root_token is None:
-        return None
-    
-    return sess.security.derive(sess._root_token, permissions)
-
-
-def _lookup(spec: marks.FieldSpec, sess: "Session") -> Any:
+def _lookup(spec: marks.ComponentSpec, sess: "Session") -> Any:
     """首次访问建组件并登记收尾；收尾期间仍返回已建对象。"""
     sess._ensure_open()
     with sess._lock:
         built = sess._resources
         if spec.name in built:
             return built[spec.name]
-        if spec.guard is not None and not spec.guard(sess):
-            raise SessionError(f"资源 {spec.name} 当前未启用（enable_if 为假）")
-        kwargs: dict[str, object] = {}
-        if spec.token_permissions is not None:
-            kwargs["token"] = _derive_token(sess, spec.token_permissions)
+        kwargs: dict[str, Any] = {}
+        for index, pre in enumerate(spec.hooks.preinit):
+            pre(sess, kwargs, marks.HookContext(
+                stage="preinit", index=index, spec=spec))
         params = getattr(sess._params, spec.name, None) or {}
-        component = spec.cls(sess, params, **kwargs)
+        cls = spec.cls
+        assert cls is not None          # register 已校验
+        component = cls(sess, params, **kwargs)
         value = component.value
         # 运行期对象在此统一拿到会话环境，业务类不必手写 self._session = …
         if isinstance(value, SessionBound):
             value.bind(sess)
         built[spec.name] = value
         sess._components[spec.name] = component
+        for index, post in enumerate(spec.hooks.postinit):
+            post(sess, component, marks.HookContext(
+                stage="postinit", index=index, spec=spec))
         cleanup = getattr(component, "cleanup", None)
         if cleanup is not None:
             sess.register(spec.name, cleanup)
-        return component.value
+        return value
 
 
 class Session:
     """进程环境：引导参数 + 惰性组件 + 收尾栈。
 
-    ``boot`` / ``params`` 在构造时确定；组件由 ``@field`` 声明，首次访问
-    才创建并登记收尾；``@marks.bootstrap`` 组件在构造期立即创建。
+    ``boot`` / ``params`` 在构造时确定；组件由 ``@component`` 声明，首次访问
+    才创建并登记收尾；``bootstrap=True`` 的组件在构造期立即创建。
     """
 
     # 由 tools/gen_session_stub.py 自动维护的注解。
     # >>> BEGIN >>>
     if TYPE_CHECKING:
         from ...components.catalog import FormatCatalog, SourceCatalog
+        from ...components.cli import Cli
         from ...components.config.app import AppConfig
         from ...components.content.library import Library
         from ...components.module.registry import ModuleRegistry
@@ -112,6 +109,7 @@ class Session:
         from ...components.security import SecurityManager
         from ...components.task.manager import TaskManager
 
+    cli: "Cli"
     config: "AppConfig"
     formats: "FormatCatalog"
     library: "Library"
@@ -125,6 +123,8 @@ class Session:
     tasks: "TaskManager"
     uri_registry: "UriRegistry"
 
+    @overload
+    def maybe(self, name: Literal["cli"]) -> Optional["Cli"]: ...
     @overload
     def maybe(self, name: Literal["config"]) -> Optional["AppConfig"]: ...
     @overload
@@ -166,8 +166,6 @@ class Session:
         self._resources: dict[str, object] = {}
         #: 组件实例本身（``reload`` / 诊断用；不对外）
         self._components: dict[str, marks.ComponentLike] = {}
-        #: ROOT 令牌：启动序列注入，供 ``@acquire_token`` 组件派生用
-        self._root_token: "TokenLike | None" = None
 
         # 入口已导入的组件在此装成惰性属性：本模块不导入任何 Component
         install(type(self))
@@ -246,7 +244,6 @@ class Session:
         with self._lock:
             self._resources.clear()
             self._components.clear()
-            self._root_token = None
             self._closing = False
             self._closed = True
 
@@ -255,13 +252,8 @@ class Session:
             raise SessionError("Session 已收尾：不能再创建运行期资源")
 
     # ------------------------------------------------------------------ #
-    # 令牌 / 重载
+    # 重载
     # ------------------------------------------------------------------ #
-
-    def set_root_token(self, token: "TokenLike | None") -> None:
-        """注入 ROOT 令牌（启动序列在命令执行前调用）。"""
-        with self._lock:
-            self._root_token = token
 
     def reload(self) -> None:
         """丢弃**已建**组件的缓存（不触发未建组件）。"""
@@ -276,6 +268,22 @@ class Session:
 # --------------------------------------------------------------------------- #
 # 安装 / 读取
 # --------------------------------------------------------------------------- #
+
+
+def register(cls: type[object]) -> type[object]:
+    """把 ``@marks.component`` 写好的 spec 注册为 Session 字段。
+
+    name 为空或 spec 未绑定类都视为声明错误：条目不进注册表，``install``
+    因此也不会给它挂属性。
+    """
+    spec = marks.spec_of(cls)
+    if not spec.name:
+        raise ValueError(
+            f"组件 {cls.__name__} 缺少 @marks.component(name=...)：spec.name 为空")
+    if spec.cls is None:
+        raise ValueError(f"组件 {cls.__name__} 的 spec 未绑定类")
+    marks._REGISTRY[spec.name] = spec
+    return cls
 
 
 def install(cls: type[object]) -> None:
@@ -336,6 +344,6 @@ def session_scope(session: Session, *,
 
 __all__ = [
     "Session", "SessionError",
-    "install", "install_session", "current", "maybe_current", "reset_session",
-    "session_scope",
+    "register", "install", "install_session", "current", "maybe_current",
+    "reset_session", "session_scope",
 ]

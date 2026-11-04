@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from lectora.core.session import marks
+from lectora.core.session import marks, register
 from lectora.typecheck import FreeDict
 from .layout import Paths
 
@@ -12,7 +12,8 @@ if TYPE_CHECKING:
     from lectora.core.session import Session
 
 
-@marks.field("paths", "Paths")
+@register
+@marks.component("paths", "Paths")
 @marks.stub_import(["from lectora.components.paths.layout import Paths"])
 class PathsComponent:
     """``session.paths``：目录布局的唯一拼写处。"""

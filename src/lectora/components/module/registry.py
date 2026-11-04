@@ -109,7 +109,8 @@ class ModuleRegistry:
 # --------------------------------------------------------------------------- #
 
 
-@session.marks.field("modules", "ModuleRegistry")
+@session.register
+@session.marks.component("modules", "ModuleRegistry")
 @session.marks.stub_import(["from lectora.components.module.registry import ModuleRegistry"])
 class ModulesComponent:
     """Session 的模块注册表（``session.modules``）。

@@ -33,9 +33,9 @@ def _attrs() -> dict[str, str]:
 
 def test_declares_every_component_with_params():
     declared = _attrs()
-    expected = {spec.name: spec.params_type.__name__
+    expected = {spec.name: spec.stub_spec.params_type.__name__
                 for spec in marks._REGISTRY.values()
-                if spec.params_type is not None}
+                if spec.stub_spec.params_type is not None}
     assert declared == expected
 
 

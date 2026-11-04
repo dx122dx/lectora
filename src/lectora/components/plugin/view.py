@@ -284,7 +284,8 @@ class PluginViewParams(TypedDict, total=False):
     overrides: dict[str, FreeDict]
 
 
-@session.marks.field("plugin_view", "PluginView")
+@session.register
+@session.marks.component("plugin_view", "PluginView")
 @session.marks.params(PluginViewParams)
 @session.marks.stub_import(["from lectora.components.plugin.view import PluginView"])
 class PluginViewComponent:

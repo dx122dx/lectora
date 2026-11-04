@@ -685,7 +685,8 @@ def _append_log(task: Task, message: str, limit: int) -> None:
 # --------------------------------------------------------------------------- #
 
 
-@session.marks.field("tasks", "TaskManager")
+@session.register
+@session.marks.component("tasks", "TaskManager")
 @session.marks.stub_import(["from lectora.components.task.manager import TaskManager"])
 class TaskComponent:
     """Session 的任务表（``session.tasks``）。

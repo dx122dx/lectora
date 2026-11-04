@@ -4,6 +4,7 @@
 ``Session`` 本体不导入任何组件（否则 ``core`` 反向依赖上层）。因此由入口
 负责这一步 —— 加一个运行期资源 = 在这里加一行 import。
 """
+from lectora.components.cli import CliComponent  # noqa: F401
 from lectora.components.config.component import ConfigComponent  # noqa: F401
 from lectora.components.content.library import LibraryComponent  # noqa: F401
 from lectora.components.module.registry import ModulesComponent  # noqa: F401

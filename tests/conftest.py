@@ -30,6 +30,7 @@ os.environ["PYTHONPATH"] = os.pathsep.join(
 import pytest  # noqa: E402
 
 from lectora.components.config import AppConfig  # noqa: E402
+from lectora.components.cli import CliComponent  # noqa: E402,F401
 from lectora.components.config.component import ConfigComponent  # noqa: E402,F401
 from lectora.components.content.library import LibraryComponent  # noqa: E402,F401
 from lectora.components.content.vfs import VFS  # noqa: E402
@@ -45,7 +46,8 @@ from lectora.components.plugin.registry import PluginRegistryComponent  # noqa: 
 from lectora.components.plugin.view import PluginViewComponent  # noqa: E402,F401
 from lectora.components.resource.uri import UriRegistryComponent  # noqa: E402,F401
 from lectora.components.catalog import FormatsComponent, SourcesComponent  # noqa: E402,F401
-from lectora.components.security import SecurityComponent  # noqa: E402,F401
+from lectora.components.security import (  # noqa: E402,F401,PLC2701
+    _ROOT_TOKEN_ATTR, SecurityComponent)
 from lectora.components.task.manager import TaskComponent  # noqa: E402,F401
 from tests.support import make_config, make_registry, make_session  # noqa: E402
 
@@ -127,8 +129,11 @@ def patch_env(session: Session):
 
 @pytest.fixture
 def root_token(session: Session):
-    """取一次 ROOT（``take_root()`` 是一次性入口，测试内只调用一次）。"""
-    return session.security.take_root()
+    """ROOT：装配 ``security`` 时取走，测试从 Session 私有入口读。"""
+    session.security
+    token = getattr(session, _ROOT_TOKEN_ATTR)
+    assert token is not None
+    return token
 
 
 @pytest.fixture
@@ -154,19 +159,10 @@ def default_token(make_token) -> "TokenLike":
 @pytest.fixture
 def cli_token(make_token):
     """测试用管理身份（与启动序列同权限集）。"""
-    from lectora.components.resource.permissions import CLI_PERMISSIONS
+    from lectora.components.cli import CLI_PERMISSIONS
     from lectora.components.security import TokenKind
     return make_token(CLI_PERMISSIONS, kind=TokenKind.RUNTIME,
                       prefix="cli", note="test-cli")
-
-
-@pytest.fixture
-def app_token(make_token):
-    """测试用只读身份（与启动序列同权限集）。"""
-    from lectora.components.resource.permissions import APP_PERMISSIONS
-    from lectora.components.security import TokenKind
-    return make_token(APP_PERMISSIONS, kind=TokenKind.RUNTIME,
-                      prefix="app", note="test-app")
 
 
 @pytest.fixture

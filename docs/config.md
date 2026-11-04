@@ -722,9 +722,9 @@ main(argv)
         │     ├── load_config(config_file, data_dir)     # 只读文件
         │     └── schema.load(raw, -c, root) → (problems, snapshot) → AppConfig
         ├── 日志（立即配置）                       # 收尾：flush + 移除 handler
-        ├── 资源表（惰性）：security / uri_registry / plugin_view /
+        ├── 资源表（惰性）：security / cli / uri_registry / plugin_view /
         │   plugin_registry / modules / catalog / tasks / library
-        ├── startup_tokens(session) → cli / app / placeholder
+        ├── 组件令牌：装配时从 ROOT 派生 component/<name>
         └── session.close()                        # LIFO 逆序
 ```
 
@@ -748,9 +748,10 @@ main(argv)
 `session.config` 与 `session.catalog`，不会建 VFS；`export` / `list` / `read`
 走到 `session.library` 的那一刻才构建 Library 与 VFS。
 
-**身份由入口授予**：启动时由 ROOT 一次性派生 cli / app / placeholder 三枚
-（ROOT 派生完即丢，运行期没有途径再造）；每个命令拿哪一枚由
-`src/lectora/cli/_main.py` 的 `_GRANTS` 表决定，命令自己只收到一枚 `token`。
+**身份由入口授予**：`session.cli` 装配时从 ROOT 派生 `component/cli`
+（ROOT 由 SecurityComponent 取走并交 Session 持有至收尾）；每个命令是否需要
+身份由 `src/lectora/cli/_main.py` 的 `_GRANTS` 表决定，命令自己只收到一枚
+`token`。
 
 `load_config` 只回答「配置文件里写了什么」（`data/config.json`，或 `-Dconfig.file`
 指定的文件）。键校验、`-c` 合并、逐项适配与诊断都在

@@ -16,22 +16,21 @@ from __future__ import annotations
 
 import pydoc
 import sys
-from typing import TYPE_CHECKING, Any, Optional
-
 import sys as _sys
 from pathlib import Path as _Path
+from typing import TYPE_CHECKING, Any, Optional
 
 _SRC = _Path(__file__).resolve().parent.parent / "src"
 if str(_SRC) not in _sys.path:
     _sys.path.insert(0, str(_SRC))
 
+from lectora.components.security import TokenLike, TokenStr, acquire_token
 from lectora.core import session  # noqa: E402
-from lectora.core.session import marks
 from lectora.facade import Facade
-from lectora.components.security import TokenLike, TokenStr
 
 if TYPE_CHECKING:
-    from lectora.components.content.library import ChildrenView, NavResult, SearchResult
+    from lectora.components.content.library import (ChildrenView, NavResult,
+                                                    SearchResult)
     from lectora.components.resource.types import Chapter
     from lectora.components.resource.uri import Response
     from lectora.components.task.manager import TaskSnapshot
@@ -157,7 +156,7 @@ class DebugView:
         return f"<DebugView token={token!r}>"
 
 
-@marks.acquire_token(DEBUG_PERMISSIONS)
+@acquire_token(DEBUG_PERMISSIONS)
 class DebugComponent:
     """调试视图的 Session 组件；字段名由 ``premain`` 按参数注册。"""
 
@@ -190,11 +189,11 @@ def premain(args: str) -> None:
     """按参数注册字段；重复调用幂等，占用他人字段名时跳过。"""
     added: list[str] = []
     for name in _field_names(args):
-        if name in marks._REGISTRY and name not in _FIELDS:
+        if name in session.marks._REGISTRY and name not in _FIELDS:
             print(f"[debug_component] 字段 session.{name} 已被占用，跳过",
                   file=sys.stderr)
             continue
-        marks.field(name, "Any")(DebugComponent)
+        session.register(session.marks.component(name, "Any")(DebugComponent))
         _FIELDS.add(name)
         added.append(name)
     if not added:
