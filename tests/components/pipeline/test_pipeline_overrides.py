@@ -10,10 +10,12 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
 from lectora.components.config import ConfigError
+from lectora.components.config.contracts import PipelineStepRaw
 from lectora.components.catalog import FormatItem, SourceInfo, UpdatePolicy
 from lectora.utils.identifier import Identifier, match_names
 from lectora.components.pipeline.overrides import (OverrideError, Selector,
@@ -243,9 +245,15 @@ def test_match_missing_reports_reason():
 # 应用：pipeline
 # --------------------------------------------------------------------------- #
 
-def _pipeline_steps() -> list[dict]:
+def _pipeline_steps() -> list[PipelineStepRaw]:
     return [{"module": "builtin:get-repo", "params": {"strategy": "api"}},
             {"module": "builtin:update-library", "params": {}}]
+
+
+def _step_dicts(steps: list[PipelineStepRaw]) -> list[dict[str, Any]]:
+    """步骤已规范化成 dict（``apply_pipeline_rules`` 的产出形态）。"""
+    assert all(isinstance(it, dict) for it in steps)
+    return cast(list[dict[str, Any]], steps)
 
 
 def test_apply_pipeline_point_assign():
@@ -253,8 +261,8 @@ def test_apply_pipeline_point_assign():
     rules = [parse_rule("pipeline/abc@builtin:get-repo$strategy=tarball")]
     out = apply_pipeline_rules(steps, rules, pipeline_name="abc",
                               all_names=("abc",))
-    assert out[0]["params"]["strategy"] == "tarball"
-    assert steps[0]["params"]["strategy"] == "api"      # 不改入参
+    assert _step_dicts(out)[0]["params"]["strategy"] == "tarball"
+    assert _step_dicts(steps)[0]["params"]["strategy"] == "api"   # 不改入参
 
 
 def test_apply_pipeline_digit_index_and_nesting():
@@ -262,7 +270,7 @@ def test_apply_pipeline_digit_index_and_nesting():
     rules = [parse_rule("pipeline/abc@0$retry.max_times=100")]
     out = apply_pipeline_rules(steps, rules, pipeline_name="abc",
                               all_names=("abc",))
-    assert out[0]["params"]["retry"]["max_times"] == 100
+    assert _step_dicts(out)[0]["params"]["retry"]["max_times"] == 100
 
 
 def test_apply_pipeline_all_modules():
@@ -270,19 +278,20 @@ def test_apply_pipeline_all_modules():
     rules = [parse_rule("pipeline/abc$force=true")]
     out = apply_pipeline_rules(steps, rules, pipeline_name="abc",
                               all_names=("abc",))
-    assert all(it["params"]["force"] is True for it in out)
+    assert all(it["params"]["force"] is True for it in _step_dicts(out))
 
 
 def test_apply_pipeline_replace():
-    steps = [{"module": "builtin:scan-html", "params": {"url": "u"}}]
+    steps: list[PipelineStepRaw] = [
+        {"module": "builtin:scan-html", "params": {"url": "u"}}]
     rules = [parse_rule({"selector": {"category": "pipeline",
                                       "identifier": "abc",
                                       "module": "builtin:scan-html"},
                          "replace": {"name": "some:new", "params": {"x": 1}}})]
     out = apply_pipeline_rules(steps, rules, pipeline_name="abc",
                               all_names=("abc",))
-    assert out[0]["module"] == "some:new"
-    assert out[0]["params"] == {"x": 1}
+    assert _step_dicts(out)[0]["module"] == "some:new"
+    assert _step_dicts(out)[0]["params"] == {"x": 1}
 
 
 def test_apply_pipeline_other_target_is_skip(caplog):
@@ -291,7 +300,7 @@ def test_apply_pipeline_other_target_is_skip(caplog):
     rules = [parse_rule("pipeline/other@0$x=1")]
     out = apply_pipeline_rules(steps, rules, pipeline_name="abc",
                               all_names=("abc", "other"))
-    assert out[0]["params"] == {"strategy": "api"}
+    assert _step_dicts(out)[0]["params"] == {"strategy": "api"}
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
@@ -311,7 +320,7 @@ def test_apply_pipeline_module_miss_warns(caplog):
     rules = [parse_rule("pipeline/abc@nope$x=1")]
     out = apply_pipeline_rules(_pipeline_steps(), rules, pipeline_name="abc",
                                all_names=("abc",))
-    assert out[0]["params"] == {"strategy": "api"}
+    assert _step_dicts(out)[0]["params"] == {"strategy": "api"}
     assert any("module" in r.getMessage()
                for r in caplog.records if r.levelno == logging.WARNING)
 
