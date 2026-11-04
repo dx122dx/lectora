@@ -7,9 +7,9 @@ import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import NotRequired, TypedDict
+from typing import NotRequired, TypedDict, cast
 
-from lectora.typecheck import FreeDict
+from lectora.typecheck import FreeDict, check_meta
 
 from .kinds import summarize
 from .manifest import PluginManifest
@@ -48,15 +48,19 @@ def load_trusted(path: Path) -> FreeDict:
     if not isinstance(data, dict):
         return {}
     # 已知键宽容校验每条记录（失败只记录、不改数据）
-    from lectora.typecheck import check_meta
     for name, entry in data.items():
         if isinstance(entry, dict):
-            check_meta(entry, TrustEntry, where=f"trusted.json:{name}")
+            check_meta(cast(FreeDict, entry), TrustEntry,
+                       where=f"trusted.json:{name}")
     return data
 
 
 def save_trusted(path: Path, data: FreeDict) -> None:
     """原子写（半写会留下坏 JSON，``load_trusted`` 会整体放弃该表）。"""
+    for name, entry in data.items():
+        if isinstance(entry, dict):
+            check_meta(cast(FreeDict, entry), TrustEntry,
+                       where=f"trusted.json:{name}")
     from lectora.utils.json import write_json_atomic
     write_json_atomic(path, data)
 

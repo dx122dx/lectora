@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Optional, TypedDict
 
-from lectora.typecheck import FreeDict
+from lectora.typecheck import FreeDict, check_out
 
 from lectora.utils.console import get_logger
 from .model import Task
@@ -36,6 +36,12 @@ class TaskMeta(TypedDict, total=False):
     last_access_wall: float
     files: dict[str, str]          # name -> 相对 product 目录的路径
     size: int                      # product 目录字节数
+
+
+class TaskIndexDoc(TypedDict):
+    """``tasks/index.json`` 的顶层文档：格式版本 + 任务元数据数组。"""
+    version: int
+    tasks: list[TaskMeta]
 
 
 def wall_to_mono(wall: float, now_wall: float, now_mono: float) -> float:
@@ -69,9 +75,10 @@ def write_records(path: Path, metas: list[TaskMeta]) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp_path = tempfile.mkstemp(
             prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
+        doc = check_out({"version": 1, "tasks": metas}, TaskIndexDoc,
+                        where="tasks/index")
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            json.dump({"version": 1, "tasks": metas}, f,
-                      ensure_ascii=False, indent=2)
+            json.dump(doc, f, ensure_ascii=False, indent=2)
             f.write("\n")
         os.replace(tmp_path, path)
         tmp_path = None

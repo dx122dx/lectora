@@ -29,7 +29,7 @@ from typing import (TYPE_CHECKING, Any, Callable, Iterable, NotRequired,
 
 from lectora.components.config.contracts import PipelineStepRaw
 from lectora.components.content.vfs import VFS
-from lectora.typecheck import FreeDict
+from lectora.typecheck import FreeDict, check_out
 from lectora.utils.console import (Progress, ProgressSink, default_sink, get_logger,
                             stage, warn_once)
 
@@ -450,6 +450,12 @@ class PipelineFile:
     token: Optional[TokenLike] = None
 
 
+class PipelineFileDoc(TypedDict):
+    """带凭证的占位符 pipeline 文件内容（``{"steps", "token"}``）。"""
+    steps: list[PipelineStepRaw]
+    token: str
+
+
 def _load_raw(ph_file: Path) -> Any:
     try:
         return json.loads(ph_file.read_text(encoding="utf-8"))
@@ -546,7 +552,9 @@ def write_pipeline_file(path: Path, steps: list[PipelineStepRaw],
     """
     payload: Any = list(steps)
     if token:
-        payload = {"steps": list(steps), "token": str(token)}
+        payload = check_out({"steps": list(steps), "token": str(token)},
+                            PipelineFileDoc,
+                            where=f"pipeline/{path.name}")
     # 原子写：半写的 pipeline 文件会让 load_pipeline_file 直接报错
     from lectora.utils.json import write_json_atomic
     write_json_atomic(path, payload)

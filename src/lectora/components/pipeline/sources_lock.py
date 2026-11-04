@@ -24,6 +24,7 @@ from typing import Any, Optional, TypedDict, cast
 
 from lectora.components.catalog import UpdatePolicy
 from lectora.utils.console import get_logger
+from lectora.typecheck import check_meta
 from lectora.utils.json import write_json_atomic
 
 _log = get_logger("pipeline.sources_lock")
@@ -76,6 +77,8 @@ def load(path: Path) -> dict[str, LockEntry]:
 
 def save(path: Path, table: dict[str, LockEntry]) -> None:
     """原子写回（半写会让下一次启动整体丢弃该表）。"""
+    for name, entry in table.items():
+        check_meta(entry, LockEntry, where=f"sources-lock/{name}")
     write_json_atomic(path, table)
 
 

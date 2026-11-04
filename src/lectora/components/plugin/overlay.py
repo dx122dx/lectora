@@ -170,6 +170,9 @@ def upsert_overlay(data_dir: str | Path, ns: str, kind: str,
         raise ConfigError(f"覆盖层 {path} 的 {spec.key!r} 不是数组")
 
     i = _find_index(items, kind, ns, ident)
+    if spec.item_schema is not None:
+        check_meta(item, spec.item_schema,
+                   where=f"overlay/{ns}/{spec.key}")
     if i is None:
         items.append(item)              # 新标识 → 追加
     else:

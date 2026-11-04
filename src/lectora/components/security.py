@@ -82,9 +82,10 @@ from pathlib import Path
 from typing import (TYPE_CHECKING, Any, Iterable, NotRequired, Optional,
                     Protocol, TypedDict)
 
+from lectora.components.resource.types import (ERROR_CODE_UNAUTHENTICATED,
+                                               ERROR_CODE_UNAUTHORIZED)
 from lectora.core import session
 from lectora.typecheck import FreeDict
-from lectora.components.resource.types import ERROR_CODE_UNAUTHENTICATED, ERROR_CODE_UNAUTHORIZED
 
 if TYPE_CHECKING:  # 仅类型：core.session 运行期不依赖本模块
     from lectora.core.session import Session
@@ -975,6 +976,10 @@ class SecurityManager:
                 }
                 for i in items
             ]
+            # 出口契约：磁盘格式即 PersistedToken，与 _load_persisted 的读盘
+            # 校验共用同一份声明。
+            from lectora.typecheck import check_out
+            payload = check_out(payload, list[PersistedToken], where="security-store")
             # 快照与写盘同锁：否则并发 revoke / _register 会用旧快照覆盖
             # 新状态（撤销没落盘 → 重启后 token "复活"）。
             try:
