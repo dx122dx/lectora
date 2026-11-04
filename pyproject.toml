@@ -18,7 +18,6 @@ dependencies = [
     "packaging>=23.0",
     "dotty-dict>=1.3",
     "trycast>=1.3",
-    "typeguard>=4.6",
     "typing_extensions>=4.16",
 ]
 
@@ -33,6 +32,7 @@ dev = [
     "pytest-cov>=5.0",
     "markdown>=3.5",
     "pypager>=3.0.1",
+    "typeguard>=4.6",
 ]
 
 [tool.pytest.ini_options]

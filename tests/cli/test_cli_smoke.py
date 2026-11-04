@@ -305,7 +305,7 @@ class TestBootKeys:
     """`-D` 引导键：`-c` 写引导键按未知配置键拒绝；`-D` 只收引导键。"""
 
     @pytest.mark.parametrize("arg", [
-        "-croot=.", "-cdata=.", "-ctype.mode=debug", "-ctype.strict=true",
+        "-croot=.", "-cdata=.", "-cconfig.file=x.json",
         "-cconfig.fail-fast=true",
     ])
     def test_c_rejects_boot_keys(self, arg):
@@ -315,7 +315,7 @@ class TestBootKeys:
         assert "未知的 -c 键" in out
 
     def test_d_accepts_boot_key(self):
-        r = _run("-Dtype.mode=debug", "list", "-cplugin.enabled=false")
+        r = _run("-Dconfig.fail-fast=false", "list", "-cplugin.enabled=false")
         assert r.returncode == 0
         assert "unrecognized" not in (r.stdout + r.stderr).lower()
 
@@ -329,8 +329,6 @@ class TestBootKeys:
     @pytest.mark.parametrize("arg, reason", [
         ("-Droot=", "路径不能为空"),
         ("-Ddata=", "路径不能为空"),
-        ("-Dtype.mode=nope", "未知的类型检查模式"),
-        ("-Dtype.strict=garbage", "需要布尔值"),
         ("-Dconfig.fail-fast=garbage", "需要布尔值"),
     ])
     def test_d_rejects_illegal_value(self, arg, reason):

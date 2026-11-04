@@ -11,8 +11,6 @@ class BootSnapshot:
     root: Path
     data: Path
     config_file: Optional[Path]
-    type_mode: Optional[str]
-    type_strict: Optional[bool]
     config_fail_fast: bool
 
 

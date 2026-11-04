@@ -4,8 +4,8 @@
 表用嵌套字典表达层级（结构即层级，键即 JSON 原始名称）：每个叶子是一个
 :class:`~lectora.utils.config.Field`，键名 / 属性名 / 默认值 / 校验 / 帮助表 /
 静态类型都由它派生。引导键（``root`` / ``data`` / ``config.file`` /
-``type.mode`` / ``type.strict`` / ``config.fail-fast``）**不在本表里**：它们属于
-启动参数，只经 ``-D`` 传入（见 ``lectora.core.bootstrap.structure``）。
+``config.fail-fast``）**不在本表里**：它们属于启动参数，只经 ``-D`` 传入
+（见 ``lectora.core.bootstrap.structure``）。
 """
 from __future__ import annotations
 
@@ -139,6 +139,27 @@ FIELDS: ConfigTable = {
         "sweep-interval": Field(
             FloatType(min=0), 600.0,
             description="后台清理周期（秒）；0 = 不启动后台清理"),
+    },
+
+    # -------- 边界校验 -------- #
+    "type": {
+        "check": {
+            "max-rate": Field(
+                IntType(min=-1), -1,
+                description="边界校验频率：-1 = 每次都校验，0 = 关闭，"
+                            "N = 每个校验点每秒最多 N 次（超出静默跳过）"),
+            "bucket-capacity": Field(
+                IntType(min=1), 1024,
+                description="节流桶与跳过计数表的条目上限"),
+            "bucket-ttl": Field(
+                IntType(min=1), 300,
+                description="节流桶闲置回收时间（秒）"),
+            "report-interval": Field(
+                IntType(min=1), 60,
+                description="节流跳过汇总间隔（秒）"),
+        },
+        "strict": Field(BOOL, False,
+                        description="边界校验失败是否抛错"),
     },
 }
 

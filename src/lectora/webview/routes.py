@@ -22,8 +22,7 @@ from lectora.components.resource.origins import RenewView
 from lectora.components.resource.types import Chapter
 from lectora.components.resource.uri import Parser
 from lectora.components.security import RenewPolicy
-from lectora.typecheck import (FreeDict, check_meta, check_out,
-                               typecheck_enabled)
+from lectora.typecheck import FreeDict, check_meta, check_out
 from .assets import _collect_internal_uris, _warm_internal_uris
 from .auth import (_AUTH_CLIENT_RE, _AUTH_GATE, _auth_code_len,
                    _auth_code_shown, _auth_cookie_max_age, _auth_groups,
@@ -256,10 +255,8 @@ def _get_chapter(h: ExportHandler, qs: dict[str, list[str]]) -> None:
         return h._err(
             f"章节加载失败: {type(e).__name__}: {e}", 500)
 
-    # 出参内容契约校验：章节响应为热路径，仅在 typecheck 模式
-    # （trace / debug）开启，避免拖慢首屏。
-    if typecheck_enabled():
-        check_out(c, Chapter, where="reply/chapter")
+    # 出参内容契约校验：频率由 type.check.max-rate 控制，超出静默跳过。
+    check_out(c, Chapter, where="reply/chapter")
 
     # 整批预热：把本章节 HTML 里所有内部 URI 展开成 http URL 后入队。
     # expand / submit 幂等：已缓存 / 已入队 / 已完成自动跳过。

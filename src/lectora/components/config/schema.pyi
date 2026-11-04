@@ -19,6 +19,7 @@ class ConfigSnapshot:
     server: ServerNode
     export: ExportNode
     tasks: TasksNode
+    type: TypeNode
 
 
 class PluginNode:
@@ -67,6 +68,18 @@ class TasksNode:
     product_max_size: int
     orphan_grace: float
     sweep_interval: float
+
+
+class TypeNode:
+    check: TypeCheckNode
+    strict: bool
+
+
+class TypeCheckNode:
+    max_rate: int
+    bucket_capacity: int
+    bucket_ttl: int
+    report_interval: int
 
 
 schema: Final[ConfigSchema[ConfigSnapshot]]

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """CLI 启动期的**保留参数**统一解析（``-c`` / ``-D``）。
 
-为什么要统一：这两个开关都必须在 argparse **之前**剥离 —— ``-D`` 决定 hook
-安装、项目根与配置文件来源，``-c`` 决定配置怎么装配。分成多个
+为什么要统一：这两个开关都必须在 argparse **之前**剥离 —— ``-D`` 决定项目根
+与配置文件来源，``-c`` 决定配置怎么装配。分成多个
 ``_extract_*`` 各扫一遍原始 argv 时，优先级只能靠调用点的排列顺序表达；
 只有一个入口 :func:`extract_reserved`，优先级在函数体里一眼可见。
 
@@ -16,7 +16,7 @@ token 流里，让 argparse 自己的 ``--`` 语义（其后按位置参数处�
 - ``-D`` 只收 :data:`BOOT_KEYS`，其它键 → 打印错误并 ``sys.exit(2)``；
 - ``-D`` / ``-c`` 同一份取值口径，两种形态：``-XKEY=VALUE``（连写）与
   ``-XKEY`` + 下一 token ``.SUB=VALUE``（Windows PowerShell 在点号处断词，
-  ``-Dtype.mode=trace`` 到达进程时就是 ``-Dtype`` ``.mode=trace``）；
+  ``-Dconfig.file=x`` 到达进程时就是 ``-Dconfig`` ``.file=x``）；
 - ``-cplugin:<ns>:<key>=<value>``：**本次运行**覆盖该插件的配置（不落盘、不进
   ``plugins config`` 的读写），键支持点分路径、值按标量解析（与 ``plugins config
   set`` 同一份实现）；形态不合法 → 打印用法并 ``sys.exit(2)``。
@@ -35,14 +35,14 @@ from typing import Any, Optional, Sequence
 
 from lectora.core.bootstrap import BOOT_KEYS
 from lectora.utils.console import err_console
-from lectora.typecheck import FreeDict, split_flag
+from lectora.typecheck import FreeDict
 from ._exit import Exit
 
 _TERMINATOR = "--"
 #: 插件配置覆盖的键前缀（``-cplugin:<ns>:<key>=<value>``）。
 _PLUGIN_OVERRIDE = "-cplugin:"
 #: 引导键开关（``-D``）与运行期配置键开关（``-c``）：取值口径完全一致
-#: （:func:`lectora.typecheck.split_flag` 是唯一实现），差别只在「哪些键允许」。
+#: （:func:`split_flag` 是唯一实现），差别只在「哪些键允许」。
 _DEFINE_FLAG = "-D"
 
 
@@ -96,6 +96,32 @@ def split_terminator(
         return items, None
     i = items.index(_TERMINATOR)
     return items[:i], items[i + 1:]
+
+
+def split_flag(token: str,
+               nxt: Optional[str] = None) -> Optional[tuple[str, str, str, int]]:
+    """``-D`` / ``-c`` 的键值：返回 ``(前缀, 键, 值, 消费的 token 数)``。
+
+    只认两种形态：
+
+    - 连写 ``-XKEY=VALUE``（消费 1 个 token）；
+    - 断词 ``-XKEY`` + 下一 token ``.SUB=VALUE`` → 键拼回 ``KEY.SUB``
+      （消费 2 个 token）。Windows PowerShell 会把 ``-Dconfig.file=x`` 拆成
+      ``-Dconfig`` + ``.file=x``，所以两 token 形态必须收。
+
+    不是这两种形态（含空子键、缺 ``=``）→ ``None``，一个 token 都不消费。
+    """
+    if token[:2] not in ("-D", "-c") or token[2:3] in ("", "-"):
+        return None
+    body = token[2:]
+    if "=" in body:
+        key, _, value = body.partition("=")
+        return token[:2], key, value, 1
+    nxt = nxt or ""
+    sub, sep, value = nxt[1:].partition("=")
+    if not (nxt.startswith(".") and sep and sub.strip()):
+        return None
+    return token[:2], f"{body}.{sub}", value, 2
 
 
 def extract_reserved(argv: Sequence[str]) -> ReservedArgs:

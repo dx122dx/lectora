@@ -43,16 +43,11 @@ class TestSnapshot:
     def test_missing_optional_keys_are_none(self, tmp_path: Path):
         boot = _boot(tmp_path)
         assert boot.snapshot.config_file is None
-        assert boot.snapshot.type_mode is None
-        assert boot.snapshot.type_strict is None
         assert boot.snapshot.config_fail_fast is False
         assert boot.problems == []
 
     def test_values_are_legal(self, tmp_path: Path):
-        boot = _boot(tmp_path, {"type.mode": "debug", "type.strict": "yes",
-                                "config.fail-fast": "on"})
-        assert boot.snapshot.type_mode == "debug"
-        assert boot.snapshot.type_strict is True
+        boot = _boot(tmp_path, {"config.fail-fast": "on"})
         assert boot.snapshot.config_fail_fast is True
 
     def test_every_path_is_absolute(self, tmp_path: Path):
@@ -74,28 +69,14 @@ class TestInvalid:
         assert boot.snapshot.data == (tmp_path / "data").resolve()
         assert "data" in _texts(boot)
 
-    def test_bad_mode_falls_back_to_none(self, tmp_path: Path):
-        boot = _boot(tmp_path, {"type.mode": "nope"})
-        assert boot.snapshot.type_mode is None
-        assert "未知的类型检查模式" in _texts(boot)
-
-    def test_bad_strict_falls_back_to_none(self, tmp_path: Path):
-        """缺席与 False 不等价：非法值回落成 None，不覆盖 typecheck 状态。"""
-        boot = _boot(tmp_path, {"type.strict": "garbage"})
-        assert boot.snapshot.type_strict is None
-        assert "需要布尔值" in _texts(boot)
-
     def test_bad_fail_fast_falls_back_to_false(self, tmp_path: Path):
         boot = _boot(tmp_path, {"config.fail-fast": "garbage"})
         assert boot.snapshot.config_fail_fast is False
         assert "需要布尔值" in _texts(boot)
 
     def test_empty_values_are_unset(self, tmp_path: Path):
-        boot = _boot(tmp_path, {"config.file": "", "type.mode": "",
-                                "type.strict": ""})
+        boot = _boot(tmp_path, {"config.file": ""})
         assert boot.snapshot.config_file is None
-        assert boot.snapshot.type_mode is None
-        assert boot.snapshot.type_strict is None
         assert boot.problems == []
 
 

@@ -274,10 +274,11 @@ class TestMergeOverrides:
     def test_keeps_non_json_values(self, tmp_path: Path):
         """表里可能有 ``Path``：覆盖合并不能经 JSON 中转。"""
         merged, _ = schema.merge_overrides(
-            {"root": tmp_path, "type": {"mode": "debug"}},
-            {"type.mode": "trace"})
+            {"root": tmp_path, "type": {"check": {"max-rate": 1}}},
+            {"type.check.max-rate": 2})
         assert merged["root"] == tmp_path
-        assert merged == {"root": tmp_path, "type": {"mode": "trace"}}
+        assert merged == {"root": tmp_path,
+                          "type": {"check": {"max-rate": 2}}}
 
     def test_broken_section_is_replaced(self):
         merged, problems = schema.merge_overrides(

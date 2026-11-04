@@ -20,8 +20,8 @@ import sys
 
 import pytest
 
-from lectora.cli._reserved import BOOT_KEYS, extract_reserved, split_terminator
-from lectora.typecheck import Mode, resolve_mode, resolve_strict, split_flag
+from lectora.cli._reserved import (BOOT_KEYS, extract_reserved, split_flag,
+                                   split_terminator)
 from tests._paths import ROOT
 _PY = sys.executable
 _TIMEOUT = 60
@@ -89,15 +89,15 @@ class TestExtractHead:
 
     def test_d_two_token_form(self):
         """``-D`` 与 ``-c`` 同一份口径（PowerShell 在点号处断词）。"""
-        r = extract_reserved(["-Dtype", ".mode=trace", "list"])
-        assert r.defines == {"type.mode": "trace"}
+        r = extract_reserved(["-Dconfig", ".file=cfg.json", "list"])
+        assert r.defines == {"config.file": "cfg.json"}
         assert r.argv == ["list"]
 
     def test_c_and_d_share_form(self):
         r = extract_reserved(
-            ["-cserver", ".auth=x", "-Dtype", ".mode=debug", "list"])
+            ["-cserver", ".auth=x", "-Dconfig", ".file=cfg.json", "list"])
         assert r.overrides == {"server.auth": "x"}
-        assert r.defines == {"type.mode": "debug"}
+        assert r.defines == {"config.file": "cfg.json"}
         assert r.argv == ["list"]
 
     def test_c_boot_key_is_plain_override(self):
@@ -107,8 +107,8 @@ class TestExtractHead:
         assert r.defines == {}
 
     def test_d_boot_key(self):
-        r = extract_reserved(["-Dtype.mode=debug", "list"])
-        assert r.defines == {"type.mode": "debug"}
+        r = extract_reserved(["-Dconfig.file=cfg.json", "list"])
+        assert r.defines == {"config.file": "cfg.json"}
         assert r.overrides == {}
         assert r.argv == ["list"]
 
@@ -145,22 +145,23 @@ class TestExtractHead:
         assert r.argv == ["list", "--nope"]
 
     def test_split_flag_is_the_single_parser(self):
-        """取值口径只有一份：``typecheck.split_flag`` 与保留参数解析同源。"""
-        assert split_flag("-Dtype.mode=trace") == ("-D", "type.mode", "trace", 1)
-        assert split_flag("-Dtype", ".mode=trace") == ("-D", "type.mode",
-                                                     "trace", 2)
+        """``-D`` / ``-c`` 的取值口径只有一份。"""
+        assert split_flag("-Dconfig.file=x") == ("-D", "config.file", "x", 1)
+        assert split_flag("-Dconfig", ".file=x") == ("-D", "config.file", "x",
+                                                     2)
         assert split_flag("-cplugin.enabled=false") == ("-c", "plugin.enabled",
                                                       "false", 1)
         # 形态不合法 → 一个 token 都不消费
-        assert split_flag("-Dtype") is None
-        assert split_flag("-Dtype", "mode=trace") is None
+        assert split_flag("-Dconfig") is None
+        assert split_flag("-Dconfig", "file=x") is None
         assert split_flag("-x") is None
 
     def test_two_token_form_reaches_both_consumers(self):
-        """断词形态在保留参数解析与启动预扫描里得到同一个值。"""
-        r = extract_reserved(["-Dtype", ".mode=trace", "list"])
-        assert r.defines == {"type.mode": "trace"}
-        assert resolve_mode(["-Dtype", ".mode=trace"]) is Mode.TRACE
+        """断词形态在 ``extract_reserved`` 与 ``split_flag`` 里得到同一个值。"""
+        r = extract_reserved(["-Dconfig", ".file=x", "list"])
+        assert r.defines == {"config.file": "x"}
+        assert split_flag("-Dconfig", ".file=x") == ("-D", "config.file", "x",
+                                                     2)
 
 
 # --------------------------------------------------------------------------- #
@@ -264,32 +265,6 @@ class TestPluginOverrides:
         assert "-cplugin:" in capsys.readouterr().err
 
 
-class TestTypecheckPreScan:
-    def test_mode_before_terminator(self):
-        assert resolve_mode(["-Dtype.mode=debug"], env={}) is Mode.DEBUG
-
-    def test_mode_two_token_form(self):
-        """PowerShell 断词后的形态也得认出来（否则 hook 按默认模式装）。"""
-        assert resolve_mode(["-Dtype", ".mode=trace"], env={}) is Mode.TRACE
-
-    def test_strict_two_token_form(self):
-        assert resolve_strict(["-Dtype", ".strict=true"], env={}) is True
-
-    def test_two_token_after_terminator_ignored(self):
-        assert resolve_mode(["--", "-Dtype", ".mode=trace"], env={}) is Mode.PRODUCTIVE
-
-    def test_mode_after_terminator_ignored(self):
-        """脚本参数里的 -Dtype.mode=… 不得改掉启动行为。"""
-        assert resolve_mode(["--", "-Dtype.mode=debug"], env={}) is Mode.PRODUCTIVE
-
-    def test_strict_after_terminator_ignored(self):
-        assert resolve_strict(["--", "-Dtype.strict=true"], env={}) is False
-
-    def test_long_form_unaffected(self):
-        assert resolve_mode(["--type-mode", "debug"], env={}) is Mode.DEBUG
-        assert resolve_mode(["--type-mode=debug"], env={}) is Mode.DEBUG
-
-
 # --------------------------------------------------------------------------- #
 # 端到端：终止符真的让保留参数失效
 # --------------------------------------------------------------------------- #
@@ -320,7 +295,7 @@ class TestTerminatorEndToEnd:
         assert _run("-Dlog.level=DEBUG", "list").returncode == 3
 
     def test_d_two_token_form_accepted(self, tmp_path):
-        """断词形态（``-Dtype`` ``.mode=…``）不得漏成位置参数。
+        """断词形态（``-Dconfig`` ``.fail-fast=…``）不得漏成位置参数。
 
         ``sources list`` 需要一个配好的源；用 ``-Droot`` 指向临时项目，
         不依赖工作区 ``data/`` 里有没有 ``sources.json``。
@@ -328,7 +303,7 @@ class TestTerminatorEndToEnd:
         (tmp_path / "data").mkdir()
         (tmp_path / "data" / "sources.json").write_text(
             '[{"id": "demo"}]', encoding="utf-8")
-        r = _run(f"-Droot={tmp_path}", "-Dtype", ".mode=productive",
+        r = _run(f"-Droot={tmp_path}", "-Dconfig", ".fail-fast=false",
                  "sources", "list")
         assert r.returncode == 0, r.stderr
 

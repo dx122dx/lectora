@@ -157,9 +157,6 @@ def run(argv: Optional[Sequence[str]] = None) -> None:
                          name=f"agentmain:{module.__name__}",
                          daemon=True).start()
 
-    # 主程序看到的参数与传进去的一致：typecheck.resolve_mode() 读的是全局
-    # sys.argv，不能让它看见 --agent: token。
-    sys.argv[1:] = rest
     from lectora.cli import main
     main(rest)
 

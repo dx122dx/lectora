@@ -17,7 +17,7 @@ from lectora.utils.console import get_logger
 from lectora.utils.paths import is_contained, is_valid_rel_path
 from lectora.components.resource.asset import Asset
 from lectora.components.security import TokenLike, TokenStr
-from lectora.typecheck import FreeDict, check_out, typecheck_enabled
+from lectora.typecheck import FreeDict, check_out
 from lectora.utils._typing import TypedDictType
 from lectora.core.session import Session
 from .http_util import (_CLIENT_GONE, _COOKIE_NAME, _as_dict, _is_svg,
@@ -177,9 +177,8 @@ class ExportHandler(BaseHTTPRequestHandler):
             self._stream_start()
             if head is not None:
                 self._stream_line(head)
-            check = typecheck_enabled()
             for item in stream.items:
-                if check and item_type is not None:
+                if item_type is not None:
                     check_out(item, item_type, where="stream/item")
                 self._stream_line(item)
             if tail is not None:

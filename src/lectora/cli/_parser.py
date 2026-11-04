@@ -92,12 +92,11 @@ def _build_epilog() -> str:
 
     lines += [
         "",
-        "[bold cyan]引导键（-D，须早于 lectora 加载）[/bold cyan]：",
+        "[bold cyan]引导键（-D，启动期参数）[/bold cyan]：",
         "  [cyan]-Droot=PATH[/cyan]        项目根目录",
         "  [cyan]-Ddata=PATH[/cyan]        data 目录（含 config.json）",
-        "  [cyan]-Dtype.mode=MODE[/cyan]   类型检查模式（trace / debug /"
-        " productive / optimized）",
-        "  [cyan]-Dtype.strict=BOOL[/cyan] 边界校验失败是否抛错",
+        "  [cyan]-Dconfig.file=PATH[/cyan] 配置文件（忽略 data/config.json）",
+        "  [cyan]-Dconfig.fail-fast=BOOL[/cyan] 配置问题汇总后报错退出",
         "",
         "[bold cyan]命名空间[/bold cyan]：所有标识符"
         "（模块名 / 数据源名 / bundle kind）支持",

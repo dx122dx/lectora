@@ -3,30 +3,12 @@
 
 键即 ``-D`` 的键（含 ``.``）：它不属于配置文件，写进 ``config.json`` 只会被
 当未知键告警。表是扁平结构，快照属性名把 ``.`` / ``-`` 换成 ``_``
-（``type.mode`` → ``type_mode``）。
+（``config.fail-fast`` → ``config_fail_fast``）。
 """
 from __future__ import annotations
 
-from typing import Any
-
-from lectora.utils.config import (BOOL_OPT, BOOL_STRICT, PATH, PATH_OPT, STR_OPT,
-                           AdaptFallback, Field)
+from lectora.utils.config import BOOL_STRICT, PATH, PATH_OPT, Field
 from lectora.utils.config.fields import ConfigTable
-
-
-def _type_mode(value: Any) -> Any:
-    """类型检查模式必须是 ``MODES`` 之一；值仍以字符串保存。
-
-    本模块在 CLI / Session 之前导入，``typecheck`` 只依赖标准库，延迟到校验
-    时才导入，避免把 hook 安装时机牵连进来。
-    """
-    from lectora.typecheck import Mode
-
-    try:
-        Mode.parse(value)
-    except ValueError as e:
-        raise AdaptFallback(str(e)) from e
-    return value
 
 
 BOOT_FIELDS: ConfigTable = {
@@ -39,13 +21,6 @@ BOOT_FIELDS: ConfigTable = {
     "config.file": Field(
         PATH_OPT, None,
         description="配置文件；给定时忽略 data/config.json"),
-    "type.mode": Field(
-        STR_OPT, None,
-        description="类型检查模式：trace / debug / productive / optimized",
-        validator=_type_mode),
-    "type.strict": Field(
-        BOOL_OPT, None,
-        description="外部边界校验失败是否抛错"),
     "config.fail-fast": Field(
         BOOL_STRICT, False,
         description="配置问题汇总后报错退出"),

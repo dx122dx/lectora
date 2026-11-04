@@ -29,9 +29,8 @@ class ConfigParams(TypedDict, total=False):
 class ConfigComponent:
     """``session.config``：全应用配置的唯一加载点。
 
-    ``type.mode`` / ``type.strict`` 只认引导期（``Boot``）；配置字段里不再
-    定义它们。顺序固定为「装载 → 严格模式判定 → 应用类型模式 → 装配日志 →
-    上报诊断」：诊断走正常 logger，早于 ``setup_logging`` 只能落到 lastResort。
+    顺序固定为「装载 → 严格模式判定 → 应用类型校验配置 → 装配日志 → 上报
+    诊断」：诊断走正常 logger，早于 ``setup_logging`` 只能落到 lastResort。
     """
 
     def __init__(self, session: "Session", params: ConfigParams,
@@ -46,7 +45,11 @@ class ConfigComponent:
 
         from lectora.typecheck import apply_config
 
-        apply_config(boot.type_mode, boot.type_strict)
+        t = value.snapshot.type
+        apply_config(check_rate=t.check.max_rate, strict=t.strict,
+                     bucket_capacity=t.check.bucket_capacity,
+                     bucket_ttl=t.check.bucket_ttl,
+                     report_interval=t.check.report_interval)
 
         if params.get("enable_logging", True):
             setup_logging(value.snapshot.log.level, value.snapshot.log.file,
