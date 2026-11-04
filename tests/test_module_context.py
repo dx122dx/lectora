@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from lectora.components.content.vfs import VFS
 from lectora.utils.http import default_http
+from tests.support import make_registry
 from lectora.utils.json_file import JsonFile
 from lectora.facade import Facade
 from lectora.components.module.context import ModuleContext
@@ -39,6 +40,7 @@ def ctx(tmp_path):
     return ModuleContext(
         vfs=VFS(tmp_path / "content"),
         http=default_http(),
+        registry=make_registry(),
     )
 
 
@@ -49,8 +51,8 @@ class TestReader:
         assert isinstance(r1, Facade)
         assert r1 is r2
 
-    def test_uses_session_registry(self, ctx):
-        assert ctx.reader._registry is Session.current().uri_registry
+    def test_uses_injected_registry(self, ctx):
+        assert ctx.reader._registry is ctx.registry
 
 
 class TestConstants:
@@ -60,24 +62,11 @@ class TestConstants:
     不抛异常、不自己拼路径。
     """
 
-    def test_none_without_env(self, tmp_path, make_ctx_token):
-        """Session 未安装 → 环境缺失 → None（不是崩溃）。"""
-        from lectora.core.session import reset_session
-        reset_session()
-        ctx = ModuleContext(
-            vfs=VFS(tmp_path / "content"),
-            http=default_http(),
-            source_ns="builtin",
-            source_name="foo",
-            access_token=make_ctx_token("builtin", "foo"),
-        )
-        assert ctx.constants is None
-
     def test_none_without_source_name(self, tmp_path, app_env, make_ctx_token):
         app_env(assets=tmp_path / "assets")
         ctx = ModuleContext(
             vfs=VFS(tmp_path / "content"),
-            http=default_http(),
+            http=default_http(), registry=make_registry(),
             source_ns="ns",
             access_token=make_ctx_token("ns", ""),
         )
@@ -88,7 +77,7 @@ class TestConstants:
         app_env(assets=tmp_path / "assets")
         ctx = ModuleContext(
             vfs=VFS(tmp_path / "content"),
-            http=default_http(),
+            http=default_http(), registry=make_registry(),
             source_ns="ns",
             source_name="name",
             access_token=make_ctx_token(
@@ -106,7 +95,7 @@ class TestConstants:
 
         ctx = ModuleContext(
             vfs=VFS(tmp_path / "content"),
-            http=default_http(),
+            http=default_http(), registry=make_registry(),
             source_ns="ns",
             source_name="name",
             access_token=make_ctx_token("ns", "name"),
@@ -121,7 +110,7 @@ class TestConstants:
         app_env(assets=tmp_path / "assets")
         ctx = ModuleContext(
             vfs=VFS(tmp_path / "content"),
-            http=default_http(),
+            http=default_http(), registry=make_registry(),
             source_ns="ns",
             source_name="name",
             access_token=make_ctx_token("ns", "name"),
@@ -139,7 +128,7 @@ class TestConstants:
 
         ctx = ModuleContext(
             vfs=VFS(tmp_path / "content"),
-            http=default_http(),
+            http=default_http(), registry=make_registry(),
             source_ns="",                  # 空 → "builtin"
             source_name="src1",
             access_token=make_ctx_token("builtin", "src1"),

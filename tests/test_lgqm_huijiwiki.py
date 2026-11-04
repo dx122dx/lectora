@@ -17,6 +17,7 @@ from lectora.components.content.vfs import VFS
 from lectora.components.module import bundle as B
 from lectora.utils.console import NullSink
 from lectora.utils.http import default_http
+from tests.support import make_registry
 from lectora.components.module.policy import RetryPolicy
 from lectora.components.module.bundle import Bundle, BundleGroup
 from lectora.components.module.context import ModuleContext
@@ -44,6 +45,7 @@ _PIPELINE = ["get-web", "update-library"]
 def _ctx(tmp_path: Path, pipeline=None) -> ModuleContext:
     return ModuleContext(
         vfs=VFS(tmp_path / "content"), http=default_http(),
+        registry=make_registry(),
         progress=NullSink(), retry=RetryPolicy(max_times=1, delay=0.0),
         log=logging.getLogger("test.make_placeholders"),
         params={"pipeline": _PIPELINE if pipeline is None else pipeline},

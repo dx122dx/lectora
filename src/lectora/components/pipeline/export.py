@@ -193,6 +193,7 @@ def export(lib: Library, targets: list[dict], fmt_name: str,
 
     ctx = ModuleContext(
         vfs=lib.vfs, http=default_http(),
+        registry=env.uri_registry,
         progress=sink, retry=RetryPolicy(),
         log=get_logger("pipeline.export"),
         params={}, work_dir="",

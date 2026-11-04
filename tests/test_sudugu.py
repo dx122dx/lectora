@@ -55,6 +55,7 @@ _chapters = _load("chapters")
 from lectora.components.content.vfs import VFS  # noqa: E402
 from lectora.components.module import bundle as B  # noqa: E402
 from lectora.utils.http import default_http  # noqa: E402
+from tests.support import make_registry  # noqa: E402
 from lectora.components.module.policy import RetryPolicy  # noqa: E402
 from lectora.core.session import Session
 from lectora.components.module.bundle import Bundle, BundleGroup  # noqa: E402
@@ -172,7 +173,7 @@ def _txt_bytes(titles: list[str], bodies: dict[str, str]) -> bytes:
 
 def _ctx(tmp_path, **kw) -> ModuleContext:
     ctx = ModuleContext(vfs=VFS(tmp_path / "content"),
-                        http=default_http(), params={},
+                        http=default_http(), registry=make_registry(), params={},
                         log=logging.getLogger("test.sudugu"),
                         retry=RetryPolicy(max_times=1, delay=0.0))
     for k, v in kw.items():
@@ -219,7 +220,7 @@ def sdg_ctx(tmp_path, app_env, root_token) -> ModuleContext:
         root_token, _SOURCE_PERMISSIONS, kind=TokenKind.EPHEMERAL,
         prefix=f"sources/{_QUALIFIED}", note="test:sudugu")
     return ModuleContext(
-        vfs=VFS(tmp_path / "content"), http=default_http(), params={},
+        vfs=VFS(tmp_path / "content"), http=default_http(), registry=make_registry(), params={},
         log=logging.getLogger("test.sudugu"),
         retry=RetryPolicy(max_times=1, delay=0.0),
         source_ns="sudugu", source_name="sudugu-51",

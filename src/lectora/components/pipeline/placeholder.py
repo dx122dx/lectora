@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from lectora.components.content.model import Chapter
     from lectora.components.content.vfs import VFS
     from lectora.components.module.registry import ModuleRegistry
+    from lectora.components.resource.uri import UriRegistry
     from lectora.components.security import TokenLike
     from lectora.components.task import Task, TaskManager
 
@@ -26,6 +27,7 @@ _log = get_logger("placeholder")
 def run_placeholder(chapter: "Chapter", work_dir: str, *,
                     vfs: "VFS",
                     tasks: "TaskManager",
+                    registry: "UriRegistry",
                     data_dir: Path,
                     lock_dir: Path,
                     modules: Optional["ModuleRegistry"],
@@ -41,6 +43,7 @@ def run_placeholder(chapter: "Chapter", work_dir: str, *,
                    work_dir, pf.steps, bool(pf.token))
         run_subpipeline(
             pf.steps, work_dir, vfs,
+            registry=registry,
             sink=t.sink,
             lock_dir=lock_dir,
             modules=modules,

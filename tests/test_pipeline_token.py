@@ -18,6 +18,7 @@ from lectora.components.content.vfs import VFS
 from lectora.components.module import bundle as B
 from lectora.utils.console import NullSink
 from lectora.utils.http import default_http
+from tests.support import make_registry
 from lectora.components.module.policy import ParallelPolicy
 from lectora.components.module.policy import RetryPolicy
 from lectora.components.content.model import Chapter
@@ -190,7 +191,7 @@ def test_run_subpipeline_injects_token(tmp_path: Path, monkeypatch):
 
     tok = TokenStr("persistent:pipelines/x/tok")
     run_subpipeline([{"module": "get-web", "params": {}}], "A/1",
-                    VFS(tmp_path), token=tok)
+                    VFS(tmp_path), make_registry(), token=tok)
 
     assert seen["access_token"] == tok
     assert isinstance(seen["access_token"], TokenStr)
@@ -204,6 +205,7 @@ def test_run_subpipeline_injects_token(tmp_path: Path, monkeypatch):
 def _ctx(lock_dir: Path, token: Optional[TokenLike], **kw) -> ModuleContext:
     return ModuleContext(
         vfs=VFS(lock_dir.parent / "content"), http=default_http(),
+        registry=make_registry(),
         progress=NullSink(), retry=RetryPolicy(max_times=1, delay=0.0),
         log=logging.getLogger("test.pipeline"), lock_dir=lock_dir,
         source_ns="lgqm.halu.lu", source_name="lzjluzijie",

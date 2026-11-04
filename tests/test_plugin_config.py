@@ -17,6 +17,7 @@ import pytest
 from lectora.components.content.vfs import VFS
 from lectora.components.config import ConfigError
 from lectora.utils.http import default_http
+from tests.support import make_registry
 from lectora.components.module.context import ModuleContext, PluginContext
 from lectora.components.pipeline.source import SourceSpec, download_source
 from lectora.components.plugin.settings import (cli_overrides, load_settings,
@@ -302,6 +303,7 @@ def test_download_source_without_settings_file(tmp_path: Path, app_env,
 
 def test_plugin_context_exposes_settings_only(tmp_path: Path):
     ctx = ModuleContext(vfs=VFS(tmp_path), http=default_http(),
+                        registry=make_registry(),
                         settings={"base_url": "x"})
     view = PluginContext(ctx)
     assert view.settings == {"base_url": "x"}

@@ -45,7 +45,7 @@ from lectora.components.resource.uri import UriRegistryComponent  # noqa: E402,F
 from lectora.components.catalog import FormatsComponent, SourcesComponent  # noqa: E402,F401
 from lectora.components.security import SecurityComponent  # noqa: E402,F401
 from lectora.components.task.manager import TaskComponent  # noqa: E402,F401
-from tests.support import make_config, make_session  # noqa: E402
+from tests.support import make_config, make_registry, make_session  # noqa: E402
 
 from lectora.components.module.context import ModuleContext  # noqa: E402
 
@@ -74,6 +74,7 @@ def ctx(vfs: VFS, default_token: "TokenLike") -> ModuleContext:
     return ModuleContext(
         vfs=vfs,
         http=default_http(),
+        registry=make_registry(),
         progress=NullSink(),
         retry=RetryPolicy(max_times=1, delay=0.0),
         log=logging.getLogger("test.module"),

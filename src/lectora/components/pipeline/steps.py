@@ -61,6 +61,9 @@ from .executor import pmap
 from .overrides import DEFAULT_DIRNAME, apply_pipeline_rules
 from .state import Pipeline
 
+if TYPE_CHECKING:  # 仅类型：签名注解，运行期由调用方传入实例
+    from lectora.components.resource.uri import UriRegistry
+
 _log = get_logger("pipeline.steps")
 
 
@@ -572,6 +575,7 @@ def derive_pipeline_token(parent: Optional[TokenLike],
 
 def run_subpipeline(pipeline_def: list[Any], work_dir: str,
                     vfs: VFS,
+                    registry: UriRegistry,
                     sink: Optional[ProgressSink] = None,
                     lock_dir: Optional[Path] = None,
                     modules: Optional[ModuleRegistry] = None,
@@ -591,6 +595,7 @@ def run_subpipeline(pipeline_def: list[Any], work_dir: str,
     # （见 derive_pipeline_token）—— 延迟执行时签发者已不在场。
     ctx = ModuleContext(
         vfs=vfs, http=default_http(),
+        registry=registry,
         progress=sink, retry=RetryPolicy(), log=_log,
         params={},
         work_dir=work_dir,

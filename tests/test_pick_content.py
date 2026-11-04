@@ -15,6 +15,7 @@ import pytest
 
 from lectora.components.content.frontmatter import parse_front_matter
 from lectora.core.session import Session
+from tests.support import make_registry
 
 # --------------------------------------------------------------------------- #
 # 动态加载插件模块
@@ -161,7 +162,7 @@ def saver(tmp_path, app_env, root_token):
         root_token, ["get://assets/**", "open://assets/cache/**"],
         note="test-pick")
     return ModuleContext(vfs=VFS(tmp_path / "content"),
-                         http=default_http(), access_token=tok).save_image
+                         http=default_http(), registry=make_registry(), access_token=tok).save_image
 
 
 _PNG_DATA_URI = (
@@ -221,7 +222,7 @@ class TestDataUri:
         tok = Session.current().security.derive(
             root_token, ["get://assets/**"], note="test-pick-ro")
         saver = ModuleContext(vfs=VFS(tmp_path / "content"),
-                              http=default_http(),
+                              http=default_http(), registry=make_registry(),
                               access_token=tok).save_image
         out = _normalize_image_links(f"![x]({_PNG_DATA_URI})", Q, saver=saver)
         assert _PNG_DATA_URI in out

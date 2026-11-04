@@ -62,11 +62,12 @@ def make_session_from(config: AppConfig, *, enable_logging: bool = False,
     return session
 
 
-def make_registry(*, builtin: bool = False) -> Any:
+def make_registry(*, builtin: bool = True) -> Any:
     """构造并绑定当前会话的 URI 注册表。
 
     生产侧由 ``UriRegistryComponent`` 装配并自动绑定；测试里直接构造的注册表
-    需要显式绑定，鉴权点才拿得到安全域。
+    需要显式绑定，鉴权点才拿得到安全域。``builtin=False`` 用于「没有任何
+    runner」的用例。
     """
     from lectora.components.resource.uri import UriRegistry
 

@@ -176,6 +176,7 @@ def download_source(source: SourceSpec,
 
         ctx = ModuleContext(
             vfs=vfs, http=default_http(),
+            registry=sess.uri_registry,
             progress=sink_out, retry=RetryPolicy(), log=_log,
             params={},
             work_dir=str(source.get("path") or "").strip("/"),

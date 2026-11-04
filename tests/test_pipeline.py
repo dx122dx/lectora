@@ -12,6 +12,7 @@ from lectora.components.module.policy import ParallelPolicy
 from lectora.components.module.module import Module, ModuleManifest
 from lectora.components.module.pipeline import PipelineError, link_modules, parse_pipeline
 from lectora.components.pipeline.export import ensure_export_files
+from tests.support import make_registry
 
 # --------------------------------------------------------------------------- #
 # parse_pipeline
@@ -156,7 +157,8 @@ def _steps_ctx(tmp_path):
     from lectora.components.content.vfs import VFS
     from lectora.utils.http import default_http
     from lectora.components.module.context import ModuleContext
-    return ModuleContext(vfs=VFS(tmp_path / "content"), http=default_http())
+    return ModuleContext(vfs=VFS(tmp_path / "content"), http=default_http(),
+                         registry=make_registry())
 
 
 def _ns_mod(name: str, *, ns: str = B.BUILTIN_NAMESPACE, run=None) -> Module:

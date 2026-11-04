@@ -15,6 +15,7 @@ from pathlib import Path
 from lectora.components.content.vfs import VFS
 from lectora.components.module import bundle as B
 from lectora.utils.http import default_http
+from tests.support import make_registry
 from lectora.utils.log_scope import (current_tag, current_tags, install, spawn,
                                 tag_scope)
 from lectora.utils.log_scope import _TagFilter  # noqa: PLC2701  （白盒：验证去重）
@@ -209,7 +210,7 @@ def _run_one_step(ctx: ModuleContext, seen: list[str]) -> None:
 
 def test_run_steps_enters_scope_from_ctx(tmp_path: Path):
     seen: list[str] = []
-    ctx = ModuleContext(vfs=VFS(tmp_path), http=default_http(),
+    ctx = ModuleContext(vfs=VFS(tmp_path), http=default_http(), registry=make_registry(),
                         source_ns="ns", source_name="name")
     _run_one_step(ctx, seen)
     assert seen == ["ns:name", "ns:name/sub"]
@@ -218,7 +219,7 @@ def test_run_steps_enters_scope_from_ctx(tmp_path: Path):
 
 def test_run_steps_empty_namespace_is_builtin(tmp_path: Path):
     seen: list[str] = []
-    ctx = ModuleContext(vfs=VFS(tmp_path), http=default_http(),
+    ctx = ModuleContext(vfs=VFS(tmp_path), http=default_http(), registry=make_registry(),
                         source_ns="", source_name="name")
     _run_one_step(ctx, seen)
     assert seen[0] == "builtin:name"
@@ -226,7 +227,7 @@ def test_run_steps_empty_namespace_is_builtin(tmp_path: Path):
 
 def test_run_steps_without_source_has_no_tag(tmp_path: Path):
     seen: list[str] = []
-    ctx = ModuleContext(vfs=VFS(tmp_path), http=default_http(),
+    ctx = ModuleContext(vfs=VFS(tmp_path), http=default_http(), registry=make_registry(),
                         source_ns="ns", source_name="")
     _run_one_step(ctx, seen)
     assert seen[0] == ""

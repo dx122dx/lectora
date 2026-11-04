@@ -13,6 +13,7 @@ import pytest
 from lectora.components.content.vfs import VFS
 from lectora.components.module import bundle as B
 from lectora.utils.http import default_http
+from tests.support import make_registry
 from lectora.components.module.policy import ParallelPolicy
 from lectora.components.module.context import ModuleContext
 from lectora.components.module.module import Module, ModuleManifest
@@ -20,7 +21,8 @@ from lectora.components.pipeline.steps import run_steps
 
 
 def _ctx(tmp_path: Path) -> ModuleContext:
-    return ModuleContext(vfs=VFS(tmp_path / "content"), http=default_http())
+    return ModuleContext(vfs=VFS(tmp_path / "content"), http=default_http(),
+                         registry=make_registry())
 
 
 def _mod(name: str, run, *, ns: str = B.BUILTIN_NAMESPACE,

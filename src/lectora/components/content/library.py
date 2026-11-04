@@ -670,6 +670,7 @@ class LibraryComponent:
             session.config,
             placeholder_factory=lambda vfs: partial(
                 run_placeholder, vfs=vfs, tasks=session.tasks,
+                registry=session.uri_registry,
                 data_dir=session.paths.data_dir,
                 lock_dir=session.paths.lock_dir,
                 modules=session.modules, token=token),

@@ -2,8 +2,8 @@
 """ModuleContext：所有模块共享的执行上下文。
 
 **只有执行现场 + 身份**：vfs / http / 进度 / 重试 / 参数 / 输出目录 /
-``access_token``。环境级的东西（assets 根、Library、config、导出目录）不
-在这里 —— 它们属于 core 层的 ``Session`` 资源，模块要访问资源一律走
+``access_token``，外加装配期传入的资源入口 ``registry``。环境级的东西
+（assets 根、Library、config、导出目录）不在这里 —— 模块要访问资源一律走
 ``ctx.reader``（公开 API），不直接拼路径、不碰 Library。
 """
 from __future__ import annotations
@@ -14,15 +14,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Generic, Optional, TypeVar, cast
 
 from lectora.components.content.vfs import VFS
-from lectora.utils.console import NullSink, ProgressSink, get_logger, warn_once
+from lectora.utils.console import NullSink, ProgressSink, get_logger
 from lectora.utils.http import HttpHelper
-from lectora.core.session import Session, SessionError
 from lectora.utils.json_file import JsonFile
 from lectora.utils.sentinels import UNSET
 from .policy import RetryPolicy
 
 if TYPE_CHECKING:
     from lectora.facade import Facade
+    from lectora.components.resource.uri import UriRegistry
     from lectora.components.security import TokenLike
 
 _ParamsT = TypeVar("_ParamsT", default=Any)
@@ -39,6 +39,9 @@ class ModuleContext(Generic[_ParamsT]):
 
     vfs: VFS
     http: HttpHelper
+    # 资源访问入口（reader / constants / save_image 都经它分派）。kw_only：
+    # 它是装配期注入的依赖，不该挤占调用方按位置传执行现场参数的位置。
+    registry: "UriRegistry" = field(kw_only=True)
     progress: ProgressSink = field(default_factory=NullSink)
     retry: RetryPolicy = field(default_factory=RetryPolicy)
     # 模块自己的 logger：``ctx.log.info(...)`` / ``ctx.log.warning(...)``。
@@ -72,9 +75,9 @@ class ModuleContext(Generic[_ParamsT]):
         if self._uri_cache is None:
             from lectora.facade import Facade
 
-            # facade **只有身份**（调用者 token），环境由 Session 资源提供
+            # facade **只有身份**（调用者 token），注册表由装配期随 ctx 传入
             self._uri_cache = Facade(self.access_token,
-                                     registry=Session.current().uri_registry)
+                                     registry=self.registry)
         return self._uri_cache
 
     @property
@@ -97,10 +100,6 @@ class ModuleContext(Generic[_ParamsT]):
         rel = f"sources/{ns}:{self.source_name}/constants.json"
         try:
             return self.reader.assets.json(rel)
-        except SessionError:          # 只容忍「环境缺失」，不吞解析期错误
-            warn_once(self.log, "module.context.no-session",
-                      "环境缺失：模块常量读不到（本次不提供常量）")
-            return None
         except FacadeError:           # 常量文件读不到 = 本模块没有常量
             return None
 
