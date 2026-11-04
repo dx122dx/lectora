@@ -11,6 +11,7 @@ from lectora.components.module import bundle as B
 from lectora.components.module.policy import ParallelPolicy
 from lectora.components.module.module import Module, ModuleManifest
 from lectora.components.module.pipeline import PipelineError, link_modules, parse_pipeline
+from lectora.components.config.contracts import PipelineStepRaw
 from lectora.components.pipeline.export import ensure_export_files
 from tests.support import make_registry
 
@@ -229,8 +230,9 @@ class TestEnsureExportFiles:
 
     def test_bare_name_kept(self):
         """裸名（``export-files``）同样算终点，不重复补。"""
-        pd = [{"module": "t", "params": {}}, {"module": "export-files",
-                                              "params": {}}]
+        pd: list[PipelineStepRaw] = [
+            {"module": "t", "params": {}}, {"module": "export-files",
+                                            "params": {}}]
         assert ensure_export_files(pd) == pd
         assert ensure_export_files(["export-files"]) == ["export-files"]
 

@@ -10,6 +10,7 @@ from lectora.components.config import AppConfig
 from lectora.core.session import Session
 from lectora.components.pipeline.naming import (DEFAULT_CONFIG, _trim_to_volume,
                                  chain_label, safe_name, total_items)
+from lectora.components.resource.types import CollectedItem
 
 # --------------------------------------------------------------------------- #
 # safe_name
@@ -172,13 +173,16 @@ class TestAutoName:
         assert n == "Halu 第一卷"
 
     def test_single_md(self, lib):
-        mds = [{"path": "Halu/0001/0001"}]
+        mds: list[CollectedItem] = [
+            {"path": "Halu/0001/0001", "src_target": None}]
         n = Session.current().pipeline.auto_name(
             [{"kind": "md", "path": "Halu/0001/0001"}], mds)
         assert n == "Halu 第一卷_第一章"
 
     def test_md_range_numeric(self, lib):
-        mds = [{"path": "Halu/0001/0001"}, {"path": "Halu/0001/0002"}]
+        mds: list[CollectedItem] = [
+            {"path": "Halu/0001/0001", "src_target": None},
+            {"path": "Halu/0001/0002", "src_target": None}]
         n = Session.current().pipeline.auto_name([], mds)
         assert n == "Halu 第一卷_第1-2章"
 
