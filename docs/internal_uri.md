@@ -27,11 +27,11 @@
 ## 分层
 
     归一化：              pick-content → 写 constants + 改写 md 无头链接 → url-bases://
-    渲染（stream=True）：  render_markdown → /api/internal?uri=<encoded>
-                           浏览器并发拉取 → server 解析 → 本地文件
-    渲染（stream=False）： render_markdown → store.local → file://（导出）
+    渲染（stream=True）：  AssetStore.render_markdown → /api/internal?uri=<encoded>
+                          浏览器并发拉取 → server 解析 → 本地文件
+    渲染（stream=False）： AssetStore.render_markdown → store.local → file://（导出）
     基础设施：            Parser / UriRegistry / Runner / parse_resource
-                           AssetStore / JsonFile / links / SecurityManager
+                          AssetStore / JsonFile / links / SecurityManager
 
 **对外契约是 Facade，不是 URI**：webview / CLI / 插件上下文都经 `Facade`
 （`src/lectora/facade/`，见 [facade.md](facade.md)）访问资源，本文的 URI 语法是它的
@@ -405,7 +405,7 @@ cookie 带 `Max-Age`（`server.auth.cookie-days`，0 = 会话级）—— 服务
 
 ### stream=True（网页）
 
-`render_markdown(md, store, ctx, md_path, stream=True)`：
+`store.render_markdown(md, ctx, stream=True)`（`store` 即 `AssetStore`）：
 
 - `origin_type ∈ {assets, content}` → `/api/internal?uri=<encoded>`
 - 其余（`external` / `data:` / `http(s)` / `mailto:` / `#` / 无 scheme）→ 原样
@@ -500,8 +500,8 @@ builtin`）执行时经 `run_steps` 收到 **`PluginContext` 收窄门面**，�
 | 公开 API（Facade / 子域 / FacadeError） | `src/lectora/facade/` |
 | Parser / Registry / Runner / parse_resource / AssetRef | `src/lectora/components/resource/uri.py` |
 | 内置 Runner（get / read / open / json / url-bases） | `src/lectora/components/resource/runners.py` |
-| AssetStore（origin 分派 + 下载 + 缓存） | `src/lectora/components/resource/asset.py` |
-| render_markdown / links | `src/lectora/components/resource/render.py` / `src/lectora/components/resource/links.py` |
+| AssetStore（origin 分派 + 下载 + 缓存 + Markdown 渲染） | `src/lectora/components/resource/asset.py` |
+| links | `src/lectora/components/resource/links.py` |
 | JsonFile | `src/lectora/utils/json_file.py` |
 | SecurityManager / TokenInfo | `src/lectora/components/security.py` |
 | 归一化策略 | `plugins/lgqm.halu.lu/modules/pick_content.py` |
