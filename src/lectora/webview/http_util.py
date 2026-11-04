@@ -123,5 +123,5 @@ def _json_safe(obj: Any) -> Any:
     if isinstance(obj, dict):
         return {str(k): _json_safe(v) for k, v in _as_dict(obj).items()}
     if isinstance(obj, (list, tuple)):
-        return [_json_safe(x) for x in cast(Sequence[Any], obj)]
+        return [_json_safe(x) for x in cast(Sequence[object], obj)]
     return str(obj)

@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, overload
 from urllib.parse import parse_qs, unquote, urlparse
 
 from lectora.components.content.library import SearchHit, TreeNode
@@ -556,7 +556,16 @@ _POST_ROUTES: dict[str, _PostHandler] = {
 }
 
 
-def _run(h: ExportHandler, fn: Callable[..., None], arg: Any = None) -> None:
+@overload
+def _run(h: ExportHandler, fn: _PostHandler) -> None: ...
+
+
+@overload
+def _run(h: ExportHandler, fn: _GetHandler,
+         arg: dict[str, list[str]]) -> None: ...
+
+
+def _run(h: ExportHandler, fn: Any, arg: Any = None) -> None:
     """执行端点；``FacadeError`` 统一翻成 HTTP 状态（端点内没接住的兜底）。"""
     try:
         fn(h) if arg is None else fn(h, arg)

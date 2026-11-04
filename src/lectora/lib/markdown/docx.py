@@ -112,7 +112,7 @@ class DocxStyle:
 # 表格工厂（O(1) 插入）
 # =========================================================================== #
 
-def table_factory(doc: Any) -> Callable[..., Any]:
+def table_factory(doc: Any) -> Callable[[int, int], Table]:
     """返回 ``add_table(rows, cols) -> Table``：插到 sectPr 之前且 **O(1)**。
 
     python-docx 的 ``Document.add_table`` 同样走 ``insert_element_before
@@ -123,7 +123,7 @@ def table_factory(doc: Any) -> Callable[..., Any]:
 
     body = doc.element.body
 
-    def add_table(rows: int, cols: int) -> Any:
+    def add_table(rows: int, cols: int) -> Table:
         sect = body.find(qn("w:sectPr"))
         width = None
         if sect is not None:

@@ -206,7 +206,7 @@ class LibraryLinks:
 
 def library_link_factory(vfs: Any, md_path: str = "", *,
                          wiki_base: str = "",
-                         wiki_path: str = "") -> Callable[..., LibraryLinks]:
+                         wiki_path: str = "") -> Callable[[], LibraryLinks]:
     """便捷工厂（保持调用方写法简洁）。"""
     return lambda: LibraryLinks(vfs, md_path, wiki_base=wiki_base,
                                 wiki_path=wiki_path)

@@ -145,7 +145,7 @@ def _expected(mode: str, kind: str | None, spec: Any) -> str:
     return _DEFAULT_NEED[mode]
 
 
-def _label(fn: Callable[..., Any]) -> str:
+def _label(fn: object) -> str:
     """函数名 → 步骤标签：``_run_fill_chapters`` → ``fill-chapters``。"""
     name = getattr(fn, "__name__", "") or "run"
     for prefix in ("_run_", "run_"):
