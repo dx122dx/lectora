@@ -153,7 +153,6 @@ def download_source(source: SourceSpec,
         # 每源一个 ephemeral token：能读 assets / content，能写本源三区
         # （sources / plugins / modules，见 source_permissions）与 cache。
         # 有任务 → 由任务派生并统一回收；直调 → 就地派生 / finally 吊销。
-        from lectora.components.plugin.settings import load_settings
         from lectora.components.security import TokenKind
         sec = Session.current().security
         sess = Session.current()
@@ -185,7 +184,7 @@ def download_source(source: SourceSpec,
             source_ns=ns,
             source_name=name,
             access_token=token,
-            settings=load_settings(sess.paths.data_dir, ns),
+            settings=sess.plugin_view.settings.load(ns),
         )
         initial = Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST})
         target = str(source.get("path") or "")

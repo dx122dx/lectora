@@ -21,7 +21,7 @@ from tests.support import make_config
 from tests.support import make_session_from
 from lectora.cli.commands.plugins import cmd_plugins
 from lectora.components.config import AppConfig
-from lectora.components.plugin.settings import load_settings
+from lectora.components.plugin.settings import PluginSettingsStore
 from lectora.components.plugin.trust import load_trusted
 from lectora.components.plugin.view import PluginView
 from lectora.core.session import Session, session_scope
@@ -128,7 +128,7 @@ class TestHandleIsIdOnly:
         config = make_config(root=project)
         assert _run_code(config, "config", names=["plug"], config_cmd="set",
                          ns="plug", item="base_url=https://x/") == 0
-        assert load_settings((project / "data"), "plug")["base_url"] == \
+        assert PluginSettingsStore((project / "data")).load("plug")["base_url"] == \
             "https://x/"
         assert not ((project / "data") / "plugins" / "folder-x").exists()
 
@@ -284,7 +284,7 @@ class TestConfig:
 
         assert _run_code(config, "config", config_cmd="set", ns="plug",
                          item="base_url=https://x/") == 0
-        assert load_settings((project / "data"), "plug") \
+        assert PluginSettingsStore((project / "data")).load("plug") \
             == {"base_url": "https://x/"}
         capsys.readouterr()
 
@@ -299,7 +299,7 @@ class TestConfig:
                   item="retry.max_times=3")
         _run_code(config, "config", config_cmd="set", ns="plug",
                   item="enabled=true")
-        assert load_settings((project / "data"), "plug") \
+        assert PluginSettingsStore((project / "data")).load("plug") \
             == {"retry": {"max_times": 3}, "enabled": True}
 
     def test_get_whole_config(self, project, capsys):
@@ -322,7 +322,7 @@ class TestConfig:
                   item="retry.max_times=3")
         assert _run_code(config, "config", config_cmd="unset", ns="plug",
                          key="retry.max_times") == 0
-        assert load_settings((project / "data"), "plug") == {"retry": {}}
+        assert PluginSettingsStore((project / "data")).load("plug") == {"retry": {}}
 
     def test_unset_missing_is_noop(self, project, capsys):
         _make_plugin(project, "plug")
@@ -347,7 +347,7 @@ class TestConfig:
         assert _run_code(config, "config", config_cmd="set", ns="plug",
                          item="other=1") == 0
         assert "不在插件声明的可配置项中" in capsys.readouterr().out
-        assert load_settings((project / "data"), "plug") == {"other": 1}
+        assert PluginSettingsStore((project / "data")).load("plug") == {"other": 1}
 
     def test_set_declared_key_has_no_hint(self, project, capsys):
         _make_plugin(project, "plug", extra={"user_params": ["base_url"]})

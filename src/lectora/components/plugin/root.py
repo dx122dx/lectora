@@ -45,14 +45,76 @@ _SKIP_DIRS = {".git", "__pycache__", ".pytest_cache", ".mypy_cache",
 _SKIP_FILES = {".DS_Store", "Thumbs.db"}
 _SKIP_SUFFIX = (".pyc", ".pyo")
 
-# 每插件的模块命名空间缓存：entry → {模块名: 模块对象}。
-# 按**插件**（而不是顶层包）分桶：同一插件的所有 ref、以及插件内部的跨顶层包
-# import 都必须复用同一批模块对象（见 _isolated_module_namespace）。
-_PLUGIN_NS: dict[str, dict[str, Any]] = {}
+class PluginModuleCache:
+    """一次插件视图生命周期内的模块命名空间缓存。
 
-# 每个插件加载过的顶层包名：进窗口时用它决定要从 sys.modules 里暂存掉哪些
-# 名字（可能是别的插件留下的，也可能是 site-packages 里的同名包）。
-_PLUGIN_TOPS: dict[str, set[str]] = {}
+    按**插件入口**（文件夹路径 / ``zip+内层前缀``）分桶：同一插件的所有 ref、
+    以及插件内部的跨顶层包 import 都必须复用同一批模块对象。
+
+    作用域归持有者而不是进程：插件改名 / 删除 / 重新发现后不该继续复用旧
+    模块对象，``PluginView.reload()`` 会连同发现结果一起丢弃。
+    """
+
+    def __init__(self) -> None:
+        self._namespaces: dict[str, dict[str, Any]] = {}
+        self._tops: dict[str, set[str]] = {}
+
+    def clear(self) -> None:
+        self._namespaces.clear()
+        self._tops.clear()
+
+    @contextmanager
+    def isolated(self, entry: str, top_pkg: str) -> Generator[None, None, None]:
+        """临时把 ``entry`` 加入 sys.path，并按插件隔离模块命名空间。
+
+        进入时：
+            - 把 ``entry`` 插到 ``sys.path[0]``（若不存在）
+            - 把 ``sys.modules`` 里本插件已知顶层包的条目**暂存移除**
+              （可能是别的插件 / site-packages 的同名包），再装入本插件的缓存
+        退出时：
+            - 把**落点在 entry 之内**的模块（不论属于哪个顶层包）存回本插件
+              缓存，并从全局表移除
+            - 恢复之前暂存的条目
+
+        关键点是退出时**按落点**收，而不是按 ``top_pkg`` 前缀收：插件里
+        ``from modules import common`` 这种跨顶层包 import 同样被收进本插件的
+        缓存 —— 既保证下次复用同一批对象，也不把 ``modules.*`` 泄漏到
+        ``sys.modules``。
+        """
+        added = entry not in sys.path
+        if added:
+            sys.path.insert(0, entry)
+            importlib.invalidate_caches()
+
+        namespace = self._namespaces.setdefault(entry, {})
+        tops = self._tops.setdefault(entry, set())
+        tops.add(top_pkg)
+
+        stashed: dict[str, Any] = {}
+        for key in list(sys.modules.keys()):
+            if key.split(".", 1)[0] in tops:
+                stashed[key] = sys.modules.pop(key)
+        sys.modules.update(namespace)      # 复用本插件已加载的模块
+
+        try:
+            yield
+        finally:
+            if added:
+                try:
+                    sys.path.remove(entry)
+                except ValueError:
+                    pass
+            # 按落点收走本插件的一切（含窗口内新引入的其它顶层包），再从全局表
+            # 移除 —— 下次加载本插件仍拿到同一批对象，其它插件看不到它们。
+            namespace.clear()
+            for key, mod in list(sys.modules.items()):
+                if _belongs_to(mod, entry):
+                    namespace[key] = mod
+                    tops.add(key.split(".", 1)[0])
+            for key in namespace:
+                sys.modules.pop(key, None)
+            # 恢复暂存的旧条目
+            sys.modules.update(stashed)
 
 
 class PluginRoot:
@@ -68,11 +130,13 @@ class PluginRoot:
     def __init__(self, name: str, *,
                  folder: Optional[Path] = None,
                  zip_path: Optional[Path] = None,
-                 inner: str = "") -> None:
+                 inner: str = "",
+                 cache: Optional[PluginModuleCache] = None) -> None:
         if (folder is None) == (zip_path is None):
             raise ValueError("必须且只能指定 folder 或 zip_path 之一")
 
         self.name: str = name
+        self._cache: PluginModuleCache = cache or PluginModuleCache()
         self._folder: Optional[Path] = None
         self._zip_path: Optional[Path] = None
         self._inner: str = ""
@@ -163,9 +227,9 @@ class PluginRoot:
 
     def import_module(self, dotted: str) -> Any:
         if self._folder is not None:
-            return _import_from_folder(self._folder, dotted)
+            return _import_from_folder(self._folder, dotted, self._cache)
         assert self._zip_path is not None
-        return _import_from_zip(self._zip_path, self._inner, dotted)
+        return _import_from_zip(self._zip_path, self._inner, dotted, self._cache)
 
 
 # --------------------------------------------------------------------------- #
@@ -194,7 +258,7 @@ def _walk_zpath(root: zipfile.Path, rel: str) -> zipfile.Path:
 
 
 # --------------------------------------------------------------------------- #
-# 按插件隔离模块命名空间
+# 模块归属判定（PluginModuleCache.isolated 用）
 # --------------------------------------------------------------------------- #
 
 def _norm_origin(p: Any) -> str:
@@ -228,59 +292,9 @@ def _belongs_to(mod: Any, entry: str) -> bool:
     return bool(origin) and (origin == base or origin.startswith(base + "/"))
 
 
-@contextmanager
-def _isolated_module_namespace(entry: str,
-                               top_pkg: str) -> Generator[None, None, None]:
-    """临时把 ``entry`` 加入 sys.path，并**按插件**隔离模块命名空间。
-
-    进入时：
-        - 把 ``entry`` 插到 ``sys.path[0]``（若不存在）
-        - 把 ``sys.modules`` 里本插件已知顶层包的条目**暂存移除**
-          （可能是别的插件 / site-packages 的同名包），再装入本插件的缓存
-    退出时：
-        - 把**落点在 entry 之内**的模块（不论属于哪个顶层包）存回本插件
-          缓存，并从全局表移除
-        - 恢复之前暂存的条目
-
-    关键点是退出时**按落点**收，而不是按 ``top_pkg`` 前缀收：插件里
-    ``from modules import common`` 这种跨顶层包 import 同样被收进本插件的
-    缓存 —— 既保证下次复用同一批对象，也不把 ``modules.*`` 泄漏到
-    ``sys.modules``。
-    """
-    added = entry not in sys.path
-    if added:
-        sys.path.insert(0, entry)
-        importlib.invalidate_caches()
-
-    cache = _PLUGIN_NS.setdefault(entry, {})
-    tops = _PLUGIN_TOPS.setdefault(entry, set())
-    tops.add(top_pkg)
-
-    stashed: dict[str, Any] = {}
-    for key in list(sys.modules.keys()):
-        if key.split(".", 1)[0] in tops:
-            stashed[key] = sys.modules.pop(key)
-    sys.modules.update(cache)          # 复用本插件已加载的模块
-
-    try:
-        yield
-    finally:
-        if added:
-            try:
-                sys.path.remove(entry)
-            except ValueError:
-                pass
-        # 按落点收走本插件的一切（含窗口内新引入的其它顶层包），再从全局表
-        # 移除 —— 下次加载本插件仍拿到同一批对象，其它插件看不到它们。
-        cache.clear()
-        for key, mod in list(sys.modules.items()):
-            if _belongs_to(mod, entry):
-                cache[key] = mod
-                tops.add(key.split(".", 1)[0])
-        for key in cache:
-            sys.modules.pop(key, None)
-        # 恢复暂存的旧条目
-        sys.modules.update(stashed)
+# --------------------------------------------------------------------------- #
+# 路径 / zpath 工具
+# --------------------------------------------------------------------------- #
 
 
 # --------------------------------------------------------------------------- #
@@ -349,19 +363,21 @@ def _iter_files_zip(zip_path: Path, inner: str) -> Iterator[tuple[str, bytes]]:
 # 模块 import
 # --------------------------------------------------------------------------- #
 
-def _import_from_folder(root: Path, dotted: str) -> Any:
+def _import_from_folder(root: Path, dotted: str,
+                        cache: PluginModuleCache) -> Any:
     """加载 ``root`` 下的 ``dotted`` 模块；隔离同名顶层包（详见模块 docstring）。"""
     entry = str(root)
     top = dotted.split(".", 1)[0]
-    with _isolated_module_namespace(entry, top):
+    with cache.isolated(entry, top):
         return importlib.import_module(dotted)
 
 
-def _import_from_zip(zip_path: Path, inner: str, dotted: str) -> Any:
+def _import_from_zip(zip_path: Path, inner: str, dotted: str,
+                     cache: PluginModuleCache) -> Any:
     """通过 zipimport 加载 zip 内的模块；隔离同名顶层包。"""
     entry = str(zip_path) + (f"/{inner}" if inner else "")
     top = dotted.split(".", 1)[0]
-    with _isolated_module_namespace(entry, top):
+    with cache.isolated(entry, top):
         try:
             return importlib.import_module(dotted)
         except ImportError as e:

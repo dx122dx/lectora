@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import threading
 import time
 import urllib.parse
 from typing import Any, Optional, Required, TypedDict
@@ -32,7 +33,29 @@ _ROW_RE = re.compile(r"<tr[^>]*>(.*?)</tr>", re.DOTALL | re.IGNORECASE)
 _CELL_RE = re.compile(r"<t([dh])[^>]*>(.*?)</t\1>", re.DOTALL | re.IGNORECASE)
 _HREF_RE = re.compile(r'href="([^"]+)"')
 
-_LAST_REQ: dict[str, float] = {}
+class _HostThrottle:
+    """按 host 的最小请求间隔。
+
+    作用域是**进程**：同一站点的多个源共享节流，否则并发跑两个源等于把
+    间隔翻倍。槽位在睡眠前先占住，避免同 host 的请求一起涌出。
+    """
+
+    def __init__(self) -> None:
+        self._last: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    def wait(self, host: str, min_interval: float) -> None:
+        if min_interval <= 0:
+            return
+        with self._lock:
+            now = time.monotonic()
+            wait = min_interval - (now - self._last.get(host, 0.0))
+            self._last[host] = now + max(wait, 0.0)
+        if wait > 0:
+            time.sleep(wait)
+
+
+_THROTTLE = _HostThrottle()
 
 
 def _encode_url(url: str) -> str:
@@ -47,14 +70,7 @@ def _first_href(h: str) -> str:
 
 
 def _throttle(host: str, min_interval: float) -> None:
-    if min_interval <= 0:
-        return
-    now = time.monotonic()
-    last = _LAST_REQ.get(host, 0.0)
-    wait = min_interval - (now - last)
-    if wait > 0:
-        time.sleep(wait)
-    _LAST_REQ[host] = time.monotonic()
+    _THROTTLE.wait(host, min_interval)
 
 
 def _fetch_page(url: str, ctx: ModuleContext, headers: dict[str, str],

@@ -657,8 +657,6 @@ class LibraryComponent:
     占位符流水线的装配输入，不是身份入口（身份是调用链级的）。
     """
 
-    _legacy_warned: bool = False
-
     def __init__(self, session: "Session", params: dict, *,
                  token: "TokenLike | None" = None) -> None:
         from functools import partial
@@ -666,6 +664,7 @@ class LibraryComponent:
         from lectora.components.pipeline.placeholder import run_placeholder
 
         self.session: "Session" = session
+        self._legacy_warned: bool = False
         self.value: Library = Library(
             session.config,
             placeholder_factory=lambda vfs: partial(
@@ -682,9 +681,9 @@ class LibraryComponent:
 
     def _warn_legacy_exports(self) -> None:
         """旧导出目录提醒（每个 Session 只报一次）。"""
-        if LibraryComponent._legacy_warned:
+        if self._legacy_warned:
             return
-        LibraryComponent._legacy_warned = True
+        self._legacy_warned = True
         legacy = self.session.paths.project_root / "exports"
         if legacy.is_dir():
             get_logger("core.session").info(

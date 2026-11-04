@@ -3,6 +3,8 @@
 from types import SimpleNamespace
 
 from lectora.components.config.component import ConfigParams
+from lectora.components.plugin.view import PluginViewParams
 
 class ComponentParams(SimpleNamespace):
     config: ConfigParams
+    plugin_view: PluginViewParams

@@ -20,8 +20,7 @@ from lectora.utils.http import default_http
 from tests.support import make_registry
 from lectora.components.module.context import ModuleContext, PluginContext
 from lectora.components.pipeline.source import SourceSpec, download_source
-from lectora.components.plugin.settings import (cli_overrides, load_settings,
-                                                save_settings, set_cli_overrides,
+from lectora.components.plugin.settings import (PluginSettingsStore,
                                                 settings_path)
 from lectora.utils.dotkeys import dot_get, dot_parts, dot_set, dot_unset
 from lectora.utils.sentinels import MISSING
@@ -41,22 +40,22 @@ def test_settings_path_rejects_bad_ns(tmp_path: Path):
 
 
 def test_load_missing_is_empty(tmp_path: Path):
-    assert load_settings(tmp_path, "ns") == {}
+    assert PluginSettingsStore(tmp_path).load("ns") == {}
 
 
 def test_save_then_load_roundtrip(tmp_path: Path):
-    path = save_settings(tmp_path, "ns", {"base_url": "https://x/"})
+    path = PluginSettingsStore(tmp_path).save("ns", {"base_url": "https://x/"})
     assert path == tmp_path / "plugins" / "ns" / "config.json"
     assert json.loads(path.read_text(encoding="utf-8")) \
         == {"base_url": "https://x/"}
-    assert load_settings(tmp_path, "ns") == {"base_url": "https://x/"}
+    assert PluginSettingsStore(tmp_path).load("ns") == {"base_url": "https://x/"}
 
 
 def test_load_returns_copy(tmp_path: Path):
-    save_settings(tmp_path, "ns", {"nest": {"k": 1}})
-    first = load_settings(tmp_path, "ns")
+    PluginSettingsStore(tmp_path).save("ns", {"nest": {"k": 1}})
+    first = PluginSettingsStore(tmp_path).load("ns")
     first["nest"]["k"] = 2
-    assert load_settings(tmp_path, "ns") == {"nest": {"k": 1}}
+    assert PluginSettingsStore(tmp_path).load("ns") == {"nest": {"k": 1}}
 
 
 def _write_config(tmp_path: Path, text: str) -> Path:
@@ -70,24 +69,25 @@ def _write_config(tmp_path: Path, text: str) -> Path:
 def test_load_rejects_non_object(tmp_path: Path):
     _write_config(tmp_path, "[1]")
     with pytest.raises(ConfigError, match="顶层必须是对象"):
-        load_settings(tmp_path, "ns")
+        PluginSettingsStore(tmp_path).load("ns")
 
 
 def test_load_rejects_broken_json(tmp_path: Path):
     _write_config(tmp_path, "{ not json")
     with pytest.raises(ConfigError, match="合法 JSON"):
-        load_settings(tmp_path, "ns")
+        PluginSettingsStore(tmp_path).load("ns")
 
 
 def test_save_rejects_non_object(tmp_path: Path):
     with pytest.raises(ValueError):
-        save_settings(tmp_path, "ns", ["x"])       # type: ignore[arg-type]
+        PluginSettingsStore(tmp_path).save("ns", ["x"])       # type: ignore[arg-type]
 
 
 def test_load_caches_by_signature(tmp_path: Path, monkeypatch):
     import lectora.components.plugin.settings as mod
 
-    save_settings(tmp_path, "ns", {"a": 1})
+    store = PluginSettingsStore(tmp_path)
+    store.save("ns", {"a": 1})
     calls: list[str] = []
     orig = mod.read_text_smart
 
@@ -96,12 +96,12 @@ def test_load_caches_by_signature(tmp_path: Path, monkeypatch):
         return orig(name, data)
 
     monkeypatch.setattr(mod, "read_text_smart", _count)
-    load_settings(tmp_path, "ns")
-    load_settings(tmp_path, "ns")
+    store.load("ns")
+    store.load("ns")
     assert calls == ["config.json"]             # 命中缓存，不重复读盘
 
-    save_settings(tmp_path, "ns", {"a": 2})     # 写后缓存失效
-    assert load_settings(tmp_path, "ns") == {"a": 2}
+    store.save("ns", {"a": 2})                  # 写后缓存失效
+    assert store.load("ns") == {"a": 2}
     assert len(calls) == 2
 
 
@@ -125,7 +125,7 @@ class TestLegacyMigration:
 
     def test_moves_and_preserves_content(self, tmp_path: Path):
         legacy = self._legacy(tmp_path, {"base_url": "https://x/"})
-        assert load_settings(tmp_path, "ns") == {"base_url": "https://x/"}
+        assert PluginSettingsStore(tmp_path).load("ns") == {"base_url": "https://x/"}
         new = tmp_path / "plugins" / "ns" / "config.json"
         assert json.loads(new.read_text(encoding="utf-8")) == {
             "base_url": "https://x/"}
@@ -134,18 +134,18 @@ class TestLegacyMigration:
     def test_new_layout_wins_when_both_exist(self, tmp_path: Path):
         """两边都在 → 新布局优先，且**不动**旧文件（只补缺）。"""
         legacy = self._legacy(tmp_path, {"old": True})
-        save_settings(tmp_path, "ns", {"new": True})
-        assert load_settings(tmp_path, "ns") == {"new": True}
+        PluginSettingsStore(tmp_path).save("ns", {"new": True})
+        assert PluginSettingsStore(tmp_path).load("ns") == {"new": True}
         assert legacy.is_file()
 
     def test_no_legacy_is_noop(self, tmp_path: Path):
-        assert load_settings(tmp_path, "ns") == {}
+        assert PluginSettingsStore(tmp_path).load("ns") == {}
         assert not (tmp_path / "plugins").exists()
 
     def test_idempotent(self, tmp_path: Path):
         self._legacy(tmp_path, {"a": 1})
-        assert load_settings(tmp_path, "ns") == {"a": 1}
-        assert load_settings(tmp_path, "ns") == {"a": 1}
+        assert PluginSettingsStore(tmp_path).load("ns") == {"a": 1}
+        assert PluginSettingsStore(tmp_path).load("ns") == {"a": 1}
         assert not (tmp_path / "plugins" / "ns.json").exists()
 
     def test_moved_file_is_cached_normally(self, tmp_path: Path, monkeypatch):
@@ -158,8 +158,9 @@ class TestLegacyMigration:
         monkeypatch.setattr(
             mod, "read_text_smart",
             lambda name, data: (calls.append(name), orig(name, data))[1])
-        load_settings(tmp_path, "ns")
-        load_settings(tmp_path, "ns")
+        store = PluginSettingsStore(tmp_path)
+        store.load("ns")
+        store.load("ns")
         assert calls == ["config.json"]
 
 
@@ -174,57 +175,56 @@ class TestCliOverrides:
     ``tests/test_cli_reserved_args.py``）；这里只钉数据层语义。
     """
 
-    def teardown_method(self):
-        set_cli_overrides(None)             # 进程级状态，用完就清
-
     def test_cli_wins_over_file(self, tmp_path: Path):
-        save_settings(tmp_path, "ns", {"base_url": "file://", "keep": 1})
-        set_cli_overrides({"ns": {"base_url": "cli://"}})
-        assert load_settings(tmp_path, "ns") == {"base_url": "cli://",
-                                                 "keep": 1}
+        store = PluginSettingsStore(tmp_path)
+        store.save("ns", {"base_url": "file://", "keep": 1})
+        store.set_overrides({"ns": {"base_url": "cli://"}})
+        assert store.load("ns") == {"base_url": "cli://", "keep": 1}
 
     def test_dot_key_nests(self, tmp_path: Path):
-        set_cli_overrides({"ns": {"http.timeout": 5}})
-        assert load_settings(tmp_path, "ns") == {"http": {"timeout": 5}}
+        store = PluginSettingsStore(tmp_path, overrides={"ns": {"http.timeout": 5}})
+        assert store.load("ns") == {"http": {"timeout": 5}}
 
     def test_without_overrides_is_file_only(self, tmp_path: Path):
         """``plugins config`` 的读写走这条 —— 否则临时覆盖会被固化进盘。"""
-        save_settings(tmp_path, "ns", {"a": 1})
-        set_cli_overrides({"ns": {"a": 2}})
-        assert load_settings(tmp_path, "ns", with_overrides=False) == {"a": 1}
-        assert load_settings(tmp_path, "ns") == {"a": 2}
+        store = PluginSettingsStore(tmp_path)
+        store.save("ns", {"a": 1})
+        store.set_overrides({"ns": {"a": 2}})
+        assert store.load("ns", with_overrides=False) == {"a": 1}
+        assert store.load("ns") == {"a": 2}
 
     def test_not_persisted(self, tmp_path: Path):
-        set_cli_overrides({"ns": {"a": 2}})
-        assert load_settings(tmp_path, "ns") == {"a": 2}
+        store = PluginSettingsStore(tmp_path, overrides={"ns": {"a": 2}})
+        assert store.load("ns") == {"a": 2}
         assert not settings_path(tmp_path, "ns").exists()   # 一个字节都没写
-        assert cli_overrides("ns") == {"a": 2}
+        assert store.overrides("ns") == {"a": 2}
 
     def test_cache_not_polluted(self, tmp_path: Path, monkeypatch):
         """覆盖不进 mtime 缓存：装配前后读到的**文件**内容一致，且不重复读盘。"""
         import lectora.components.plugin.settings as mod
 
-        save_settings(tmp_path, "ns", {"a": 1})
+        store = PluginSettingsStore(tmp_path)
+        store.save("ns", {"a": 1})
         calls: list[str] = []
         orig = mod.read_text_smart
         monkeypatch.setattr(
             mod, "read_text_smart",
             lambda name, data: (calls.append(name), orig(name, data))[1])
-        assert load_settings(tmp_path, "ns", with_overrides=False) == {"a": 1}
-        set_cli_overrides({"ns": {"a": 2}})
-        assert load_settings(tmp_path, "ns", with_overrides=False) == {"a": 1}
-        assert load_settings(tmp_path, "ns") == {"a": 2}
+        assert store.load("ns", with_overrides=False) == {"a": 1}
+        store.set_overrides({"ns": {"a": 2}})
+        assert store.load("ns", with_overrides=False) == {"a": 1}
+        assert store.load("ns") == {"a": 2}
         assert len(calls) == 1                     # 命中缓存，没有第二次读盘
 
     def test_other_ns_untouched(self, tmp_path: Path):
-        set_cli_overrides({"other": {"a": 2}})
-        assert load_settings(tmp_path, "ns") == {}
+        store = PluginSettingsStore(tmp_path, overrides={"other": {"a": 2}})
+        assert store.load("ns") == {}
 
     def test_reset(self, tmp_path: Path):
-        set_cli_overrides({"ns": {"a": 2}})
-        set_cli_overrides(None)
-        assert load_settings(tmp_path, "ns") == {}
-        assert cli_overrides("ns") == {}
+        store = PluginSettingsStore(tmp_path, overrides={"ns": {"a": 2}})
+        store.set_overrides(None)
+        assert store.load("ns") == {}
+        assert store.overrides("ns") == {}
 
 
 class TestDotHelpers:
@@ -261,7 +261,7 @@ def test_download_source_injects_settings(tmp_path: Path, app_env, monkeypatch,
     import lectora.components.pipeline.source as mod
     
     app_env(data=tmp_path / "data", content=tmp_path / "content")
-    save_settings(tmp_path / "data", "ns", {"base_url": "https://x/"})
+    PluginSettingsStore(tmp_path / "data").save("ns", {"base_url": "https://x/"})
 
     seen: dict = {}
     monkeypatch.setattr(mod, "build_steps",

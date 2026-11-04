@@ -41,7 +41,7 @@ from lectora.components.plugin.contribution import KIND_SCRIPT, KIND_SOURCE
 from lectora.components.plugin.kinds import KIND_SPECS, parse_provides
 from lectora.components.plugin.script import (PluginScript, ScriptContext, ScriptManifest,
                                derive_script_token)
-from lectora.components.plugin.settings import load_settings, save_settings
+from lectora.components.plugin.settings import PluginSettingsStore
 from lectora.facade import Facade
 from lectora.components.security import TokenKind
 
@@ -822,7 +822,7 @@ class TestCliOverrideEndToEnd:
 
     def test_override_beats_file_and_is_not_persisted(self, tmp_path):
         _project(tmp_path, {"dump": _DUMP_CODE})
-        save_settings(tmp_path / "data", "plug", {"base_url": "file://"})
+        PluginSettingsStore(tmp_path / "data").save("plug", {"base_url": "file://"})
 
         r = self._run_cli(tmp_path, "-cplugin.trusted=true",
                           "-cplugin:plug:base_url=https://cli/",
@@ -830,12 +830,11 @@ class TestCliOverrideEndToEnd:
         assert r.returncode == 0, r.stdout + r.stderr
         assert "base_url=https://cli/" in r.stdout
         # 不落盘：文件里仍是原值
-        assert load_settings(tmp_path / "data", "plug",
-                             with_overrides=False) == {"base_url": "file://"}
+        assert PluginSettingsStore(tmp_path / "data").load("plug", with_overrides=False) == {"base_url": "file://"}
 
     def test_file_value_without_override(self, tmp_path):
         _project(tmp_path, {"dump": _DUMP_CODE})
-        save_settings(tmp_path / "data", "plug", {"base_url": "file://"})
+        PluginSettingsStore(tmp_path / "data").save("plug", {"base_url": "file://"})
         r = self._run_cli(tmp_path, "-cplugin.trusted=true",
                           "scripts", "run", "plug:dump")
         assert r.returncode == 0, r.stdout + r.stderr

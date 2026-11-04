@@ -10,7 +10,7 @@ from lectora.components.config.component import ConfigParams
 from lectora.core.bootstrap import Boot, ComponentParams, load_boot
 from lectora.utils.console import err_console, get_logger
 from lectora.core.session import Session, session_scope
-from lectora.components.plugin.settings import set_cli_overrides
+from lectora.components.plugin.view import PluginViewParams
 from lectora.components.resource.permissions import APP_PERMISSIONS, CLI_PERMISSIONS
 from lectora.components.resource.types import ResourceError
 from lectora.components.security import Token, TokenKind
@@ -114,7 +114,8 @@ def main(argv: Optional[list[str]] = None) -> None:
     params.config = ConfigParams(overrides=reserved.overrides,
                                  enable_logging=True)
     if reserved.plugin_settings:
-        set_cli_overrides(reserved.plugin_settings)
+        params.plugin_view = PluginViewParams(
+            overrides=reserved.plugin_settings)
 
     config_error: Optional[BaseException] = None
     session: Optional[Session] = None

@@ -12,14 +12,15 @@ from __future__ import annotations
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Mapping, Optional, TypedDict
 
 from lectora.core import session
 from lectora.utils.console import get_logger
 from lectora.components.paths.layout import Paths
 from lectora.utils.deps import check_requirements
 from .manifest import PluginManifest, parse_manifest
-from .root import PluginRoot
+from .root import PluginModuleCache, PluginRoot
+from .settings import PluginSettingsStore
 from .trust import (compute_hash, is_trusted, load_trusted, make_trusted_entry,
                     save_trusted)
 
@@ -79,26 +80,36 @@ class PluginView:
     """
 
     def __init__(self, paths: Paths, *, strict: bool = False,
-                 assume_trusted: bool = False) -> None:
+                 assume_trusted: bool = False,
+                 overrides: Optional[Mapping[str, Mapping[str, Any]]] = None
+                 ) -> None:
         self.paths = paths
         self.strict = bool(strict)
         self.assume_trusted = bool(assume_trusted)
         self._infos: Optional[list[PluginInfo]] = None
         self._trusted: Optional[dict] = None
+        #: 插件模块命名空间缓存：与发现结果同生命周期，reload 一并丢弃
+        self._module_cache = PluginModuleCache()
+        #: 插件配置读写与本次运行的 ``-cplugin:`` 覆盖
+        self.settings = PluginSettingsStore(paths.data_dir, overrides=overrides)
 
     @classmethod
-    def from_boot(cls, boot: "Boot", config: "AppConfig") -> "PluginView":
+    def from_boot(cls, boot: "Boot", config: "AppConfig", *,
+                  overrides: Optional[Mapping[str, Mapping[str, Any]]] = None
+                  ) -> "PluginView":
         snap = config.snapshot
         return cls(Paths.from_boot(boot, snap),
                    strict=bool(snap.plugin.strict),
-                   assume_trusted=bool(snap.plugin.trusted))
+                   assume_trusted=bool(snap.plugin.trusted),
+                   overrides=overrides)
 
     # ---- 发现 ---- #
 
     def infos(self) -> list[PluginInfo]:
         """全部候选插件（按加载顺序）；解析失败的单条照常返回。"""
         if self._infos is None:
-            self._infos = discover(self.paths.plugin_code_dir, self.trusted())
+            self._infos = discover(self.paths.plugin_code_dir, self.trusted(),
+                                   self._module_cache)
         return self._infos
 
     def find(self, names: list[str]) -> tuple[list[PluginInfo], list[str]]:
@@ -122,9 +133,10 @@ class PluginView:
         return hits, missing
 
     def reload(self) -> None:
-        """丢弃发现与信任表缓存（下次访问重新读盘）。"""
+        """丢弃发现、信任表与插件模块缓存（下次访问重新读盘）。"""
         self._infos = None
         self._trusted = None
+        self._module_cache.clear()
 
     # ---- 信任 ---- #
 
@@ -171,10 +183,12 @@ class PluginView:
 # 发现（纯文件读取）
 # --------------------------------------------------------------------------- #
 
-def discover(plugins_dir: Path, trusted: dict) -> list[PluginInfo]:
+def discover(plugins_dir: Path, trusted: dict,
+             module_cache: PluginModuleCache) -> list[PluginInfo]:
     """只读发现插件：manifest 解析 + 依赖检查 + 信任状态。
 
-    不 import 插件模块、不询问信任、不写信任表。
+    不 import 插件模块、不询问信任、不写信任表；``module_cache`` 只是随
+    ``PluginRoot`` 一起交给后续加载阶段。
     """
     if not plugins_dir.is_dir():
         return []
@@ -184,7 +198,7 @@ def discover(plugins_dir: Path, trusted: dict) -> list[PluginInfo]:
         manifest: Optional[PluginManifest] = None
         parse_error = ""
         try:
-            root = _make_root(entry)
+            root = _make_root(entry, module_cache)
             manifest = parse_manifest(root)
         except Exception as e:
             parse_error = f"{type(e).__name__}: {e}"
@@ -217,15 +231,16 @@ def _discover(plugins_dir: Path) -> list[Path]:
     return out
 
 
-def _make_root(entry: Path) -> PluginRoot:
+def _make_root(entry: Path, module_cache: PluginModuleCache) -> PluginRoot:
     """Path → PluginRoot。"""
     if entry.is_dir():
-        return PluginRoot(entry.name, folder=entry)
+        return PluginRoot(entry.name, folder=entry, cache=module_cache)
 
     if entry.is_file() and entry.suffix.lower() == ".zip":
         name = entry.stem
         inner = detect_zip_inner(entry)
-        return PluginRoot(name, zip_path=entry, inner=inner)
+        return PluginRoot(name, zip_path=entry, inner=inner,
+                          cache=module_cache)
 
     raise ValueError(f"不是有效的插件条目: {entry}")
 
@@ -259,7 +274,15 @@ def detect_zip_inner(zip_path: Path) -> str:
 # --------------------------------------------------------------------------- #
 
 
+class PluginViewParams(TypedDict, total=False):
+    """``PluginViewComponent`` 的构造参数。"""
+
+    #: ``-cplugin:<ns>:<dot.key>=<v>``：本次运行生效、不落盘
+    overrides: dict[str, dict[str, Any]]
+
+
 @session.marks.field("plugin_view", "PluginView")
+@session.marks.params(PluginViewParams)
 @session.marks.stub_import(["from lectora.components.plugin.view import PluginView"])
 class PluginViewComponent:
     """Session 的插件视图（``session.plugin_view``）。
@@ -267,15 +290,16 @@ class PluginViewComponent:
     只读盘发现 / 信任表；``reload()`` 丢弃缓存，下次访问重新读盘。
     """
 
-    def __init__(self, session: "Session", params: dict,
+    def __init__(self, session: "Session", params: PluginViewParams,
                  *, token: object = None) -> None:
         self.session: "Session" = session
-        self.value: PluginView = PluginView.from_boot(session.boot,
-                                                      session.config)
+        self.value: PluginView = PluginView.from_boot(
+            session.boot, session.config,
+            overrides=params.get("overrides"))
 
     def reload(self) -> None:
         self.value.reload()
 
 
-__all__ = ["PluginInfo", "PluginView", "PluginViewComponent",
+__all__ = ["PluginInfo", "PluginView", "PluginViewComponent", "PluginViewParams",
            "detect_zip_inner", "discover"]
