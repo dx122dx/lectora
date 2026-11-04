@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""``content.text``：相对链接解析、短摘要、XML 控制字符清洗
+"""``utils.text``：相对链接解析、短摘要、XML 控制字符清洗
 （``strip_tags`` 见 test_builtins_scan）。"""
 from __future__ import annotations
 
 import pytest
 
 from lectora.components.content.frontmatter import strip_front_matter
-from lectora.components.content.text import (
+from lectora.utils.text import (
     resolve_url, short_digest, validate_encoding, xml_safe,
 )
 

@@ -41,7 +41,7 @@ from typing import (IO, TYPE_CHECKING, Any, Iterable, Optional, Protocol,
 from lectora.utils.console import Progress, ProgressSink, get_logger
 from lectora.utils.http import default_http
 from lectora.utils.paths import has_dotdot, is_contained
-from lectora.components.content.text import short_digest
+from lectora.utils.text import short_digest
 from .types import ERROR_CODE_MALFORMED, ORIGIN_ASSET
 from .uri import ParsedURI, Parser, Response, UriRegistry
 

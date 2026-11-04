@@ -7,7 +7,7 @@ import time
 import urllib.parse
 from typing import Any, Optional, Required, TypedDict
 
-from lectora.components.content.text import strip_tags
+from lectora.utils.text import strip_tags
 from .. import bundle as B
 from ..bundle import Bundle, BundleGroup
 from ..context import ModuleContext

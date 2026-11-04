@@ -27,7 +27,7 @@ import html as _html
 import re
 from typing import Callable, Iterator, Optional
 
-from lectora.components.content.text import xml_safe
+from lectora.utils.text import xml_safe
 from .nodes import BK, IK, Block, Inline
 from .parser import HTML_WHITELIST
 from .policy import ImageResolver, LinkPolicy, passthrough_image

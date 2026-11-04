@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Callable, Optional, TypedDict
 from lectora.core.session import Session
 from lectora.utils.console import Stage, get_logger, stage
 from lectora.components.content.model import Chapter
-from lectora.components.content.text import short_digest, validate_encoding, xml_safe
+from lectora.utils.text import short_digest, validate_encoding, xml_safe
 from lectora.components.pipeline.guards import only_as_group
 from .. import bundle as B
 from ..bundle import Bundle, BundleGroup, ExportItem

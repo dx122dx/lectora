@@ -13,7 +13,7 @@ from rich.table import Table
 from rich.text import Text
 
 from lectora.components.config import ALL_FIELDS, AppConfig
-from lectora.components.content.text import validate_encoding
+from lectora.utils.text import validate_encoding
 from ._exit import EXIT_TEXT, Exit
 from ._help import RichArgumentParser
 from ._overrides import _override_type

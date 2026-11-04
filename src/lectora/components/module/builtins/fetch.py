@@ -18,7 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Required, TypedDict, Unpack
 
-from lectora.components.content.text import resolve_url, strip_tags
+from lectora.utils.text import resolve_url, strip_tags
 from lectora.utils.console import get_logger, stage
 from lectora.utils.http import transport_errors
 from .. import bundle as B
