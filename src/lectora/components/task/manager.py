@@ -696,7 +696,6 @@ class TaskComponent:
     def __init__(self, session: "Session", params: dict,
                  *, token: object = None) -> None:
         policy = task_policy_from_config(session.config)
-        assert policy is not None, "Session 必有 config 快照"
         self.session: "Session" = session
         self.value: TaskManager = TaskManager(session.paths.tasks_dir, policy)
 

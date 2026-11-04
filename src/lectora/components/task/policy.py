@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from lectora.components.config import AppConfig
@@ -28,10 +28,7 @@ class TaskPolicy:
     sweep_interval: float
 
 
-def task_policy_from_config(
-        config: Optional["AppConfig"]) -> Optional[TaskPolicy]:
-    if config is None:
-        return None
+def task_policy_from_config(config: "AppConfig") -> TaskPolicy:
     tasks = config.snapshot.tasks
     return TaskPolicy(
         task_ttl=float(tasks.task_ttl),
