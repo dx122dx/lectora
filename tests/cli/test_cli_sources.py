@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""``sources`` 子命令：list / info / update（直调 cmd_sources，不跑子进程）。
+"""``sources`` 子命令：list / info / update（直调命令节点，不跑子进程）。
 
 关注点：只读动作不触网也不写盘；组合冲突（名字 / 选项放错子命令）由
 argparse 层拒绝，见 ``tests/test_cli_smoke.py`` 的子进程用例。
@@ -18,7 +18,7 @@ import pytest
 from tests.support import make_config
 from tests.support import make_session_from
 from lectora.components.cli.overrides import _override_type
-from lectora.components.cli.commands.sources import cmd_sources
+from tests.support import find_node
 from lectora.components.config import AppConfig
 from lectora.core.session import Session, session_scope
 
@@ -54,16 +54,13 @@ def _run(config: AppConfig, *, names=(), cmd="info", jobs=None, override=(),
          tag=None, out_of_date=False, force=False):
     """每次调用一个**新** Session：配置换了就是新环境，不复用上一份 ctx。"""
     args = argparse.Namespace(
-        names=list(names), sources_cmd=cmd, jobs=jobs,
+        names=list(names), jobs=jobs,
         override=list(override), tag=tag, out_of_date=out_of_date,
         force=force)
     sess = make_session_from(config)
     with session_scope(sess, global_fallback=True):
-        # 只有 update 需要身份：list / info 不建 SecurityManager
-        token = None
-        if cmd == "update":
-            token = sess.cli._token
-        cmd_sources(sess, token, args)
+        # 只有 update 节点声明了身份：list / info 不建 SecurityManager
+        find_node(sess.cli, "sources", cmd).run(args)
 
 
 def _code(config: AppConfig, **kw) -> int:
@@ -179,11 +176,10 @@ class TestList:
 
     def test_list_does_not_build_env(self, project, capsys):
         """只读命令停在配置层：不建 VFS、不建安全管理器。"""
-        args = argparse.Namespace(names=[], sources_cmd="list",
-                                  jobs=None, override=[])
+        args = argparse.Namespace(names=[], jobs=None, override=[])
         sess = make_session_from(make_config(root=project))
         with session_scope(sess, global_fallback=True):
-            cmd_sources(sess, None, args)
+            find_node(sess.cli, "sources", "list").run(args)
         capsys.readouterr()
         assert "library" not in sess._resources      # 没建 VFS
         assert "security" not in sess._resources     # 连安全管理器都没建

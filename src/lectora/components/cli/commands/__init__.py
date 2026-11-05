@@ -1,16 +1,7 @@
 # -*- coding: utf-8 -*-
-"""CLI 子命令实现。"""
-from .browse import cmd_browse, cmd_list, cmd_read
-from .contributions import cmd_contributions
-from .export import cmd_export
-from .plugins import cmd_plugins
-from .scripts import cmd_scripts
-from .sources import cmd_sources
-from .tasks import cmd_tasks
-from .tokens import cmd_tokens
+"""CLI 命令节点。
 
-__all__ = [
-    "cmd_browse", "cmd_list", "cmd_read",
-    "cmd_export", "cmd_sources", "cmd_plugins", "cmd_scripts",
-    "cmd_contributions", "cmd_tokens", "cmd_tasks",
-]
+注册是 import 副作用：包级 ``__init__`` 按顺序导入各模块，装饰器把节点挂到父
+节点上；导入顺序即帮助里的命令顺序。本包不在这里聚合导入，避免与
+``components.cli`` 的公开面形成顺序耦合。
+"""

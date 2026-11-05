@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""``plugins`` 子命令：只读诊断 + 信任管理 + 配置（直调 cmd_plugins，不跑子进程）。
+"""``plugins`` 子命令：只读诊断 + 信任管理 + 配置（直调命令节点，不跑子进程）。
 
 形态是子命令式（``plugins list / info / check / trust / untrust / config``）；
 argparse 层的约束（无子命令 = 退出 2、``list`` 不接受 NAME、``trust`` 必须
@@ -19,7 +19,7 @@ import pytest
 
 from tests.support import make_config
 from tests.support import make_session_from
-from lectora.components.cli.commands.plugins import cmd_plugins
+from tests.support import find_node
 from lectora.components.config import AppConfig
 from lectora.components.plugin.settings import PluginSettingsStore
 from lectora.components.plugin.trust import load_trusted
@@ -63,19 +63,24 @@ def _make_broken(project: Path, folder: str) -> None:
 
 def _run(config: AppConfig, cmd: str, *, names=(), **extra) -> None:
     """每次调用一个**新** Session：plugins 命令只用配置，不加载插件。"""
-    fields = {"plugins_cmd": cmd, "names": list(names)}
+    fields = {"names": list(names)}
     fields.update(extra)
     args = argparse.Namespace(**fields)
     sess = make_session_from(config)
+    path = ["plugins", cmd]
+    if cmd == "config":
+        path.append(str(extra.get("config_cmd") or "list"))
     with session_scope(sess, global_fallback=True):
-        cmd_plugins(sess, args)      # 纯诊断，不需要身份
+        find_node(sess.cli, *path).run(args)      # 纯诊断，不需要身份
 
 
 def _run_code(config: AppConfig, cmd: str, *, names=(), **extra) -> int:
-    """跑一次并取退出码（trust / untrust / check / config 是终态动作）。"""
-    with pytest.raises(SystemExit) as e:
+    """跑一次并取退出码（正常返回按 0；trust / untrust / check 显式退出）。"""
+    try:
         _run(config, cmd, names=names, **extra)
-    return int(e.value.code or 0)
+    except SystemExit as e:
+        return int(e.code or 0)
+    return 0
 
 
 def _view(config: AppConfig) -> PluginView:

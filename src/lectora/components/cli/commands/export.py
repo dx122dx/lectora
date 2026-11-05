@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""export 子命令。"""
+"""export 命令节点。"""
 from __future__ import annotations
 
 import argparse
@@ -7,27 +7,32 @@ import os
 import sys
 import time
 from pathlib import Path
-from typing import TypedDict
+from typing import TYPE_CHECKING, TypedDict
 
-from lectora.components.content.library import Library
-from lectora.components.config import AppConfig, ConfigError
 from lectora.components.catalog.contracts import FormatItem
-from lectora.utils.console import console, err_console, get_logger
-from lectora.utils.identifier import match_names
-from lectora.components.pipeline.export import (EXPORT_PERMISSIONS, EXPORT_TOKEN_TTL,
-                                export_task)
-from lectora.components.task import Task, TaskSnapshot
+from lectora.components.config import AppConfig, ConfigError
+from lectora.components.content.library import Library
+from lectora.components.pipeline.export import (EXPORT_PERMISSIONS,
+                                                EXPORT_TOKEN_TTL, export_task)
 from lectora.components.pipeline.overrides import apply_format_rules
-from ..errors import fail
-from ..exit import Exit
-from ..overrides import cli_rules
-from ..render import emit, format_table
+from lectora.components.resource.types import ExportTarget
+from lectora.components.security import TokenLike
+from lectora.components.task import Task, TaskSnapshot
 from lectora.core.session import Session
 from lectora.facade import Facade, FacadeNotFound
 from lectora.facade.content import ContentDomain
-from lectora.components.resource.types import ExportTarget
-from lectora.components.security import TokenLike
 from lectora.typecheck import FreeDict
+from lectora.utils.console import console, err_console, get_logger
+from lectora.utils.identifier import match_names
+from lectora.utils.text import validate_encoding
+
+from ..api import Cli
+from ..component import CLI_PERMISSIONS
+from ..errors import fail
+from ..exit import Exit
+from ..node import CommandNodeBase
+from ..overrides import OVERRIDE_HELP, _override_type, cli_rules
+from ..render import HelpSection, emit, format_table
 
 
 class ExportOpts(TypedDict, total=False):
@@ -44,6 +49,14 @@ class ExportOpts(TypedDict, total=False):
     header: str
     page_numbers: str
     warm_images: str
+
+
+def _encoding(value: str) -> str:
+    """``--encoding`` 取值：任意 Python 编解码名（不认识 → argparse 报错）。"""
+    try:
+        return validate_encoding(value)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from e
 
 
 def _expand_targets(content: ContentDomain,
@@ -158,7 +171,7 @@ def _resolve_format(session: Session, args: argparse.Namespace,
 
 
 def _resolve_targets(args: argparse.Namespace,
-                     token: TokenLike | None) -> list[ExportTarget]:
+                     token: TokenLike) -> list[ExportTarget]:
     """把 --spec 展开成目标列表；一个都没解析出来就按 NOT_FOUND 退出。"""
     targets = _expand_targets(
         Facade(token).content, args.spec or [""])
@@ -195,7 +208,7 @@ def _build_opts(args: argparse.Namespace,
 def _submit_and_wait(*, session: Session, args: argparse.Namespace,
                      lib: Library, targets: list[ExportTarget], opts: FreeDict,
                      fmt: FormatItem, overridden: bool,
-                     token: TokenLike | None) -> tuple[Task, TaskSnapshot]:
+                     token: TokenLike) -> tuple[Task, TaskSnapshot]:
     """建任务、派生子 token、提交并等结束；返回 ``(任务, 快照)``。"""
     mgr = session.tasks
     mgr.cleanup(force_sweep=True)
@@ -227,45 +240,114 @@ def _submit_and_wait(*, session: Session, args: argparse.Namespace,
     return task, snap
 
 
-def cmd_export(session: Session, token: TokenLike | None,
-               args: argparse.Namespace) -> None:
-    config = session.config
-    log = get_logger("cli.export")
-    log.debug("cmd_export format=%r spec=%s output=%r name=%r override=%s",
-              args.format, args.spec, args.output, args.name,
-              getattr(args, "override", None))
+@Cli.register("export", permissions=CLI_PERMISSIONS,
+              help="导出章节为指定格式",
+              description="把章节导出为指定格式；-f 必填（--list 可先看可用格式）。")
+class ExportCommandNode(CommandNodeBase):
+    exit_hints = ("0 成功 · 2 用法 · 3 配置 · 4 格式/目标不存在 · "
+                  "8 任务失败 · 130 中断")
+    help_blocks = (
+        HelpSection("导出格式", "export-formats",
+                    "可用格式见 [cyan]main.py export --list[/cyan]"
+                    "（含插件提供的格式）。"),
+        HelpSection("覆盖规则", "override-rule", OVERRIDE_HELP),
+    )
 
-    _check_formats(session, config)
-    if getattr(args, "list", False):
-        _list_formats(session)
-        return
-    if not getattr(args, "format", None):
-        fail(Exit.USAGE, "导出需要 -f 格式 id",
-             detail="可用格式见 main.py export --list")
+    def add_arguments(self, parser: argparse.ArgumentParser,
+                      config: "AppConfig | None" = None) -> None:
+        parser.add_argument("spec", nargs="*", default=[],
+                            help="目标（rel / 范围 / 逗号分隔）；空 = 全部")
 
-    fmt, overridden = _resolve_format(session, args, config)
-    targets = _resolve_targets(args, token)
-    opts, output = _build_opts(args, config)
-    log.debug("cmd_export warm_images=%s", opts["warm_images"])
+        g_out = parser.add_argument_group("输出")
+        g_out.add_argument("-f", "--format", default=None,
+                           help="格式 id（--list 查看可用格式）")
+        g_out.add_argument("--list", action="store_true",
+                           help="列出可用格式（含插件贡献）后退出")
+        g_out.add_argument("-o", "--output", default=None,
+                           help="导出完成后从 tasks/product 复制到的位置")
+        g_out.add_argument("--name", default="", help="输出文件名（不含扩展名）")
+        g_out.add_argument("--encoding", type=_encoding, default="utf-8",
+                           help="TXT 输出编码（任意 Python 编解码名，如 gb18030）")
 
-    task, snap = _submit_and_wait(
-        session=session, args=args, lib=session.library, targets=targets,
-        opts=opts, fmt=fmt, overridden=overridden, token=token)
+        g_page = parser.add_argument_group("页面")
+        g_page.add_argument("--page-size", default=None,
+                            choices=["A4", "A5", "B5", "16K"], help="页面尺寸")
+        g_page.add_argument("--margin-top", type=float, default=None,
+                            help="上边距（mm）")
+        g_page.add_argument("--margin-bottom", type=float, default=None,
+                            help="下边距（mm）")
+        g_page.add_argument("--margin-left", type=float, default=None,
+                            help="左边距（mm）")
+        g_page.add_argument("--margin-right", type=float, default=None,
+                            help="右边距（mm）")
 
-    product = task.product_dir()
-    files = sorted(Path(p) for p in (snap.get("files") or {}).values())
-    console.print(
-        f"[green]✔ 已导出 {len(files)} 个文件到 {product}:[/green]")
-    for f in files:
-        console.print(f"  {f}")
+        g_font = parser.add_argument_group("字体与排版")
+        g_font.add_argument("--font", default="",
+                            help="字体（render 支持时生效）")
+        g_font.add_argument("--size", type=float, default=None, help="字号 pt")
+        g_font.add_argument("--line-height", type=float, default=None,
+                            help="行距倍数")
 
-    if output is not None:
-        try:
-            copied = task.copy_out(output)
-        except Exception as e:  # noqa: BLE001 —— 产物已在 product，可重试
-            fail(Exit.FAIL, f"复制到 {output} 失败: {e}")
+        g_head = parser.add_argument_group("页眉页码")
+        g_head.add_argument("--no-header", action="store_true",
+                            help="不渲染页眉")
+        g_head.add_argument("--no-page-numbers", action="store_true",
+                            help="不渲染页码")
+
+        g_adv = parser.add_argument_group("高级")
+        g_adv.add_argument("--warm-images", dest="warm_images",
+                           action="store_true", default=None,
+                           help="导出时预热图片（覆盖 -cexport.warm-images）")
+        g_adv.add_argument("--no-warm-images", dest="warm_images",
+                           action="store_false", default=None,
+                           help="导出时不预热、不按需下载图片（缺图渲染为占位符）")
+        g_adv.add_argument(
+            "--override", action="append", default=[],
+            metavar="RULE", type=_override_type,
+            help="临时覆盖当前导出格式的 pipeline（NAME 须等于 -f 值）；"
+                 "语法见下方「覆盖规则」。",
+        )
+
+    def run(self, args: argparse.Namespace) -> None:
+        session = self.session
+        token = self._token
+        config = session.config
+        log = get_logger("cli.export")
+        log.debug("export format=%r spec=%s output=%r name=%r override=%s",
+                  args.format, args.spec, args.output, args.name,
+                  getattr(args, "override", None))
+
+        _check_formats(session, config)
+        if getattr(args, "list", False):
+            _list_formats(session)
+            return
+        if not getattr(args, "format", None):
+            fail(Exit.USAGE, "导出需要 -f 格式 id",
+                 detail="可用格式见 main.py export --list")
+
+        fmt, overridden = _resolve_format(session, args, config)
+        targets = _resolve_targets(args, token)
+        opts, output = _build_opts(args, config)
+        log.debug("export warm_images=%s", opts["warm_images"])
+
+        task, snap = _submit_and_wait(
+            session=session, args=args, lib=session.library, targets=targets,
+            opts=opts, fmt=fmt, overridden=overridden, token=token)
+
+        product = task.product_dir()
+        files = sorted(Path(p) for p in (snap.get("files") or {}).values())
         console.print(
-            f"[green]↪ 已复制 {len(copied)} 个文件到 {output}[/green]")
+            f"[green]✔ 已导出 {len(files)} 个文件到 {product}:[/green]")
+        for f in files:
+            console.print(f"  {f}")
+
+        if output is not None:
+            try:
+                copied = task.copy_out(output)
+            except Exception as e:  # noqa: BLE001 —— 产物已在 product，可重试
+                fail(Exit.FAIL, f"复制到 {output} 失败: {e}")
+            console.print(
+                f"[green]↪ 已复制 {len(copied)} 个文件到 {output}[/green]")
 
 
-__all__ = ["cmd_export"]
+__all__ = ["ExportCommandNode"]

@@ -35,10 +35,10 @@ from typing import Any, Optional, Sequence
 
 from lectora.components.cli.exit import Exit
 from lectora.core.bootstrap import BOOT_KEYS
+from lectora.utils.argv import TERMINATOR, split_terminator
 from lectora.utils.console import err_console
 from lectora.typecheck import FreeDict
 
-_TERMINATOR = "--"
 #: 插件配置覆盖的键前缀（``-cplugin:<ns>:<key>=<value>``）。
 _PLUGIN_OVERRIDE = "-cplugin:"
 #: 引导键开关（``-D``）与运行期配置键开关（``-c``）：取值口径完全一致
@@ -83,19 +83,6 @@ class ReservedArgs:
     plugin_settings: dict[str, FreeDict] = field(default_factory=dict)
     argv: list[str] = field(default_factory=list)
     tail: Optional[list[str]] = None
-
-
-def split_terminator(
-        argv: Sequence[str]) -> tuple[list[str], Optional[list[str]]]:
-    """按首个裸 ``--`` 切分：``(头段, 尾段)``；没写分隔符时尾段为 ``None``。
-
-    只认**首个**分隔符：其后出现的 ``--`` 属于尾段内容，原样保留。
-    """
-    items = list(argv)
-    if _TERMINATOR not in items:
-        return items, None
-    i = items.index(_TERMINATOR)
-    return items[:i], items[i + 1:]
 
 
 def split_flag(token: str,
@@ -172,10 +159,10 @@ def extract_reserved(argv: Sequence[str]) -> ReservedArgs:
     if tail is None:
         argv_out = rest
     else:
-        argv_out = [*rest, _TERMINATOR, *tail]
+        argv_out = [*rest, TERMINATOR, *tail]
     return ReservedArgs(overrides=overrides, defines=defines,
                         plugin_settings=plugin_settings,
                         argv=argv_out, tail=tail)
 
 
-__all__ = ["BOOT_KEYS", "ReservedArgs", "extract_reserved", "split_terminator"]
+__all__ = ["BOOT_KEYS", "ReservedArgs", "extract_reserved"]

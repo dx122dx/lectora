@@ -8,8 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.support import make_config, make_session
-from lectora.components.cli.commands.contributions import cmd_contributions
+from tests.support import find_node, make_config, make_session
 from lectora.components.config import AppConfig
 from lectora.core.session import Session, session_scope
 
@@ -28,31 +27,28 @@ def _write(tmp_path: Path) -> Path:
     return path
 
 
-def _run(tmp_path, **kw):
+def _run(tmp_path, action: str, **kw):
     sess = make_session(tmp_path)
     args = argparse.Namespace(**kw)
     with session_scope(sess, global_fallback=True):
-        token = sess.cli._token
-        cmd_contributions(sess, token, args)
+        find_node(sess.cli, "contributions", action).run(args)
 
 
 def test_list_info_remove_path(tmp_path, capsys):
     path = _write(tmp_path)
-    _run(tmp_path, contributions_cmd="list", layer="dynamic", kind="",
-         ns="")
+    _run(tmp_path, "list", layer="dynamic", kind="", ns="")
     out = capsys.readouterr().out
     assert "plug:book" in out and "测试书" in out
 
-    _run(tmp_path, contributions_cmd="info", kind="source",
+    _run(tmp_path, "info", kind="source",
          ident="plug:book", layer="dynamic", ns="")
     out = capsys.readouterr().out
     assert "plug:book" in out and "测试书" in out
 
-    _run(tmp_path, contributions_cmd="path", ns="plug")
+    _run(tmp_path, "path", ns="plug")
     assert str(path) in capsys.readouterr().out
 
-    _run(tmp_path, contributions_cmd="remove", kind="source",
-         ident="plug:book")
+    _run(tmp_path, "remove", kind="source", ident="plug:book")
     capsys.readouterr()
     raw = json.loads(path.read_text(encoding="utf-8"))
     assert not raw.get("sources")
@@ -61,14 +57,12 @@ def test_list_info_remove_path(tmp_path, capsys):
 def test_remove_missing_exits_4(tmp_path):
     _write(tmp_path)
     with pytest.raises(SystemExit) as e:
-        _run(tmp_path, contributions_cmd="remove", kind="source",
-             ident="plug:nope")
+        _run(tmp_path, "remove", kind="source", ident="plug:nope")
     assert e.value.code == 4
 
 
 def test_remove_requires_qualified_ident(tmp_path):
     _write(tmp_path)
     with pytest.raises(SystemExit) as e:
-        _run(tmp_path, contributions_cmd="remove", kind="source",
-             ident="book")
+        _run(tmp_path, "remove", kind="source", ident="book")
     assert e.value.code == 2

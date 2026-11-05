@@ -229,7 +229,7 @@ ROOT 只作为派生根；命令层不再直接使用 ROOT：
 
 **不含** `open://` / `json://` / `read://` —— 那些是写路径，由 source /
 placeholder / scripts 从 `cli` 另行派生。运行期环境不含任何 token；
-身份一律由调用方显式传参（CLI 命令由 `Cli` 组件把管理身份传给命令实现）。
+身份一律由调用方显式传参（CLI 命令树按节点声明的 `permissions` 逐层派生）。
 
 ### security origin（URI 化 token 管理）
 

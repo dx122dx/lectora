@@ -22,8 +22,7 @@ import pytest
 from tests.support import make_config
 from tests.support import make_session_from
 from lectora.components.cli.overrides import _override_type
-from lectora.components.cli.commands.export import cmd_export
-from lectora.components.cli.commands.sources import cmd_sources
+from tests.support import find_node
 from lectora.components.config import AppConfig
 from lectora.components.content.model import Chapter
 from lectora.components.pipeline.steps import load_pipeline_file
@@ -58,14 +57,10 @@ def _run_sources(config: AppConfig, *, names=(), cmd="info", jobs=None,
                  override=()) -> None:
     """每次调用一个**新** Session：配置换了就是新环境。"""
     args = argparse.Namespace(
-        names=list(names), sources_cmd=cmd, jobs=jobs,
-        override=list(override))
+        names=list(names), jobs=jobs, override=list(override))
     sess = make_session_from(config)
     with session_scope(sess, global_fallback=True):
-        token = None
-        if cmd == "update":
-            token = sess.cli._token
-        cmd_sources(sess, token, args)
+        find_node(sess.cli, "sources", cmd).run(args)
 
 
 def _code_sources(config: AppConfig, **kw) -> int:
@@ -185,8 +180,7 @@ def _run_export(config: AppConfig, **kw) -> None:
     args = _export_args(**kw)
     sess = make_session_from(config)
     with session_scope(sess, global_fallback=True):
-        token = sess.cli._token
-        cmd_export(sess, token, args)
+        find_node(sess.cli, "export").run(args)
 
 
 def test_export_file_override(project: Path, monkeypatch):

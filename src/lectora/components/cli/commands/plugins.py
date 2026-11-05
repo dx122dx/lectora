@@ -1,9 +1,8 @@
 # -*- coding: utf-8 -*-
-"""plugins 子命令：只读诊断 + 信任管理 + 插件配置（子命令式）。
+"""plugins 命令节点：只读诊断 + 信任管理 + 插件配置。
 
 形态：``plugins list | info NAME… | check [NAME…] | trust NAME… |
-untrust NAME… | config …``——不再使用 ``--list/--info/…`` 选项，也不做
-首位词特判（见同包 ``parser.py`` 的注册）。
+untrust NAME… | config …``。
 
 发现与信任表都走 ``session.plugin_view``（``plugin.view.PluginView``），全程
 不 import 插件代码、不询问信任 —— 显式执行 ``plugins trust`` 即为确认。插件
@@ -19,21 +18,27 @@ import io
 import json
 import sys
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 from rich.console import Console
 
 from lectora.components.config import ConfigError
-from lectora.utils.console import console, err_console, get_logger
-from lectora.core.session import Session
 from lectora.components.pipeline.overrides import parse_scalar
 from lectora.components.plugin.kinds import summarize
 from lectora.components.plugin.settings import PluginSettingsStore
-from lectora.utils.dotkeys import dot_get, dot_set, dot_unset
 from lectora.components.plugin.view import PluginInfo, PluginView
+from lectora.utils.console import console, err_console, get_logger
+from lectora.utils.dotkeys import dot_get, dot_set, dot_unset
 from lectora.utils.sentinels import MISSING
+
+from ..api import Cli
+from ..errors import fail
 from ..exit import Exit
+from ..node import CommandNodeBase
 from ..render import emit, emit_sections, table
+
+if TYPE_CHECKING:
+    from lectora.components.config import AppConfig
 
 
 def _trust_key(info: PluginInfo) -> str:
@@ -92,6 +97,13 @@ def _display(info: PluginInfo, out: Optional[Console] = None) -> None:
         c.print(f"  声明{label}: {', '.join(items)}")
 
 
+def _display_text(info: PluginInfo) -> str:
+    buf = io.StringIO()
+    _display(info, Console(file=buf, width=None, soft_wrap=False,
+                           force_terminal=False, color_system=None))
+    return buf.getvalue()
+
+
 def _status(info: PluginInfo) -> str:
     if info.parse_error:
         return "解析失败"
@@ -115,7 +127,7 @@ def _list_table(infos: list[PluginInfo]) -> Any:
                         ("path", "路径")])
 
 
-def _cmd_check(targets: list[PluginInfo]) -> int:
+def _check_targets(targets: list[PluginInfo]) -> int:
     """依赖 / 解析检查：0 = 全 OK，5 = 有缺失。"""
     bad = 0
     for info in targets:
@@ -133,7 +145,7 @@ def _cmd_check(targets: list[PluginInfo]) -> int:
     return int(Exit.DEPENDENCY) if bad else int(Exit.OK)
 
 
-def _cmd_trust(view: PluginView, targets: list[PluginInfo]) -> int:
+def _trust_targets(view: PluginView, targets: list[PluginInfo]) -> int:
     """信任指定插件：0 = 全部写入，6 = 部分，5 = 全部不可用。"""
     changed = False
     bad = 0
@@ -159,7 +171,7 @@ def _cmd_trust(view: PluginView, targets: list[PluginInfo]) -> int:
     return int(Exit.PARTIAL if changed else Exit.DEPENDENCY)
 
 
-def _cmd_untrust(view: PluginView, names: list[str],
+def _untrust_targets(view: PluginView, names: list[str],
                  targets: list[PluginInfo]) -> int:
     """取消信任，返回退出码（0 = 有记录被撤或本就不在表中）。"""
     # 键一律是插件 id —— 与视图的 is_trusted 同一处口径（表里存的就是它）。
@@ -194,50 +206,6 @@ def _hint_user_params(info: PluginInfo, key: str) -> None:
     console.print(
         f"[yellow]提示：{head!r} 不在插件声明的可配置项中"
         f"（{', '.join(declared)}）[/yellow]")
-
-
-def _cmd_config(store: PluginSettingsStore, code_dir: Path,
-                infos: list[PluginInfo], args: argparse.Namespace) -> int:
-    """``plugins config [list] | get | set | unset``。"""
-    action = str(getattr(args, "config_cmd", None) or "list")
-
-    if action == "list":
-        if not infos:
-            console.print(f"[dim]插件目录：{code_dir}（无插件）[/dim]")
-            return 0
-        console.print(f"[bold]插件配置（{store.root}）[/bold]")
-        for info in infos:
-            path = store.settings_path(info.id)
-            keys = ", ".join(sorted(store.load(info.id,
-                                               with_overrides=False))) \
-                or "（空）"
-            mark = "" if path.is_file() else "[dim]（未创建）[/dim]"
-            console.print(f"  [cyan]{info.id}[/cyan]  {keys}  {mark}")
-        return 0
-
-    ns = str(getattr(args, "ns", "") or "").strip()
-    info = next((i for i in infos if i.id == ns), None)
-    if info is None:
-        err_console.print(f"[red]未找到插件：{ns}[/red]")
-        return int(Exit.NOT_FOUND)
-
-    try:
-        if action == "get":
-            return _config_get(store, info, getattr(args, "key", None))
-        if action == "set":
-            return _config_set(store, info,
-                               str(getattr(args, "item", "") or ""))
-        if action == "unset":
-            return _config_unset(store, info,
-                                 str(getattr(args, "key", "") or ""))
-    except ConfigError as e:
-        err_console.print(f"[red]插件配置错误：{e}[/red]")
-        return int(Exit.CONFIG)
-    except ValueError as e:
-        err_console.print(f"[red]{e}[/red]")
-        return int(Exit.USAGE)
-    err_console.print(f"[red]未知 config 动作：{action}[/red]")
-    return int(Exit.USAGE)
 
 
 def _config_get(store: PluginSettingsStore, info: PluginInfo,
@@ -291,60 +259,213 @@ def _config_unset(store: PluginSettingsStore, info: PluginInfo,
     return 0
 
 
-def cmd_plugins(session: Session, args: argparse.Namespace) -> None:
-    """按子命令分派：list / info / check / trust / untrust / config。
+@Cli.register("plugins", help="查看 / 管理插件（诊断 + 信任 + 配置）",
+              description="只读诊断 + 信任表 + 插件配置；不加载插件代码。")
+class PluginsCommandNode(CommandNodeBase):
+    dest = "plugins_cmd"
+    exit_hints = ("0 成功 · 2 用法 · 3 配置 · 4 插件不存在 · "
+                  "5 依赖/加载 · 6 部分 · 130 中断")
 
-    纯诊断 + 文件读写，不加载插件代码，也不需要身份。
-    """
-    log = get_logger("cli.plugins")
-    view = session.plugin_view
-    code_dir = session.paths.plugin_code_dir
-    action = str(getattr(args, "plugins_cmd", "") or "")
-    names = list(getattr(args, "names", None) or [])
-    log.debug("plugins action=%s names=%r", action, names)
+    def find(self, args: argparse.Namespace
+             ) -> tuple[list[PluginInfo], list[str]]:
+        """按 NAME 解析目标插件，未命中的打印一行（由调用方决定是否终止）。"""
+        names = list(getattr(args, "names", None) or [])
+        targets, missing = self.session.plugin_view.find(names)
+        for m in missing:
+            err_console.print(f"[red]未找到插件：{m}[/red]")
+        return targets, missing
 
-    if action == "config":
-        sys.exit(_cmd_config(view.settings, code_dir, view.infos(), args))
 
-    targets, missing = view.find(names)
-    for m in missing:
-        err_console.print(f"[red]未找到插件：{m}[/red]")
-
-    if action == "check":
-        sys.exit(_cmd_check(targets))
-    if missing:
-        sys.exit(int(Exit.NOT_FOUND))
-
-    if action == "trust":
-        sys.exit(_cmd_trust(view, targets))
-    if action == "untrust":
-        sys.exit(_cmd_untrust(view, names, targets))
-
-    if not targets:
-        console.print(f"[dim]插件目录：{code_dir}（空）[/dim]")
-        return
-
-    if action == "list":
+@PluginsCommandNode.register("list", help="列出全部插件（不接受 NAME）")
+class PluginsListCommandNode(CommandNodeBase):
+    def run(self, args: argparse.Namespace) -> None:
+        session = self.session
+        code_dir = session.paths.plugin_code_dir
+        targets, missing = cast(PluginsCommandNode, self.parent).find(args)
+        if missing:
+            sys.exit(int(Exit.NOT_FOUND))
+        if not targets:
+            console.print(f"[dim]插件目录：{code_dir}（空）[/dim]")
+            return
         console.print(f"[bold]插件目录：{code_dir}"
                       f"（{len(targets)} 个）[/bold]")
         emit(_list_table(targets))
-        return
-
-    if action == "info" and len(targets) == 1:
-        _display(targets[0])
-        return
-
-    def _display_text(info: PluginInfo) -> str:
-        buf = io.StringIO()
-        _display(info, Console(file=buf, width=None, soft_wrap=False,
-                               force_terminal=False, color_system=None))
-        return buf.getvalue()
-
-    sections = [(f"{info.id} — {info.display_name}", _display_text(info))
-                for info in targets]
-    emit_sections(
-        "插件详情", sections,
-        toc_hint=lambda _name, i: f"main.py plugins info {targets[i - 1].id}")
 
 
-__all__ = ["cmd_plugins"]
+@PluginsCommandNode.register("info", help="显示插件详情（省略 NAME = 全部）")
+class PluginsInfoCommandNode(CommandNodeBase):
+    def add_arguments(self, parser: argparse.ArgumentParser,
+                      config: "AppConfig | None" = None) -> None:
+        parser.add_argument("names", nargs="*", default=[], metavar="NAME",
+                            help="目标插件名（可多个）；省略 = 全部")
+
+    def run(self, args: argparse.Namespace) -> None:
+        session = self.session
+        code_dir = session.paths.plugin_code_dir
+        targets, missing = cast(PluginsCommandNode, self.parent).find(args)
+        if missing:
+            sys.exit(int(Exit.NOT_FOUND))
+        if not targets:
+            console.print(f"[dim]插件目录：{code_dir}（空）[/dim]")
+            return
+        if len(targets) == 1:
+            _display(targets[0])
+            return
+        sections = [(f"{info.id} — {info.display_name}", _display_text(info))
+                    for info in targets]
+        emit_sections(
+            "插件详情", sections,
+            toc_hint=lambda _name, i: f"main.py plugins info {targets[i - 1].id}")
+
+
+@PluginsCommandNode.register(
+    "check", help="只做依赖检查（不执行插件代码）；有缺失时退出码 5")
+class PluginsCheckCommandNode(CommandNodeBase):
+    def add_arguments(self, parser: argparse.ArgumentParser,
+                      config: "AppConfig | None" = None) -> None:
+        parser.add_argument("names", nargs="*", default=[], metavar="NAME",
+                            help="目标插件名（可多个）；省略 = 全部")
+
+    def run(self, args: argparse.Namespace) -> None:
+        targets, _missing = cast(PluginsCommandNode, self.parent).find(args)
+        sys.exit(_check_targets(targets))
+
+
+@PluginsCommandNode.register("trust", help="信任指定插件（写入信任表，需能解析）")
+class PluginsTrustCommandNode(CommandNodeBase):
+    def add_arguments(self, parser: argparse.ArgumentParser,
+                      config: "AppConfig | None" = None) -> None:
+        parser.add_argument("names", nargs="+", metavar="NAME",
+                            help="目标插件名（可多个）")
+
+    def run(self, args: argparse.Namespace) -> None:
+        view = self.session.plugin_view
+        targets, missing = cast(PluginsCommandNode, self.parent).find(args)
+        if missing:
+            sys.exit(int(Exit.NOT_FOUND))
+        sys.exit(_trust_targets(view, targets))
+
+
+@PluginsCommandNode.register("untrust", help="取消对指定插件的信任")
+class PluginsUntrustCommandNode(CommandNodeBase):
+    def add_arguments(self, parser: argparse.ArgumentParser,
+                      config: "AppConfig | None" = None) -> None:
+        parser.add_argument("names", nargs="+", metavar="NAME",
+                            help="目标插件名（可多个）")
+
+    def run(self, args: argparse.Namespace) -> None:
+        view = self.session.plugin_view
+        names = list(getattr(args, "names", None) or [])
+        targets, missing = cast(PluginsCommandNode, self.parent).find(args)
+        if missing:
+            sys.exit(int(Exit.NOT_FOUND))
+        sys.exit(_untrust_targets(view, names, targets))
+
+
+@PluginsCommandNode.register(
+    "config", help="查看 / 修改插件配置（data/plugins/<ns>/config.json）")
+class PluginsConfigCommandNode(CommandNodeBase):
+    dest = "config_cmd"
+    default_child = "list"
+    sub_metavar = "ACTION"
+
+    def target(self, args: argparse.Namespace
+               ) -> tuple[PluginSettingsStore, PluginInfo]:
+        """按 ``--ns`` 定位插件配置；省略规则与 ``plugins config`` 一致。"""
+        view = self.session.plugin_view
+        ns = str(getattr(args, "ns", "") or "").strip()
+        info = next((i for i in view.infos() if i.id == ns), None)
+        if info is None:
+            fail(Exit.NOT_FOUND, f"未找到插件：{ns}")
+        get_logger("cli.plugins").debug("plugins config ns=%s", ns)
+        return view.settings, info
+
+
+@PluginsConfigCommandNode.register("list", help="列出全部插件与已配置的键")
+class PluginsConfigListCommandNode(CommandNodeBase):
+    def run(self, args: argparse.Namespace) -> None:
+        session = self.session
+        view = session.plugin_view
+        store = view.settings
+        code_dir = session.paths.plugin_code_dir
+        infos = view.infos()
+        if not infos:
+            console.print(f"[dim]插件目录：{code_dir}（无插件）[/dim]")
+            return
+        console.print(f"[bold]插件配置（{store.root}）[/bold]")
+        for info in infos:
+            path = store.settings_path(info.id)
+            keys = ", ".join(sorted(store.load(info.id,
+                                               with_overrides=False))) \
+                or "（空）"
+            mark = "" if path.is_file() else "[dim]（未创建）[/dim]"
+            console.print(f"  [cyan]{info.id}[/cyan]  {keys}  {mark}")
+
+
+@PluginsConfigCommandNode.register("get", help="读配置（整份，或某个 dot 键）")
+class PluginsConfigGetCommandNode(CommandNodeBase):
+    def add_arguments(self, parser: argparse.ArgumentParser,
+                      config: "AppConfig | None" = None) -> None:
+        parser.add_argument("ns", metavar="NS", help="插件命名空间")
+        parser.add_argument("key", nargs="?", default=None, metavar="KEY",
+                            help="dot 键（省略 = 整份）")
+
+    def run(self, args: argparse.Namespace) -> None:
+        store, info = cast(PluginsConfigCommandNode, self.parent).target(args)
+        try:
+            sys.exit(_config_get(store, info, getattr(args, "key", None)))
+        except ConfigError as e:
+            err_console.print(f"[red]插件配置错误：{e}[/red]")
+            sys.exit(int(Exit.CONFIG))
+        except ValueError as e:
+            err_console.print(f"[red]{e}[/red]")
+            sys.exit(int(Exit.USAGE))
+
+
+@PluginsConfigCommandNode.register(
+    "set", help="写配置（值按标量解析：true/整数/浮点/串）")
+class PluginsConfigSetCommandNode(CommandNodeBase):
+    def add_arguments(self, parser: argparse.ArgumentParser,
+                      config: "AppConfig | None" = None) -> None:
+        parser.add_argument("ns", metavar="NS", help="插件命名空间")
+        parser.add_argument("item", metavar="KEY=VALUE")
+
+    def run(self, args: argparse.Namespace) -> None:
+        store, info = cast(PluginsConfigCommandNode, self.parent).target(args)
+        try:
+            sys.exit(_config_set(store, info,
+                                 str(getattr(args, "item", "") or "")))
+        except ConfigError as e:
+            err_console.print(f"[red]插件配置错误：{e}[/red]")
+            sys.exit(int(Exit.CONFIG))
+        except ValueError as e:
+            err_console.print(f"[red]{e}[/red]")
+            sys.exit(int(Exit.USAGE))
+
+
+@PluginsConfigCommandNode.register("unset", help="删除配置项（dot 键）")
+class PluginsConfigUnsetCommandNode(CommandNodeBase):
+    def add_arguments(self, parser: argparse.ArgumentParser,
+                      config: "AppConfig | None" = None) -> None:
+        parser.add_argument("ns", metavar="NS", help="插件命名空间")
+        parser.add_argument("key", metavar="KEY")
+
+    def run(self, args: argparse.Namespace) -> None:
+        store, info = cast(PluginsConfigCommandNode, self.parent).target(args)
+        try:
+            sys.exit(_config_unset(store, info,
+                                   str(getattr(args, "key", "") or "")))
+        except ConfigError as e:
+            err_console.print(f"[red]插件配置错误：{e}[/red]")
+            sys.exit(int(Exit.CONFIG))
+        except ValueError as e:
+            err_console.print(f"[red]{e}[/red]")
+            sys.exit(int(Exit.USAGE))
+
+
+__all__ = ["PluginsCommandNode", "PluginsConfigCommandNode",
+           "PluginsConfigGetCommandNode", "PluginsConfigListCommandNode",
+           "PluginsConfigSetCommandNode", "PluginsConfigUnsetCommandNode",
+           "PluginsCheckCommandNode", "PluginsInfoCommandNode",
+           "PluginsListCommandNode", "PluginsTrustCommandNode",
+           "PluginsUntrustCommandNode"]

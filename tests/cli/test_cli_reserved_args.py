@@ -20,8 +20,8 @@ import sys
 
 import pytest
 
-from lectora.cli._reserved import (BOOT_KEYS, extract_reserved, split_flag,
-                                   split_terminator)
+from lectora.cli._reserved import BOOT_KEYS, extract_reserved, split_flag
+from lectora.utils.argv import split_terminator
 from tests._paths import ROOT
 _PY = sys.executable
 _TIMEOUT = 60

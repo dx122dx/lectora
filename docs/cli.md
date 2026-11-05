@@ -4,10 +4,13 @@
 可出现在子命令前后任意位置；首个裸 `--` 之后原样交给命令。
 
 实现分两层：`src/lectora/cli/` 只做引导（保留参数剥离、Boot、Session、异常兜底），
-命令解析与执行在 `src/lectora/components/cli/`，经 `session.cli` 访问。
-`session.cli` 提供与命令同名的可编程方法（`browse` / `list` / `read` / `export` /
-`sources` / `contributions` / `plugins` / `scripts` / `tokens` / `tasks` / `help`），
-`run()` 按已解析的命令名派发；参数来源是入口传入的 argv（`CliParams`），执行时才解析。
+命令树在 `src/lectora/components/cli/`，经 `session.cli.run(argv)` 访问。
+
+命令树由节点（`CommandNodeBase`）组成：每个层级一个节点，自己声明 argparse 参数、
+帮助节与所需权限，用 `@父节点.register(name, permissions=...)` 注册，注册顺序即帮助
+顺序。执行沿同一棵树下钻，parser 与行为只有一份声明。声明了 `permissions` 的节点在
+首次使用身份时从最近的有身份祖先派生自己的子 token；未声明表示该命令不使用身份。
+`--` 之后的尾段由 `cli.run` 切出并原样注入解析结果，供 `scripts run` 透传。
 
 ## 命令树
 
@@ -132,8 +135,10 @@ python main.py tasks prune
 
 ## 身份
 
-`session.cli` 装配时由 ROOT 派生一枚管理身份（`component/cli`，权限 `*://**`）。
+`session.cli` 装配时由 ROOT 派生根节点的管理身份（`component/cli`，权限 `*://**`）。
 ROOT 派生完即由 Session 持有至收尾，运行期没有途径再造。
 
-所有命令共用这枚身份，不按命令区分；命令自己既不选择也不派生身份。占位符
-流水线另有自己的最小权限身份，由占位符组件声明。
+命令节点在 `register(permissions=...)` 里声明自己要申请的权限，首次用身份时从最近的
+有身份祖先派生 `component/cli/<命令路径>` 子 token（note 以 `internal:` 开头，`tokens
+list` 不可见）。未声明的节点不使用身份，访问即报错 —— 需要身份的命令必须显式声明。
+占位符流水线另有自己的最小权限身份，由占位符组件声明。

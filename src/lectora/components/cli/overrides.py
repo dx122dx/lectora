@@ -27,6 +27,18 @@ from lectora.components.pipeline.overrides import (CATEGORIES, Rule, apply_forma
 
 CLI_ORIGIN = "--override"
 
+#: ``--override`` 的帮助文本（sources / export 共用）。
+OVERRIDE_HELP = (
+    "临时覆盖源 / 格式的 pipeline（只改 params）。\n"
+    "  [category/]NAME[@M1,M2]$PATH=VALUE\n"
+    "  NAME$PATH=VALUE          改所有 module 的 params\n"
+    "  NAME@M1,M2$PATH=VALUE    改指定 module 的 params\n"
+    "category ∈ source/export/pipeline（命令行可省，按命令上下文补）；\n"
+    "PATH 支持 dot 与数字索引（a.0.b）；MOD 全数字 = pipeline 索引，\n"
+    "否则按 module 名（裸名走\"内置优先 + 唯一匹配\"）。\n"
+    "持久化覆盖见 data/overrides/*.json（docs/config.md）。"
+)
+
 
 def _override_type(s: str) -> Rule:
     """argparse 的 ``type``：解析一条命令行覆盖规则（失败 = 用法错误）。"""
@@ -71,4 +83,5 @@ def cli_rules(rules: Iterable[Rule], category: str) -> list[Rule]:
         sys.exit(int(Exit.CONFIG))
 
 
-__all__ = ["_override_type", "with_default_category", "cli_rules"]
+__all__ = ["CLI_ORIGIN", "OVERRIDE_HELP", "_override_type",
+           "with_default_category", "cli_rules"]

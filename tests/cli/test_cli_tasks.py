@@ -5,9 +5,7 @@ from __future__ import annotations
 import argparse
 import time
 
-from tests.support import make_config
-from tests.support import make_session_from
-from lectora.components.cli.commands.tasks import cmd_tasks
+from tests.support import find_node, make_config, make_session_from
 from lectora.components.config import AppConfig
 from lectora.core.session import Session, session_scope
 from lectora.components.task import TaskManager, TaskState, task_policy_from_config
@@ -33,16 +31,16 @@ def _seed(tmp_path):
     return config, task.id
 
 
-def _run(config, **kw):
+def _run(config, action, **kw):
     sess = make_session_from(config)
     args = argparse.Namespace(**kw)
     with session_scope(sess, global_fallback=True):
-        cmd_tasks(sess, args)
+        find_node(sess.cli, "tasks", action).run(args)
 
 
 def test_list_is_readonly_and_marks_expired(tmp_path, capsys):
     config, task_id = _seed(tmp_path)
-    _run(config, tasks_cmd="list", kind="", state="")
+    _run(config, "list", kind="", state="")
     out = capsys.readouterr().out
     assert "demo" in out and "k" in out and "是" in out
 
@@ -50,9 +48,9 @@ def test_list_is_readonly_and_marks_expired(tmp_path, capsys):
     policy = task_policy_from_config(config)
     assert TaskManager(root=tmp_path / "tasks", policy=policy).list()
 
-    _run(config, tasks_cmd="info", target=task_id, logs=5)
+    _run(config, "info", target=task_id, logs=5)
     assert "测试任务" in capsys.readouterr().out
 
-    _run(config, tasks_cmd="prune")
+    _run(config, "prune")
     capsys.readouterr()
     assert TaskManager(root=tmp_path / "tasks", policy=policy).list() == []

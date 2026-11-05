@@ -15,11 +15,10 @@ from typing import Any, cast
 
 import pytest
 
-from tests.support import make_config
-from tests.support import make_session_from
+from tests.support import find_node, make_config, make_session_from
 from lectora.components.cli.parser import build_parser
 from lectora.cli._reserved import extract_reserved
-from lectora.components.cli.commands.scripts import _script_argv, cmd_scripts
+from lectora.components.cli.commands.scripts import _script_argv
 from lectora.components.config import AppConfig, ConfigError
 from lectora.utils.identifier import Identifier
 from lectora.components.module.policy import ParallelPolicy
@@ -125,16 +124,14 @@ def _open(config: AppConfig, **fields):
     args = argparse.Namespace(**fields)
     sess = make_session_from(config)
     with session_scope(sess, global_fallback=True):
-        cli_token = sess.cli._token
-        yield sess, cli_token, args
+        yield sess, args
 
 
 def _run_code(config: AppConfig, action: str, **fields) -> int:
     """跑一次 scripts 子命令并取退出码（``reserved_tail`` 由 Cli 注入）。"""
-    fields["scripts_cmd"] = action
-    with _open(config, **fields) as (sess, token, args):
+    with _open(config, **fields) as (sess, args):
         with pytest.raises(SystemExit) as e:
-            cmd_scripts(sess, token, args)
+            find_node(sess.cli, "scripts", action).run(args)
         return int(e.value.code or 0)
 
 
@@ -203,10 +200,10 @@ class TestCmdScriptsRun:
 
     def test_run_creates_task(self, tmp_path):
         config = _load(_project(tmp_path, {"echo": _ECHO_CODE}))
-        with _open(config, scripts_cmd="run", name="plug:echo", argv=[],
-                   reserved_tail=None) as (sess, token, args):
+        with _open(config, name="plug:echo", argv=[],
+                   reserved_tail=None) as (sess, args):
             with pytest.raises(SystemExit):
-                cmd_scripts(sess, token, args)
+                find_node(sess.cli, "scripts", "run").run(args)
             task = sess.tasks.get("script", "plug:echo")
             assert task is not None
             assert task.snapshot.get("state") == "done"
@@ -221,9 +218,8 @@ class TestCmdScriptsRun:
         args.reserved_tail = reserved.tail
         sess = make_session_from(config)
         with session_scope(sess, global_fallback=True):
-            cli_token = sess.cli._token
             with pytest.raises(SystemExit) as e:
-                cmd_scripts(sess, cli_token, args)
+                find_node(sess.cli, "scripts", "run").run(args)
             assert int(e.value.code or 0) == 7
         assert "ARGV=-cx=y" in capsys.readouterr().out
 
@@ -271,7 +267,7 @@ class TestCmdScriptsRun:
 
         trusted = _load(make_config(root=tmp_path,
                                   overrides={"plugin.trusted": "true"}))
-        with _open(trusted, scripts_cmd="list") as (sess, _token, _args):
+        with _open(trusted) as (sess, _args):
             reg = sess.plugin_registry
             assert reg is not None
             names = [c.qualified_name for c in reg.sources]
@@ -312,8 +308,8 @@ SCRIPT = PluginScript(manifest=ScriptManifest("dump"), run=run)
 class TestCliOverrideEndToEnd:
     """``-cplugin:<ns>:<key>=<v>`` 一路到达脚本的 ``ctx.settings``。
 
-    走子进程：引导在 ``lectora/cli/_main.py``、解析在 ``Cli``，``cmd_scripts``
-    只是消费者。顺带钉住优先级（**CLI 覆盖 > 配置文件**）与「不落盘」。
+    走子进程：引导在 ``lectora/cli/_main.py``，解析与派发在命令节点树。
+    顺带钉住优先级（**CLI 覆盖 > 配置文件**）与「不落盘」。
     """
 
     @staticmethod

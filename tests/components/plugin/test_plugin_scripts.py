@@ -27,7 +27,7 @@ from tests.support import make_config
 from tests.support import make_session_from
 from lectora.components.cli.parser import build_parser
 from lectora.cli._reserved import extract_reserved
-from lectora.components.cli.commands.scripts import _script_argv, cmd_scripts
+from lectora.components.cli.commands.scripts import _script_argv
 from lectora.components.config import AppConfig, ConfigError
 from lectora.utils.identifier import Identifier
 from lectora.components.module.policy import ParallelPolicy

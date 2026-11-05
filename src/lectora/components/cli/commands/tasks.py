@@ -1,16 +1,21 @@
 # -*- coding: utf-8 -*-
-"""tasks：只读查看 + 按策略 prune（不提供 cancel / dry-run / all）。"""
+"""tasks 命令节点：只读查看 + 按策略 prune（不提供 cancel / dry-run / all）。"""
 from __future__ import annotations
 
 import argparse
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
-from lectora.utils.console import console, get_logger
-from lectora.core.session import Session
 from lectora.components.task import TaskSnapshot
+from lectora.utils.console import console, get_logger
+
+from ..api import Cli
 from ..errors import fail
 from ..exit import Exit
-from ..render import emit, table
+from ..node import CommandNodeBase
+from ..render import HelpSection, emit, table
+
+if TYPE_CHECKING:
+    from lectora.components.config import AppConfig
 
 
 def _fmt_elapsed(seconds: float) -> str:
@@ -37,14 +42,30 @@ def _find(snaps: list[TaskSnapshot], token: str) -> Optional[TaskSnapshot]:
     return None
 
 
-def cmd_tasks(session: Session, args: argparse.Namespace) -> None:
-    """查看 / 清理任务（只碰 Session 与磁盘，不需要身份）。"""
-    action = str(getattr(args, "tasks_cmd", "") or "")
-    log = get_logger("cli.tasks")
-    log.debug("tasks action=%s", action)
-    mgr = session.tasks
+@Cli.register("tasks", help="查看 / 清理任务",
+              description="查看任务表与产物，或按 tasks.* 策略清理。"
+                          "list/info 只读；不提供 cancel / dry-run / all。")
+class TasksCommandNode(CommandNodeBase):
+    dest = "tasks_cmd"
+    exit_hints = "0 成功 · 2 用法 · 4 任务不存在 · 130 中断"
+    help_blocks = (
+        HelpSection("示例", "tasks-examples",
+                    "  [cyan]main.py tasks list[/cyan]\n"
+                    "  [cyan]main.py tasks info export:demo[/cyan]\n"
+                    "  [cyan]main.py tasks prune[/cyan]"),
+    )
 
-    if action == "list":
+
+@TasksCommandNode.register("list", help="列出任务（只读，标记将清理项）")
+class TasksListCommandNode(CommandNodeBase):
+    def add_arguments(self, parser: argparse.ArgumentParser,
+                      config: "AppConfig | None" = None) -> None:
+        parser.add_argument("--kind", default="", help="按 kind 过滤")
+        parser.add_argument("--state", default="", help="按 state 过滤")
+
+    def run(self, args: argparse.Namespace) -> None:
+        get_logger("cli.tasks").debug("tasks list")
+        mgr = self.session.tasks
         snaps = mgr.list(kind=str(getattr(args, "kind", "") or ""),
                          state=str(getattr(args, "state", "") or ""))
         if not snaps:
@@ -64,9 +85,19 @@ def cmd_tasks(session: Session, args: argparse.Namespace) -> None:
                           ("state", "STATE"), ("elapsed", "用时"),
                           ("files", "产物"), ("prune", "将清理"),
                           ("title", "标题")]))
-        return
 
-    if action == "info":
+
+@TasksCommandNode.register("info", help="任务详情（日志 / 产物）")
+class TasksInfoCommandNode(CommandNodeBase):
+    def add_arguments(self, parser: argparse.ArgumentParser,
+                      config: "AppConfig | None" = None) -> None:
+        parser.add_argument("target", metavar="ID|KIND:KEY")
+        parser.add_argument("--logs", type=int, default=20,
+                            help="日志尾部行数（0 = 不显示）")
+
+    def run(self, args: argparse.Namespace) -> None:
+        get_logger("cli.tasks").debug("tasks info")
+        mgr = self.session.tasks
         target = str(getattr(args, "target", "") or "")
         snap = _find(mgr.list(), target)
         if snap is None:
@@ -90,14 +121,15 @@ def cmd_tasks(session: Session, args: argparse.Namespace) -> None:
             console.print("[bold]日志（尾部）[/bold]")
             for line in snap["logs"][-n:]:
                 console.print(f"  [dim]{line}[/dim]")
-        return
 
-    if action == "prune":
-        n = mgr.cleanup(force_sweep=True)
+
+@TasksCommandNode.register("prune", help="按策略清理过期任务与产物")
+class TasksPruneCommandNode(CommandNodeBase):
+    def run(self, args: argparse.Namespace) -> None:
+        get_logger("cli.tasks").debug("tasks prune")
+        n = self.session.tasks.cleanup(force_sweep=True)
         console.print(f"[green]已清理任务：{n} 个[/green]")
-        return
-
-    fail(Exit.USAGE, f"未知 tasks 动作：{action}")
 
 
-__all__ = ["cmd_tasks"]
+__all__ = ["TasksCommandNode", "TasksInfoCommandNode",
+           "TasksListCommandNode", "TasksPruneCommandNode"]

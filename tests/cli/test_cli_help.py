@@ -44,17 +44,15 @@ def test_non_tty_never_pages():
     assert page_text("a\nb") is False
 
 
-def test_every_command_has_a_method():
-    """新增子命令必须在 Cli 上有同名方法（否则 run 派发不到）。"""
-    from lectora.components.cli import COMMANDS, Cli
+def test_every_command_is_registered_node():
+    """argparse 的子命令集合必须与根节点注册的子节点一致。"""
+    from lectora.components.cli import Cli
 
     parser = build_parser()
     sub = next(a for a in parser._actions
                if isinstance(getattr(a, "choices", None), dict))
     assert sub.choices is not None
-    assert set(sub.choices) == set(COMMANDS)
-    for name in COMMANDS:
-        assert callable(getattr(Cli, name, None)), name
+    assert set(sub.choices) == {node.name for node in Cli().children}
 
 
 def test_help_topic_dispatch(capsys):

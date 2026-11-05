@@ -12,8 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.support import make_config, make_session
-from lectora.components.cli.commands.export import cmd_export
+from tests.support import find_node, make_config, make_session
 from lectora.components.config import AppConfig
 from lectora.core.session import Session, session_scope
 
@@ -32,7 +31,7 @@ def _run(root: Path, **kw) -> None:
     args = argparse.Namespace(**base)
     sess = make_session(root)
     with session_scope(sess, global_fallback=True):
-        cmd_export(sess, None, args)
+        find_node(sess.cli, "export").run(args)
 
 
 def test_list_shows_configured_formats(tmp_path: Path, capsys):

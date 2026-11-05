@@ -65,7 +65,6 @@ def main(argv: Optional[list[str]] = None) -> None:
     if argv is None:
         argv = sys.argv[1:]
 
-    from lectora.components.cli.component import CliParams
     from lectora.components.cli.errors import exit_for_code, fail
     from lectora.components.cli.exit import Exit
 
@@ -92,7 +91,6 @@ def main(argv: Optional[list[str]] = None) -> None:
     params = ComponentParams()
     params.config = ConfigParams(overrides=reserved.overrides,
                                  enable_logging=True)
-    params.cli = CliParams(argv=list(argv), tail=reserved.tail)
     if reserved.plugin_settings:
         params.plugin_view = PluginViewParams(
             overrides=reserved.plugin_settings)
@@ -116,7 +114,7 @@ def main(argv: Optional[list[str]] = None) -> None:
 
     try:
         with session_scope(session, global_fallback=True):
-            session.cli.run()
+            session.cli.run(argv)
     except KeyboardInterrupt:
         err_console.print("\n[yellow]已中断。[/yellow]")
         sys.exit(int(Exit.INTERRUPT))

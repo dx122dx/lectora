@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""scripts 子命令：``list``（列表）/ ``info``（详情）/ ``run``（执行）。
+"""scripts 命令节点：``list``（列表）/ ``info``（详情）/ ``run``（执行）。
 
 形态对齐 ``sources``：``list`` / ``info`` 只读声明就能展示，``run`` 才是会执行
 插件代码的路径。
@@ -13,19 +13,27 @@ from __future__ import annotations
 
 import argparse
 import sys
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
-from lectora.utils.console import console, err_console, get_logger
-from lectora.utils.identifier import IdentifierError
-from lectora.core.session import Session
 from lectora.components.plugin.contribution import (KIND_SCRIPT, Contribution,
-                                    ContributionRegistry)
+                                                    ContributionRegistry)
 from lectora.components.plugin.registry import PluginRegistry
-from lectora.components.plugin.script import PluginScript, ScriptContext, derive_script_token
+from lectora.components.plugin.script import (PluginScript, ScriptContext,
+                                              derive_script_token)
 from lectora.components.security import TokenLike
 from lectora.components.task import Task
+from lectora.core.session import Session
+from lectora.utils.console import console, err_console, get_logger
+from lectora.utils.identifier import IdentifierError
+
+from ..api import Cli
+from ..component import CLI_PERMISSIONS
 from ..exit import Exit
+from ..node import CommandNodeBase
 from ..render import emit_sections
+
+if TYPE_CHECKING:
+    from lectora.components.config import AppConfig
 
 _log = get_logger("cli.scripts")
 
@@ -84,9 +92,9 @@ def _script_argv(args: argparse.Namespace) -> list[str]:
     argv = [str(a) for a in (getattr(args, "argv", None) or [])]
     raw_tail = getattr(args, "reserved_tail", None)
     if raw_tail is None:
-        # 生产路径下 extract_reserved 已把首个裸 ``--`` 之后的 token 摘走，这里
-        # 本不该出现分隔符；出现了说明调用方绕过了 Cli 的注入 —— 兜掉它
-        # （脚本要字面量 ``--`` 时尾段是 ``["--"]``，走的是下面那条分支）。
+        # 生产路径下 Cli 已把首个裸 ``--`` 之后的 token 摘走，这里本不该出现
+        # 分隔符；出现了说明调用方绕过了注入 —— 兜掉它（脚本要字面量 ``--``
+        # 时尾段是 ``["--"]``，走的是下面那条分支）。
         if "--" in argv:
             _log.debug("REMAINDER 里出现分隔符但未注入尾段：%r", argv)
             return argv[:argv.index("--")]
@@ -103,7 +111,7 @@ def _script_argv(args: argparse.Namespace) -> list[str]:
 # list / info
 # --------------------------------------------------------------------------- #
 
-def _cmd_list(registry: Optional[PluginRegistry]) -> int:
+def _list_scripts(registry: Optional[PluginRegistry]) -> int:
     table = _contributions(registry)
     if table is None:
         _disabled_hint()
@@ -143,7 +151,7 @@ def _print_info(c: Contribution) -> None:
     console.print(_info_text(c))
 
 
-def _cmd_info(registry: Optional[PluginRegistry],
+def _info_scripts(registry: Optional[PluginRegistry],
               names: list[str]) -> int:
     table = _contributions(registry)
     if table is None:
@@ -182,9 +190,8 @@ def _cmd_info(registry: Optional[PluginRegistry],
 # run
 # --------------------------------------------------------------------------- #
 
-def _cmd_run(session: Session, token: TokenLike | None,
+def _run_script(session: Session, token: TokenLike,
              args: argparse.Namespace) -> int:
-    config = session.config
     registry = session.maybe("plugin_registry")
     table = _contributions(registry)
     if table is None:
@@ -205,7 +212,7 @@ def _cmd_run(session: Session, token: TokenLike | None,
     ns = contrib.ident.namespace
     argv = _script_argv(args)
 
-    # 由入口授予的管理身份派生**最小权限**凭证：脚本能碰到的资源 = 它在
+    # 由本节点的管理身份派生**最小权限**凭证：脚本能碰到的资源 = 它在
     # uri_permissions 里声明的那几条。
     script_token = derive_script_token(token, ns, script)
     if script_token is None:
@@ -256,28 +263,46 @@ def _cmd_run(session: Session, token: TokenLike | None,
         return int(Exit.FAIL)
 
 
-# --------------------------------------------------------------------------- #
-# 分派
-# --------------------------------------------------------------------------- #
-
-def cmd_scripts(session: Session, token: TokenLike | None,
-                args: argparse.Namespace) -> None:
-    """按子命令分派：``list`` / ``info`` / ``run``。
-
-    ``run`` 的退出码 = 脚本返回的退出码（便于串联）；``list`` / ``info`` 的退出
-    码只表达"查到了没有 / 参数对不对"。
-    """
-    action = str(getattr(args, "scripts_cmd", "") or "")
-    _log.debug("cmd_scripts action=%s", action)
-    registry = session.maybe("plugin_registry")
-    if action == "list":
-        sys.exit(_cmd_list(registry))
-    if action == "info":
-        sys.exit(_cmd_info(registry, list(getattr(args, "names", None) or [])))
-    if action == "run":
-        sys.exit(_cmd_run(session, token, args))
-    err_console.print(f"[red]未知 scripts 动作：{action}[/red]")
-    sys.exit(int(Exit.USAGE))
+@Cli.register("scripts", help="查看 / 执行插件提供的脚本",
+              description="查看脚本声明，或执行脚本（会加载插件代码）。")
+class ScriptsCommandNode(CommandNodeBase):
+    dest = "scripts_cmd"
+    exit_hints = ("0 成功 · 2 用法 · 4 脚本不存在 · 5 插件未启用 · 7 鉴权 · "
+                  "8 任务失败 · 130 中断；脚本退出码原样透传")
 
 
-__all__ = ["cmd_scripts"]
+@ScriptsCommandNode.register("list", help="列出全部脚本（不接受 NAME）")
+class ScriptsListCommandNode(CommandNodeBase):
+    def run(self, args: argparse.Namespace) -> None:
+        sys.exit(_list_scripts(self.session.maybe("plugin_registry")))
+
+
+@ScriptsCommandNode.register("info", help="显示脚本详情")
+class ScriptsInfoCommandNode(CommandNodeBase):
+    def add_arguments(self, parser: argparse.ArgumentParser,
+                      config: "AppConfig | None" = None) -> None:
+        parser.add_argument("names", nargs="*", default=[],
+                            metavar="[NS:]NAME",
+                            help="目标脚本名（可多个）；省略 = 全部")
+
+    def run(self, args: argparse.Namespace) -> None:
+        sys.exit(_info_scripts(self.session.maybe("plugin_registry"),
+                           list(getattr(args, "names", None) or [])))
+
+
+@ScriptsCommandNode.register("run", permissions=CLI_PERMISSIONS,
+                             help="执行脚本（其后的参数原样转交脚本）")
+class ScriptsRunCommandNode(CommandNodeBase):
+    def add_arguments(self, parser: argparse.ArgumentParser,
+                      config: "AppConfig | None" = None) -> None:
+        parser.add_argument("name", metavar="[NS:]NAME", help="目标脚本名")
+        parser.add_argument("argv", nargs=argparse.REMAINDER,
+                            metavar="ARGS",
+                            help="原样转交脚本；首个 -- 之后不再解析保留参数")
+
+    def run(self, args: argparse.Namespace) -> None:
+        sys.exit(_run_script(self.session, self._token, args))
+
+
+__all__ = ["ScriptsCommandNode", "ScriptsInfoCommandNode",
+           "ScriptsListCommandNode", "ScriptsRunCommandNode", "_script_argv"]

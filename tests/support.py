@@ -112,6 +112,14 @@ def make_session(root: str | Path, overrides: dict[str, str] | None = None, *,
     return Session(boot, params)
 
 
-__all__: list[Any] = ["make_boot", "make_config", "make_library",
+def find_node(cli: Any, *names: str) -> Any:
+    """沿命令名路径取节点（测试直调节点用，等价于 argparse 的逐级下钻）。"""
+    node = cli
+    for name in names:
+        node = next(n for n in node.children if n.name == name)
+    return node
+
+
+__all__: list[Any] = ["find_node", "make_boot", "make_config", "make_library",
                       "make_registry", "make_session", "make_session_from",
                       "make_task_policy"]

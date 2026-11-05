@@ -1,37 +1,43 @@
 # -*- coding: utf-8 -*-
-"""sources 子命令：``list``（列表）/ ``info``（详情）/ ``update``（更新）。
+"""sources 命令节点：``list`` / ``info`` / ``update``。
 
-顶层 ``update`` 是旧名（现在须写 ``main.py sources update``）：在派发前拦下，
-只提示、不执行（见同包 ``parser.py`` 与 ``lectora/cli/_main.py``）。
+三个子命令共用同一套前置（读配置、应用覆盖表、按 NAME / 标签 / 到期 / 失败上限
+筛选），前置放在容器节点上供子节点调用；顶层 ``update`` 是旧名，由入口在
+argparse 之前拦下（只提示、不执行）。
 """
 from __future__ import annotations
 
 import argparse
 import sys
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import TYPE_CHECKING, Optional, cast
 
-from lectora.components.config import ConfigError
 from lectora.components.catalog import SourceInfo, UpdatePolicy
+from lectora.components.config import ConfigError
+from lectora.components.pipeline.overrides import apply_source_rules
+from lectora.components.pipeline.source import (SourceSpec, ensure_root_index,
+                                                update_sources,
+                                                write_index_if_missing)
+from lectora.components.pipeline.sources_lock import (LockEntry,
+                                                      failures_blocked, is_due,
+                                                      load, record, save)
+from lectora.components.security import TokenLike
+from lectora.core.session import Session
 from lectora.utils.console import console, err_console, get_logger
 from lectora.utils.identifier import (Identifier, IdentifierError, match_names,
-                                resolve)
-from lectora.core.session import Session
-from lectora.components.pipeline.overrides import apply_source_rules
-from lectora.components.pipeline.source import (SourceSpec, ensure_root_index, update_sources,
-                                write_index_if_missing)
-from lectora.components.pipeline.sources_lock import (LockEntry, failures_blocked, is_due,
-                                      load, record, save)
-from lectora.components.security import TokenLike
+                                      resolve)
+
+from ..api import Cli
+from ..component import CLI_PERMISSIONS
 from ..errors import fail
 from ..exit import Exit
-from ..overrides import cli_rules
+from ..node import CommandNodeBase
+from ..overrides import OVERRIDE_HELP, _override_type, cli_rules
 
 if TYPE_CHECKING:
-    from lectora.utils.registry_domain import RegistryDomain
+    from lectora.components.config import AppConfig
     from lectora.components.pipeline.state import Pipeline
-
+    from lectora.utils.registry_domain import RegistryDomain
 
 #: 不带 NAME 时更新的组：原 ``default`` 并入该标签。
 DEFAULT_TAG = Identifier.builtin("default")
@@ -220,7 +226,7 @@ def _overridden_sources(pipe: "Pipeline",
         warn=pipe.warn)
 
 
-def _run_update(session: Session, token: TokenLike | None,
+def _run_update(session: Session, token: TokenLike,
                 args: argparse.Namespace,
                 todo: list[SourceInfo], all_sources: list[SourceInfo],
                 jobs: int) -> tuple[int, int]:
@@ -229,7 +235,7 @@ def _run_update(session: Session, token: TokenLike | None,
     返回 ``(成功数, 总数)``，由调用方决定退出码（部分失败 6 / 全失败 1）。
     """
     # 环境由 Session 持有：源流水线经 ``ctx.reader``（Facade）访问 assets /
-    # content，「每源身份」由 Cli 持有的管理身份派生 —— 首次取 ctx 时才建 VFS。
+    # content，「每源身份」由本节点的管理身份派生 —— 首次取 ctx 时才建 VFS。
     env = session
 
     # 更新会往 content 里写源目录 / 章节：根卷要先存在（只读动作不碰它）。
@@ -309,80 +315,140 @@ def _run_update(session: Session, token: TokenLike | None,
     return ok, len(src_dicts)
 
 
-def cmd_sources(session: Session, token: TokenLike | None,
-                args: argparse.Namespace) -> None:
-    config = session.config
-    log = get_logger("cli.sources")
-    log.debug("cmd_sources cmd=%s names=%s jobs=%s override=%s",
-              getattr(args, "sources_cmd", None),
-              getattr(args, "names", None),
-              getattr(args, "jobs", None),
-              getattr(args, "override", None))
+def _add_filters(parser: argparse.ArgumentParser) -> None:
+    """三个子命令共用的筛选：NAME / 标签 / 到期 / 连续失败上限。"""
+    parser.add_argument("names", nargs="*", metavar="[NS:]SOURCE",
+                        help="目标源（裸名 / ns:name）；省略 = 不按名字筛")
+    parser.add_argument(
+        "-t", "--tag", action="append", nargs="?", const="builtin:default",
+        dest="tag", metavar="[TAG]",
+        help="按标签选集：-t=a,b 命中 a 或 b；多个 -t 同时满足；"
+             "不带值 = builtin:default（给值请写 -t=X，避免吞掉 NAME）")
+    parser.add_argument("--out-of-date", action="store_true",
+                        help="只保留到期的源（按 update_policy 与锁记录判定）")
+    parser.add_argument("-f", "--force", action="store_true",
+                        help="忽略连续失败上限（不改变到期判定）")
 
-    # 覆盖表先于命令行 --override 生效（三条路径都看覆盖后的最终值）
-    err = session.sources.error()
-    if err is not None:
-        files = ", ".join(str(p) for p in config.snapshot.sources) \
-            or "(未配置)"
-        fail(Exit.CONFIG, f"数据源配置错误：{err}",
-             detail=f"请检查配置文件：{files}")
-    sources = _overridden_sources(session.pipeline, session.sources.sources())
-    domain = session.sources.tags()
-    table = load(session.paths.sources_lock)       # 只读：不建文件
 
-    cmd = str(getattr(args, "sources_cmd", "") or "")
-    wanted = list(getattr(args, "names", None) or [])
-    raw_tags = getattr(args, "tag", None)
-    out_of_date = bool(getattr(args, "out_of_date", False))
+@Cli.register("sources", help="查看 / 更新数据源",
+              description="查看数据源配置，或更新内容（update 会触网 / 写盘）。")
+class SourcesCommandNode(CommandNodeBase):
+    dest = "sources_cmd"
+    exit_hints = ("0 成功/no-op · 2 用法 · 3 配置 · 4 源不存在 · "
+                  "6 部分失败 · 1 全部失败 · 130 中断")
 
-    # update 不带 NAME 也不带 -t = 「默认组 + 仅到期」；list/info 无参仍看全部。
-    if cmd == "update" and raw_tags is None and not wanted:
-        raw_tags = [DEFAULT_TAG.qualified]
-        out_of_date = True
+    def prepared(self, args: argparse.Namespace, *, update: bool = False
+                 ) -> tuple[list[SourceInfo], list[SourceInfo],
+                            list[SourceInfo], list[SourceInfo]]:
+        """读配置 → 覆盖表 → 筛选；返回 ``(全部源, 目标, 失败超限, 未到期)``。
 
-    todo, missing, blocked, stale = _select(
-        sources, wanted=wanted, tag_groups=_tag_groups(raw_tags),
-        domain=domain, out_of_date=out_of_date,
-        force=bool(getattr(args, "force", False)),
-        table=table, now=datetime.now(timezone.utc))
+        NAME 未命中在这里按退出码 4 终止（三个子命令口径一致）。
+        """
+        session = self.session
+        config = session.config
 
-    _show_missing(missing)
-    if missing:
-        if cmd == "update":
-            err_console.print(
-                f"[dim]可用: "
-                f"{', '.join(s.qualified_name for s in sources)}[/dim]")
-        sys.exit(int(Exit.NOT_FOUND))
+        err = session.sources.error()
+        if err is not None:
+            files = ", ".join(str(p) for p in config.snapshot.sources) \
+                or "(未配置)"
+            fail(Exit.CONFIG, f"数据源配置错误：{err}",
+                 detail=f"请检查配置文件：{files}")
+        sources = _overridden_sources(session.pipeline, session.sources.sources())
+        domain = session.sources.tags()
+        table = load(session.paths.sources_lock)       # 只读：不建文件
 
-    if cmd == "list":
+        wanted = list(getattr(args, "names", None) or [])
+        raw_tags = getattr(args, "tag", None)
+        out_of_date = bool(getattr(args, "out_of_date", False))
+
+        # update 不带 NAME 也不带 -t = 「默认组 + 仅到期」；list/info 无参仍看全部。
+        if update and raw_tags is None and not wanted:
+            raw_tags = [DEFAULT_TAG.qualified]
+            out_of_date = True
+
+        todo, missing, blocked, stale = _select(
+            sources, wanted=wanted, tag_groups=_tag_groups(raw_tags),
+            domain=domain, out_of_date=out_of_date,
+            force=bool(getattr(args, "force", False)),
+            table=table, now=datetime.now(timezone.utc))
+
+        _show_missing(missing)
+        if missing:
+            if update:
+                err_console.print(
+                    f"[dim]可用: "
+                    f"{', '.join(s.qualified_name for s in sources)}[/dim]")
+            sys.exit(int(Exit.NOT_FOUND))
+        return sources, todo, blocked, stale
+
+
+@SourcesCommandNode.register("list", help="列出数据源（可按 NAME / 标签 / 到期筛）")
+class SourcesListCommandNode(CommandNodeBase):
+    def add_arguments(self, parser: argparse.ArgumentParser,
+                      config: "AppConfig | None" = None) -> None:
+        _add_filters(parser)
+
+    def run(self, args: argparse.Namespace) -> None:
+        parent = cast(SourcesCommandNode, self.parent)
+        _sources, todo, _blocked, _stale = parent.prepared(args)
         if not todo:
             console.print("[dim]（无匹配的数据源）[/dim]")
         else:
             _show_list(todo)
-        return
 
-    if cmd == "info":
+
+@SourcesCommandNode.register("info", help="显示源详情（省略 NAME = 全部）")
+class SourcesInfoCommandNode(CommandNodeBase):
+    def add_arguments(self, parser: argparse.ArgumentParser,
+                      config: "AppConfig | None" = None) -> None:
+        _add_filters(parser)
+
+    def run(self, args: argparse.Namespace) -> None:
+        parent = cast(SourcesCommandNode, self.parent)
+        _sources, todo, _blocked, _stale = parent.prepared(args)
         _show_info(todo)
-        return
-
-    # update：唯一会写盘 / 触网的路径
-    if blocked:
-        console.print(
-            f"[dim]（{len(blocked)} 个源连续失败达到上限，已跳过；"
-            f"-f 可强制）[/dim]")
-    if stale:
-        console.print(f"[dim]（{len(stale)} 个源未到期，已跳过）[/dim]")
-
-    if not todo:
-        console.print("[dim]没有需要更新的源[/dim]")
-        return
-
-    jobs = getattr(args, "jobs", None)          # None = 用户没显式传 -j
-    ok, total = _run_update(session, token, args, todo, sources,
-                            2 if jobs is None else int(jobs))
-    if ok == total:
-        return
-    sys.exit(int(Exit.PARTIAL if ok else Exit.FAIL))
 
 
-__all__ = ["cmd_sources"]
+@SourcesCommandNode.register("update", permissions=CLI_PERMISSIONS,
+                             help="真正更新数据源（会触网 / 写盘）")
+class SourcesUpdateCommandNode(CommandNodeBase):
+    def add_arguments(self, parser: argparse.ArgumentParser,
+                      config: "AppConfig | None" = None) -> None:
+        _add_filters(parser)
+        parser.add_argument("-j", "--jobs", type=int, default=None,
+                            help="并行度（默认 2）")
+        parser.add_argument(
+            "--override", action="append", default=[],
+            metavar="[category/]NAME[@MODS]$PATH=VALUE", type=_override_type,
+            help=OVERRIDE_HELP,
+        )
+
+    def run(self, args: argparse.Namespace) -> None:
+        log = get_logger("cli.sources")
+        log.debug("sources update names=%s jobs=%s override=%s",
+                  getattr(args, "names", None), getattr(args, "jobs", None),
+                  getattr(args, "override", None))
+        parent = cast(SourcesCommandNode, self.parent)
+        sources, todo, blocked, stale = parent.prepared(args, update=True)
+
+        if blocked:
+            console.print(
+                f"[dim]（{len(blocked)} 个源连续失败达到上限，已跳过；"
+                f"-f 可强制）[/dim]")
+        if stale:
+            console.print(f"[dim]（{len(stale)} 个源未到期，已跳过）[/dim]")
+
+        if not todo:
+            console.print("[dim]没有需要更新的源[/dim]")
+            return
+
+        jobs = getattr(args, "jobs", None)          # None = 用户没显式传 -j
+        ok, total = _run_update(self.session, self._token, args, todo, sources,
+                                2 if jobs is None else int(jobs))
+        if ok == total:
+            return
+        sys.exit(int(Exit.PARTIAL if ok else Exit.FAIL))
+
+
+__all__ = ["SourcesCommandNode", "SourcesInfoCommandNode",
+           "SourcesListCommandNode", "SourcesUpdateCommandNode"]
