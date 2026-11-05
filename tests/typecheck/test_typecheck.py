@@ -1,16 +1,17 @@
 # -*- coding: utf-8 -*-
 """边界校验与节流的行为契约。"""
 import logging
-from typing import TypedDict
+from typing import Any, TypedDict
 
 import pytest
 
 from lectora import typecheck as tc
 
 
-def _configure(**kw):
-    cfg = dict(check_rate=-1, strict=False, bucket_capacity=1024,
-               bucket_ttl=300, report_interval=60)
+def _configure(**kw: Any) -> None:
+    cfg: dict[str, Any] = dict(check_rate=-1, strict=False,
+                               bucket_capacity=1024, bucket_ttl=300,
+                               report_interval=60)
     cfg.update(kw)
     tc.apply_config(**cfg)
 
