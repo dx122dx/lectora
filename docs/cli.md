@@ -3,6 +3,12 @@
 `python main.py <命令> [选项]`。保留参数 `-c/-D` 在 argparse 之前剥离，
 可出现在子命令前后任意位置；首个裸 `--` 之后原样交给命令。
 
+实现分两层：`src/lectora/cli/` 只做引导（保留参数剥离、Boot、Session、异常兜底），
+命令解析与执行在 `src/lectora/components/cli/`，经 `session.cli` 访问。
+`session.cli` 提供与命令同名的可编程方法（`browse` / `list` / `read` / `export` /
+`sources` / `contributions` / `plugins` / `scripts` / `tokens` / `tasks` / `help`），
+`run()` 按已解析的命令名派发；参数来源是入口传入的 argv（`CliParams`），执行时才解析。
+
 ## 命令树
 
 | 命令 | 子命令 | 说明 |
@@ -126,10 +132,8 @@ python main.py tasks prune
 
 ## 身份
 
-启动时由 ROOT 一次性派生三枚 token：cli（管理能力）、app（cli 的只读子集）、
-placeholder（占位符流水线的最小权限）。ROOT 派生完即丢，运行期没有途径再造。
+`session.cli` 装配时由 ROOT 派生一枚管理身份（`component/cli`，权限 `*://**`）。
+ROOT 派生完即由 Session 持有至收尾，运行期没有途径再造。
 
-每条命令拿哪一枚由入口决定（`src/lectora/cli/_main.py` 的 `_GRANTS` 表）：
-`read/list/export` 拿 app，`browse/tokens/contributions/scripts` 与
-`sources update` 拿 cli，其余命令不需要身份。命令自己只收到一枚 `token`，
-不派生、不挑选。
+所有命令共用这枚身份，不按命令区分；命令自己既不选择也不派生身份。占位符
+流水线另有自己的最小权限身份，由占位符组件声明。

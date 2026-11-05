@@ -3,7 +3,7 @@
 
 形态：``plugins list | info NAME… | check [NAME…] | trust NAME… |
 untrust NAME… | config …``——不再使用 ``--list/--info/…`` 选项，也不做
-首位词特判（见 ``cli/_parser.py`` 的注册）。
+首位词特判（见同包 ``parser.py`` 的注册）。
 
 发现与信任表都走 ``session.plugin_view``（``plugin.view.PluginView``），全程
 不 import 插件代码、不询问信任 —— 显式执行 ``plugins trust`` 即为确认。插件
@@ -31,10 +31,9 @@ from lectora.components.plugin.kinds import summarize
 from lectora.components.plugin.settings import PluginSettingsStore
 from lectora.utils.dotkeys import dot_get, dot_set, dot_unset
 from lectora.components.plugin.view import PluginInfo, PluginView
-from lectora.components.security import TokenLike
 from lectora.utils.sentinels import MISSING
-from .._exit import Exit
-from .._render import emit, emit_sections, table
+from ..exit import Exit
+from ..render import emit, emit_sections, table
 
 
 def _trust_key(info: PluginInfo) -> str:
@@ -292,12 +291,11 @@ def _config_unset(store: PluginSettingsStore, info: PluginInfo,
     return 0
 
 
-def cmd_plugins(session: Session, token: TokenLike | None) -> None:
+def cmd_plugins(session: Session, args: argparse.Namespace) -> None:
     """按子命令分派：list / info / check / trust / untrust / config。
 
-    纯诊断 + 文件读写，不需要身份（``token`` 为统一签名保留）。
+    纯诊断 + 文件读写，不加载插件代码，也不需要身份。
     """
-    args = session.args
     log = get_logger("cli.plugins")
     view = session.plugin_view
     code_dir = session.paths.plugin_code_dir

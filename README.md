@@ -136,7 +136,7 @@ tools/              调试控制台 agent 与客户端
 src/lectora/        包（源码根 src/ 只上 sys.path，本身不是包）
   __init__.py       typeguard hook 唯一安装点
   typecheck.py      类型模式与边界校验（只能依赖标准库 + trycast）
-  cli/              命令行与参数
+  cli/              命令行引导（-c/-D 剥离、Boot、Session、异常兜底）
   facade/           插件侧对外契约（Facade）
   webview/          Web 阅读器服务端（浏览器请求 → 内部 URI）
     static/         前端页面
@@ -144,6 +144,7 @@ src/lectora/        包（源码根 src/ 只上 sys.path，本身不是包）
   utils/            通用工具：console、http、identifier、json、paths、config/ 引擎等
   lib/              非组件库：markdown/
   components/       组件域，一个子项一个 XxxComponent：
+    cli/            命令解析与执行（session.cli / CliComponent）
     config/         配置装载与 ConfigComponent
     paths/          目录布局与 PathsComponent
     security.py     权限与 token

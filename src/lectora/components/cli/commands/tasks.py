@@ -2,15 +2,15 @@
 """tasks：只读查看 + 按策略 prune（不提供 cancel / dry-run / all）。"""
 from __future__ import annotations
 
+import argparse
 from typing import Optional
 
 from lectora.utils.console import console, get_logger
 from lectora.core.session import Session
-from lectora.components.security import TokenLike
 from lectora.components.task import TaskSnapshot
-from .._errors import fail
-from .._exit import Exit
-from .._render import emit, table
+from ..errors import fail
+from ..exit import Exit
+from ..render import emit, table
 
 
 def _fmt_elapsed(seconds: float) -> str:
@@ -37,9 +37,8 @@ def _find(snaps: list[TaskSnapshot], token: str) -> Optional[TaskSnapshot]:
     return None
 
 
-def cmd_tasks(session: Session, token: TokenLike | None) -> None:
-    """查看 / 清理任务；不需要身份（``token`` 为统一签名保留）。"""
-    args = session.args
+def cmd_tasks(session: Session, args: argparse.Namespace) -> None:
+    """查看 / 清理任务（只碰 Session 与磁盘，不需要身份）。"""
     action = str(getattr(args, "tasks_cmd", "") or "")
     log = get_logger("cli.tasks")
     log.debug("tasks action=%s", action)

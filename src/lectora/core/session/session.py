@@ -15,7 +15,6 @@
 """
 from __future__ import annotations
 
-import argparse
 import contextvars
 import threading
 from contextlib import contextmanager
@@ -38,9 +37,6 @@ else:
     PluginRegistry = Any
     TokenLike = Any
 
-
-def _empty_args() -> argparse.Namespace:
-    return argparse.Namespace()
 
 _log = get_logger("core.session")
 
@@ -156,8 +152,6 @@ class Session:
         self.boot: Boot = boot
         self._params: ComponentParams = (
             params if params is not None else ComponentParams())
-        # args 由 parser 解析后注入：命令层直接 session.args.xxx，不给 Optional
-        self.args: "argparse.Namespace" = _empty_args()
         self._lock: threading.RLock = threading.RLock()
         self._stack: list[tuple[str, Callable[[], None]]] = []
         self._closed: bool = False
@@ -174,10 +168,6 @@ class Session:
         for spec in marks._REGISTRY.values():
             if spec.bootstrap:
                 getattr(self, spec.name)
-
-    def set_args(self, args: argparse.Namespace) -> None:
-        """注入 parser 解析结果（Session 先于 parser 建立）。"""
-        self.args = args
 
     # ------------------------------------------------------------------ #
     # 读取

@@ -19,7 +19,7 @@ from lectora.components.resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTER
                               ERROR_CODE_MALFORMED, ERROR_CODE_NOT_FOUND,
                               ERROR_CODE_UNAUTHENTICATED,
                               ERROR_CODE_UNAUTHORIZED, ERROR_CODE_UNSUPPORTED)
-from ._exit import Exit
+from .exit import Exit
 
 _URI_CODES: dict[str, Exit] = {
     ERROR_CODE_NOT_FOUND: Exit.NOT_FOUND,

@@ -33,10 +33,10 @@ import sys
 from dataclasses import dataclass, field
 from typing import Any, Optional, Sequence
 
+from lectora.components.cli.exit import Exit
 from lectora.core.bootstrap import BOOT_KEYS
 from lectora.utils.console import err_console
 from lectora.typecheck import FreeDict
-from ._exit import Exit
 
 _TERMINATOR = "--"
 #: 插件配置覆盖的键前缀（``-cplugin:<ns>:<key>=<value>``）。

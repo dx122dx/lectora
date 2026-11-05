@@ -25,9 +25,9 @@ import pytest
 
 from tests.support import make_config
 from tests.support import make_session_from
-from lectora.cli._parser import build_parser
+from lectora.components.cli.parser import build_parser
 from lectora.cli._reserved import extract_reserved
-from lectora.cli.commands.scripts import _script_argv, cmd_scripts
+from lectora.components.cli.commands.scripts import _script_argv, cmd_scripts
 from lectora.components.config import AppConfig, ConfigError
 from lectora.utils.identifier import Identifier
 from lectora.components.module.policy import ParallelPolicy
@@ -492,7 +492,7 @@ class TestScriptsParser:
 
     @staticmethod
     def _parse_like_main(raw: list):
-        """按 ``_main.py`` 的口径解析：先 extract_reserved，再注入尾段。"""
+        """按 ``Cli`` 的口径解析：先 extract_reserved，再注入尾段。"""
         reserved = extract_reserved(raw)
         args = build_parser().parse_args(reserved.argv)
         args.reserved_tail = reserved.tail
@@ -521,7 +521,7 @@ class TestScriptsParser:
         assert _script_argv(args) == ["--force", "-cx=y"]
 
     def test_stray_separator_is_dropped_without_tail(self):
-        """兜底：调用方绕过 _main.py 注入时，REMAINDER 里的分隔符不该漏给脚本。"""
+        """兜底：调用方绕过 Cli 注入时，REMAINDER 里的分隔符不该漏给脚本。"""
         assert _script_argv(argparse.Namespace(
             argv=["--force", "--", "-cx=y"], reserved_tail=None)) == ["--force"]
 

@@ -23,8 +23,8 @@ from rich.table import Table
 from rich.text import Text
 
 from lectora.utils.console import err_console, get_output_console
-from ._pager import page_text
-from ._render import HelpSection, print_toc
+from .pager import page_text
+from .render import HelpSection, print_toc
 
 # argparse 的默认英文标签（命令名 / 选项说明都在各子命令自己的 help 里）。
 _USAGE_PREFIX = "usage: "
@@ -277,7 +277,7 @@ def print_help_topic(parser: argparse.ArgumentParser,
     section = _sections(parser).get(topic)
     if section is not None:
         from rich.console import Group
-        from ._render import emit
+        from .render import emit
         body = [Text(section.title, style="bold cyan"), section.body]
         pending = list(getattr(parser, "pending_errors", ()) or ())
         if pending:

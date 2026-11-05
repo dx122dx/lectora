@@ -2,10 +2,11 @@
 """sources 子命令：``list``（列表）/ ``info``（详情）/ ``update``（更新）。
 
 顶层 ``update`` 是旧名（现在须写 ``main.py sources update``）：在派发前拦下，
-只提示、不执行（见 ``cli/_parser.py`` 与 ``cli/_main.py``）。
+只提示、不执行（见同包 ``parser.py`` 与 ``lectora/cli/_main.py``）。
 """
 from __future__ import annotations
 
+import argparse
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,9 +24,9 @@ from lectora.components.pipeline.source import (SourceSpec, ensure_root_index, u
 from lectora.components.pipeline.sources_lock import (LockEntry, failures_blocked, is_due,
                                       load, record, save)
 from lectora.components.security import TokenLike
-from .._errors import fail
-from .._exit import Exit
-from .._overrides import cli_rules
+from ..errors import fail
+from ..exit import Exit
+from ..overrides import cli_rules
 
 if TYPE_CHECKING:
     from lectora.utils.registry_domain import RegistryDomain
@@ -132,7 +133,7 @@ def _show_info(sources: list[SourceInfo]) -> None:
         console.print(f"[cyan]▸ {s.name or s.id}[/cyan]")
         console.print(_info_text(s))
         return
-    from .._render import emit_sections
+    from ..render import emit_sections
     emit_sections(
         "数据源详情",
         [(s.name or s.id, _info_text(s)) for s in sources],
@@ -220,6 +221,7 @@ def _overridden_sources(pipe: "Pipeline",
 
 
 def _run_update(session: Session, token: TokenLike | None,
+                args: argparse.Namespace,
                 todo: list[SourceInfo], all_sources: list[SourceInfo],
                 jobs: int) -> tuple[int, int]:
     """真正更新：override → 根索引 → update_sources → 收尾统计。
@@ -227,8 +229,7 @@ def _run_update(session: Session, token: TokenLike | None,
     返回 ``(成功数, 总数)``，由调用方决定退出码（部分失败 6 / 全失败 1）。
     """
     # 环境由 Session 持有：源流水线经 ``ctx.reader``（Facade）访问 assets /
-    # content，「每源身份」由入口授予的管理身份派生 —— 首次取 ctx 时才建 VFS。
-    args = session.args
+    # content，「每源身份」由 Cli 持有的管理身份派生 —— 首次取 ctx 时才建 VFS。
     env = session
 
     # 更新会往 content 里写源目录 / 章节：根卷要先存在（只读动作不碰它）。
@@ -308,8 +309,8 @@ def _run_update(session: Session, token: TokenLike | None,
     return ok, len(src_dicts)
 
 
-def cmd_sources(session: Session, token: TokenLike | None) -> None:
-    args = session.args
+def cmd_sources(session: Session, token: TokenLike | None,
+                args: argparse.Namespace) -> None:
     config = session.config
     log = get_logger("cli.sources")
     log.debug("cmd_sources cmd=%s names=%s jobs=%s override=%s",
@@ -377,7 +378,7 @@ def cmd_sources(session: Session, token: TokenLike | None) -> None:
         return
 
     jobs = getattr(args, "jobs", None)          # None = 用户没显式传 -j
-    ok, total = _run_update(session, token, todo, sources,
+    ok, total = _run_update(session, token, args, todo, sources,
                             2 if jobs is None else int(jobs))
     if ok == total:
         return

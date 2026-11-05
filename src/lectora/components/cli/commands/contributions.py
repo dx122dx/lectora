@@ -7,6 +7,7 @@ overlay 逻辑。动态层读/删不需要加载插件代码。
 """
 from __future__ import annotations
 
+import argparse
 import json
 
 from lectora.utils.console import console, get_logger
@@ -18,9 +19,9 @@ from lectora.components.plugin.contribution import ContributionView
 from lectora.components.plugin.overlay import FILENAME, overlay_path
 from lectora.components.plugin.settings import plugins_root
 from lectora.components.security import TokenLike
-from .._errors import fail, fail_from_facade
-from .._exit import Exit
-from .._render import emit, emit_sections, table
+from ..errors import fail, fail_from_facade
+from ..exit import Exit
+from ..render import emit, emit_sections, table
 
 _log = get_logger("cli.contributions")
 
@@ -68,8 +69,8 @@ def _list_views(token: TokenLike | None, layer: str, kind: str,
     return list(views or [])
 
 
-def cmd_contributions(session: Session, token: TokenLike | None) -> None:
-    args = session.args
+def cmd_contributions(session: Session, token: TokenLike | None,
+                      args: argparse.Namespace) -> None:
     action = str(getattr(args, "contributions_cmd", "") or "")
     layer = str(getattr(args, "layer", "all") or "all")
     kind = str(getattr(args, "kind", "") or "")

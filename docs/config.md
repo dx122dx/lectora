@@ -754,9 +754,8 @@ main(argv)
 走到 `session.library` 的那一刻才构建 Library 与 VFS。
 
 **身份由入口授予**：`session.cli` 装配时从 ROOT 派生 `component/cli`
-（ROOT 由 SecurityComponent 取走并交 Session 持有至收尾）；每个命令是否需要
-身份由 `src/lectora/cli/_main.py` 的 `_GRANTS` 表决定，命令自己只收到一枚
-`token`。
+（ROOT 由 SecurityComponent 取走并交 Session 持有至收尾）；CLI 的所有命令共用
+这枚管理身份，命令自己既不选择也不派生身份。
 
 `load_config` 只回答「配置文件里写了什么」（`data/config.json`，或 `-Dconfig.file`
 指定的文件）。键校验、`-c` 合并、逐项适配与诊断都在

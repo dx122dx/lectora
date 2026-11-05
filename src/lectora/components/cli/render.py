@@ -20,7 +20,7 @@ from rich.console import RenderableType
 from rich.console import Console
 from rich.table import Table
 
-from ._pager import page_text
+from .pager import page_text
 
 
 @dataclass(frozen=True)
@@ -95,7 +95,7 @@ def emit_sections(title: str, sections: Sequence[tuple[str, RenderableType]],
                   toc_hint: Optional[Callable[[str, int], str]] = None,
                   page: bool = True) -> None:
     """逐节输出，末尾目录；用于 plugins/sources/scripts/contributions info。"""
-    from ._pager import needs_page
+    from .pager import needs_page
 
     buf = io.StringIO()
     console = Console(file=buf, width=None, soft_wrap=False,

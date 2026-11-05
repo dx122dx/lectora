@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from tests.support import make_boot, make_config, make_session
-from lectora.cli._overrides import _override_type, cli_rules
+from lectora.components.cli.overrides import _override_type, cli_rules
 from lectora.components.config import ALL_FIELDS, ASKING_CODE_MAX_LEN, FIELD_BY_PATH, AppConfig, split_key
 from lectora.components.catalog import FormatConfigError, FormatItem, SourceConfigError, find_format, load_formats, normalize_formats, source_from_item
 from lectora.components.pipeline.overrides import apply_format_rules

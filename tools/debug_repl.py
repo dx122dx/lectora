@@ -339,7 +339,6 @@ def _namespace() -> dict[str, Any]:
         "lib": session.library,
         "tasks": session.tasks,
         "config": session.config,
-        "args": session.args,
     }
 
 

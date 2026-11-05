@@ -7,7 +7,7 @@ import time
 
 from tests.support import make_config
 from tests.support import make_session_from
-from lectora.cli.commands.tasks import cmd_tasks
+from lectora.components.cli.commands.tasks import cmd_tasks
 from lectora.components.config import AppConfig
 from lectora.core.session import Session, session_scope
 from lectora.components.task import TaskManager, TaskState, task_policy_from_config
@@ -34,9 +34,10 @@ def _seed(tmp_path):
 
 
 def _run(config, **kw):
-    sess = make_session_from(config, args=argparse.Namespace(**kw))
+    sess = make_session_from(config)
+    args = argparse.Namespace(**kw)
     with session_scope(sess, global_fallback=True):
-        cmd_tasks(sess, None)
+        cmd_tasks(sess, args)
 
 
 def test_list_is_readonly_and_marks_expired(tmp_path, capsys):

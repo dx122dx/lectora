@@ -20,7 +20,7 @@ from lectora.core.session import Session, install, marks, register
 class TestCliIdentity:
     def test_cli_is_management_identity(self, app_env):
         env = app_env()
-        cli = env.cli.token
+        cli = env.cli._token
 
         assert isinstance(env.cli, Cli)
         assert str(cli).startswith("runtime:component/cli/")
@@ -79,7 +79,7 @@ class TestCliIdentityCanRead:
     def test_can_read_content(self, app_env, patch_env):
         """入口授予的身份读真实资源必须放行（CLI read / export 的前提）。"""
         env = app_env()
-        token = env.cli.token
+        token = env.cli._token
         patch_env(lib=SimpleNamespace(
             get_md=lambda rel, token=None: {"path": rel, "title": "T",
                                             "body": "x", "meta": {},

@@ -8,8 +8,8 @@ import re
 import pytest
 
 from lectora.cli._main import main
-from lectora.cli._pager import needs_page, page_text
-from lectora.cli._parser import build_parser
+from lectora.components.cli.pager import needs_page, page_text
+from lectora.components.cli.parser import build_parser
 
 
 def _plain(help_text: str) -> str:
@@ -44,15 +44,17 @@ def test_non_tty_never_pages():
     assert page_text("a\nb") is False
 
 
-def test_every_command_declares_a_grant():
-    """新增命令必须显式声明授予身份（否则运行期 _grant_for 报错）。"""
-    from lectora.cli._main import _GRANTS
+def test_every_command_has_a_method():
+    """新增子命令必须在 Cli 上有同名方法（否则 run 派发不到）。"""
+    from lectora.components.cli import COMMANDS, Cli
 
     parser = build_parser()
     sub = next(a for a in parser._actions
                if isinstance(getattr(a, "choices", None), dict))
     assert sub.choices is not None
-    assert set(sub.choices) == set(_GRANTS)
+    assert set(sub.choices) == set(COMMANDS)
+    for name in COMMANDS:
+        assert callable(getattr(Cli, name, None)), name
 
 
 def test_help_topic_dispatch(capsys):

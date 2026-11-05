@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import os
-from pathlib import Path
 from typing import Any, Optional
 
 from rich import box
@@ -14,25 +13,10 @@ from rich.text import Text
 
 from lectora.components.config import ALL_FIELDS, AppConfig
 from lectora.utils.text import validate_encoding
-from ._exit import EXIT_TEXT, Exit
-from ._help import RichArgumentParser
-from ._overrides import _override_type
-from ._render import HelpSection
-from .commands.browse import cmd_browse, cmd_list, cmd_read
-from .commands.contributions import cmd_contributions
-from .commands.export import cmd_export
-from .commands.plugins import cmd_plugins
-from .commands.scripts import cmd_scripts
-from .commands.tasks import cmd_tasks
-from .commands.tokens import cmd_tokens
-from .commands.sources import cmd_sources
-
-#: 仓库根：包根在 ``src/lectora``，比仓库根深两层（父包 = ``src``）。
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-
-#: 顶层旧命令名：处理是「提示改名 + 退出 2、不执行」，由 ``cli/_main.py``
-#: 在 argparse 之前按首个位置参数拦下。
-LEGACY_SOURCES_CMD = "update"
+from .exit import EXIT_TEXT, Exit
+from .help import RichArgumentParser
+from .overrides import _override_type
+from .render import HelpSection
 
 
 def _encoding(value: str) -> str:
@@ -76,7 +60,7 @@ def _build_config_table() -> Table:
 
 
 def _build_exit_table() -> Table:
-    """退出码表：唯一数据源是 ``cli/_exit.py``。"""
+    """退出码表：唯一数据源是同包的 :mod:`.exit`。"""
     table = Table(box=box.SIMPLE_HEAD, show_edge=False, padding=(0, 1),
                   expand=False)
     table.add_column("码", justify="right", style="cyan", no_wrap=True)
@@ -245,7 +229,7 @@ def _set_help(parser: RichArgumentParser, cmd: str,
 def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
     """构造解析器；``config`` 只用于默认值（browse 的监听地址 / 端口）。
 
-    配置由调用方（``cli/_main.py``）构造一次后传入——解析器不再自己读配置
+    配置由调用方（:class:`~.api.Cli`）构造一次后传入——解析器不再自己读配置
     （那会重复构造 AppConfig，触发重复告警）。
     """
     # epilog 直接给 rich markup：由 RichArgumentParser 原样交给 Rich 渲染
@@ -283,7 +267,6 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
     b.add_argument("--open", action="store_true",
                    help="启动后自动打开浏览器")
     _set_help(b, "browse", [])
-    b.set_defaults(func=cmd_browse)
 
     # ---- list ----
     l = sub.add_parser("list", help="列出目录树",
@@ -294,7 +277,6 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
         "示例", "list-examples",
         "  [cyan]main.py list[/cyan]              # 根目录\n"
         "  [cyan]main.py list Halu/0004[/cyan]    # 指定目录")])
-    l.set_defaults(func=cmd_list)
 
     # ---- read ----
     r = sub.add_parser("read", help="在终端阅读章节",
@@ -306,7 +288,6 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
         "示例", "read-examples",
         "  [cyan]main.py read Halu/0004/0001[/cyan]\n"
         "  [cyan]main.py read Halu/0004/0001 --raw[/cyan]")])
-    r.set_defaults(func=cmd_read)
 
     # ---- export ----
     e = sub.add_parser(
@@ -370,10 +351,9 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
         help="临时覆盖当前导出格式的 pipeline（NAME 须等于 -f 值）；"
              "语法见下方「覆盖规则」。",
     )
-    e.set_defaults(func=cmd_export)
 
     # ---- sources（子命令式：list / info / update）----
-    # 旧名 update 不挂别名：_main.py 在 argparse 之前按首个位置参数拦下
+    # 旧名 update 不挂别名：入口在 argparse 之前按首个位置参数拦下
     # （只提示、不执行）——避免出现 "unrecognized arguments" 这类噪声。
     u = sub.add_parser(
         "sources", help="查看 / 更新数据源",
@@ -398,11 +378,11 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
 
     slist = ssub.add_parser("list", help="列出数据源（可按 NAME / 标签 / 到期筛）")
     _add_filters(slist)
-    slist.set_defaults(func=cmd_sources, sources_cmd="list")
+    slist.set_defaults(sources_cmd="list")
 
     sinfo = ssub.add_parser("info", help="显示源详情（省略 NAME = 全部）")
     _add_filters(sinfo)
-    sinfo.set_defaults(func=cmd_sources, sources_cmd="info")
+    sinfo.set_defaults(sources_cmd="info")
 
     supd = ssub.add_parser("update", help="真正更新数据源（会触网 / 写盘）")
     _add_filters(supd)
@@ -413,7 +393,7 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
         metavar="[category/]NAME[@MODS]$PATH=VALUE", type=_override_type,
         help=_OVERRIDE_HELP,
     )
-    supd.set_defaults(func=cmd_sources, sources_cmd="update")
+    supd.set_defaults(sources_cmd="update")
 
     # ---- contributions（只读 + 删除 dynamic 条目）----
     ct = sub.add_parser(
@@ -436,7 +416,7 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
                        help="类别（source / format / ...）")
     clist.add_argument("--ns", default="", metavar="NS",
                        help="命名空间过滤")
-    clist.set_defaults(func=cmd_contributions, contributions_cmd="list")
+    clist.set_defaults(contributions_cmd="list")
 
     cinfo = csub.add_parser("info", help="贡献详情（省略 = 全部）")
     cinfo.add_argument("kind", nargs="?", default="", metavar="KIND")
@@ -445,16 +425,16 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
                        default="all", help="层（默认 all）")
     cinfo.add_argument("--ns", default="", metavar="NS",
                        help="命名空间过滤（不指定 ident 时）")
-    cinfo.set_defaults(func=cmd_contributions, contributions_cmd="info")
+    cinfo.set_defaults(contributions_cmd="info")
 
     cremove = csub.add_parser("remove", help="删除 dynamic 层的一条贡献")
     cremove.add_argument("kind", metavar="KIND")
     cremove.add_argument("ident", metavar="NS:NAME")
-    cremove.set_defaults(func=cmd_contributions, contributions_cmd="remove")
+    cremove.set_defaults(contributions_cmd="remove")
 
     cpath = csub.add_parser("path", help="显示动态贡献文件路径")
     cpath.add_argument("ns", nargs="?", default="", metavar="NS")
-    cpath.set_defaults(func=cmd_contributions, contributions_cmd="path")
+    cpath.set_defaults(contributions_cmd="path")
 
     # ---- plugins（子命令式：list / info / check / trust / untrust / config）----
     pl = sub.add_parser(
@@ -465,62 +445,62 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
                              metavar="COMMAND")
 
     psub.add_parser("list", help="列出全部插件（不接受 NAME）") \
-        .set_defaults(func=cmd_plugins, plugins_cmd="list")
+        .set_defaults(plugins_cmd="list")
 
     pinfo = psub.add_parser("info", help="显示插件详情（省略 NAME = 全部）")
     pinfo.add_argument("names", nargs="*", default=[], metavar="NAME",
                        help="目标插件名（可多个）；省略 = 全部")
-    pinfo.set_defaults(func=cmd_plugins, plugins_cmd="info")
+    pinfo.set_defaults(plugins_cmd="info")
 
     pcheck = psub.add_parser(
         "check", help="只做依赖检查（不执行插件代码）；有缺失时退出码 5")
     pcheck.add_argument("names", nargs="*", default=[], metavar="NAME",
                         help="目标插件名（可多个）；省略 = 全部")
-    pcheck.set_defaults(func=cmd_plugins, plugins_cmd="check")
+    pcheck.set_defaults(plugins_cmd="check")
 
     ptrust = psub.add_parser(
         "trust", help="信任指定插件（写入信任表，需能解析）")
     ptrust.add_argument("names", nargs="+", metavar="NAME",
                         help="目标插件名（可多个）")
-    ptrust.set_defaults(func=cmd_plugins, plugins_cmd="trust")
+    ptrust.set_defaults(plugins_cmd="trust")
 
     puntrust = psub.add_parser("untrust", help="取消对指定插件的信任")
     puntrust.add_argument("names", nargs="+", metavar="NAME",
                           help="目标插件名（可多个）")
-    puntrust.set_defaults(func=cmd_plugins, plugins_cmd="untrust")
+    puntrust.set_defaults(plugins_cmd="untrust")
 
     pconf = psub.add_parser(
         "config", help="查看 / 修改插件配置（data/plugins/<ns>/config.json）")
-    pconf.set_defaults(func=cmd_plugins, plugins_cmd="config",
+    pconf.set_defaults(plugins_cmd="config",
                        config_cmd="list")
     csub = pconf.add_subparsers(dest="config_cmd", metavar="ACTION")
 
     csub.add_parser("list", help="列出全部插件与已配置的键") \
-        .set_defaults(func=cmd_plugins, plugins_cmd="config",
+        .set_defaults(plugins_cmd="config",
                       config_cmd="list")
 
     cget = csub.add_parser("get", help="读配置（整份，或某个 dot 键）")
     cget.add_argument("ns", metavar="NS", help="插件命名空间")
     cget.add_argument("key", nargs="?", default=None, metavar="KEY",
                       help="dot 键（省略 = 整份）")
-    cget.set_defaults(func=cmd_plugins, plugins_cmd="config",
+    cget.set_defaults(plugins_cmd="config",
                       config_cmd="get")
 
     cset = csub.add_parser("set", help="写配置（值按标量解析：true/整数/浮点/串）")
     cset.add_argument("ns", metavar="NS", help="插件命名空间")
     cset.add_argument("item", metavar="KEY=VALUE")
-    cset.set_defaults(func=cmd_plugins, plugins_cmd="config",
+    cset.set_defaults(plugins_cmd="config",
                       config_cmd="set")
 
     cunset = csub.add_parser("unset", help="删除配置项（dot 键）")
     cunset.add_argument("ns", metavar="NS", help="插件命名空间")
     cunset.add_argument("key", metavar="KEY")
-    cunset.set_defaults(func=cmd_plugins, plugins_cmd="config",
+    cunset.set_defaults(plugins_cmd="config",
                         config_cmd="unset")
 
     # ---- scripts（子命令式：list / info / run）----
     # 单独成命令而不是挂在 plugins 下：plugins 承诺「不 import 插件代码」，
-    # 而 run 必须加载并执行（见 cli/commands/scripts.py 的模块 docstring）。
+    # 而 run 必须加载并执行（见同包 commands/scripts.py 的模块 docstring）。
     scr = sub.add_parser(
         "scripts", help="查看 / 执行插件提供的脚本",
         description="查看脚本声明，或执行脚本（会加载插件代码）。")
@@ -529,13 +509,13 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
                               metavar="COMMAND")
 
     ssub.add_parser("list", help="列出全部脚本（不接受 NAME）") \
-        .set_defaults(func=cmd_scripts, scripts_cmd="list")
+        .set_defaults(scripts_cmd="list")
 
     sinfo = ssub.add_parser("info", help="显示脚本详情")
     sinfo.add_argument("names", nargs="*", default=[],
                        metavar="[NS:]NAME",
                        help="目标脚本名（可多个）；省略 = 全部")
-    sinfo.set_defaults(func=cmd_scripts, scripts_cmd="info")
+    sinfo.set_defaults(scripts_cmd="info")
 
     srun = ssub.add_parser(
         "run", help="执行脚本（其后的参数原样转交脚本）")
@@ -543,7 +523,7 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
     srun.add_argument("argv", nargs=argparse.REMAINDER,
                       metavar="ARGS",
                       help="原样转交脚本；首个 -- 之后不再解析保留参数")
-    srun.set_defaults(func=cmd_scripts, scripts_cmd="run")
+    srun.set_defaults(scripts_cmd="run")
 
     # ---- tokens（持久化 token 管理；只改盘，不 IPC）----
     tk = sub.add_parser(
@@ -566,12 +546,12 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
                        choices=["runtime", "persistent", "ephemeral"],
                        help="按 kind 过滤")
     tlist.add_argument("--long", action="store_true", help="显示完整 digest")
-    tlist.set_defaults(func=cmd_tokens, tokens_cmd="list")
+    tlist.set_defaults(tokens_cmd="list")
 
     tinfo = tsub.add_parser("info", help="按 prefix + digest 前缀查看详情")
     tinfo.add_argument("prefix", metavar="PREFIX")
     tinfo.add_argument("digest", metavar="DIGEST")
-    tinfo.set_defaults(func=cmd_tokens, tokens_cmd="info")
+    tinfo.set_defaults(tokens_cmd="info")
 
     tissue = tsub.add_parser(
         "issue", help="签发 token（默认 persistent；--ttl 省略 = 不过期）")
@@ -588,16 +568,16 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
         "-p", "--print", dest="print_to", nargs="?", const="console",
         default="console", metavar="[console|FILE]",
         help="明文输出位置：console（默认）或文件路径；文件已存在则拒绝")
-    tissue.set_defaults(func=cmd_tokens, tokens_cmd="issue")
+    tissue.set_defaults(tokens_cmd="issue")
 
     trevoke = tsub.add_parser("revoke", help="按 prefix 退区，或按 digest 撤单枚")
     trevoke.add_argument("prefix", metavar="PREFIX")
     trevoke.add_argument("digest", nargs="?", default="", metavar="DIGEST",
                          help="省略 = 撤销整个 prefix 区")
-    trevoke.set_defaults(func=cmd_tokens, tokens_cmd="revoke")
+    trevoke.set_defaults(tokens_cmd="revoke")
 
     tprune = tsub.add_parser("prune", help="清理已过期 token")
-    tprune.set_defaults(func=cmd_tokens, tokens_cmd="prune")
+    tprune.set_defaults(tokens_cmd="prune")
 
     # ---- tasks（只读查看 + 按策略 prune）----
     ta = sub.add_parser(
@@ -615,18 +595,18 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
     talist = tasub.add_parser("list", help="列出任务（只读，标记将清理项）")
     talist.add_argument("--kind", default="", help="按 kind 过滤")
     talist.add_argument("--state", default="", help="按 state 过滤")
-    talist.set_defaults(func=cmd_tasks, tasks_cmd="list")
+    talist.set_defaults(tasks_cmd="list")
 
     tainfo = tasub.add_parser("info", help="任务详情（日志 / 产物）")
     tainfo.add_argument("target", metavar="ID|KIND:KEY")
     tainfo.add_argument("--logs", type=int, default=20,
                         help="日志尾部行数（0 = 不显示）")
-    tainfo.set_defaults(func=cmd_tasks, tasks_cmd="info")
+    tainfo.set_defaults(tasks_cmd="info")
 
     taprune = tasub.add_parser("prune", help="按策略清理过期任务与产物")
-    taprune.set_defaults(func=cmd_tasks, tasks_cmd="prune")
+    taprune.set_defaults(tasks_cmd="prune")
 
-    # ---- help（主题由 _main 分派，不需要 Session）----
+    # ---- help（主题渲染由 Cli.help 负责）----
     h = sub.add_parser(
         "help", help="显示帮助（命令名 / 主题 slug）",
         description="不写 TOPIC 显示根帮助；写命令名显示该命令帮助；"
@@ -634,9 +614,18 @@ def build_parser(config: Optional[AppConfig] = None) -> RichArgumentParser:
     h.add_argument("topic", nargs="?", default=None, metavar="TOPIC",
                    help="命令名或主题 slug（见根帮助末尾目录）")
     _set_help(h, "help", [])
-    h.set_defaults(func=lambda _session, _token: None)
 
     return p
 
 
-__all__ = ["LEGACY_SOURCES_CMD", "build_parser", "PROJECT_ROOT"]
+def set_pending_errors(parser: Any, errors: list[str]) -> None:
+    """把启动期错误注入根与全部子 parser（含嵌套），供 ``-h`` / 用法错误展示。"""
+    parser.pending_errors = list(errors)
+    for action in getattr(parser, "_actions", ()):
+        choices = getattr(action, "choices", None)
+        if isinstance(choices, dict):
+            for child in choices.values():
+                set_pending_errors(child, errors)
+
+
+__all__ = ["build_parser", "set_pending_errors"]

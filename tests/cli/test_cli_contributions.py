@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from tests.support import make_config, make_session
-from lectora.cli.commands.contributions import cmd_contributions
+from lectora.components.cli.commands.contributions import cmd_contributions
 from lectora.components.config import AppConfig
 from lectora.core.session import Session, session_scope
 
@@ -29,10 +29,11 @@ def _write(tmp_path: Path) -> Path:
 
 
 def _run(tmp_path, **kw):
-    sess = make_session(tmp_path, args=argparse.Namespace(**kw))
+    sess = make_session(tmp_path)
+    args = argparse.Namespace(**kw)
     with session_scope(sess, global_fallback=True):
-        token = sess.cli.token
-        cmd_contributions(sess, token)
+        token = sess.cli._token
+        cmd_contributions(sess, token, args)
 
 
 def test_list_info_remove_path(tmp_path, capsys):

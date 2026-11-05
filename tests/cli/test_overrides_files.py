@@ -21,9 +21,9 @@ import pytest
 
 from tests.support import make_config
 from tests.support import make_session_from
-from lectora.cli._overrides import _override_type
-from lectora.cli.commands.export import cmd_export
-from lectora.cli.commands.sources import cmd_sources
+from lectora.components.cli.overrides import _override_type
+from lectora.components.cli.commands.export import cmd_export
+from lectora.components.cli.commands.sources import cmd_sources
 from lectora.components.config import AppConfig
 from lectora.components.content.model import Chapter
 from lectora.components.pipeline.steps import load_pipeline_file
@@ -57,14 +57,15 @@ def project(tmp_path: Path) -> Path:
 def _run_sources(config: AppConfig, *, names=(), cmd="info", jobs=None,
                  override=()) -> None:
     """每次调用一个**新** Session：配置换了就是新环境。"""
-    sess = make_session_from(config, args=argparse.Namespace(
+    args = argparse.Namespace(
         names=list(names), sources_cmd=cmd, jobs=jobs,
-        override=list(override)))
+        override=list(override))
+    sess = make_session_from(config)
     with session_scope(sess, global_fallback=True):
         token = None
         if cmd == "update":
-            token = sess.cli.token
-        cmd_sources(sess, token)
+            token = sess.cli._token
+        cmd_sources(sess, token, args)
 
 
 def _code_sources(config: AppConfig, **kw) -> int:
@@ -75,7 +76,7 @@ def _code_sources(config: AppConfig, **kw) -> int:
 
 def _patch_update(monkeypatch, calls: dict) -> None:
     """把更新路径上的重活换掉：不触网、不写盘。"""
-    import lectora.cli.commands.sources as mod
+    import lectora.components.cli.commands.sources as mod
 
     def fake_update(src_dicts, vfs, *, jobs, lock_dir, modules,
                     parent_token=None):
@@ -157,7 +158,7 @@ def test_broken_json_in_override_dir_exits_1(project: Path, capsys):
 # --------------------------------------------------------------------------- #
 
 def _patch_export(monkeypatch, calls: dict) -> None:
-    import lectora.cli.commands.export as mod
+    import lectora.components.cli.commands.export as mod
 
     def fake_export(task, _lib, _targets, _fmt, _opts, *, name="",
                     token=None, fmt_override=None):
@@ -181,10 +182,11 @@ def _export_args(**kw) -> argparse.Namespace:
 
 
 def _run_export(config: AppConfig, **kw) -> None:
-    sess = make_session_from(config, args=_export_args(**kw))
+    args = _export_args(**kw)
+    sess = make_session_from(config)
     with session_scope(sess, global_fallback=True):
-        token = sess.cli.token
-        cmd_export(sess, token)
+        token = sess.cli._token
+        cmd_export(sess, token, args)
 
 
 def test_export_file_override(project: Path, monkeypatch):

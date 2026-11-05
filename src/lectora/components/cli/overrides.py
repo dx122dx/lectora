@@ -20,7 +20,7 @@ from dataclasses import replace
 from typing import Iterable
 
 from lectora.utils.console import err_console
-from ._exit import Exit
+from .exit import Exit
 from lectora.components.pipeline.overrides import (CATEGORIES, Rule, apply_format_rules,  # noqa: F401
                                   apply_pipeline_rules, apply_source_rules,
                                   parse_rule, parse_scalar)  # noqa: F401

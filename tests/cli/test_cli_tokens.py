@@ -8,16 +8,17 @@ import json
 import pytest
 
 from tests.support import make_config, make_session
-from lectora.cli.commands.tokens import cmd_tokens
+from lectora.components.cli.commands.tokens import cmd_tokens
 from lectora.components.config import AppConfig
 from lectora.core.session import Session, session_scope
 
 
 def _run(tmp_path, **kw):
-    sess = make_session(tmp_path, args=argparse.Namespace(**kw))
+    sess = make_session(tmp_path)
+    args = argparse.Namespace(**kw)
     with session_scope(sess, global_fallback=True):
-        cli_token = sess.cli.token
-        cmd_tokens(sess, cli_token)
+        cli_token = sess.cli._token
+        cmd_tokens(sess, cli_token, args)
 
 
 def _issue(tmp_path, capsys, print_to="console"):

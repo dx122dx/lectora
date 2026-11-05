@@ -1,10 +1,14 @@
 # -*- coding: utf-8 -*-
-"""CLI 主入口：剥离保留参数 → Boot → Session → parser → 授予身份 → 派发。"""
+"""CLI 入口：剥离保留参数 → Boot → Session → 交给 ``session.cli`` 执行。
+
+执行面（解析、命令、帮助、退出码）全在 :mod:`lectora.components.cli`；
+本模块只负责进程级引导与异常到退出码的兜底。
+"""
 from __future__ import annotations
 
-import argparse
 import sys
-from typing import Any, Callable, Literal, Optional
+from pathlib import Path
+from typing import Optional
 
 from lectora.components.config import ConfigError, render_problems
 from lectora.components.config.component import ConfigParams
@@ -14,41 +18,15 @@ from lectora.core.bootstrap import Boot, ComponentParams, load_boot
 from lectora.core.session import Session, session_scope
 from lectora.utils.console import err_console, get_logger
 
-from ._errors import exit_for_code, fail
-from ._exit import Exit
-from ._parser import LEGACY_SOURCES_CMD, PROJECT_ROOT, build_parser
 from ._reserved import ReservedArgs, extract_reserved
 
 _log = get_logger("cli")
 
-#: 入口授予的身份种类；``None`` = 这条命令不需要任何身份。
-Grant = Optional[Literal["cli"]]
+#: 仓库根（``src/lectora/cli/_main.py`` 往上三层）。
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
-#: 命令 → 授予身份。身份由**入口**决定：命令自己既不选择也不派生，
-#: 只收到一枚 ``token``（缺项由 test_cli_smoke 的覆盖性用例守住）。
-_GRANTS: dict[str, Callable[["argparse.Namespace"], Grant]] = {
-    "browse": lambda _a: "cli",
-    "list": lambda _a: "cli",
-    "read": lambda _a: "cli",
-    "export": lambda _a: "cli",
-    "sources": lambda a: (
-        "cli" if str(getattr(a, "sources_cmd", "")) == "update" else None),
-    "contributions": lambda _a: "cli",
-    "scripts": lambda _a: "cli",
-    "tokens": lambda _a: "cli",
-    "plugins": lambda _a: None,
-    "tasks": lambda _a: None,
-    "help": lambda _a: None,
-}
-
-
-def _grant_for(args: Any) -> Grant:
-    """按命令取授予身份；表里没有 = 编程错误（新命令必须显式声明）。"""
-    cmd = str(getattr(args, "cmd", "") or "")
-    rule = _GRANTS.get(cmd)
-    if rule is None:
-        raise RuntimeError(f"命令 {cmd!r} 未在 _GRANTS 里声明授予身份")
-    return rule(args)
+#: 顶层旧命令名：只提示改名、不执行（在 argparse 之前按首个位置参数拦下）。
+LEGACY_SOURCES_CMD = "update"
 
 
 def build_boot(reserved: ReservedArgs) -> Boot:
@@ -60,19 +38,36 @@ def build_boot(reserved: ReservedArgs) -> Boot:
     return boot
 
 
-def _set_pending_errors(parser: Any, errors: list[str]) -> None:
-    """把启动期错误注入根与全部子 parser（含嵌套）。"""
-    parser.pending_errors = list(errors)
-    for action in getattr(parser, "_actions", ()):
-        choices = getattr(action, "choices", None)
-        if isinstance(choices, dict):
-            for child in choices.values():
-                _set_pending_errors(child, errors)
+def _fallback_for_config_error(argv: list[str],
+                               tail: Optional[list[str]],
+                               error: Optional[BaseException]) -> None:
+    """配置损坏、Session 建不起来时的出口：帮助仍可用，其余按配置错误终止。
+
+    解析器与帮助渲染是组件包的模块级函数、不依赖 Session，因此这里用无配置
+    默认值重建一份 —— 配置坏了也要能看 ``-h`` / ``help``。
+    """
+    from lectora.components.cli.errors import fail
+    from lectora.components.cli.exit import Exit
+    from lectora.components.cli.help import print_help_topic
+    from lectora.components.cli.parser import build_parser, set_pending_errors
+
+    parser = build_parser(None)
+    set_pending_errors(parser, [f"配置错误：{error}"])
+    args = parser.parse_args(argv)
+    args.reserved_tail = tail
+    if str(getattr(args, "cmd", "") or "") == "help":
+        print_help_topic(parser, getattr(args, "topic", None))
+        return
+    fail(Exit.CONFIG, f"配置错误：{error}")
 
 
 def main(argv: Optional[list[str]] = None) -> None:
     if argv is None:
         argv = sys.argv[1:]
+
+    from lectora.components.cli.component import CliParams
+    from lectora.components.cli.errors import exit_for_code, fail
+    from lectora.components.cli.exit import Exit
 
     # 保留参数统一剥离（-c / -D 都独立于 argparse，-D 只收引导键）。
     # 首个裸 -- 之后的 token 原样保留 —— 见 cli/_reserved.py。
@@ -93,10 +88,11 @@ def main(argv: Optional[list[str]] = None) -> None:
     # 入口负责把组件注册进 _REGISTRY（Session 本体不导入任何组件）。
     from . import _components  # noqa: F401
 
-    # Session 拥有进程环境：配置在构造期加载，失败时 parser 仍要能报错。
+    # Session 拥有进程环境：配置在构造期加载，失败时帮助仍要能报错。
     params = ComponentParams()
     params.config = ConfigParams(overrides=reserved.overrides,
                                  enable_logging=True)
+    params.cli = CliParams(argv=list(argv), tail=reserved.tail)
     if reserved.plugin_settings:
         params.plugin_view = PluginViewParams(
             overrides=reserved.plugin_settings)
@@ -108,25 +104,10 @@ def main(argv: Optional[list[str]] = None) -> None:
     except (ValueError, OSError) as e:
         config_error = e
 
-    parser = build_parser(session.config if session is not None else None)
-    if config_error is not None:
-        _set_pending_errors(parser, [f"配置错误：{config_error}"])
-    args = parser.parse_args(argv)
-    # 首个裸 -- 之后的逐字尾段（None = 没写分隔符）：只有 scripts run 消费。
-    args.reserved_tail = reserved.tail
-
-    # help 不需要命令环境；配置错误时只告警，帮助仍然可用。
-    if str(getattr(args, "cmd", "") or "") == "help":
-        from ._help import print_help_topic
-        print_help_topic(parser, getattr(args, "topic", None))
-        if session is not None:
-            session.close()
+    if session is None:
+        _fallback_for_config_error(argv, reserved.tail, config_error)
         return
 
-    if session is None:
-        fail(Exit.CONFIG, f"配置错误：{config_error}")
-
-    session.set_args(args)
     _log.debug("config: root=%s data=%s content=%s log_level=%r log_file=%r",
                session.paths.project_root, session.paths.data_dir,
                session.config.snapshot.content,
@@ -135,10 +116,7 @@ def main(argv: Optional[list[str]] = None) -> None:
 
     try:
         with session_scope(session, global_fallback=True):
-            # 身份在这里授予：命令只收到一枚 token，不自己派生、不自己挑
-            grant = _grant_for(args)
-            token = session.cli.token if grant is not None else None
-            args.func(session, token)
+            session.cli.run()
     except KeyboardInterrupt:
         err_console.print("\n[yellow]已中断。[/yellow]")
         sys.exit(int(Exit.INTERRUPT))

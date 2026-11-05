@@ -229,7 +229,7 @@ ROOT 只作为派生根；命令层不再直接使用 ROOT：
 
 **不含** `open://` / `json://` / `read://` —— 那些是写路径，由 source /
 placeholder / scripts 从 `cli` 另行派生。运行期环境不含任何 token；
-身份一律由调用方显式传参（每条命令一枚 `token`，由入口授予）。
+身份一律由调用方显式传参（CLI 命令由 `Cli` 组件把管理身份传给命令实现）。
 
 ### security origin（URI 化 token 管理）
 
@@ -498,4 +498,4 @@ builtin`）执行时经 `run_steps` 收到 **`PluginContext` 收窄门面**，�
 | SecurityManager / TokenInfo | `src/lectora/components/security.py` |
 | 归一化策略 | `plugins/lgqm.halu.lu/modules/pick_content.py` |
 | Web 代理端点 | `src/lectora/webview/routes.py::/api/internal` |
-| CLI 身份（`session.cli`） | `src/lectora/components/cli/__init__.py::CliComponent` |
+| CLI 身份（`session.cli`） | `src/lectora/components/cli/component.py::CliComponent` |

@@ -19,7 +19,7 @@ import pytest
 
 from tests.support import make_config
 from tests.support import make_session_from
-from lectora.cli.commands.plugins import cmd_plugins
+from lectora.components.cli.commands.plugins import cmd_plugins
 from lectora.components.config import AppConfig
 from lectora.components.plugin.settings import PluginSettingsStore
 from lectora.components.plugin.trust import load_trusted
@@ -65,9 +65,10 @@ def _run(config: AppConfig, cmd: str, *, names=(), **extra) -> None:
     """每次调用一个**新** Session：plugins 命令只用配置，不加载插件。"""
     fields = {"plugins_cmd": cmd, "names": list(names)}
     fields.update(extra)
-    sess = make_session_from(config, args=argparse.Namespace(**fields))
+    args = argparse.Namespace(**fields)
+    sess = make_session_from(config)
     with session_scope(sess, global_fallback=True):
-        cmd_plugins(sess, None)      # 纯诊断，不需要身份
+        cmd_plugins(sess, args)      # 纯诊断，不需要身份
 
 
 def _run_code(config: AppConfig, cmd: str, *, names=(), **extra) -> int:

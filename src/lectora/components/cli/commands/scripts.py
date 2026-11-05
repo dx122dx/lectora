@@ -24,8 +24,8 @@ from lectora.components.plugin.registry import PluginRegistry
 from lectora.components.plugin.script import PluginScript, ScriptContext, derive_script_token
 from lectora.components.security import TokenLike
 from lectora.components.task import Task
-from .._exit import Exit
-from .._render import emit_sections
+from ..exit import Exit
+from ..render import emit_sections
 
 _log = get_logger("cli.scripts")
 
@@ -85,7 +85,7 @@ def _script_argv(args: argparse.Namespace) -> list[str]:
     raw_tail = getattr(args, "reserved_tail", None)
     if raw_tail is None:
         # 生产路径下 extract_reserved 已把首个裸 ``--`` 之后的 token 摘走，这里
-        # 本不该出现分隔符；出现了说明调用方绕过了 _main.py 的注入 —— 兜掉它
+        # 本不该出现分隔符；出现了说明调用方绕过了 Cli 的注入 —— 兜掉它
         # （脚本要字面量 ``--`` 时尾段是 ``["--"]``，走的是下面那条分支）。
         if "--" in argv:
             _log.debug("REMAINDER 里出现分隔符但未注入尾段：%r", argv)
@@ -182,8 +182,8 @@ def _cmd_info(registry: Optional[PluginRegistry],
 # run
 # --------------------------------------------------------------------------- #
 
-def _cmd_run(session: Session, token: TokenLike | None) -> int:
-    args = session.args
+def _cmd_run(session: Session, token: TokenLike | None,
+             args: argparse.Namespace) -> int:
     config = session.config
     registry = session.maybe("plugin_registry")
     table = _contributions(registry)
@@ -260,13 +260,13 @@ def _cmd_run(session: Session, token: TokenLike | None) -> int:
 # 分派
 # --------------------------------------------------------------------------- #
 
-def cmd_scripts(session: Session, token: TokenLike | None) -> None:
+def cmd_scripts(session: Session, token: TokenLike | None,
+                args: argparse.Namespace) -> None:
     """按子命令分派：``list`` / ``info`` / ``run``。
 
     ``run`` 的退出码 = 脚本返回的退出码（便于串联）；``list`` / ``info`` 的退出
     码只表达"查到了没有 / 参数对不对"。
     """
-    args = session.args
     action = str(getattr(args, "scripts_cmd", "") or "")
     _log.debug("cmd_scripts action=%s", action)
     registry = session.maybe("plugin_registry")
@@ -275,7 +275,7 @@ def cmd_scripts(session: Session, token: TokenLike | None) -> None:
     if action == "info":
         sys.exit(_cmd_info(registry, list(getattr(args, "names", None) or [])))
     if action == "run":
-        sys.exit(_cmd_run(session, token))
+        sys.exit(_cmd_run(session, token, args))
     err_console.print(f"[red]未知 scripts 动作：{action}[/red]")
     sys.exit(int(Exit.USAGE))
 

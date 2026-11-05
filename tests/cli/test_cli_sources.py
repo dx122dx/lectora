@@ -17,8 +17,8 @@ import pytest
 
 from tests.support import make_config
 from tests.support import make_session_from
-from lectora.cli._overrides import _override_type
-from lectora.cli.commands.sources import cmd_sources
+from lectora.components.cli.overrides import _override_type
+from lectora.components.cli.commands.sources import cmd_sources
 from lectora.components.config import AppConfig
 from lectora.core.session import Session, session_scope
 
@@ -53,16 +53,17 @@ def _boom(*_a, **_kw):
 def _run(config: AppConfig, *, names=(), cmd="info", jobs=None, override=(),
          tag=None, out_of_date=False, force=False):
     """每次调用一个**新** Session：配置换了就是新环境，不复用上一份 ctx。"""
-    sess = make_session_from(config, args=argparse.Namespace(
+    args = argparse.Namespace(
         names=list(names), sources_cmd=cmd, jobs=jobs,
         override=list(override), tag=tag, out_of_date=out_of_date,
-        force=force))
+        force=force)
+    sess = make_session_from(config)
     with session_scope(sess, global_fallback=True):
         # 只有 update 需要身份：list / info 不建 SecurityManager
         token = None
         if cmd == "update":
-            token = sess.cli.token
-        cmd_sources(sess, token)
+            token = sess.cli._token
+        cmd_sources(sess, token, args)
 
 
 def _code(config: AppConfig, **kw) -> int:
@@ -74,7 +75,7 @@ def _code(config: AppConfig, **kw) -> int:
 
 def _patch_update(monkeypatch, calls: dict) -> None:
     """把更新路径上的重活换掉：不触网、不写盘。"""
-    import lectora.cli.commands.sources as mod
+    import lectora.components.cli.commands.sources as mod
 
     def fake_update(src_dicts, vfs, *, jobs, lock_dir, modules,
                     parent_token=None):
@@ -99,7 +100,7 @@ def _patch_update(monkeypatch, calls: dict) -> None:
 class TestInfo:
     def test_info_is_readonly(self, project, monkeypatch, capsys):
         """info 只读配置：连更新 / 建根索引的入口都不许被碰到。"""
-        import lectora.cli.commands.sources as mod
+        import lectora.components.cli.commands.sources as mod
         monkeypatch.setattr(mod, "update_sources", _boom)
         monkeypatch.setattr(mod, "ensure_root_index", _boom)
 
@@ -178,12 +179,11 @@ class TestList:
 
     def test_list_does_not_build_env(self, project, capsys):
         """只读命令停在配置层：不建 VFS、不建安全管理器。"""
-        sess = make_session_from(
-            make_config(root=project),
-            args=argparse.Namespace(names=[], sources_cmd="list",
-                                    jobs=None, override=[]))
+        args = argparse.Namespace(names=[], sources_cmd="list",
+                                  jobs=None, override=[])
+        sess = make_session_from(make_config(root=project))
         with session_scope(sess, global_fallback=True):
-            cmd_sources(sess, None)
+            cmd_sources(sess, None, args)
         capsys.readouterr()
         assert "library" not in sess._resources      # 没建 VFS
         assert "security" not in sess._resources     # 连安全管理器都没建
@@ -251,7 +251,7 @@ class TestUpdate:
     def test_reports_failure_per_source(self, project, monkeypatch, capsys):
         calls: dict = {}
         _patch_update(monkeypatch, calls)
-        import lectora.cli.commands.sources as mod
+        import lectora.components.cli.commands.sources as mod
         monkeypatch.setattr(
             mod, "update_sources",
             lambda src, vfs, **kw: {s["id"]: (0, 0, RuntimeError("网络错误"))

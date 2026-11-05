@@ -6,7 +6,6 @@
 """
 from __future__ import annotations
 
-import argparse
 from pathlib import Path
 from typing import Any
 
@@ -49,17 +48,14 @@ def make_config(root: str | Path | None = None,
 
 
 def make_session_from(config: AppConfig, *, enable_logging: bool = False,
-                      args: argparse.Namespace | None = None) -> Session:
+                      ) -> Session:
     """按 ``make_config`` 的测试元数据重建 Session。"""
     boot = getattr(config, "boot")
     overrides = getattr(config, "overrides", {})
     params = ComponentParams()
     params.config = ConfigParams(overrides=dict(overrides),
                                  enable_logging=enable_logging)
-    session = Session(boot, params)
-    if args is not None:
-        session.set_args(args)
-    return session
+    return Session(boot, params)
 
 
 def make_task_policy(root: str | Path | None = None, **overrides: Any) -> Any:
@@ -107,17 +103,13 @@ def make_library(config: AppConfig, **kwargs: Any) -> Any:
 
 def make_session(root: str | Path, overrides: dict[str, str] | None = None, *,
                  config_file: str | None = None,
-                 enable_logging: bool = False,
-                 args: argparse.Namespace | None = None) -> Session:
+                 enable_logging: bool = False) -> Session:
     """组装 Boot + ComponentParams 并建 Session。"""
     boot, remaining = _split(root, overrides, config_file=config_file)
     params = ComponentParams()
     params.config = ConfigParams(overrides=remaining,
                                  enable_logging=enable_logging)
-    session = Session(boot, params)
-    if args is not None:
-        session.set_args(args)
-    return session
+    return Session(boot, params)
 
 
 __all__: list[Any] = ["make_boot", "make_config", "make_library",

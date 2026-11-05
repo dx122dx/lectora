@@ -18,10 +18,10 @@ from lectora.components.pipeline.export import (EXPORT_PERMISSIONS, EXPORT_TOKEN
                                 export_task)
 from lectora.components.task import Task, TaskSnapshot
 from lectora.components.pipeline.overrides import apply_format_rules
-from .._errors import fail
-from .._exit import Exit
-from .._overrides import cli_rules
-from .._render import emit, format_table
+from ..errors import fail
+from ..exit import Exit
+from ..overrides import cli_rules
+from ..render import emit, format_table
 from lectora.core.session import Session
 from lectora.facade import Facade, FacadeNotFound
 from lectora.facade.content import ContentDomain
@@ -227,8 +227,8 @@ def _submit_and_wait(*, session: Session, args: argparse.Namespace,
     return task, snap
 
 
-def cmd_export(session: Session, token: TokenLike | None) -> None:
-    args = session.args
+def cmd_export(session: Session, token: TokenLike | None,
+               args: argparse.Namespace) -> None:
     config = session.config
     log = get_logger("cli.export")
     log.debug("cmd_export format=%r spec=%s output=%r name=%r override=%s",
