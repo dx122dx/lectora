@@ -237,7 +237,7 @@ class TestApiAuth:
         code, data = _json_dict(srv, "/api/auth/info", token=lib._manage_token)
         assert code == 200
         assert data["authorized"] is True
-        assert data["prefix"] == "manage"
+        assert data["name"] == "manage"
         assert "get://security/tokens/*/@self" in data["permissions"]
 
     def test_revoke_without_cookie_401(self, env):

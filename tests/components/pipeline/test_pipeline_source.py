@@ -20,7 +20,7 @@ def _token(root_token) -> TokenLike:
     sec = Session.current().security
     return sec.derive(root_token, list(source_permissions(_NS, _NAME)),
                       kind=TokenKind.EPHEMERAL,
-                      prefix=f"sources/{_NS}:{_NAME}", ttl=60,
+                      name=None, ttl=60,
                       note="test:source-perms")
 
 
@@ -59,7 +59,7 @@ class TestSourcePermissions:
         sec = Session.current().security
         wrong = sec.derive(
             root_token, [f"json://assets/modules/{_NS}/**"],
-            kind=TokenKind.EPHEMERAL, prefix="t-wrong", ttl=60)
+            kind=TokenKind.EPHEMERAL, name="t-wrong", ttl=60)
         assert sec.check(
             wrong,
             f"json://assets/modules/{_NS}:get-txt/meta.json") is not None

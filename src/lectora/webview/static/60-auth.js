@@ -151,11 +151,11 @@ function fmtTs(ts){
    + 有效期，排版成三枚 chip，好扫读。 */
 function authInfoHtml(){
   const perms=AUTH_INFO.permissions||[];
-  const kind=AUTH_INFO.kind||'token', prefix=AUTH_INFO.prefix||'';
-  const token=kind+':'+(prefix?prefix+'/':'')+('*'.repeat(24));
+  const kind=AUTH_INFO.kind||'token', name=AUTH_INFO.name||'';
+  const token=kind+':'+name+':'+('*'.repeat(24));
   const cap=(AUTH_INFO.renew&&AUTH_INFO.renew.max_expires_at)||0;
   const tip='kind: '+(AUTH_INFO.kind||'-')
-    +'\nprefix: '+(AUTH_INFO.prefix||'-')
+    +'\nname: '+(AUTH_INFO.name||'-')
     +'\n签发: '+fmtTs(AUTH_INFO.issued_at)
     +'\n单次过期: '+fmtTs(AUTH_INFO.expires_at)
     +(cap?'\n最长至: '+fmtTs(cap):'')

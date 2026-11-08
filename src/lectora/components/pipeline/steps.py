@@ -574,12 +574,13 @@ def required_uri_permissions(steps: list[tuple[Module, FreeDict]], ns: str = "",
 
 def derive_pipeline_token(parent: Optional[TokenLike],
                           permissions: Iterable[str], *,
-                          zone: str, note: str = "") -> Optional[TokenLike]:
+                          note: str = "") -> Optional[TokenLike]:
     """由调用方 token 派生 pipeline 专用 persistent token（最小权限）。
 
     - 先用 ``granted_subset`` 把目标权限收敛到父 token 已授权的范围
       （越界项只告警，不抬高权限）；
     - 父 token 未携带 / 无可授权项 → ``None``（调用方按"无凭证"处理）；
+    - 每条 pipeline 一枚，名字取 manager 生成的随机段（同一父下可重复派生）；
     - 返回值交给 ``write_pipeline_file``，出界时才 ``str(token)``。
     """
     wanted = tuple(p for p in (permissions or []) if p)
@@ -596,8 +597,8 @@ def derive_pipeline_token(parent: Optional[TokenLike],
         _log.warning("父 token 未授权任何所需权限，pipeline 不携带 token")
         return None
     tok = sec.derive(parent, grants, kind=TokenKind.PERSISTENT,
-                     prefix=zone, note=note)
-    _log.debug("pipeline token zone=%s grants=%d", zone, len(grants))
+                     name=None, note=note)
+    _log.debug("pipeline token grants=%d note=%s", len(grants), note)
     return tok
 
 

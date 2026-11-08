@@ -49,7 +49,7 @@ def _view_text(view: TokenInfoView) -> str:
     lines = [
         f"digest  : {view.get('digest', '')}",
         f"kind    : {view.get('kind', '')}",
-        f"prefix  : {view.get('prefix', '')}",
+        f"name    : {view.get('name', '')}",
         f"note    : {view.get('note') or ''}",
         f"签发    : {_fmt_ts(float(view.get('issued_at') or 0))}",
         f"过期    : {_fmt_ts(float(view.get('expires_at') or 0))}",
@@ -71,10 +71,10 @@ class TokensCommandNode(CommandNodeBase):
                   "7 鉴权/内部身份 · 130 中断")
     help_blocks = (
         HelpSection("示例", "tokens-examples",
-                    "  [cyan]main.py tokens list --prefix browse[/cyan]\n"
-                    "  [cyan]main.py tokens info browse 039f3aa6[/cyan]\n"
-                    "  [cyan]main.py tokens issue --prefix ext --permissions 'get://content/**'[/cyan]\n"
-                    "  [cyan]main.py tokens revoke browse[/cyan]\n"
+                    "  [cyan]main.py tokens list --name component/cli[/cyan]\n"
+                    "  [cyan]main.py tokens info 039f3aa6[/cyan]\n"
+                    "  [cyan]main.py tokens issue --name ext --permissions 'get://content/**'[/cyan]\n"
+                    "  [cyan]main.py tokens revoke component/cli/tokens/issue/ext[/cyan]\n"
                     "  [cyan]main.py tokens prune[/cyan]"),
     )
 
@@ -84,7 +84,8 @@ class TokensCommandNode(CommandNodeBase):
 class TokensListCommandNode(CommandNodeBase):
     def add_arguments(self, parser: argparse.ArgumentParser,
                       config: "AppConfig | None" = None) -> None:
-        parser.add_argument("--prefix", default="", help="按 prefix 过滤")
+        parser.add_argument("--name", default="",
+                            help="按名字区过滤（该名及其后代）")
         parser.add_argument("--kind", default="",
                             choices=["runtime", "persistent", "ephemeral"],
                             help="按 kind 过滤")
@@ -93,7 +94,7 @@ class TokensListCommandNode(CommandNodeBase):
     def run(self, args: argparse.Namespace) -> None:
         try:
             views = _tokens(self._token).list(
-                prefix=str(getattr(args, "prefix", "") or ""),
+                name=str(getattr(args, "name", "") or ""),
                 kind=str(getattr(args, "kind", "") or "") or None) or []
         except FacadeError as e:
             fail_from_facade(e, what="读取 token 失败")
@@ -104,30 +105,28 @@ class TokensListCommandNode(CommandNodeBase):
         rows = [{
             "digest": (v.get("digest", "") if long else str(v.get("digest", ""))[:12]),
             "kind": v.get("kind", ""),
-            "prefix": v.get("prefix", ""),
+            "name": v.get("name", ""),
             "expires": _fmt_ts(float(v.get("expires_at") or 0)),
             "note": v.get("note") or "",
         } for v in views]
         emit(table(rows, [("digest", "DIGEST"), ("kind", "KIND"),
-                          ("prefix", "PREFIX"), ("expires", "EXPIRES"),
+                          ("name", "NAME"), ("expires", "EXPIRES"),
                           ("note", "NOTE")]))
 
 
 @TokensCommandNode.register("info", permissions=CLI_PERMISSIONS,
-                            help="按 prefix + digest 前缀查看详情")
+                            help="按 digest 前缀查看详情")
 class TokensInfoCommandNode(CommandNodeBase):
     def add_arguments(self, parser: argparse.ArgumentParser,
                       config: "AppConfig | None" = None) -> None:
-        parser.add_argument("prefix", metavar="PREFIX")
         parser.add_argument("digest", metavar="DIGEST")
 
     def run(self, args: argparse.Namespace) -> None:
-        prefix = str(getattr(args, "prefix", "") or "").strip()
         wanted = str(getattr(args, "digest", "") or "").strip()
-        if not prefix or not wanted:
-            fail(Exit.USAGE, "tokens info 需要 PREFIX 与 DIGEST")
+        if not wanted:
+            fail(Exit.USAGE, "tokens info 需要 DIGEST")
         try:
-            view = _tokens(self._token).query_digest(prefix, wanted)
+            view = _tokens(self._token).query_digest(wanted)
         except FacadeError as e:
             fail_from_facade(e, what="读取 token 失败")
         console.print(_view_text(view))
@@ -142,7 +141,8 @@ class TokensIssueCommandNode(CommandNodeBase):
         parser.add_argument("--kind", default="persistent",
                             choices=["runtime", "persistent", "ephemeral"],
                             help="默认 persistent；runtime/ephemeral 随本进程退出失效")
-        parser.add_argument("--prefix", required=True, metavar="PREFIX")
+        parser.add_argument("--name", default="", metavar="NAME",
+                            help="相对本节点身份的一段；省略 = 自动生成随机段")
         parser.add_argument("--permissions", required=True,
                             metavar="P1,P2", help="逗号分隔的 URI 通配符")
         parser.add_argument("--ttl", type=float, default=None,
@@ -163,16 +163,14 @@ class TokensIssueCommandNode(CommandNodeBase):
         if kind == TokenKind.ROOT.value:
             fail(Exit.USAGE, "root 是启动级凭证，不能经 CLI 签发")
 
-        prefix = str(getattr(args, "prefix", "") or "").strip()
+        name = str(getattr(args, "name", "") or "").strip() or None
         permissions = str(getattr(args, "permissions", "") or "").strip()
-        if not prefix:
-            fail(Exit.USAGE, "tokens issue 需要 --prefix")
         if not permissions:
             fail(Exit.USAGE, "tokens issue 需要 --permissions（逗号分隔）")
 
         try:
             issued = str(_tokens(token).derive(
-                kind, prefix, permissions, ttl=getattr(args, "ttl", None),
+                kind, name, permissions, ttl=getattr(args, "ttl", None),
                 note=str(getattr(args, "note", "") or "")))
         except FacadeError as e:
             fail_from_facade(e, what="签发 token 失败")
@@ -181,7 +179,7 @@ class TokensIssueCommandNode(CommandNodeBase):
             fail(Exit.FAIL, "签发结果不是合法 token（内部错误）")
         digest = str(parsed.digest())
         try:
-            view = _tokens(token).query_digest(prefix, digest)
+            view = _tokens(token).query_digest(digest)
         except FacadeError as e:
             fail_from_facade(e, what="回读 token 失败")
 
@@ -189,7 +187,7 @@ class TokensIssueCommandNode(CommandNodeBase):
         if out == "console":
             # 明文只走 stdout；元数据走 stderr，便于 `TOKEN=$(...)` 捕获。
             print(issued)
-            err_console.print(f"[dim]digest={digest} prefix={prefix} "
+            err_console.print(f"[dim]digest={digest} name={parsed.name} "
                               f"kind={kind} expires={_fmt_ts(float(view.get('expires_at') or 0))}[/dim]")
             err_console.print("[yellow]明文只显示这一次；请立即保存。[/yellow]")
             return
@@ -202,35 +200,32 @@ class TokensIssueCommandNode(CommandNodeBase):
         except OSError as e:
             fail(Exit.FAIL, f"写入 token 文件失败：{e}")
         console.print(f"[green]已写入 {path}[/green]")
-        console.print(f"[dim]digest={digest} prefix={prefix} "
+        console.print(f"[dim]digest={digest} name={parsed.name} "
                       f"kind={kind} expires={_fmt_ts(float(view.get('expires_at') or 0))}[/dim]")
 
 
 @TokensCommandNode.register("revoke", permissions=CLI_PERMISSIONS,
-                            help="按 prefix 退区，或按 digest 撤单枚")
+                            help="按名字区撤销（该名及其全部后代）")
 class TokensRevokeCommandNode(CommandNodeBase):
     def add_arguments(self, parser: argparse.ArgumentParser,
                       config: "AppConfig | None" = None) -> None:
-        parser.add_argument("prefix", metavar="PREFIX")
-        parser.add_argument("digest", nargs="?", default="", metavar="DIGEST",
-                            help="省略 = 撤销整个 prefix 区")
+        parser.add_argument("name", metavar="NAME")
 
     def run(self, args: argparse.Namespace) -> None:
         token = self._token
-        prefix = str(getattr(args, "prefix", "") or "").strip()
-        digest = str(getattr(args, "digest", "") or "").strip()
-        if not prefix:
-            fail(Exit.USAGE, "tokens revoke 需要 PREFIX")
-        if prefix.startswith("component/"):
-            fail(Exit.DENIED, f"内部身份不可由 CLI 吊销：{prefix}")
+        name = str(getattr(args, "name", "") or "").strip()
+        if not name:
+            fail(Exit.USAGE, "tokens revoke 需要 NAME")
+        # 内部身份就挂在 component/<field> 下；用户签发的 token 也在同一
+        # 名字树里，所以只能按"区里有没有 internal 身份"拦，不能按名字前缀。
+        if self.session.security.has_internal(name):
+            fail(Exit.DENIED, f"名字区内含内部身份，不可由 CLI 吊销：{name}")
         try:
-            ok = (_tokens(token).revoke_digest(prefix, digest) if digest
-                  else _tokens(token).revoke_zone(prefix))
+            ok = _tokens(token).revoke(name)
         except FacadeError as e:
             fail_from_facade(e, what="吊销 token 失败")
         if ok:
-            console.print(f"[green]已吊销[/green]  {prefix}"
-                          + (f" / {digest}" if digest else "（整区）"))
+            console.print(f"[green]已吊销[/green]  {name}")
         else:
             console.print("[yellow]没有匹配的 token[/yellow]")
 

@@ -315,7 +315,7 @@ class TestFacade:
         reg = make_registry(builtin=False)
         reg.register("get", "assets", _EchoRunner())
         app_env()
-        other = make_token(["get://assets/**"], prefix="other")
+        other = make_token(["get://assets/**"], name="other")
         f1 = Facade(default_token, registry=reg)
         f2 = f1.bind(other)
         assert f2.token == other              # 原样携带（TokenLike 不做转换）

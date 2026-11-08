@@ -54,6 +54,24 @@ def test_parse_bad_format_raises():
         Identifier.parse(":")
 
 
+def test_parse_rejects_non_url_safe_names():
+    """ns / name 统一走限定名字符表（空格、非 ASCII、``/`` 都不行）。"""
+    for bad in ("a b", "中文", "a$b", "a/b", "a!b"):
+        with pytest.raises(ValueError):
+            Identifier.parse(bad)
+
+
+def test_direct_construction_is_validated():
+    with pytest.raises(ValueError):
+        Identifier("ns", "a b")
+    with pytest.raises(ValueError):
+        Identifier("ns", "a:b")
+    with pytest.raises(ValueError):
+        Identifier("ns", "")
+    # 新字符表比旧的保留字表放宽 @ / ~
+    assert Identifier("ns", "a@b~c").name == "a@b~c"
+
+
 def test_qualified_property():
     assert Identifier("ns", "x").qualified == "ns:x"
     assert Identifier("", "x").qualified == ":x"

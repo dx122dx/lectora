@@ -40,7 +40,7 @@ def _parent_token(permissions: list[str]) -> TokenLike:
     root = getattr(sess, _ROOT_TOKEN_ATTR)
     assert root is not None
     return sec.derive(root, permissions, kind=TokenKind.RUNTIME,
-                      prefix="sources/parent")
+                      name="sources/parent")
 
 
 def _write_ph(data_dir: Path, name: str, payload) -> Path:
@@ -67,11 +67,11 @@ def test_write_without_token_stays_list(tmp_path: Path):
 
 def test_write_with_token_is_object(tmp_path: Path):
     p = tmp_path / "p.json"
-    tok = TokenStr("persistent:pipelines/x/abcdef")
+    tok = TokenStr("persistent:pipelines/x:abcdef")
     write_pipeline_file(p, _SUB, tok)
 
     raw = json.loads(p.read_text(encoding="utf-8"))
-    assert raw["token"] == "persistent:pipelines/x/abcdef"
+    assert raw["token"] == "persistent:pipelines/x:abcdef"
     assert raw["steps"] == _SUB
 
 
@@ -92,13 +92,13 @@ def test_load_list_form(tmp_path: Path):
 def test_load_object_form_keeps_token(tmp_path: Path):
     name = "pipeline-d.json"
     _write_ph(tmp_path, name,
-              {"steps": _SUB, "token": "persistent:pipelines/x/tok"})
+              {"steps": _SUB, "token": "persistent:pipelines/x:tok"})
     ch = _chapter(f"lock/{name}")
 
     pf = load_pipeline_file(ch, tmp_path)
     # 跨边界值解析成 TokenStr（构造即校验）
     assert isinstance(pf.token, TokenStr)
-    assert pf.token.prefix == "pipelines/x"
+    assert pf.token.name == "pipelines/x"
     assert len(pf.steps) == 3
 
 
@@ -121,14 +121,14 @@ def test_derive_pipeline_token_is_minimal():
     tok = derive_pipeline_token(
         parent,
         ["json://assets/sources/x:y/constants.json", "get://secret/**"],
-        zone="pipelines/abc", note="placeholder pipeline")
+        note="placeholder pipeline")
     assert tok
 
     sec = Session.current().security
     info = sec.lookup(tok)
     assert info is not None
     assert info.kind is TokenKind.PERSISTENT
-    assert info.prefix.startswith("pipelines/abc")
+    assert info.name.startswith("sources/parent/")
 
     # 父已授权且本项在范围内的放行；其余一律拒绝
     assert sec.check(
@@ -138,18 +138,15 @@ def test_derive_pipeline_token_is_minimal():
 
 
 def test_derive_pipeline_token_no_parent_is_none():
-    assert derive_pipeline_token(None, ["get://content/**"],
-                                 zone="pipelines/abc") is None
+    assert derive_pipeline_token(None, ["get://content/**"]) is None
     # 边界丢掉的文本（TokenStr.of → None）同样按"无凭证"处理
     assert derive_pipeline_token(TokenStr.of("bad-format-token"),
-                                 ["get://content/**"],
-                                 zone="pipelines/abc") is None
+                                 ["get://content/**"]) is None
 
 
 def test_derive_pipeline_token_nothing_granted_is_none():
     parent = _parent_token(["get://content/**"])
-    assert derive_pipeline_token(parent, ["open://assets/**"],
-                                 zone="pipelines/abc") is None
+    assert derive_pipeline_token(parent, ["open://assets/**"]) is None
 
 
 def test_required_uri_permissions_templates_ns_name():
@@ -186,7 +183,7 @@ def test_run_subpipeline_injects_token(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(st, "run_steps", lambda *a, **k: None)
     monkeypatch.setattr(st, "ModuleContext", _FakeCtx)
 
-    tok = TokenStr("persistent:pipelines/x/tok")
+    tok = TokenStr("persistent:pipelines/x:tok")
     run_subpipeline([{"module": "get-web", "params": {}}], "A/1",
                     VFS(tmp_path), make_registry(), token=tok)
 

@@ -171,7 +171,7 @@ def download_source(source: SourceSpec,
                     f"download_source 需要 task 或 parent_token")
             token = sec.derive(parent_token, list(source_permissions(ns, name)),
                                kind=TokenKind.EPHEMERAL,
-                               prefix=f"sources/{ns}:{name}",
+                               name=None,
                                ttl=_SOURCE_TOKEN_TTL,
                                note=f"update:{ns}:{name}")
 
@@ -197,7 +197,10 @@ def download_source(source: SourceSpec,
                       cancel=task.check_cancel if task is not None else None)
         finally:
             if task is None:
-                Session.current().security.revoke(token)
+                sec = Session.current().security
+                info = sec.lookup(token)
+                if info is not None:
+                    sec.revoke(info.name)
                 sink_out(Progress(phase="done", message=""))
 
         n_dir, n_md = vfs.count(target)

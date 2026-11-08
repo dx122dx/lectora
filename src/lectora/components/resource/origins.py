@@ -52,7 +52,7 @@ if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环�
     from lectora.components.plugin.contribution import Contribution
     from lectora.components.resource.fonts import FontFace
     from lectora.components.security import (SecurityManager, TokenDigest,
-                                            TokenLike, TokenStr)
+                                           TokenInfo, TokenLike, TokenStr)
     from lectora.components.task import TaskSnapshot
 
 _log = get_logger("resource.origins")
@@ -446,7 +446,7 @@ class RenewView(TypedDict, total=False):
 class TokenInfoView(TypedDict, total=False):
     """``security/tokens/query`` 等返回的单条 token 视图（封闭键）。"""
     kind: str
-    prefix: str                     # token 文本里的分区段（zone）
+    name: str                       # token 文本里的限定名
     permissions: list[str]
     note: str
     issued_at: float
@@ -603,16 +603,17 @@ def _security_manager() -> Any:
 
 def _sec_derive(rest: list[str], params: FreeDict,
                 token: "TokenLike | None", sec: Any) -> TokenStr:
-    """``tokens/derive/<tokenKind>/<prefix>/?permissions=a,b[&ttl=...]``。
+    """``tokens/derive/<tokenKind>[/<name>]/?permissions=a,b[&ttl=...]``。
 
     由**当前调用者**的 token 派生（唯一发放入口 ``SecurityManager.derive``）：
-    ``permissions`` 必须是调用者已授权的子集；``kind=root`` 禁止 —— ROOT 是
-    启动级凭证，不可经 URI 复制。
+    ``name`` 是相对调用者名字的一段（缺省 = manager 生成随机段，子名仍是
+    调用者名字的后代）；``permissions`` 必须是调用者已授权的子集；
+    ``kind=root`` 禁止 —— ROOT 是启动级凭证，不可经 URI 复制。
     """
     from lectora.components.security import TokenKind, TokenStr
 
     if not rest or rest[0] == "@self":
-        raise ResourceError("derive 需要 <tokenKind>/<prefix> 形态",
+        raise ResourceError("derive 需要 <tokenKind>[/<name>] 形态",
                             code=ERROR_CODE_MALFORMED)
     try:
         kind = TokenKind(rest[0])
@@ -624,10 +625,7 @@ def _sec_derive(rest: list[str], params: FreeDict,
                             "不可经 URI 派生",
                             code=ERROR_CODE_UNSUPPORTED)
 
-    zone = urllib.parse.unquote("/".join(rest[1:])).strip("/")
-    if not zone:
-        raise ResourceError("缺少分区前缀 <prefix>",
-                            code=ERROR_CODE_MALFORMED)
+    name = urllib.parse.unquote("/".join(rest[1:])).strip("/") or None
 
     perms_raw = str(params.get("permissions") or "")
     permissions = [p.strip() for p in perms_raw.split(",") if p.strip()]
@@ -649,7 +647,7 @@ def _sec_derive(rest: list[str], params: FreeDict,
                             code=ERROR_CODE_UNAUTHENTICATED)
     note = str(params.get("note") or "")
     try:
-        tok = sec.derive(token, permissions, kind=kind, prefix=zone, ttl=ttl,
+        tok = sec.derive(token, permissions, kind=kind, name=name, ttl=ttl,
                          note=note)
     except ValueError as e:
         raise ResourceError(str(e),
@@ -662,7 +660,7 @@ def _sec_view(info: Any, *, include_digest: bool = False) -> TokenInfoView:
     policy = info.renew
     view: TokenInfoView = {
         "kind": info.kind.value,
-        "prefix": info.prefix,
+        "name": info.name,
         "permissions": list(info.permissions),
         "note": info.note,
         "issued_at": info.issued_at,
@@ -679,16 +677,18 @@ def _sec_view(info: Any, *, include_digest: bool = False) -> TokenInfoView:
     return view
 
 
-def _sec_query(target: "TokenLike", sec: Any) -> TokenInfoView:
-    info = sec.lookup(target)
+def _sec_info(name: str, sec: Any) -> "TokenInfo":
+    """按限定名取元数据；不存在 → ``not_found``。"""
+    info = sec.lookup_name(name)
     if info is None:
-        raise ResourceError("token 不存在", code=ERROR_CODE_NOT_FOUND)
-    return _sec_view(info)
+        raise ResourceError(f"token 不存在：{name}",
+                            code=ERROR_CODE_NOT_FOUND)
+    return info
 
 
-def _sec_renew(target: "TokenLike", sec: Any) -> TokenInfoView:
+def _sec_renew_name(name: str, sec: Any) -> TokenInfoView:
     """续期：成功返回**新的**元数据视图（不可续期 → unauthorized）。"""
-    info = sec.renew(target)
+    info = sec.renew_name(name)
     if info is None:
         raise ResourceError("token 不可续期（未授权续期 / 已过期 / 超出上限）",
                             code=ERROR_CODE_UNAUTHORIZED)
@@ -697,21 +697,20 @@ def _sec_renew(target: "TokenLike", sec: Any) -> TokenInfoView:
 
 def _sec_digest_target(rest: list[str], sec: "SecurityManager"
                        ) -> "TokenDigest":
-    """``@digest/<prefix>/<digestPrefix>`` → TokenDigest（同区唯一匹配）。"""
-    if len(rest) < 3 or rest[0] != "@digest":
-        raise ResourceError("@digest 形态：@digest/<prefix>/<digestPrefix>",
+    """``@digest/<digestPrefix>`` → TokenDigest（digest 前缀全局唯一匹配）。"""
+    if len(rest) != 2 or rest[0] != "@digest":
+        raise ResourceError("@digest 形态：@digest/<digestPrefix>",
                             code=ERROR_CODE_MALFORMED)
-    prefix = urllib.parse.unquote("/".join(rest[1:-1])).strip("/")
-    wanted = urllib.parse.unquote(rest[-1]).strip()
-    if not prefix or not wanted:
-        raise ResourceError("@digest 缺少 prefix 或 digest",
+    wanted = urllib.parse.unquote(rest[1]).strip()
+    if not wanted:
+        raise ResourceError("@digest 缺少 digest",
                             code=ERROR_CODE_MALFORMED)
     try:
-        digest = sec.find_digest(prefix, wanted)
+        digest = sec.find_digest(wanted)
     except ValueError as e:
         raise ResourceError(str(e), code=ERROR_CODE_MALFORMED) from e
     if digest is None:
-        raise ResourceError(f"token 不存在：{prefix}/{wanted}",
+        raise ResourceError(f"token 不存在：{wanted}",
                             code=ERROR_CODE_NOT_FOUND)
     return digest
 
@@ -722,35 +721,35 @@ def _resolve_security(path: str, params: FreeDict,
 
     URI 形态（统一 origin=security、runner=get，与 task 先例一致）：
 
-        tokens/derive/<tokenKind>/<prefix>/?permissions=a,b[&ttl=s]
-            派生：父 = 当前调用者 token；permissions 必须是其授权
+        tokens/derive/<tokenKind>[/<name>]/?permissions=a,b[&ttl=s]
+            派生：父 = 当前调用者 token；``name`` 是相对调用者名字的一段，
+            缺省 = manager 生成随机段；permissions 必须是其授权
             子集；kind=root 禁止（ROOT 是启动级凭证，不可复制）。
-        tokens/query/<prefix>/<data>
+        tokens/query/<name>
             返回该 token 的元数据（digest 口径之外的公开项）。
-        tokens/test/<prefix>/<data>/?uri=xxx
+        tokens/test/<name>/?uri=xxx
             返回 bool：该 token 是否授权 uri。
-        tokens/covers/<prefix>/<data>/?permissions=a,b
+        tokens/covers/<name>/?permissions=a,b
             返回 bool：该 token 是否**完整覆盖**这些权限模式（逐条都要
             覆盖；保守判定，证明不了即 False）。供网页端「权限组可用性」
             标记使用。
-        tokens/renew/<prefix>/<data>
+        tokens/renew/<name>
             按 token 自身的续期策略延长有效期；返回**新的**元数据视图
             （含 ``expires_at`` 与 ``renew`` 子对象）。不可续期（未授予
             策略 / 已过期 / 已达绝对上限）→ unauthorized。
-        tokens/revoke/<prefix>/<data>
-            目标能解析成**已登记 token** → 只撤这一枚（正常传自身）；
-            解析不到 → 按**完整前缀（zone）**撤销该区**全部** token，
-            例如 ``tokens/revoke/browse`` 退掉整个 browse 区。
+        tokens/revoke/<name>
+            按**名字区**撤销：该名及其全部后代。没有单枚撤销。
             返回 bool（是否移除了 token）。鉴权同其它操作：URI 必须被
-            调用者的权限模式覆盖（``@self`` 只能撤自身，不会连带同区）。
+            调用者的权限模式覆盖（``@self`` 走调用者自己的名字区）。
         tokens/<op>/@self
-            目标锁定为当前调用者自身的 token（避免把明文写进 URI）。
+            目标锁定为当前调用者自身的 token（避免把凭证明文写进 URI）。
+        tokens/query/@digest/<digestPrefix>
+            按 digest 前缀查单条（至少 8 位，全局唯一）。
 
-    分区（防穿透性读取 / 测试 / 吊销）：操作 URI 里的
-    ``<prefix>/<data>`` 就是完整 token 字符串；授权按 URI 模式匹配
-    （gitignore 风格通配符），天然形成区域 —— 持
-    ``.../revoke/sources/ns/**`` 模式的 token 只能吊销 ``sources/ns`` 区的
-    token。``@self`` 同样受 ``.../<op>/@self`` 模式显式授权约束。
+    目标一律用**限定名**寻址（名字唯一，不是密文）：授权按 URI 模式匹配
+    （gitignore 风格通配符），名字是字面路径段，天然形成区域 —— 持
+    ``.../revoke/component/cli/**`` 模式的 token 只能操作该名字区。
+    ``@self`` 同样受 ``.../<op>/@self`` 模式显式授权约束。
     """
     raw = (path or "").strip("/")
     segs = [s for s in raw.split("/") if s]
@@ -774,9 +773,9 @@ def _resolve_security(path: str, params: FreeDict,
             except ValueError:
                 raise ResourceError(f"未知 tokenKind：{kind_raw!r}",
                                     code=ERROR_CODE_MALFORMED) from None
-        prefix = str(params.get("prefix") or "").strip()
+        name = str(params.get("name") or "").strip()
         return [_sec_view(i, include_digest=True)
-                for i in sec.infos(prefix=prefix, kind=kind)]
+                for i in sec.infos(name=name, kind=kind)]
 
     if op == "prune":
         if rest:
@@ -788,28 +787,31 @@ def _resolve_security(path: str, params: FreeDict,
         return _sec_derive(rest, params, token, sec)
 
     if op == "revoke":
+        # 撤销粒度只有名字区：`revoke/<name>` 撤该名及其全部后代；`@self`
+        # 是"调用者自己的名字区"（叶子 token 即等于撤自身）。鉴权仍在
+        # ``resolve``：URI 必须被调用者的权限模式覆盖。
         if rest[:1] == ["@digest"]:
-            return sec.revoke(_sec_digest_target(rest, sec))
-        # 目标两义：**已登记 token** → 只撤这一枚；否则按**完整前缀**退区
-        # （``revoke/browse`` 退掉整个 browse 区）。鉴权仍在 ``resolve``：
-        # URI 必须被调用者的权限模式覆盖 —— ``@self`` 走"自身已登记"这一支，
-        # 只撤自己，**不会**连带同 prefix 的其它 token。
+            raise ResourceError("撤销只按名字区：不支持 @digest",
+                                code=ERROR_CODE_UNSUPPORTED)
         if rest == ["@self"]:
             if token is None:
                 raise ResourceError("缺少调用者 token（@self）",
                                     code=ERROR_CODE_UNAUTHENTICATED)
-            return sec.revoke(token)
-        target_text = urllib.parse.unquote("/".join(rest)).strip("/")
-        if not target_text:
-            raise ResourceError("缺少目标 token 或 prefix",
+            info = sec.lookup(token)
+            if info is None:
+                raise ResourceError("token 不存在", code=ERROR_CODE_NOT_FOUND)
+            return sec.revoke(info.name)
+        target_name = urllib.parse.unquote("/".join(rest)).strip("/")
+        if not target_name:
+            raise ResourceError("缺少目标名字区",
                                 code=ERROR_CODE_MALFORMED)
-        return sec.revoke(target_text)
+        return sec.revoke(target_name)
 
     if op in ("query", "test", "covers", "renew"):
         if rest[:1] == ["@digest"]:
             if op != "query":
                 raise ResourceError(
-                    "只有 query / revoke 支持 @digest（不得发放/续期/提权）",
+                    "只有 query 支持 @digest（不得发放/续期/提权）",
                     code=ERROR_CODE_UNSUPPORTED)
             digest = _sec_digest_target(rest, sec)
             info = sec.lookup_digest(digest)
@@ -820,24 +822,26 @@ def _resolve_security(path: str, params: FreeDict,
             if token is None:
                 raise ResourceError("缺少调用者 token（@self）",
                                     code=ERROR_CODE_UNAUTHENTICATED)
-            target = token
+            info = sec.lookup(token)
+            if info is None:
+                raise ResourceError("token 不存在", code=ERROR_CODE_NOT_FOUND)
         else:
-            # URI path 是文本边界：裸文本 → TokenStr（非法 → 未携带）
-            from lectora.components.security import TokenStr
-            target = TokenStr.of(urllib.parse.unquote("/".join(rest)).strip("/"))
-        if target is None:
-            raise ResourceError("缺少目标 token",
-                                code=ERROR_CODE_MALFORMED)
+            # 名字即身份：URI 里放限定名，不放 token 密文
+            target_name = urllib.parse.unquote("/".join(rest)).strip("/")
+            if not target_name:
+                raise ResourceError("缺少目标 token 名字",
+                                    code=ERROR_CODE_MALFORMED)
+            info = _sec_info(target_name, sec)
         if op == "renew":
-            return _sec_renew(target, sec)
+            return _sec_renew_name(info.name, sec)
         if op == "query":
-            return _sec_query(target, sec)
+            return _sec_view(info)
         if op == "test":
             uri = str(params.get("uri") or "")
             if not uri:
                 raise ResourceError("缺少 uri 参数",
                                     code=ERROR_CODE_MALFORMED)
-            denial = sec.check(target, uri)
+            denial = sec.check_info(info, uri)
             return denial is None
         if op == "covers":
             raw = str(params.get("permissions") or "")
@@ -846,7 +850,7 @@ def _resolve_security(path: str, params: FreeDict,
                 raise ResourceError(
                     "缺少 permissions 参数（逗号分隔的通配符列表）",
                     code=ERROR_CODE_MALFORMED)
-            return sec.covers(target, wanted)
+            return sec.covers_info(info, wanted)
 
     raise ResourceError(f"未知 security 操作：{op}",
                         code=ERROR_CODE_UNSUPPORTED)
@@ -1026,21 +1030,20 @@ def _contrib_find(layer: str, spec: Any, ns: str, bare: str) -> Any:
                         code=ERROR_CODE_NOT_FOUND)
 
 
-def _token_prefix(token: "TokenLike | None") -> str:
-    """调用者 token 的 prefix（不可识别 → 空串）。只用于**加约束**，不做鉴权。"""
+def _token_name(token: "TokenLike | None") -> str:
+    """调用者 token 的限定名（不可识别 → 空串）。只用于日志。"""
     if token is None:
         return ""
     info = _security_manager().lookup(token)
-    return str(getattr(info, "prefix", "") or "") if info is not None else ""
+    return str(info.name) if info is not None else ""
 
 
-def _contrib_guard(token: "TokenLike | None", kind: str, ns: str) -> None:
-    """写侧第二道约束：**只放行数据型类别**、且只能写调用者自己命名空间。
+def _contrib_guard(kind: str) -> None:
+    """写侧约束：**只放行数据型类别**（数据会被当配置执行，后果不对称）。
 
-    第一道是权限模式（``UriRegistry.resolve`` 里的 ``SecurityManager.check``）:
-    ``get://contribution/dynamic/new/source/<ns>/*`` 已把 ns 钉进模式。这里再加
-    一道 —— **数据会被当配置执行**（源条目的 pipeline 引用模块、模块又带
-    uri_permissions），写错命名空间的后果不对称。
+    命名空间由**签发期**钉死：脚本 token 的 contribution 写权限在
+    ``derive_script_token`` 里按自身 ns 收敛，没钉死的模式在签发时就被丢弃，
+    因此这里不再按调用者身份重复判断。
     """
     from lectora.components.plugin.kinds import KIND_SPECS, overlay_keys
 
@@ -1053,13 +1056,6 @@ def _contrib_guard(token: "TokenLike | None", kind: str, ns: str) -> None:
             f"类别 {spec.key!r} 不允许经动态层写入（只放行数据型类别："
             f"{'、'.join(overlay_keys())}）—— 数据文件不得注入可执行引用",
             code=ERROR_CODE_UNAUTHORIZED)
-    prefix = _token_prefix(token)
-    if prefix.startswith("script/"):
-        owner = prefix.split("/", 1)[1]
-        if owner and ns != owner:
-            raise ResourceError(
-                f"脚本只能写自己命名空间（{owner}）：目标是 {ns}",
-                code=ERROR_CODE_UNAUTHORIZED)
 
 
 def _contrib_payload(params: FreeDict, ns: str, ident: Identifier,
@@ -1135,8 +1131,7 @@ def _resolve_contribution(path: str, params: FreeDict,
       ``replaced``，``remove`` 多一个 ``removed``；
     - **鉴权在 ``UriRegistry.resolve``**：调用者的权限模式必须覆盖本 URI，且
       ``get://contribution/...`` 不在任何默认权限集里（必须显式声明）。这里只做
-      第二道约束：可写类别白名单 + 只能写调用者自己命名空间（见
-      :func:`_contrib_guard`）。
+      可写类别白名单（见 :func:`_contrib_guard`）；命名空间由签发期收敛。
     """
     from lectora.components.plugin.kinds import KIND_SPECS
 
@@ -1197,7 +1192,7 @@ def _resolve_contribution(path: str, params: FreeDict,
         raise ResourceError(
             f"{verb} 需要完整形态：<layer>/<verb>/<kind>/<ns>/<bare>",
             code=ERROR_CODE_MALFORMED)
-    _contrib_guard(token, kind, ns)
+    _contrib_guard(kind)
     try:
         ident = Identifier(ns, bare)
     except ValueError as e:
@@ -1212,7 +1207,7 @@ def _resolve_contribution(path: str, params: FreeDict,
             raise ResourceError(f"动态层没有这一条：{ident}",
                                 code=ERROR_CODE_NOT_FOUND)
         _log.info("动态贡献删除：%s %s（调用者 %s）", kind, ident,
-                  _token_prefix(token) or "-")
+                  _token_name(token) or "-")
         return {"id": ident.qualified, "kind": kind, "ns": ns, "bare": bare,
                 "removed": True}
 
@@ -1226,7 +1221,7 @@ def _resolve_contribution(path: str, params: FreeDict,
     view = _contrib_view(_contrib_find("dynamic", spec, ns, bare),
                          replaced=replaced)
     _log.info("动态贡献写入：%s %s（%s，调用者 %s）", kind, ident,
-              "覆盖" if replaced else "新增", _token_prefix(token) or "-")
+              "覆盖" if replaced else "新增", _token_name(token) or "-")
     return view
 
 

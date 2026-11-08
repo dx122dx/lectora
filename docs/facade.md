@@ -104,16 +104,14 @@ token 的权限声明里显式给出。
 
 | 方法 | 返回 | 说明 |
 |---|---|---|
-| `list(*, prefix="", kind=None)` | `list[TokenInfoView]` | 已排除 ROOT 与 `internal:` 身份 |
-| `query(token)` / `query_self()` | `TokenInfoView` | 按 token / 自身查询 |
-| `query_digest(prefix, digest_prefix)` | `TokenInfoView` | 区 + digest 前缀（≥8 位、同区唯一） |
-| `derive(kind, prefix, permissions, *, ttl=None, note="")` | `TokenStr` | 由当前身份派生（`kind=root` 不允许）；权限只能收窄 |
+| `list(*, name="", kind=None)` | `list[TokenInfoView]` | 已排除 ROOT 与 `internal:` 身份；`name` 按区过滤 |
+| `query(token)` / `query_self()` | `TokenInfoView` | 按 token 的限定名 / 自身查询（URI 不含密文） |
+| `query_digest(digest_prefix)` | `TokenInfoView` | digest 前缀（≥8 位、全局唯一） |
+| `derive(kind, name, permissions, *, ttl=None, note="")` | `TokenStr` | 由当前身份派生（`kind=root` 不允许）；`name` 必传，取值 `None` = 随机段；权限只能收窄 |
 | `test(token, uri)` / `test_self(uri)` | `bool` | 该 token 是否被授权访问 `uri` |
 | `covers(token, permissions)` / `covers_self(...)` | `bool` | 是否**完整覆盖**这些模式（保守判定） |
 | `renew(token)` / `renew_self()` | `TokenInfoView` | 按 token 自身策略续期 |
-| `revoke(token)` / `revoke_self()` | `bool` | 吊销单枚 |
-| `revoke_zone(prefix)` | `bool` | 撤销整个分区 |
-| `revoke_digest(prefix, digest_prefix)` | `bool` | 按区 + digest 前缀吊销 |
+| `revoke(name)` / `revoke_self()` | `bool` | 按名字区撤销（该名及全部后代） |
 | `prune()` | `int` | 清理过期 token |
 
 `list` / `prune` 不在默认权限集里，需要显式授权。
@@ -128,8 +126,8 @@ token 的权限声明里显式给出。
 | `add(kind, ns, bare, data, *, name="", description="")` | `ContributionView` | 写 / 同名覆盖动态层（返回含 `replaced`） |
 | `remove(kind, ns, bare)` | `dict` | 只删动态层 |
 
-写侧另有两道约束（数据型类别白名单、脚本 token 只能写自己命名空间），判定都在
-origin 里。
+写侧另有两道约束：数据型类别白名单（origin 判定）、脚本 token 的命名空间在签发
+期钉死（未钉死的 contribution 写模式在派生时丢弃）。
 
 ## 错误契约
 

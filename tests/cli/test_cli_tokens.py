@@ -7,9 +7,9 @@ import json
 
 import pytest
 
-from tests.support import find_node, make_config, make_session
-from lectora.components.config import AppConfig
-from lectora.core.session import Session, session_scope
+from lectora.components.security import TokenKind, TokenStr
+from tests.support import find_node, make_session
+from lectora.core.session import session_scope
 
 
 def _run(tmp_path, action, **kw):
@@ -19,8 +19,8 @@ def _run(tmp_path, action, **kw):
         find_node(sess.cli, "tokens", action).run(args)
 
 
-def _issue(tmp_path, capsys, print_to="console"):
-    _run(tmp_path, "issue", kind="persistent", prefix="test",
+def _issue(tmp_path, capsys, print_to="console", name="test"):
+    _run(tmp_path, "issue", kind="persistent", name=name,
          permissions="get://assets/**", ttl=None, note="unit",
          print_to=print_to)
     return capsys.readouterr().out.strip().splitlines()[-1]
@@ -34,36 +34,40 @@ def _digest(tmp_path) -> str:
 
 def test_issue_list_info_revoke(tmp_path, capsys):
     token = _issue(tmp_path, capsys, print_to="console")
-    assert token.startswith("persistent:test/")
+    parsed = TokenStr.of(token)
+    assert parsed is not None
+    assert parsed.kind is TokenKind.PERSISTENT
+    # --name 是相对签发节点身份的一段
+    assert parsed.name == "component/cli/tokens/issue/test"
 
-    _run(tmp_path, "list", prefix="", kind="", long=False)
+    _run(tmp_path, "list", name="", kind="", long=False)
     out = capsys.readouterr().out
-    assert "test" in out and "persistent" in out
+    assert "component/cli/tokens/issue/test" in out and "persistent" in out
 
-    _run(tmp_path, "info", prefix="test", digest=_digest(tmp_path)[:12])
+    _run(tmp_path, "info", digest=_digest(tmp_path)[:12])
     out = capsys.readouterr().out
     assert "digest" in out and "get://assets/**" in out
 
-    _run(tmp_path, "revoke", prefix="test", digest=_digest(tmp_path)[:12])
+    _run(tmp_path, "revoke", name=parsed.name)
     capsys.readouterr()
-    _run(tmp_path, "list", prefix="", kind="", long=False)
+    _run(tmp_path, "list", name="", kind="", long=False)
     assert "没有 token" in capsys.readouterr().out
 
 
 def test_issue_to_file_refuses_overwrite(tmp_path, capsys):
     path = tmp_path / "token.txt"
-    _issue(tmp_path, capsys, print_to=str(path))
+    _issue(tmp_path, capsys, print_to=str(path), name="first")
     assert path.is_file()
     with pytest.raises(SystemExit) as e:
-        _issue(tmp_path, capsys, print_to=str(path))
+        _issue(tmp_path, capsys, print_to=str(path), name="second")
     assert e.value.code == 2
 
 
 def test_internal_tokens_are_hidden_and_protected(tmp_path, capsys):
-    _run(tmp_path, "list", prefix="", kind="", long=False)
+    _run(tmp_path, "list", name="", kind="", long=False)
     assert "component/cli" not in capsys.readouterr().out
     with pytest.raises(SystemExit) as e:
-        _run(tmp_path, "revoke", prefix="component/cli", digest="")
+        _run(tmp_path, "revoke", name="component/cli")
     assert e.value.code == 7
 
 

@@ -164,7 +164,7 @@ class TestThroughRegistry:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"x")
         limited = Session.current().security.derive(
-            root_token, ["get://assets/**"], prefix="limited")
+            root_token, ["get://assets/**"], name="limited")
         resp = Session.current().uri_registry.resolve("delete://assets/cache/a.png",
                                               token=limited)
         assert not resp.ok

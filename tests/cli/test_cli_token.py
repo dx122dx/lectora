@@ -23,11 +23,11 @@ class TestCliIdentity:
         cli = env.cli._token
 
         assert isinstance(env.cli, Cli)
-        assert str(cli).startswith("runtime:component/cli/")
+        assert str(cli).startswith("runtime:component/cli:")
         info = env.security.lookup(cli)
         assert info is not None
         assert info.kind is TokenKind.RUNTIME
-        assert info.prefix == "component/cli"
+        assert info.name == "component/cli"
         assert set(info.permissions) == set(CLI_PERMISSIONS)
 
         r = env.uri_registry.resolve("open://assets/x.txt?mode=w", token=cli)
@@ -59,7 +59,7 @@ class TestCliIdentity:
         assert token is not None
         info = env.security.lookup(token)
         assert info is not None
-        assert info.prefix == "component/probe"
+        assert info.name == "component/probe"
         assert set(info.permissions) == set(PLACEHOLDER_PERMISSIONS)
 
     def test_root_is_gone_after_assembly(self, app_env):

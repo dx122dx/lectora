@@ -277,9 +277,9 @@ class TestScriptContextContribute:
             ident=Identifier("plug", "add-book"))
 
     @staticmethod
-    def _token(root, *, perms=(WRITE_PERM,), prefix="script/plug"):
+    def _token(root, *, perms=(WRITE_PERM,), name="script/plug/add-book"):
         return Session.current().security.derive(
-            root, list(perms), kind=TokenKind.EPHEMERAL, prefix=prefix,
+            root, list(perms), kind=TokenKind.EPHEMERAL, name=name,
             ttl=60)
 
     @staticmethod
@@ -351,15 +351,15 @@ class TestScriptContextContribute:
             self._ctx(tok).contribute(KIND_SOURCE, "book-1", self.ITEM)
         assert self._raw(env) == {}
 
-    def test_script_prefix_confines_namespace(self, app_env, root_token):
-        """第二道约束：token 前缀是 ``script/plug`` 时，**即使权限模式放行**别的
-        命名空间也不能写（纵深防御：数据会被当配置执行）。"""
+    def test_foreign_ns_write_grant_is_dropped(self, app_env, root_token):
+        """跨 ns 的写声明在**签发期**丢弃：模式写着别的 ns 也写不进去。"""
         env = app_env()
-        tok = self._token(
-            root_token,
-            perms=["get://contribution/dynamic/new/source/other/*"],
-            prefix="script/plug")
-        with pytest.raises(ConfigError, match="只能写自己命名空间"):
+        tok = derive_script_token(
+            root_token, "plug",
+            _script(uri_permissions=(
+                "get://contribution/dynamic/new/source/other/*",)))
+        assert tok is not None
+        with pytest.raises(ConfigError, match="uri_permissions"):
             self._ctx(tok).contribute(KIND_SOURCE, "other:book-1", self.ITEM)
         assert self._raw(env) == {}
 
@@ -404,7 +404,7 @@ class TestDeriveScriptToken:
         assert tok is not None
         info = sec.lookup(tok)
         assert info.kind is TokenKind.EPHEMERAL
-        assert info.prefix == "script/plug"
+        assert info.name.startswith("script/plug/add-book/")
         assert "plug:add-book" in info.note
         # 声明内的放行、声明外的一律拒绝
         assert sec.check(tok, "get://assets/cache/a.png") is None
@@ -420,13 +420,13 @@ class TestDeriveScriptToken:
         assert derive_script_token(None, "plug", _script()) is None
 
     def test_expired_parent_is_none(self, sec, root):
-        short = sec.derive(root, ["get://assets/**"], prefix="p", ttl=0.01)
+        short = sec.derive(root, ["get://assets/**"], name="p", ttl=0.01)
         time.sleep(0.05)
         assert derive_script_token(short, "plug", _script()) is None
 
     def test_narrower_parent_narrows_grants(self, sec, root):
         """父覆盖不到的声明**收窄**（派生不得放大），不是照单全收。"""
-        parent = sec.derive(root, ["get://content/**"], prefix="p", ttl=60)
+        parent = sec.derive(root, ["get://content/**"], name="p", ttl=60)
         tok = derive_script_token(parent, "plug",
                                   _script(uri_permissions=("get://assets/**",)))
         assert tok is not None
@@ -434,7 +434,7 @@ class TestDeriveScriptToken:
         assert sec.check(tok, "get://assets/x") is not None
 
     def test_ttl_clamped_to_parent(self, sec, root):
-        parent = sec.derive(root, ["get://assets/**"], prefix="p", ttl=5)
+        parent = sec.derive(root, ["get://assets/**"], name="p", ttl=5)
         tok = derive_script_token(parent, "plug",
                                   _script(uri_permissions=("get://assets/**",)),
                                   ttl=3600)
@@ -444,6 +444,58 @@ class TestDeriveScriptToken:
     def test_bad_ttl_rejected(self, sec, root):
         with pytest.raises(ValueError, match="TTL"):
             derive_script_token(root, "plug", _script(), ttl=0)
+
+    def test_repeat_derivation_has_distinct_names(self, sec, root):
+        """脚本可重复运行：名字带随机段，不会撞名。"""
+        first = derive_script_token(root, "plug", _script())
+        second = derive_script_token(root, "plug", _script())
+        a = sec.lookup(first)
+        b = sec.lookup(second)
+        assert a is not None and b is not None
+        assert a.name != b.name
+        assert a.name.startswith("script/plug/add-book/")
+
+    def test_unpinned_contribution_write_is_dropped(self, sec, root):
+        """证明不了 ns 固定的写权限在签发期丢弃（运行期不可越权）。"""
+        tok = derive_script_token(
+            root, "plug",
+            _script(uri_permissions=("get://contribution/**",)))
+        assert tok is not None
+        info = sec.lookup(tok)
+        assert info is not None
+        assert info.permissions == ()
+        assert sec.check(
+            tok, "get://contribution/dynamic/new/source/other/x") is not None
+
+    def test_pinned_contribution_write_is_kept(self, sec, root):
+        tok = derive_script_token(
+            root, "plug",
+            _script(uri_permissions=(
+                "get://contribution/dynamic/new/source/{ns}/*",)))
+        assert tok is not None
+        info = sec.lookup(tok)
+        assert info is not None
+        assert info.permissions == (
+            "get://contribution/dynamic/new/source/plug/*",)
+        assert sec.check(
+            tok, "get://contribution/dynamic/new/source/plug/b") is None
+        assert sec.check(
+            tok, "get://contribution/dynamic/new/source/other/b") is not None
+
+    def test_parent_name_does_not_change_pinning(self, sec, root):
+        """ns 收敛看模式，不看父名（生产父名是 ``component/cli/...``）。"""
+        parent = sec.derive(root, ["*://**"],
+                            name="component/cli/scripts/run")
+        tok = derive_script_token(
+            parent, "plug",
+            _script(uri_permissions=(
+                "get://contribution/dynamic/new/source/{ns}/*",)))
+        assert tok is not None
+        info = sec.lookup(tok)
+        assert info is not None
+        assert info.name.startswith("component/cli/scripts/run/script/plug/")
+        assert sec.check(
+            tok, "get://contribution/dynamic/new/source/other/b") is not None
 
 
 # --------------------------------------------------------------------------- #

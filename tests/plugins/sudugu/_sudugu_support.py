@@ -213,7 +213,7 @@ def sdg_ctx(tmp_path, app_env, root_token) -> ModuleContext:
     app_env(assets=tmp_path / "assets")
     tok = Session.current().security.derive(
         root_token, _SOURCE_PERMISSIONS, kind=TokenKind.EPHEMERAL,
-        prefix=f"sources/{_QUALIFIED}", note="test:sudugu")
+        name=None, note="test:sudugu")
     return ModuleContext(
         vfs=VFS(tmp_path / "content"), http=default_http(), registry=make_registry(), params={},
         log=logging.getLogger("test.sudugu"),

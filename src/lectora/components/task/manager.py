@@ -392,9 +392,12 @@ class TaskManager(SessionBound):
                 render(Progress(phase="done"))
             except Exception:
                 pass
+        # 撤销只按名字区：先查回 token 的名字，再撤它自己的区（叶子 = 这一枚）
         for tok in tokens:
             try:
-                self.session.security.revoke(tok)
+                info = self.session.security.lookup(tok)
+                if info is not None:
+                    self.session.security.revoke(info.name)
             except Exception:
                 pass
         _rmtree(temp_dir)

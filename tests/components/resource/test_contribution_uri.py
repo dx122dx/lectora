@@ -46,11 +46,10 @@ def _resolve(uri: str, token=None, **params):
     return Session.current().uri_registry.resolve(uri, token=token, **params)
 
 
-def _token(root, perms=("get://contribution/dynamic/new/source/plug/*",),
-           prefix="script/plug"):
+def _token(root, perms=("get://contribution/dynamic/new/source/plug/*",)):
     return Session.current().security.derive(root, list(perms),
                                          kind=TokenKind.EPHEMERAL,
-                                         prefix=prefix, ttl=60)
+                                         name="app", ttl=60)
 
 
 def _raw(env) -> dict:
@@ -335,7 +334,7 @@ class TestAuthorization:
         """``get://contribution/...`` 不在任何默认权限集里。"""
         tok = Session.current().security.derive(
             root_token, DEFAULT_PERMISSIONS, kind=TokenKind.RUNTIME,
-            prefix="app", ttl=60)
+            name="app", ttl=60)
         resp = _resolve("get://contribution/static/list/module", tok)
         assert not resp.ok and resp.data["code"] == "unauthorized"
 
@@ -352,16 +351,6 @@ class TestAuthorization:
         resp = _new(env, tok, data=dict(ITEM))
         assert resp.data["code"] == "unauthorized"
         assert _raw(env) == {}
-
-    def test_script_prefix_confines_namespace(self, env, root_token):
-        """权限模式放行别的 ns，但 token 前缀是 ``script/plug`` → 第二道拒绝。"""
-        tok = _token(root_token,
-                     perms=["get://contribution/dynamic/new/source/other/*"],
-                     prefix="script/plug")
-        resp = _resolve("get://contribution/dynamic/new/source/other/x", tok,
-                        data=dict(ITEM))
-        assert resp.data["code"] == "unauthorized"
-        assert "只能写自己命名空间" in resp.data["message"]
 
     def test_ref_kind_rejected(self, env, root_token):
         """代码型类别不能经数据文件注入（可写类别白名单）。"""

@@ -158,7 +158,7 @@ def _get_auth_info(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     h._json({
         "authorized": True,
         "kind": str(info.get("kind") or ""),
-        "prefix": str(info.get("prefix") or ""),
+        "name": str(info.get("name") or ""),
         "permissions": [str(p)
                         for p in (info.get("permissions") or ())],
         "issued_at": info.get("issued_at"),

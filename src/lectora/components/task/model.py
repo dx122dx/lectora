@@ -225,7 +225,7 @@ class Task:
                 return None
             ttl = min(ttl, remain)
         tok = sec.derive(self.owner, grants, kind=TokenKind.EPHEMERAL,
-                         prefix=f"tasks/{self.kind}", ttl=ttl,
+                         name=None, ttl=ttl,
                          note=f"task {self.kind}:{self.key}")
         with self._manager._lock:
             self._owned_tokens.append(tok)

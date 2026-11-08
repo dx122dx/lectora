@@ -104,20 +104,23 @@ python main.py contributions path [NS]
 ## tokens
 
 ```bash
-python main.py tokens list [--prefix P] [--kind K] [--long]
-python main.py tokens info PREFIX DIGEST
+python main.py tokens list [--name N] [--kind K] [--long]
+python main.py tokens info DIGEST
 python main.py tokens issue [--kind runtime|persistent|ephemeral] \
-    --prefix P --permissions 'a,b' [--ttl S] [--note N] \
+    [--name N] --permissions 'a,b' [--ttl S] [--note N] \
     [-p/--print [console|FILE]]
-python main.py tokens revoke PREFIX [DIGEST]
+python main.py tokens revoke NAME
 python main.py tokens prune
 ```
 
-- `DIGEST` 支持唯一前缀（至少 8 位）；`revoke` 只给 `PREFIX` = 退整区。
+- `DIGEST` 支持唯一前缀（至少 8 位）；`revoke NAME` 撤该名字区（含全部后代）。
+- `--name` 是**相对签发节点身份**的一段；省略 = 自动生成随机段。签发后的完整
+  名字是 `<节点名>/<name>`（例如 `component/cli/tokens/issue/ext`），
+  用 `tokens list --name component/cli` 查看；含内部身份的名字区不可撤销。
 - `issue` 默认 `persistent`；`--ttl` 省略 = 不过期；不读 `server.auth.*`。
 - `-p` 默认 `console`（明文写 stdout、元数据写 stderr）；`-p FILE` 写文件，
   文件已存在则拒绝。明文只显示一次。
-- `list/info` 不返回明文；ROOT 与内部 `cli/app` 身份不出现在列表中。
+- `list/info` 不返回明文；ROOT 与内部 `component/*` 身份不出现在列表中。
 - **跨进程**：只改 `data/lock/tokens.json`；运行中的 browse 不感知，需重启。
   线程内调试请直接使用 `Session.security`，本 CLI 不做 IPC。
 

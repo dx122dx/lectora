@@ -13,14 +13,16 @@
     persistent  持久化 token，用于外部访问 / 存储；落盘只存 digest+元数据。
     ephemeral   临时操作 token，绝对 TTL，过期自动失效。
 
-- Token 字符串 = ``{kind}:{prefix}/{data}``::
+- Token 字符串 = ``{kind}:{name}:{data}``::
 
     kind    有限枚举，作为字符串前缀出现；
-    prefix  分区前缀（调用方指定，须是合法 URI path 串，可含 ``/`` ``:``）；
-    data    secrets 生成的 URL-safe 随机串（不含 ``/``）。
+    name    限定名：现存 token 内唯一、分层（每段 URI path 安全字符）；
+            ROOT 恒为 ``""``，其余非空；
+    data    secrets 生成的 URL-safe 随机串（不含 ``:``，解析取最后一个 ``:``）。
 
-  完整 token 打印包含 prefix；security origin 的 URI 操作按 prefix 划区，
-  防止穿透性读取 / 测试 / 吊销他人 token。
+  限定名即身份：``derive`` 把相对名拼到父名之后（父名因此**必定**是子名的
+  段前缀），调用方给 ``None`` 时由 manager 生成随机段。撤销按名字区落
+  （该名及其全部后代），不提供单枚撤销。
 
 - 类型流转（**不得 TokenStr 与裸 str 混用**）::
 
@@ -36,8 +38,8 @@
 
 - 权限 = **gitignore 风格通配符**（ROOT 不再是特判，只是持有通配符的普通
   token，见 ``ROOT_PERMISSIONS``）；匹配语义就叫**通配符匹配**（glob），
-  授权模式不叫 "prefix" —— ``prefix`` 一词专指 token 文本里的分区段
-  （``{kind}:{prefix}/{data}``）::
+  授权模式不叫 "name" —— ``name`` 一词专指 token 文本里的限定名
+  （``{kind}:{name}:{data}``）::
 
     ``*``    单个路径段内任意字符（不跨 ``/``）
     ``**``   跨 ``/`` 的任意字符
@@ -61,18 +63,18 @@
   与网页端的"权限组可用性"标记使用。判定是**保守**的：只在能证明覆盖时给
   ``True``（证明不了 → ``False``）。
 
-- 派生约束：子 token 的授权模式（permission）必须是父集合的子集；子 token
-  的 TTL 不得晚于父 token；违反抛 ``ValueError``。
+- 派生约束：子名 = ``父名 + "/" + 相对名``（相对名缺省时取随机段），因此
+  子名必定以父名为段前缀；子 token 的授权模式（permission）必须是父集合的
+  子集；子 token 的 TTL 不得晚于父 token；名字与现存 token 撞名（或非 ROOT
+  名为空）同样抛 ``ValueError``。
 
 - fail-closed（无开关）：未携带 / 未识别 / 过期 / 模式不匹配 —— 一律拒绝。
 """
 from __future__ import annotations
 
-import functools
 import hashlib
 import json
 import os
-import re
 import secrets
 import threading
 import time
@@ -86,6 +88,8 @@ from lectora.components.resource.types import (ERROR_CODE_UNAUTHENTICATED,
                                                ERROR_CODE_UNAUTHORIZED)
 from lectora.core import session
 from lectora.typecheck import FreeDict
+from lectora.utils.naming import check_qualified_name
+from lectora.utils.permissions import glob_regex
 
 if TYPE_CHECKING:  # 仅类型：core.session 运行期不依赖本模块
     from lectora.core.session import Session
@@ -116,7 +120,7 @@ DEFAULT_PERMISSIONS = (
 #
 #   *://**                         任意 runner 的任意路径
 #   get://content/**               所有 content 子目录
-#   get://security/tokens/*/@self  任意 self token 操作（单段 zone）
+#   get://security/tokens/*/@self  任意 self token 操作（单段操作路径）
 #   get://security/**/@self        任意以 @self 结尾的路径
 ROOT_PERMISSIONS = (
     "*://**",
@@ -125,10 +129,12 @@ ROOT_PERMISSIONS = (
     "get://security/**/@self",
 )
 
-# 默认分区前缀：进程内自发 token（Library / 源更新 / browse cookie）的 zone。
-DEFAULT_TOKEN_PREFIX = "app"
-
 _TOKEN_DATA_BYTES = 32          # data 部分的随机字节数（43 字符 URL-safe）
+_AUTO_NAME_BYTES = 8            # 自动补的唯一段字节数（11 字符 URL-safe）
+
+def _validate_name(name: str) -> None:
+    """token 限定名校验（字符表与 ``Identifier`` 共用）。"""
+    check_qualified_name(name, what="token 名称")
 
 
 class TokenKind(str, Enum):
@@ -140,17 +146,17 @@ class TokenKind(str, Enum):
 
 
 class TokenStr(str):
-    """字符串化的 Token，格式 ``{kind}:{prefix}/{data}``。
+    """字符串化的 Token，格式 ``{kind}:{name}:{data}``。
 
     - ``kind``：有限枚举，作为字符串前缀出现
-    - ``prefix``：分层 zone 路径，**可含** ``:`` 与 ``/``
-    - ``data``：secrets 生成，**不含** ``/``（硬约束，决定 ``rpartition`` 可靠）
+    - ``name``：限定名，**可含** ``:`` 与 ``/``；ROOT 为空，其余非空
+    - ``data``：secrets 生成，**不含** ``:``（硬约束，决定 ``rpartition`` 可靠）
     """
     __slots__ = ()
 
     def __new__(cls, value: "Token | str") -> "TokenStr":
         if isinstance(value, Token):
-            value = f"{value.kind.value}:{value.prefix}/{value.data}"
+            value = f"{value.kind.value}:{value.name}:{value.data}"
         cls._parse(value)                       # 解析失败即 raise
         return super().__new__(cls, value)
 
@@ -176,21 +182,28 @@ class TokenStr(str):
     @staticmethod
     def _parse(s: str) -> tuple["TokenKind", str, str]:
         # kind 已知且有限 → 按枚举开头匹配（startswith），
-        # 避免 partition(":") 被 zone 里的 ":" 干扰
+        # 避免 name 里的 ":" 干扰
         for k in TokenKind:
             head = f"{k.value}:"
             if s.startswith(head):
-                rest = s[len(head):]            # "zone:a/b/c/asdasd"
-                prefix, sep, data = rest.rpartition("/")
-                if not sep or not prefix or not data:
+                rest = s[len(head):]            # "component/cli:browse:asdasd"
+                # data 不含 ":"，所以最后一个 ":" 就是名字与 data 的分界
+                name, sep, data = rest.rpartition(":")
+                if not sep or not data:
                     raise ValueError(f"invalid token string: {s!r}")
-                return k, prefix, data
+                if k is TokenKind.ROOT:
+                    if name:
+                        raise ValueError(
+                            f"ROOT token 的名称必须为空：{s!r}")
+                else:
+                    _validate_name(name)
+                return k, name, data
         raise ValueError(f"unknown kind in token: {s!r}")
 
     @property
     def kind(self) -> "TokenKind":   return self._parse(self)[0]
     @property
-    def prefix(self) -> str:          return self._parse(self)[1]
+    def name(self) -> str:            return self._parse(self)[1]
     @property
     def data(self) -> str:            return self._parse(self)[2]
 
@@ -198,14 +211,14 @@ class TokenStr(str):
         return TokenDigest.of(self)
 
     def __repr__(self) -> str:
-        k, prefix, data = self._parse(self)
-        return f"<Token {self.digest()[:16]} {k.value}:{prefix}/{data[:4]}***{data[-4:]}>"
+        k, name, data = self._parse(self)
+        return f"<Token {self.digest()[:16]} {k.value}:{name}:{data[:4]}***{data[-4:]}>"
 
 
 class TokenDigest(str):
     """Token 的 blake2b-256 hex；唯一比较 / 存储依据。
 
-    摘要原文 = ``f"{kind}:{prefix}/{data}"`` 的 UTF-8 字节，**含 kind**。
+    摘要原文 = ``f"{kind}:{name}:{data}"`` 的 UTF-8 字节，**含 kind 与 name**。
     """
     __slots__ = ()
     _HEXLEN = 64
@@ -236,16 +249,16 @@ class TokenDigest(str):
         return cls(hashlib.blake2b(raw, digest_size=32).hexdigest())
 
     def __repr__(self) -> str:
-        return f"<Token {self[:16]} '?:?/####'>"
+        return f"<Token {self[:16]} '?:?:####'>"
 
 
 @dataclass(frozen=True)
 class Token:
-    """进程内凭证对象；跨边界一律用 ``str(token)``（含 kind）。
+    """进程内凭证对象；跨边界一律用 ``str(token)``（含 kind 与 name）。
 
-    ``digest()`` 是唯一比较 / 存储依据：``blake2b(f"{kind}:{prefix}/{data}")``。
+    ``digest()`` 是唯一比较 / 存储依据：``blake2b(f"{kind}:{name}:{data}")``。
     """
-    prefix: str
+    name: str
     data: str
     kind: TokenKind
 
@@ -257,7 +270,7 @@ class Token:
 
     def __repr__(self) -> str:
         d = self.data
-        return (f"<Token {self.digest()[:16]} '{self.kind.value}:{self.prefix}/{d[:4]}***{d[-4:]}'>")
+        return (f"<Token {self.digest()[:16]} '{self.kind.value}:{self.name}:{d[:4]}***{d[-4:]}'>")
 
 class TokenLike(Protocol):
     """**传送用的统一 token 形态**（结构类型：`Token` 与 `TokenStr` 都满足）。
@@ -274,7 +287,7 @@ class TokenLike(Protocol):
     @property
     def kind(self) -> TokenKind: ...
     @property
-    def prefix(self) -> str: ...
+    def name(self) -> str: ...
     @property
     def data(self) -> str: ...
 
@@ -327,7 +340,7 @@ class RenewPolicy:
 class TokenInfo:
     """token 的服务端元数据（按 digest 存储；不含 data 明文）。"""
     digest: TokenDigest                       # blake2b(完整 token 原始字节)
-    prefix: str                               # token 文本里的分区段（zone）
+    name: str                                 # 限定名（现存 token 内唯一）
     permissions: tuple[str, ...]              # 授权的 URI 模式（gitignore 风格通配符）
     kind: TokenKind = TokenKind.RUNTIME
     note: str = ""
@@ -347,7 +360,7 @@ class PersistedRenew(TypedDict, total=False):
 class PersistedToken(TypedDict):
     """security 持久化文件中单条 token 记录的已知键契约。"""
     digest: str
-    prefix: str
+    name: str
     permissions: list[str]
     kind: str
     note: NotRequired[str]
@@ -378,35 +391,9 @@ def _parse_renew(raw: Any) -> RenewPolicy:
 # gitignore 风格通配符（权限模式的匹配语义）
 # --------------------------------------------------------------------------- #
 
-def _glob_body(pattern: str) -> str:
-    """通配符模式 → 正则体：``**`` 跨 ``/``；``*`` / ``?`` 不跨。"""
-    out: list[str] = []
-    i, n = 0, len(pattern)
-    while i < n:
-        c = pattern[i]
-        if c == "*":
-            if i + 1 < n and pattern[i + 1] == "*":
-                out.append(".*")
-                i += 2
-                continue
-            out.append("[^/]*")
-        elif c == "?":
-            out.append("[^/]")
-        else:
-            out.append(re.escape(c))
-        i += 1
-    return "".join(out)
-
-
-@functools.lru_cache(maxsize=4096)
-def _pattern_regex(pattern: str) -> "re.Pattern[str]":
-    """权限模式 → 编译后的正则（LRU 缓存，上界防 token/URI 侧输入撑爆）。
-
-    只有一种语义：请求串**整串 fullmatch** 模式（``*`` 不跨 ``/``、
-    ``**`` 跨、``?`` 单字符）。没有隐式"目录/前缀"覆盖 —— ``xxx/``
-    不再自动覆盖其后代，要覆盖请显式写 ``xxx/**``。
-    """
-    return re.compile(_glob_body(pattern))
+# 通配符编译的唯一实现在 ``lectora.utils.permissions.glob_regex``：请求串
+# **整串 fullmatch** 模式（``*`` 不跨 ``/``、``**`` 跨、``?`` 单字符），
+# 没有隐式"目录/前缀"覆盖 —— ``xxx/`` 不覆盖其后代，要覆盖请写 ``xxx/**``。
 
 
 # --------------------------------------------------------------------------- #
@@ -450,7 +437,7 @@ def _seg_covers(t_seg: str, w_seg: str) -> bool:
         return True
     if _seg_has_wildcard(w_seg):         # 目标是模式：证明不了
         return False
-    return _pattern_regex(t_seg).fullmatch(w_seg) is not None
+    return glob_regex(t_seg).fullmatch(w_seg) is not None
 
 
 def _seg_may_overlap(a: str, b: str) -> bool:
@@ -532,20 +519,22 @@ class SecurityManager:
                 raise RuntimeError("ROOT token 只能取一次（启动序列专用）")
             self._root_taken = True
         return self._register(ROOT_PERMISSIONS, kind=TokenKind.ROOT,
-                              prefix="root", note="root")
+                              name="", note="root")
 
     def derive(self, parent: "TokenLike | None",
                permissions: Iterable[str], *,
                kind: TokenKind = TokenKind.RUNTIME,
-               prefix: str = DEFAULT_TOKEN_PREFIX,
+               name: Optional[str] = None,
                ttl: Optional[float] = None,
                note: str = "",
                renew: Optional[RenewPolicy] = None) -> Token:
         """由已有 token 派生子 token（唯一发放入口）。
 
-        ``permissions`` 是 gitignore 风格通配符模式列表；``prefix`` 是
-        token 文本里的分区段（zone），不是权限；``renew`` 是子 token 的
-        续期策略（``None`` = 不可续期）。
+        ``permissions`` 是 gitignore 风格通配符模式列表。``name`` 是**相对父名**
+        的一段（可含 ``/`` 多段），子名 = ``父名 + "/" + name`` —— 父名必定是
+        子名的段前缀，调用方无法把 token 放进兄弟名字下。``name=None`` 时由
+        manager 生成一段随机名。``renew`` 是子 token 的续期策略（``None`` =
+        不可续期）。
 
         约束（对 root 同样成立 —— 它只是持有通配符授权的普通 token）：
         - ``kind=root`` 禁止（ROOT 只经 :meth:`take_root` 一次性取得，
@@ -553,7 +542,8 @@ class SecurityManager:
         - 授权模式必须是父集合的子集（通配符匹配），否则 ``ValueError``；
         - TTL 不得晚于父 token 的过期时间，否则 ``ValueError``；
         - 续期上限同样不得晚于父 token 的过期时间（``0`` = 无上限视为
-          越界），否则 ``ValueError``。
+          越界），否则 ``ValueError``；
+        - 子名在现存 token 内已被占用 → ``ValueError``（过期/吊销后自然释放）。
         """
         if kind is TokenKind.ROOT:
             raise ValueError("ROOT 是启动级凭证（take_root 一次性取得），"
@@ -599,9 +589,11 @@ class SecurityManager:
         merged = tuple(dict.fromkeys(norm + tuple(
             p for p in inherit if p not in norm)))
 
-        return self._register(merged, kind=kind, prefix=prefix,
-                              ttl=ttl, note=note, parent=p_digest,
-                              renew=renew)
+        with self._lock:
+            child_name = self._claim_name(p_info.name, name)
+            return self._register(merged, kind=kind, name=child_name,
+                                  ttl=ttl, note=note, parent=p_digest,
+                                  renew=renew)
 
     def granted_subset(self, parent: "TokenLike | None",
                        permissions: Iterable[str]) -> tuple[str, ...]:
@@ -631,13 +623,15 @@ class SecurityManager:
                 out.append(p)
         return tuple(out)
 
-    def infos(self, *, prefix: str = "",
+    def infos(self, *, name: str = "",
               kind: Optional["TokenKind"] = None) -> list[TokenInfo]:
         """列出现存 token 的元数据（不返回明文）。
 
+        ``name`` 按**名字区**过滤：该名及其全部后代（``名字/…``）。
         排除 ROOT 与 ``note`` 以 ``internal:`` 开头的进程内部身份
         （``component/<name>``）；过期条目顺带从内存摘掉。
         """
+        zone = str(name or "").strip().strip("/")
         with self._lock:
             out: list[TokenInfo] = []
             for digest, info in list(self._tokens.items()):
@@ -648,16 +642,31 @@ class SecurityManager:
                 if self._expired(info):
                     del self._tokens[digest]
                     continue
-                if prefix and info.prefix != prefix:
+                if zone and not (info.name == zone
+                                 or info.name.startswith(zone + "/")):
                     continue
                 if kind is not None and info.kind is not kind:
                     continue
                 out.append(replace(info))
             return sorted(out, key=lambda i: i.issued_at)
 
-    def find_digest(self, prefix: str,
-                    digest_prefix: str) -> Optional[TokenDigest]:
-        """在同一 ``prefix`` 内按 digest 前缀找唯一 token。
+    def has_internal(self, name: str) -> bool:
+        """名字区内是否含**进程内部身份**（``note`` 以 ``internal:`` 开头）。
+
+        供管理面判断"这个区能不能整体吊销"：内部身份被撤掉会让当前进程失去
+        自己的装配身份，必须拦在外面。
+        """
+        zone = str(name or "").strip().strip("/")
+        if not zone:
+            return False
+        with self._lock:
+            return any(
+                info.note.startswith("internal:")
+                and (info.name == zone or info.name.startswith(zone + "/"))
+                for info in self._tokens.values())
+
+    def find_digest(self, digest_prefix: str) -> Optional[TokenDigest]:
+        """按 digest 前缀找唯一 token（名字唯一，digest 前缀全局判重）。
 
         0 条 → ``None``；多条 → ``ValueError``（调用方按用法错误处理）。
         最短 8 位，64 位即全量；不接受非 hex。
@@ -669,7 +678,7 @@ class SecurityManager:
             int(text, 16)
         except ValueError as e:
             raise ValueError(f"digest 前缀不是 hex：{digest_prefix!r}") from e
-        hits = [i.digest for i in self.infos(prefix=prefix)
+        hits = [i.digest for i in self.infos()
                 if str(i.digest).startswith(text)]
         if not hits:
             return None
@@ -687,73 +696,58 @@ class SecurityManager:
                 info = None
             return replace(info) if info is not None else None
 
-    def revoke(self, target: "TokenLike | TokenDigest | str") -> bool:
-        """撤销：**先按 token 解析，解析不到就按完整前缀（zone）退区**。
+    def revoke(self, name: str) -> bool:
+        """按**名字区**撤销：该名及其全部后代（``名字/…``）。
 
-        - ``target`` 是 **token 形态**（``TokenLike``，或
-          ``{kind}:{prefix}/{data}`` 形态的文本）→ **只撤销这一枚**；形态
-          合法但**未登记**（已吊销 / 过期 / 从未存在）→ 撤 0 枚、返回
-          ``False``，**不回退**成前缀退区（完整 token 串含 ``/``，当 zone
-          用永远匹配不到，会静默吞掉语义）；
-        - 形态**不是** token 的文本 → 把 ``target`` 当作 **prefix（完整
-          前缀，不做通配）**，撤销该区**全部** token。显式退区用这个（例如
-          ``get://security/tokens/revoke/browse`` 退掉整个 ``browse`` 区）；
-        - ``@self`` 走的是上一条（调用者自身已登记）→ **只撤自己**，
-          不会连带同 prefix 的其它 token；
-        - ``None`` / 其它类型不接受（``TypeError``）：撤销必须有明确目标，
-          鉴权由调用方保证（``UriRegistry.resolve`` → ``SecurityManager.check``
+        - 撤销粒度只有区，没有"单枚撤销"：叶子 token 撤自己的名字即等于撤它
+          这一枚；有后代时连带撤掉，避免"撤销了父却留着可用的子"。
+        - 名字为空 / 非 str 不接受（``ValueError`` / ``TypeError``）：空名会
+          匹配全部 token（ROOT 名为空），必须显式拒绝。
+        - 鉴权由调用方保证（``UriRegistry.resolve`` → ``SecurityManager.check``
           已按 URI 模式放行/拒绝）。
 
-        返回：是否真的移除了 token（退区时 = 是否移除了任意一枚）。
+        返回：是否真的移除了 token（区里一枚都没有 → ``False``）。
         """
-        if target is None:
-            raise TypeError("revoke(target) 不接受 None："
-                            "请传 TokenLike 或 prefix 字符串")
-        if isinstance(target, TokenDigest):
-            digest: Optional[TokenDigest] = target
-            text = str(target)
-        elif isinstance(target, (Token, TokenStr)):
-            digest = target.digest()
-            text = str(target)
-        elif isinstance(target, str):
-            text = target
-            parsed = TokenStr.of(target)        # 形态合法才有 digest
-            digest = parsed.digest() if parsed is not None else None
-        else:
-            raise TypeError(
-                f"revoke(target) 只接受 TokenLike | str："
-                f"{type(target).__name__}")
-
-        # 分派只看「目标是不是 token 形态」（digest 能否算出），不看是否已登记：
-        # 形态合法但未登记 = 「这一枚不存在」（撤 0 枚），**不得**回退成前缀退区
-        # —— 完整 token 串含 ``/``，拿它当 zone 永远匹配不到，语义会被静默吞掉。
+        if not isinstance(name, str):
+            raise TypeError(f"revoke(name) 只接受 str：{type(name).__name__}")
+        zone = name.strip().strip("/")
+        if not zone:
+            raise ValueError("revoke(name) 目标不能为空")
         with self._lock:
-            if digest is not None:              # token 形态 → 只撤这一枚
-                removed = 1 if self._tokens.pop(digest, None) is not None else 0
-            else:                               # 非 token 文本 → 按**完整前缀**退区
-                zone = text.strip()
-                if not zone:
-                    raise ValueError("revoke(target) 目标为空")
-                keys = [d for d, info in self._tokens.items()
-                        if info.prefix == zone]
-                for d in keys:
-                    del self._tokens[d]
-                removed = len(keys)
-        if removed:
+            keys = [d for d, info in self._tokens.items()
+                    if info.name == zone or info.name.startswith(zone + "/")]
+            for d in keys:
+                del self._tokens[d]
+        if keys:
             self._persist()
-        return removed > 0
+        return bool(keys)
 
     def lookup(self, token: "TokenLike | None") -> Optional[TokenInfo]:
         """按 digest 查元数据；过期返回 ``None``（并顺带清掉）。"""
         if token is None:
             return None
-        digest = token.digest();
+        digest = token.digest()
         with self._lock:
             info = self._tokens.get(digest)
             if info is not None and self._expired(info):
                 del self._tokens[digest]
                 info = None
             return info
+
+    def lookup_name(self, name: str) -> Optional[TokenInfo]:
+        """按限定名查元数据（名字唯一）；未识别 / 过期 → ``None``。"""
+        wanted = str(name or "").strip().strip("/")
+        if not wanted:
+            return None
+        with self._lock:
+            for digest, info in list(self._tokens.items()):
+                if info.name != wanted:
+                    continue
+                if self._expired(info):
+                    del self._tokens[digest]
+                    return None
+                return info
+        return None
 
     def renew(self, token: "TokenLike | None") -> Optional[TokenInfo]:
         """按续期策略延长 token；不可续 / 已过期 / 到上限 → ``None``。
@@ -770,6 +764,16 @@ class SecurityManager:
         digest = _digest(token)
         if digest is None:
             return None
+        return self._renew_digest(digest)
+
+    def renew_name(self, name: str) -> Optional[TokenInfo]:
+        """按限定名续期（名字唯一）；未识别 / 不可续 → ``None``。"""
+        info = self.lookup_name(name)
+        if info is None:
+            return None
+        return self._renew_digest(info.digest)
+
+    def _renew_digest(self, digest: TokenDigest) -> Optional[TokenInfo]:
         with self._lock:
             info = self._tokens.get(digest)
             if info is None or info.kind is TokenKind.ROOT:
@@ -831,17 +835,29 @@ class SecurityManager:
             if self._expired(info):
                 del self._tokens[digest]
                 return Denial(ERROR_CODE_UNAUTHORIZED, "token 已过期")
-            req = self._norm_request(uri)
-            if not req:
-                return Denial(ERROR_CODE_UNAUTHORIZED, f"非法 URI：{uri!r}")
-            for p in info.permissions:               # 否定优先
-                if p.startswith("!") and self._matches(req, p[1:].strip()):
-                    return Denial(ERROR_CODE_UNAUTHORIZED,
-                                  f"被否定权限拒绝：{uri}（{p}）")
-            for p in info.permissions:
-                if not p.startswith("!") and self._matches(req, p):
-                    return None
-            return Denial(ERROR_CODE_UNAUTHORIZED, f"未授权：{uri}")
+        return self._check_info(info, uri)
+
+    def check_info(self, info: TokenInfo, uri: str) -> Optional[Denial]:
+        """按已取到的元数据判权（``info`` 必须来自 :meth:`lookup` / :meth:`lookup_name`）。
+
+        与 :meth:`check` 同一套匹配语义；``None`` = 放行。
+        """
+        return self._check_info(info, uri)
+
+    def _check_info(self, info: TokenInfo, uri: str) -> Optional[Denial]:
+        if self._expired(info):
+            return Denial(ERROR_CODE_UNAUTHORIZED, "token 已过期")
+        req = self._norm_request(uri)
+        if not req:
+            return Denial(ERROR_CODE_UNAUTHORIZED, f"非法 URI：{uri!r}")
+        for p in info.permissions:               # 否定优先
+            if p.startswith("!") and self._matches(req, p[1:].strip()):
+                return Denial(ERROR_CODE_UNAUTHORIZED,
+                              f"被否定权限拒绝：{uri}（{p}）")
+        for p in info.permissions:
+            if not p.startswith("!") and self._matches(req, p):
+                return None
+        return Denial(ERROR_CODE_UNAUTHORIZED, f"未授权：{uri}")
 
     def covers(self, token: "TokenLike | None",
                patterns: Iterable[str]) -> bool:
@@ -854,6 +870,13 @@ class SecurityManager:
         """
         info = self.lookup(token)
         if info is None:
+            return False
+        return self.covers_info(info, patterns)
+
+    def covers_info(self, info: TokenInfo,
+                    patterns: Iterable[str]) -> bool:
+        """按已取到的元数据判覆盖（语义同 :meth:`covers`）。"""
+        if self._expired(info):
             return False
         wanted = [str(p).strip() for p in (patterns or ())
                   if p and str(p).strip()]
@@ -878,29 +901,62 @@ class SecurityManager:
     # ---- 内部 ---- #
 
     def _register(self, permissions: Iterable[str], *, kind: TokenKind,
-                  prefix: str, ttl: Optional[float] = None, note: str = "",
+                  name: str, ttl: Optional[float] = None, note: str = "",
                   parent: Optional[TokenDigest] = None,
                   renew: Optional[RenewPolicy] = None) -> Token:
-        zone = (prefix or "").strip().strip("/")
-        if not zone or ".." in zone.split("/"):
-            raise ValueError(f"token 分区前缀非法：{prefix!r}")
+        if kind is TokenKind.ROOT:
+            if name:
+                raise ValueError(f"ROOT 的名称必须为空：{name!r}")
+        else:
+            _validate_name(name)
         expires_at = 0.0
         if ttl is not None:
             if ttl <= 0:
                 raise ValueError(f"ttl 必须为正数：{ttl!r}")
             expires_at = time.time() + ttl
-        tok = Token(prefix=zone, data=secrets.token_urlsafe(_TOKEN_DATA_BYTES), kind=kind)
+        tok = Token(name=name, data=secrets.token_urlsafe(_TOKEN_DATA_BYTES),
+                    kind=kind)
         info = TokenInfo(
-            digest=tok.digest(), prefix=zone,
+            digest=tok.digest(), name=name,
             permissions=self._norm_all(permissions), kind=kind, note=note,
             issued_at=time.time(), expires_at=expires_at, parent=parent,
             renew=renew or RenewPolicy(),
         )
         with self._lock:
+            if kind is not TokenKind.ROOT and self._name_taken_locked(name):
+                raise ValueError(f"token 名称已被占用：{name!r}")
             self._tokens[info.digest] = info
         if kind is TokenKind.PERSISTENT:
             self._persist()
         return tok
+
+    def _claim_name(self, parent_name: str, relative: Optional[str]) -> str:
+        """按父名拼出子名（``None`` = 随机段）；占用即 ``ValueError``。
+
+        调用方必须在 ``self._lock`` 内调用：拼名与占名要一次完成，否则两个
+        并发派生会拿到同一个名字。
+        """
+        if relative is None:
+            while True:
+                seg = secrets.token_urlsafe(_AUTO_NAME_BYTES)
+                full = f"{parent_name}/{seg}" if parent_name else seg
+                if not self._name_taken_locked(full):
+                    return full
+        _validate_name(relative)
+        full = f"{parent_name}/{relative}" if parent_name else relative
+        if self._name_taken_locked(full):
+            raise ValueError(f"token 名称已被占用：{full!r}")
+        return full
+
+    def _name_taken_locked(self, name: str) -> bool:
+        """名字是否被**现存**（未过期）token 占用；顺手释放过期条目。"""
+        for digest, info in list(self._tokens.items()):
+            if self._expired(info):
+                del self._tokens[digest]     # 过期即释放名字，可再次使用
+                continue
+            if info.name == name:
+                return True
+        return False
 
     @staticmethod
     def _expired(info: TokenInfo) -> bool:
@@ -937,7 +993,7 @@ class SecurityManager:
         if not parsed.runner or not parsed.origin_type:
             return ""
         # 鉴权串必须与 origin 实际使用的内容同源：security / external 都会
-        # 在鉴权后 unquote 再取 token / prefix / URL。这里不 unquote，就会
+        # 在鉴权后 unquote 再取 token / name / URL。这里不 unquote，就会
         # 出现"鉴权看 %2F 字面串、执行时变成 /"的错位（单段模式与否定规则
         # 都能被编码绕开）。统一在这个唯一入口解码。
         return f"{parsed.runner}://{parsed.origin_type}{unquote(parsed.path)}"
@@ -947,7 +1003,7 @@ class SecurityManager:
         """``req`` 是否匹配 ``pattern``（gitignore 风格通配符）；整串 fullmatch。"""
         if not req or not pattern:
             return False
-        return _pattern_regex(pattern).fullmatch(req) is not None
+        return glob_regex(pattern).fullmatch(req) is not None
 
     # ---- persistent 落盘（hash + 元数据；原子写回） ---- #
 
@@ -962,7 +1018,7 @@ class SecurityManager:
                      and not self._expired(info)]
             payload = [
                 {
-                    "digest": str(i.digest), "prefix": i.prefix,
+                    "digest": str(i.digest), "name": i.name,
                     "permissions": list(i.permissions),
                     "kind": i.kind.value, "note": i.note,
                     "issued_at": i.issued_at,
@@ -1010,10 +1066,12 @@ class SecurityManager:
                 check_meta(item, PersistedToken,
                            where="security-store")
             try:
+                name = str(item["name"])
+                _validate_name(name)
                 parent_raw = str(item.get("parent") or "")
                 info = TokenInfo(
                     digest=TokenDigest(str(item["digest"])),
-                    prefix=str(item["prefix"]),
+                    name=name,
                     permissions=tuple(item.get("permissions") or ()),
                     kind=TokenKind(str(item.get("kind") or "persistent")),
                     note=str(item.get("note") or ""),
@@ -1024,7 +1082,11 @@ class SecurityManager:
                 )
             except (KeyError, ValueError):
                 continue
-            self._tokens[info.digest] = info
+            with self._lock:
+                # 名字唯一是签发契约；盘上重复（手改 / 旧数据）只保留先到的一条
+                if self._name_taken_locked(name):
+                    continue
+                self._tokens[info.digest] = info
 
         # 启动即清掉已过期的记录并回写：否则文件里会一直留着死条目
         # （撤销过 / 过期过的 token 都不该继续出现在盘上，免得看起来"还有效"）。
@@ -1042,7 +1104,7 @@ def acquire_token(
     """声明组件需要一枚从 ROOT 派生的 ``component/<name>`` 令牌。
 
     令牌在构造前由 preinit 派生并以 ``token=`` 传入 ``__init__``；``name``
-    取 Session 正在构建的字段，同一组件类注册成多个字段时不会串前缀。
+    取 Session 正在构建的字段，同一组件类注册成多个字段时不会串名。
     用法与普通装饰器一致，必须写在 ``@component`` 之下。
     """
     perms = tuple(permissions)
@@ -1056,7 +1118,7 @@ def acquire_token(
         name = ctx.spec.name
         kwargs["token"] = sec.derive(
             root, perms, kind=TokenKind.RUNTIME,
-            prefix=f"component/{name}", note=f"internal:component/{name}")
+            name=f"component/{name}", note=f"internal:component/{name}")
 
     return session.marks.hook(
         lambda hooks: replace(
@@ -1087,6 +1149,6 @@ class SecurityComponent:
 __all__ = [
     "TokenKind", "Token", "TokenStr", "TokenDigest", "TokenLike",
     "TokenInfo", "RenewPolicy", "Denial",
-    "DEFAULT_PERMISSIONS", "DEFAULT_TOKEN_PREFIX", "ROOT_PERMISSIONS",
+    "DEFAULT_PERMISSIONS", "ROOT_PERMISSIONS",
     "SecurityManager", "SecurityComponent", "acquire_token",
 ]

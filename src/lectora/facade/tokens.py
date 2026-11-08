@@ -19,10 +19,13 @@ if TYPE_CHECKING:  # 仅类型：security 在运行期只用到 TokenKind / Toke
     from lectora.components.security import TokenLike
 
 
-def _token_path(token: "TokenLike") -> str:
-    """token 文本 → ``<kind:prefix>/<data>`` 两段（data 自带斜杠时不再切）。"""
-    head, _, data = str(token).partition("/")
-    return f"{path_segment(head)}/{path_segment(data)}"
+def _name_path(name: str) -> str:
+    """限定名 → URI 路径：``/`` 保持分段（区语义靠它），其余字符按需转义。
+
+    合法名字（字符表内）在这里是恒等变换；用户手输的名字（如 ``revoke``）也
+    不会把空格 / ``#`` 带进 URI 结构。
+    """
+    return urllib.parse.quote(str(name or "").strip("/"), safe="/:@")
 
 
 def _permission_list(perms: "Union[Sequence[str], str]") -> str:
@@ -37,40 +40,46 @@ class TokensDomain(Domain):
     # 读
     # ------------------------------------------------------------------ #
 
-    def list(self, *, prefix: str = "",
+    def list(self, *, name: str = "",
              kind: "Union[TokenKind, str, None]" = None) -> list[TokenInfoView]:
-        """列出 token 元数据（已排除 ROOT 与 ``internal:`` 内部身份）。"""
+        """列出 token 元数据（已排除 ROOT 与 ``internal:`` 内部身份）。
+
+        ``name`` 按名字区过滤：该名及其全部后代。
+        """
         params: dict[str, str] = {}
-        if prefix:
-            params["prefix"] = prefix
+        if name:
+            params["name"] = name
         if kind is not None:
             params["kind"] = (kind.value if isinstance(kind, TokenKind)
                               else str(kind))
         return self._call("get://security/tokens/list", **params)
 
     def query(self, token: "TokenLike") -> TokenInfoView:
-        """按 token 文本查元数据。"""
-        return self._call(f"get://security/tokens/query/{_token_path(token)}")
+        """按 token 的限定名查元数据。"""
+        return self._call(
+            f"get://security/tokens/query/{_name_path(token.name)}")
 
     def query_self(self) -> TokenInfoView:
         """查调用者自身的元数据。"""
         return self._call("get://security/tokens/query/@self")
 
-    def query_digest(self, prefix: str,
-                     digest_prefix: str) -> TokenInfoView:
-        """按区 + digest 前缀查单条（前缀至少 8 位、同区唯一）。"""
+    def query_digest(self, digest_prefix: str) -> TokenInfoView:
+        """按 digest 前缀查单条（前缀至少 8 位、全局唯一）。"""
         return self._call(
             "get://security/tokens/query/@digest/"
-            f"{path_segment(prefix)}/{path_segment(digest_prefix)}")
+            f"{path_segment(digest_prefix)}")
 
     # ------------------------------------------------------------------ #
     # 签发 / 校验
     # ------------------------------------------------------------------ #
 
-    def derive(self, kind: "Union[TokenKind, str]", prefix: str,
+    def derive(self, kind: "Union[TokenKind, str]", name: "str | None",
                permissions: "Union[Sequence[str], str]", *,
                ttl: "float | None" = None, note: str = "") -> TokenStr:
-        """由当前身份派生新 token（``kind=root`` 不允许）。"""
+        """由当前身份派生新 token（``kind=root`` 不允许）。
+
+        ``name`` 是相对调用者名字的一段；``None`` = 由 manager 生成随机段。
+        """
         perms = _permission_list(permissions)
         if not perms:
             raise FacadeError.local(
@@ -80,10 +89,11 @@ class TokensDomain(Domain):
             params["ttl"] = ttl
         if note:
             params["note"] = note
+        path = path_segment(kind.value if isinstance(kind, TokenKind) else kind)
+        if name is not None:
+            path = f"{path}/{_name_path(name)}"
         return cast(TokenStr, self._call(
-            "get://security/tokens/derive/"
-            f"{path_segment(kind.value if isinstance(kind, TokenKind) else kind)}"
-            f"/{path_segment(prefix)}", **params))
+            f"get://security/tokens/derive/{path}", **params))
 
     def test(self, token: "TokenLike", uri: str) -> bool:
         """该 token 是否被授权访问 ``uri``。
@@ -93,7 +103,7 @@ class TokensDomain(Domain):
         """
         wanted = urllib.parse.quote(str(uri or ""), safe="")
         return bool(self._call(
-            f"get://security/tokens/test/{_token_path(token)}?uri={wanted}"))
+            f"get://security/tokens/test/{_name_path(token.name)}?uri={wanted}"))
 
     def test_self(self, uri: str) -> bool:
         """调用者自身是否被授权访问 ``uri``。"""
@@ -105,7 +115,7 @@ class TokensDomain(Domain):
                permissions: "Union[Sequence[str], str]") -> bool:
         """该 token 是否**完整覆盖**这组权限模式（保守判定）。"""
         return bool(self._call(
-            f"get://security/tokens/covers/{_token_path(token)}",
+            f"get://security/tokens/covers/{_name_path(token.name)}",
             permissions=_permission_list(permissions)))
 
     def covers_self(self, permissions: "Union[Sequence[str], str]") -> bool:
@@ -120,31 +130,21 @@ class TokensDomain(Domain):
 
     def renew(self, token: "TokenLike") -> TokenInfoView:
         """按 token 自身策略续期，返回新元数据。"""
-        return self._call(f"get://security/tokens/renew/{_token_path(token)}")
+        return self._call(
+            f"get://security/tokens/renew/{_name_path(token.name)}")
 
     def renew_self(self) -> TokenInfoView:
         """续期调用者自身。"""
         return self._call("get://security/tokens/renew/@self")
 
-    def revoke(self, token: "TokenLike") -> bool:
-        """吊销这一枚 token。"""
+    def revoke(self, name: str) -> bool:
+        """按名字区撤销：该名及其全部后代（没有单枚撤销）。"""
         return bool(self._call(
-            f"get://security/tokens/revoke/{_token_path(token)}"))
+            f"get://security/tokens/revoke/{_name_path(name)}"))
 
     def revoke_self(self) -> bool:
-        """吊销调用者自身。"""
+        """撤销调用者自身的名字区。"""
         return bool(self._call("get://security/tokens/revoke/@self"))
-
-    def revoke_zone(self, prefix: str) -> bool:
-        """撤销整个分区（``prefix``）下的全部 token。"""
-        return bool(self._call(
-            f"get://security/tokens/revoke/{path_segment(prefix)}"))
-
-    def revoke_digest(self, prefix: str, digest_prefix: str) -> bool:
-        """按区 + digest 前缀吊销单枚。"""
-        return bool(self._call(
-            "get://security/tokens/revoke/@digest/"
-            f"{path_segment(prefix)}/{path_segment(digest_prefix)}"))
 
     def prune(self) -> int:
         """清理过期 token，返回清理条数。"""

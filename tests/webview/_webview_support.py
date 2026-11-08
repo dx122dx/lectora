@@ -226,7 +226,7 @@ def env(tmp_path, app_env, root_token):
     # 带「授权管理」权限（内置 manage 组）的 token：查看 / 撤销自身
     setattr(lib, "_manage_token", str(Session.current().security.derive(
         root_token, ["get://security/tokens/*/@self"],
-        prefix="manage", note="manage")))
+        name="manage", note="manage")))
 
     tasks_dir = tmp_path / "tasks"
     tasks_dir.mkdir()

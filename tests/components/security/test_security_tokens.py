@@ -30,20 +30,20 @@ class TestTokenTypes:
 
     def test_str_round_trips_via_token_str(self):
         tok = _mint(SecurityManager(), ["get://assets/**"],
-                    prefix="sources/ns:src")
+                    name="sources/ns:src")
         s = str(tok)
         assert isinstance(s, str)
         back = TokenStr(s)                      # 构造即校验
-        assert back.prefix == "sources/ns:src"
+        assert back.name == "sources/ns:src"
         assert back.data == tok.data
         assert back.kind is TokenKind.RUNTIME
         assert str(back) == s
 
-    def test_prefix_may_contain_slash(self):
+    def test_name_may_contain_slash_and_colon(self):
         tok = _mint(SecurityManager(), ["get://assets/**"],
-                    prefix="sources/lgqm.halu.lu:lzjluzijie")
+                    name="sources/lgqm.halu.lu:lzjluzijie")
         parsed = TokenStr(str(tok))
-        assert parsed.prefix == "sources/lgqm.halu.lu:lzjluzijie"
+        assert parsed.name == "sources/lgqm.halu.lu:lzjluzijie"
         assert parsed.data == tok.data
 
     def test_digest_is_raw_bytes_blake2b(self):
@@ -55,7 +55,7 @@ class TestTokenTypes:
         assert isinstance(d, TokenDigest)
         assert d == expect
         # Token 对象与 str(token) 的 digest 一致（跨边界形态可比）
-        assert d == Token(prefix=tok.prefix, data=tok.data,
+        assert d == Token(name=tok.name, data=tok.data,
                           kind=tok.kind).digest()
 
     def test_token_str_of_is_the_text_boundary(self):
@@ -67,7 +67,8 @@ class TestTokenTypes:
         assert TokenStr.of("") is None
         assert TokenStr.of(None) is None
         assert TokenStr.of("no-slash-token") is None
-        assert TokenStr.of("bogus:app/x") is None       # 未知 kind
+        assert TokenStr.of("bogus:app:x") is None       # 未知 kind
+        assert TokenStr.of("runtime::x") is None        # 非 ROOT 名不得为空
 
     def test_token_digest_of_takes_token_like_only(self):
         tok = _mint(SecurityManager(), ["get://assets/**"])
@@ -78,19 +79,83 @@ class TestTokenTypes:
             TokenDigest.of("junk")          # type: ignore[arg-type]
         assert isinstance(tok.digest(), TokenDigest)
 
-    def test_bad_prefix_rejected(self):
+    def test_bad_name_rejected(self):
         sec = SecurityManager()
         root = _root(sec)
-        with pytest.raises(ValueError):
-            sec.derive(root, ["get://assets/**"], prefix="")
-        with pytest.raises(ValueError):
-            sec.derive(root, ["get://assets/**"], prefix="../escape")
+        for bad in ("", "/x", "../escape", "a//b", "a b", "a?b"):
+            with pytest.raises(ValueError):
+                sec.derive(root, ["get://assets/**"], name=bad)
 
-    def test_default_zone_and_kind(self):
+    def test_name_uses_shared_url_safe_charset(self):
+        """token 名与 Identifier 共用同一字符表（``@`` / ``~`` 合法）。"""
+        sec = SecurityManager()
+        tok = sec.derive(_root(sec), ["get://assets/**"], name="a@b~c")
+        info = sec.lookup(tok)
+        assert info is not None and info.name == "a@b~c"
+
+    def test_auto_name_and_kind(self):
         tok = _mint(SecurityManager(), ["get://assets/**"])
-        assert tok.prefix == "app"
+        assert tok.name
         assert tok.kind is TokenKind.RUNTIME
 
+
+
+class TestTokenName:
+    """限定名：唯一、以父名为段前缀、ROOT 为空。"""
+
+    def test_text_format_is_kind_name_data(self):
+        sec = SecurityManager()
+        root = sec.take_root()
+        kind, name, data = str(root).split(":", 2)
+        assert kind == "root" and name == "" and data      # root::<data>
+        tok = sec.derive(root, ["get://assets/**"], name="component/cli")
+        kind, name, data = str(tok).split(":", 2)
+        assert kind == "runtime" and name == "component/cli" and data
+
+    def test_child_name_contains_parent_name_as_segment_prefix(self):
+        sec = SecurityManager()
+        root = sec.take_root()
+        parent = sec.derive(root, ["get://assets/**"], name="component/cli")
+        child = sec.derive(parent, ["get://assets/**"], name="tokens/list")
+        info = sec.lookup(child)
+        assert info is not None
+        assert info.name == "component/cli/tokens/list"
+
+    def test_auto_name_appends_random_segment(self):
+        sec = SecurityManager()
+        root = sec.take_root()
+        parent = sec.derive(root, ["get://assets/**"], name="component/cli")
+        a = sec.lookup(sec.derive(parent, ["get://assets/**"]))
+        b = sec.lookup(sec.derive(parent, ["get://assets/**"]))
+        assert a is not None and b is not None
+        for info in (a, b):
+            assert info.name.startswith("component/cli/")
+            assert len(info.name) > len("component/cli/")
+        assert a.name != b.name
+
+    def test_duplicate_name_rejected(self):
+        sec = SecurityManager()
+        root = sec.take_root()
+        sec.derive(root, ["get://assets/**"], name="component/cli")
+        with pytest.raises(ValueError, match="已被占用"):
+            sec.derive(root, ["get://assets/**"], name="component/cli")
+
+    def test_revoked_name_can_be_reused(self):
+        sec = SecurityManager()
+        root = sec.take_root()
+        sec.derive(root, ["get://assets/**"], name="app")
+        assert sec.revoke("app") is True
+        again = sec.derive(root, ["get://assets/**"], name="app")
+        assert sec.lookup(again) is not None
+
+    def test_expired_name_can_be_reused(self):
+        sec = SecurityManager()
+        root = sec.take_root()
+        sec.derive(root, ["get://assets/**"], kind=TokenKind.EPHEMERAL,
+                   name="app", ttl=0.01)
+        time.sleep(0.05)
+        again = sec.derive(root, ["get://assets/**"], name="app")
+        assert sec.lookup(again) is not None
 
 
 class TestFailClosed:
@@ -102,7 +167,7 @@ class TestFailClosed:
     def test_unknown_token_denies(self):
         sec = SecurityManager()
         _mint(sec, DEFAULT_PERMISSIONS)
-        unknown = TokenStr.of("runtime:app/bogus")      # 形态合法但未登记
+        unknown = TokenStr.of("runtime:app:bogus")      # 形态合法但未登记
         d = sec.check(unknown, "get://assets/cache/x.png")
         assert d is not None and d.code == ERROR_CODE_UNAUTHENTICATED
 
@@ -145,7 +210,8 @@ class TestRoot:
         sec = SecurityManager()
         root = sec.take_root()
         assert root.kind is TokenKind.ROOT
-        assert root.prefix == "root"
+        assert root.name == ""
+        assert str(root).startswith("root::")
         # 第二次取 → 抛错（不存在"再次获取 ROOT"的途径）
         with pytest.raises(RuntimeError):
             sec.take_root()
@@ -177,7 +243,7 @@ class TestRoot:
         sec = SecurityManager()
         root = _root(sec)
         tok = sec.derive(root, ["open://assets/sources/ns:s/**"],
-                         kind=TokenKind.EPHEMERAL, prefix="sources/ns:s",
+                         kind=TokenKind.EPHEMERAL, name="sources/ns:s",
                          ttl=60)
         assert sec.check(tok, "open://assets/sources/ns:s/x.json") is None
 
@@ -187,7 +253,7 @@ class TestRoot:
         root = _root(sec)
         with pytest.raises(ValueError, match="root"):
             sec.derive(root, ["get://assets/**"], kind=TokenKind.ROOT,
-                       prefix="root2")
+                       name="root2")
         # 从 ROOT 派生普通 token 照常
         tok = sec.derive(root, ["get://assets/**"])
         assert sec.check(tok, "get://assets/cache/x.png") is None
@@ -196,7 +262,7 @@ class TestRoot:
         """子 token 的授权范围 = 点名的那几种，不随父的通配符变大。"""
         sec = SecurityManager()
         root = _root(sec)
-        tok = sec.derive(root, ["get://assets/cache/**"], prefix="cache-only")
+        tok = sec.derive(root, ["get://assets/cache/**"], name="cache-only")
         assert sec.check(tok, "get://assets/cache/x.png") is None
         assert sec.check(tok, "get://assets/local/x.png") is not None
 
@@ -298,7 +364,7 @@ class TestNegation:
         """子 token 不能借派生甩掉父的否定（安全关键）。"""
         sec = SecurityManager()
         parent = _mint(sec, ["get://content/**", "!get://content/secret/**"])
-        child = sec.derive(parent, ["get://content/**"], prefix="child")
+        child = sec.derive(parent, ["get://content/**"], name="child")
         assert sec.check(child, "get://content/a") is None
         assert sec.check(child, "get://content/secret/x") is not None
 
@@ -307,7 +373,7 @@ class TestNegation:
         sec = SecurityManager()
         parent = _mint(sec, ["get://content/**"])
         child = sec.derive(parent, ["get://content/**", "!get://content/x/**"],
-                           prefix="child")
+                           name="child")
         assert sec.check(child, "get://content/x/1") is not None
 
     def test_granted_subset_keeps_negation(self):
@@ -323,7 +389,7 @@ class TestCovers:
     """覆盖判定：给定模式列表是否被该 token 完整覆盖（保守：证明不了即 False）。"""
 
     def _tok(self, sec, perms):
-        return _mint(sec, perms, prefix="cov")
+        return _mint(sec, perms, name="cov")
 
     def test_same_pattern_covered(self):
         sec = SecurityManager()
@@ -378,7 +444,7 @@ class TestCovers:
         sec = SecurityManager()
         tok = self._tok(sec, ["get://content/**"])
         assert sec.covers(None, ["get://content/**"]) is False
-        assert sec.covers(TokenStr.of("runtime:app/nope"),
+        assert sec.covers(TokenStr.of("runtime:app:nope"),
                           ["get://content/**"]) is False
         assert sec.covers(tok, []) is False
 

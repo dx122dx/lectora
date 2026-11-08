@@ -391,7 +391,7 @@ def _sub_token(ctx: ModuleContext, pipeline: list[PipelineStepRaw],
         return None
     return derive_pipeline_token(
         ctx.access_token, permissions,
-        zone=f"pipelines/{Path(ph_name).stem}", note="placeholder pipeline")
+        note=f"placeholder pipeline {Path(ph_name).stem}")
 
 
 @only_as_group(kind=B.BUILTIN_PLACEHOLDER_META, data=dict)

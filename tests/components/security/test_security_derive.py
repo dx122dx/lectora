@@ -33,7 +33,7 @@ class TestDerive:
         sec = SecurityManager()
         parent = self._parent(sec)
         child = sec.derive(parent, ["json://assets/sources/ns:s/**"],
-                           kind=TokenKind.PERSISTENT, prefix="sources/ns:s")
+                           kind=TokenKind.PERSISTENT, name="sources/ns:s")
         assert sec.check(child, "json://assets/sources/ns:s/c.json") is None
         # 子 token 不能越出自己申请的范围
         d = sec.check(child, "get://assets/cache/x.png")
@@ -44,14 +44,14 @@ class TestDerive:
         parent = _mint(sec, ["get://assets/**"])
         with pytest.raises(ValueError, match="超出父"):
             sec.derive(parent, ["open://assets/**"],
-                       kind=TokenKind.EPHEMERAL, prefix="app", ttl=10)
+                       kind=TokenKind.EPHEMERAL, name="app", ttl=10)
 
     def test_derive_from_unknown_parent_raises(self):
         sec = SecurityManager()
-        unknown = TokenStr.of("runtime:app/nope")       # 形态合法但未登记
+        unknown = TokenStr.of("runtime:app:nope")       # 形态合法但未登记
         with pytest.raises(ValueError, match="父 token"):
             sec.derive(unknown, ["get://assets/**"],
-                       kind=TokenKind.EPHEMERAL, prefix="app", ttl=10)
+                       kind=TokenKind.EPHEMERAL, name="app", ttl=10)
 
     def test_derive_without_parent_raises(self):
         sec = SecurityManager()
@@ -64,13 +64,13 @@ class TestDerive:
                        ttl=10)
         with pytest.raises(ValueError, match="TTL"):
             sec.derive(parent, ["get://assets/**"],
-                       kind=TokenKind.EPHEMERAL, prefix="app", ttl=3600)
+                       kind=TokenKind.EPHEMERAL, name="app", ttl=3600)
 
     def test_child_parent_digest_recorded(self):
         sec = SecurityManager()
         parent = self._parent(sec)
         child = sec.derive(parent, ["get://assets/**"],
-                           kind=TokenKind.PERSISTENT, prefix="sources/ns:s")
+                           kind=TokenKind.PERSISTENT, name="sources/ns:s")
         info = sec.lookup(child)
         assert info is not None
         assert isinstance(info.parent, TokenDigest)
@@ -128,13 +128,13 @@ class TestDerivePatternSubset:
         parent = _mint(sec, ["get://content/*"], kind=TokenKind.EPHEMERAL)
         with pytest.raises(ValueError, match="超出父 token 授权范围"):
             sec.derive(parent, ["get://content/**"],
-                       kind=TokenKind.EPHEMERAL, prefix="app")
+                       kind=TokenKind.EPHEMERAL, name="app")
 
     def test_real_subset_still_allowed(self):
         sec = SecurityManager()
         parent = _mint(sec, ["get://content/*"], kind=TokenKind.EPHEMERAL)
         child = sec.derive(parent, ["get://content/x"],
-                           kind=TokenKind.EPHEMERAL, prefix="app")
+                           kind=TokenKind.EPHEMERAL, name="app")
         assert sec.check(child, "get://content/x") is None
 
     def test_granted_subset_rejects_escalation(self):
@@ -152,7 +152,7 @@ class TestDeriveTtlInheritance:
         parent = _mint(sec, ["get://assets/**"], kind=TokenKind.EPHEMERAL,
                        ttl=30)
         child = sec.derive(parent, ["get://assets/**"],
-                           kind=TokenKind.EPHEMERAL, prefix="app")
+                           kind=TokenKind.EPHEMERAL, name="app")
         p_info = sec.lookup(parent)
         c_info = sec.lookup(child)
         assert p_info is not None and c_info is not None
@@ -163,7 +163,7 @@ class TestDeriveTtlInheritance:
         sec = SecurityManager()
         parent = _mint(sec, ["get://assets/**"], kind=TokenKind.RUNTIME)
         child = sec.derive(parent, ["get://assets/**"],
-                           kind=TokenKind.RUNTIME, prefix="app")
+                           kind=TokenKind.RUNTIME, name="app")
         info = sec.lookup(child)
         assert info is not None and info.expires_at == 0.0
 
@@ -193,7 +193,7 @@ class TestRenew:
     def test_default_policy_is_not_renewable(self):
         sec = SecurityManager()
         tok = _mint(sec, DEFAULT_PERMISSIONS, kind=TokenKind.PERSISTENT,
-                    prefix="browse", ttl=60)
+                    name="browse", ttl=60)
         info = sec.lookup(tok)
         assert info is not None and info.renew == RenewPolicy()
         assert sec.renew(tok) is None
@@ -250,7 +250,7 @@ class TestRenew:
         path = tmp_path / "tokens.json"
         sec = SecurityManager(persist_path=path)
         tok = _mint(sec, DEFAULT_PERMISSIONS, kind=TokenKind.PERSISTENT,
-                    prefix="browse", ttl=60)               # 未授予续期
+                    name="browse", ttl=60)               # 未授予续期
         first = sec.lookup(tok)
         assert first is not None
         before = first.expires_at
@@ -293,7 +293,7 @@ class TestDeriveRenewConvergence:
                        ttl=100)
         with pytest.raises(ValueError, match="续期上限不得晚于父 token"):
             sec.derive(parent, ["get://assets/**"], kind=TokenKind.EPHEMERAL,
-                       prefix="app",
+                       name="app",
                        renew=RenewPolicy(allowed=True, max_duration=10,
                                          max_expires_at=time.time() + 1000))
 
@@ -303,7 +303,7 @@ class TestDeriveRenewConvergence:
                        ttl=100)
         with pytest.raises(ValueError, match="续期上限不得晚于父 token"):
             sec.derive(parent, ["get://assets/**"], kind=TokenKind.EPHEMERAL,
-                       prefix="app",
+                       name="app",
                        renew=RenewPolicy(allowed=True, max_duration=10))
 
     def test_within_parent_allowed(self):
@@ -311,7 +311,7 @@ class TestDeriveRenewConvergence:
         parent = _mint(sec, ["get://assets/**"], kind=TokenKind.EPHEMERAL,
                        ttl=100)
         child = sec.derive(parent, ["get://assets/**"],
-                           kind=TokenKind.EPHEMERAL, prefix="app",
+                           kind=TokenKind.EPHEMERAL, name="app",
                            renew=RenewPolicy(allowed=True, max_duration=10,
                                              max_expires_at=time.time() + 50))
         info = sec.lookup(child)
@@ -320,7 +320,7 @@ class TestDeriveRenewConvergence:
     def test_eternal_parent_accepts_unbounded(self):
         sec = SecurityManager()
         child = sec.derive(_root(sec), ["get://assets/**"],
-                           kind=TokenKind.PERSISTENT, prefix="browse",
+                           kind=TokenKind.PERSISTENT, name="browse",
                            renew=RenewPolicy(allowed=True, max_duration=60))
         info = sec.lookup(child)
         assert info is not None and info.renew.max_expires_at == 0.0

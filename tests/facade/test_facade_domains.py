@@ -114,12 +114,12 @@ class TestTasks:
 
 
 class TestTokens:
-    TOKEN_TEXT = "runtime%3Aapp/abc"
+    NAME = "app"
 
     def test_list(self, facade, rec):
-        facade.tokens.list(prefix="app", kind=TokenKind.RUNTIME)
+        facade.tokens.list(name="app", kind=TokenKind.RUNTIME)
         assert rec.last == ("get://security/tokens/list", facade.token,
-                            {"prefix": "app", "kind": "runtime"})
+                            {"name": "app", "kind": "runtime"})
 
     def test_list_no_filter(self, facade, rec):
         facade.tokens.list()
@@ -127,25 +127,29 @@ class TestTokens:
 
     def test_query(self, facade, rec, token):
         facade.tokens.query(token)
-        assert rec.last[0] == f"get://security/tokens/query/{self.TOKEN_TEXT}"
+        assert rec.last[0] == f"get://security/tokens/query/{self.NAME}"
 
     def test_query_self(self, facade, rec):
         facade.tokens.query_self()
         assert rec.last[0] == "get://security/tokens/query/@self"
 
     def test_query_digest(self, facade, rec):
-        facade.tokens.query_digest("app", "abcdef0123")
-        assert rec.last[0] == (
-            "get://security/tokens/query/@digest/app/abcdef0123")
+        facade.tokens.query_digest("abcdef0123")
+        assert rec.last[0] == "get://security/tokens/query/@digest/abcdef0123"
 
     def test_derive(self, facade, rec):
-        rec.response = Response(kind="value", data="runtime:app/x")
+        rec.response = Response(kind="value", data="runtime:app:x")
         out = facade.tokens.derive(TokenKind.RUNTIME, "app",
                                    ["get://content/**"], ttl=60, note="n")
-        assert out == "runtime:app/x"
+        assert out == "runtime:app:x"
         assert rec.last[0] == "get://security/tokens/derive/runtime/app"
         assert rec.last[2] == {"permissions": "get://content/**",
                                "ttl": 60, "note": "n"}
+
+    def test_derive_auto_name(self, facade, rec):
+        """``name=None`` 是取值不是默认值：URI 不带尾部斜杠。"""
+        facade.tokens.derive(TokenKind.RUNTIME, None, ["get://content/**"])
+        assert rec.last[0] == "get://security/tokens/derive/runtime"
 
     def test_derive_accepts_comma_string(self, facade, rec):
         facade.tokens.derive("ephemeral", "z", "a://b/** , c://d/**")
@@ -160,7 +164,7 @@ class TestTokens:
         rec.response = Response(kind="value", data=True)
         assert facade.tokens.test(token, "get://content/x") is True
         assert rec.last[0] == (
-            "get://security/tokens/test/runtime%3Aapp/abc"
+            f"get://security/tokens/test/{self.NAME}"
             "?uri=get%3A%2F%2Fcontent%2Fx")
         assert rec.last[2] == {}
 
@@ -173,6 +177,7 @@ class TestTokens:
     def test_covers(self, facade, rec, token):
         rec.response = Response(kind="value", data=True)
         assert facade.tokens.covers(token, ["a", "b"]) is True
+        assert rec.last[0] == f"get://security/tokens/covers/{self.NAME}"
         assert rec.last[2] == {"permissions": "a,b"}
 
     def test_covers_self(self, facade, rec):
@@ -182,32 +187,26 @@ class TestTokens:
 
     def test_renew(self, facade, rec, token):
         facade.tokens.renew(token)
-        assert rec.last[0] == f"get://security/tokens/renew/{self.TOKEN_TEXT}"
+        assert rec.last[0] == f"get://security/tokens/renew/{self.NAME}"
 
     def test_renew_self(self, facade, rec):
         facade.tokens.renew_self()
         assert rec.last[0] == "get://security/tokens/renew/@self"
 
-    def test_revoke(self, facade, rec, token):
+    def test_revoke(self, facade, rec):
         rec.response = Response(kind="value", data=True)
-        assert facade.tokens.revoke(token) is True
-        assert rec.last[0] == f"get://security/tokens/revoke/{self.TOKEN_TEXT}"
+        assert facade.tokens.revoke("browse") is True
+        assert rec.last[0] == "get://security/tokens/revoke/browse"
+
+    def test_revoke_nested_name(self, facade, rec):
+        rec.response = Response(kind="value", data=True)
+        assert facade.tokens.revoke("browse/sub") is True
+        assert rec.last[0] == "get://security/tokens/revoke/browse/sub"
 
     def test_revoke_self(self, facade, rec):
         rec.response = Response(kind="value", data=True)
         assert facade.tokens.revoke_self() is True
         assert rec.last[0] == "get://security/tokens/revoke/@self"
-
-    def test_revoke_zone(self, facade, rec):
-        rec.response = Response(kind="value", data=True)
-        assert facade.tokens.revoke_zone("browse") is True
-        assert rec.last[0] == "get://security/tokens/revoke/browse"
-
-    def test_revoke_digest(self, facade, rec):
-        rec.response = Response(kind="value", data=False)
-        assert facade.tokens.revoke_digest("app", "abcdef0123") is False
-        assert rec.last[0] == (
-            "get://security/tokens/revoke/@digest/app/abcdef0123")
 
     def test_prune(self, facade, rec):
         rec.response = Response(kind="value", data=3)

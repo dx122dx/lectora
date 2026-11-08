@@ -225,7 +225,7 @@ def _run_script(session: Session, token: TokenLike,
     task = mgr.create("script", contrib.qualified_name,
                       title=f"脚本 {contrib.qualified_name}",
                       token=token, render=True)
-    task.adopt_token(script_token)   # 收尾统一 revoke（保留 script/<ns> 分区）
+    task.adopt_token(script_token)   # 收尾按名字区撤销（派生 token 相应撤销）
 
     from lectora.facade import Facade
 

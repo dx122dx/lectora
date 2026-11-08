@@ -133,7 +133,7 @@ class CommandNodeBase:
 
     @property
     def path(self) -> str:
-        """命令路径，如 ``sources/update``；用于身份 prefix 与帮助 slug。"""
+        """命令路径，如 ``sources/update``；用于身份名与帮助 slug。"""
         if self.parent is None or not self.parent.name:
             return self.name
         return f"{self.parent.path}/{self.name}"
@@ -155,19 +155,21 @@ class CommandNodeBase:
         if not perms:
             raise SessionError(
                 f"{type(self).__name__} 未声明 permissions，不使用身份")
+        parent = self._parent_node()
+        parent_path = parent.path
+        relative = self.path[len(parent_path) + 1:] if parent_path else self.path
         token = self.session.security.derive(
-            self._parent_token(), perms, kind=TokenKind.RUNTIME,
-            prefix=f"component/cli/{self.path}",
+            parent._token, perms, kind=TokenKind.RUNTIME, name=relative,
             note=f"internal:component/cli/{self.path}")
         self._own_token = token
         return token
 
-    def _parent_token(self) -> "TokenLike":
+    def _parent_node(self) -> "CommandNodeBase":
         """最近一个有身份（或声明了权限）的祖先；逐层下传而非从根直接派生。"""
         node = self.parent
         while node is not None:
             if node._own_token is not None or type(node).permissions:
-                return node._token
+                return node
             node = node.parent
         raise SessionError("CLI 根节点没有可用身份")
 

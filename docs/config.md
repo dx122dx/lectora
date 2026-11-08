@@ -499,9 +499,9 @@ get://contribution/<static|dynamic>/<verb>/<kind>/<ns>/<bare>
 - **鉴权在 `UriRegistry.resolve`**：`get://contribution/...` **不在任何默认权限集
   里**，必须由调用方显式声明。脚本在 `provides.scripts.<名>.uri_permissions` 里写，
   例如 `get://contribution/dynamic/new/source/{ns}/*`；
-- 第二道约束（纵深防御）：只放行数据型类别；调用者的 token 前缀若是
-  `script/<ns>`，则只能写自己命名空间 —— 数据会被当配置执行，写错命名空间后果
-  不对称；
+- 第二道约束（纵深防御）：只放行数据型类别；脚本 token 的 contribution 写权限
+  在**签发期**按自身 ns 收敛（未钉死命名空间的模式直接丢弃）—— 数据会被当配置
+  执行，写错命名空间后果不对称；
 - `ctx.contribute(kind, ident, data)` 是这条 URI 的**薄包装**（没有第二条写路径）：
   权限不够会直接报错并提示该声明的权限。
 

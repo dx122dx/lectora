@@ -41,9 +41,9 @@ def _mint(sec: SecurityManager, permissions, **kw) -> Token:
 
 def _renewable(sec: SecurityManager, ttl: float = 60.0,
                max_duration: float = 600.0,
-               max_expires_at: float = 0.0, prefix: str = "browse") -> Token:
+               max_expires_at: float = 0.0, name: str = "browse") -> Token:
     """派生一个可续期的 persistent token（续期用例的公共起点）。"""
     return sec.derive(_root(sec), DEFAULT_PERMISSIONS,
-                      kind=TokenKind.PERSISTENT, prefix=prefix, ttl=ttl,
+                      kind=TokenKind.PERSISTENT, name=name, ttl=ttl,
                       renew=RenewPolicy(allowed=True, max_duration=max_duration,
                                         max_expires_at=max_expires_at))

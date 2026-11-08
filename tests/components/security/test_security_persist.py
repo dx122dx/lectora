@@ -30,7 +30,7 @@ class TestPersist:
         path = tmp_path / "security" / "tokens.json"
         sec = SecurityManager(persist_path=path)
         tok = _mint(sec, DEFAULT_PERMISSIONS, kind=TokenKind.PERSISTENT,
-                    prefix="browse", note="cookie")
+                    name="browse", note="cookie")
         assert path.is_file()
         # 新进程（新 manager，同一路径）认得旧 token
         sec2 = SecurityManager(persist_path=path)
@@ -51,8 +51,9 @@ class TestPersist:
     def test_revoke_persists(self, tmp_path):
         path = tmp_path / "tokens.json"
         sec = SecurityManager(persist_path=path)
-        tok = _mint(sec, DEFAULT_PERMISSIONS, kind=TokenKind.PERSISTENT)
-        sec.revoke(tok)
+        tok = _mint(sec, DEFAULT_PERMISSIONS, kind=TokenKind.PERSISTENT,
+                    name="app")
+        sec.revoke("app")
         sec2 = SecurityManager(persist_path=path)
         d = sec2.check(tok, "get://assets/cache/x.png")
         assert d is not None
@@ -62,12 +63,23 @@ class TestPersist:
         path = tmp_path / "tokens.json"
         sec = SecurityManager(persist_path=path)
         tok = sec.derive(_root(sec), ["get://content/**"],
-                         kind=TokenKind.PERSISTENT, prefix="browse", ttl=0.01)
+                         kind=TokenKind.PERSISTENT, name="browse", ttl=0.01)
         assert str(tok.digest()) in path.read_text(encoding="utf-8")
         time.sleep(0.05)
         sec2 = SecurityManager(persist_path=path)          # 重启
         assert sec2.lookup(tok) is None
         assert str(tok.digest()) not in path.read_text(encoding="utf-8")
+
+    def test_name_collides_across_restart(self, tmp_path):
+        """名字唯一性跨重启生效：盘上已有的名字不能再签。"""
+        path = tmp_path / "tokens.json"
+        sec = SecurityManager(persist_path=path)
+        sec.derive(_root(sec), ["get://content/**"],
+                   kind=TokenKind.PERSISTENT, name="browse/1")
+        sec2 = SecurityManager(persist_path=path)
+        with pytest.raises(ValueError, match="已被占用"):
+            sec2.derive(_root(sec2), ["get://content/**"],
+                        kind=TokenKind.PERSISTENT, name="browse/1")
 
     def test_no_path_is_in_memory(self, tmp_path):
         sec = SecurityManager()                     # persist_path=None
@@ -82,6 +94,6 @@ class TestPersistAtomic:
         path = tmp_path / "tokens.json"
         sec = SecurityManager(persist_path=path)
         tok = _mint(sec, ["get://assets/**"], kind=TokenKind.PERSISTENT,
-                    prefix="browse")
+                    name="browse")
         assert str(tok.digest()) in path.read_text(encoding="utf-8")
         assert list(tmp_path.glob("*.tmp")) == []      # 不留临时文件

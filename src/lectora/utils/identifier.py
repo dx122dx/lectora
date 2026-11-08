@@ -12,31 +12,22 @@
     - ``"builtin"``        → 内置；
     - 其它字符串（插件名） → 插件命名空间。
 
-保留字（RESERVED_CHARS）：
-    identifier（ns / name 各自）不允许出现下列字符；``:`` 只允许作为
-    ns / name 的**一个**分隔符出现。写 ``--override`` 或 URL 片段时都
-    依赖这些保留字做切分。
+字符表：
+    ns / name 各自是一段**限定名段**，统一走
+    :func:`lectora.utils.naming.check_name_segment`（字母数字与
+    ``-_.~:@-``）；``:`` 只允许作为 ns / name 的**一个**分隔符出现，
+    不允许出现在任一段内部。
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Iterable, Mapping, Optional, TypeVar
 
+from lectora.utils.naming import check_name_segment
+
 T = TypeVar("T")
 
 BUILTIN_NAMESPACE = "builtin"
-
-# identifier 内部禁止出现的字符（':' 由 parse 单独处理，不在此表内）
-RESERVED_CHARS = frozenset(
-    "!$@,=;#+`'\"\\|&<>()[]{}*?~^%"
-)
-
-
-def _check_reserved(s: str, what: str) -> None:
-    bad = sorted(set(s) & RESERVED_CHARS)
-    if bad:
-        raise ValueError(
-            f"{what} 含保留字符 {bad}：{s!r}")
 
 
 # --------------------------------------------------------------------------- #
@@ -52,6 +43,16 @@ class Identifier:
 
     namespace: str
     name: str
+
+    def __post_init__(self) -> None:
+        if self.namespace:
+            if ":" in self.namespace:
+                raise ValueError(
+                    f"命名空间不能含 ':'：{self.namespace!r}")
+            check_name_segment(self.namespace, what="命名空间")
+        if ":" in self.name:
+            raise ValueError(f"名称不能含 ':'：{self.name!r}")
+        check_name_segment(self.name, what="名称")
 
     # ---- 格式化 ---- #
 
@@ -84,7 +85,7 @@ class Identifier:
 
         - 空串 → ``ValueError``；
         - 多于一个 ``:`` → ``ValueError``；
-        - ``ns`` / ``name`` 含保留字 → ``ValueError``；
+        - ``ns`` / ``name`` 不在限定名字符表内 → ``ValueError``；
         - 无 ``:`` → ``Identifier(default_namespace, s)``。
         """
         s = str(s or "").strip()
@@ -98,11 +99,8 @@ class Identifier:
                 raise ValueError(f"标识符格式错误：{s!r}")
             if ":" in name:
                 raise ValueError(f"标识符只能含一个 ':'：{s!r}")
-            _check_reserved(ns, "namespace")
-            _check_reserved(name, "name")
             return cls(ns, name)
 
-        _check_reserved(s, "name")
         return cls(default_namespace, s)
 
     @classmethod
@@ -260,5 +258,5 @@ def same_identifier(a: str, b: str, *,
 
 __all__ = [
     "Identifier", "IdentifierError", "resolve", "same_identifier",
-    "match_names", "BUILTIN_NAMESPACE", "RESERVED_CHARS",
+    "match_names", "BUILTIN_NAMESPACE",
 ]

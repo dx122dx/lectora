@@ -178,11 +178,20 @@ value，都由 origin 决定；Runner 不认识 origin-type 与 path。文件类
 - **fail-closed（无开关）**：未携带 / 未识别 / 过期 / 不落在任一模式内 —— 一律拒绝；
 - 鉴权通过后才解析 path（未授权请求不透露任何布局信息）。
 
+**token 文本** = `{kind}:{name}:{data}`：`kind` 是枚举前缀，`data` 是
+`secrets` 生成的随机串（不含 `:`），`name` 是**限定名**——现存 token 内唯一、
+分层（每段限字母数字与 `-_.~:@`）。ROOT 的名字恒为 `""`（文本形如
+`root::<data>`）；其余 token 名字非空，且**必定以父 token 的名字为段前缀**
+（`component/cli` → `component/cli/tokens`，不会出现 `component/cliaaa`）。
+
+派生时 `name` 给的是**相对父名的一段**（可含 `/`）；给 `None` 由 manager
+生成随机段。显式名已被现存 token 占用 → `ValueError`（过期 / 吊销后名字释放，
+可再用）。撤销只按**名字区**：撤该名及其全部后代，没有单枚撤销。
+
 **ROOT** 由 `SecurityManager.take_root()` **一次性取走**（第二次调用抛错；
 manager 手里只剩 digest+元数据，**无法重建**该 token）。`SecurityComponent`
 装配时取走并交 `Session` 私有持有至收尾；其余 token 都由它派生
-（`component/<name>` / `script/...` / `pipelines/...` 等），运行期没有途径
-再造一枚 root。
+（`component/<field>`、`script/<ns>/<id>/<随机段>` 等），运行期没有途径再造一枚 root。
 它只是持有通配符授权的**普通 token**（没有 kind 特判，可直接使用）；
 **其余所有 token 都由它派生**：`kind=root` 不可派生（没有"再造一枚 root"的
 途径），也不存在"无父签发"的入口。
@@ -196,8 +205,8 @@ manager 手里只剩 digest+元数据，**无法重建**该 token）。`Security
 匹配语义（`SecurityManager._matches`）：`*` 不跨 `/`，`**` 跨 `/`，`?` 单字符；
 请求串与模式**整串 fullmatch，只有这一种语义**——没有隐式"目录/前缀"覆盖
 （``xxx/`` 只匹配它自己；覆盖后代必须显式写 ``xxx/**``），模式原样保存、
-不做任何归一。**授权模式一律称 permission / 通配符，不叫 "prefix"** ——
-`prefix` 一词专指 token 文本里的分区段（`{kind}:{prefix}/{data}`）。
+不做任何归一。**授权模式一律称 permission / 通配符，不叫 "name"** ——
+`name` 一词专指 token 文本里的限定名（`{kind}:{name}:{data}`）。
 
 **否定权限**：模式以 `!` 开头表示拒绝（如 `!get://content/secret/**`）。
 判定顺序是**先否定、后允许**：命中任何否定模式即拒绝，即使同时命中允许；
@@ -222,9 +231,10 @@ token → 文本只在出界时 `str(token)`；digest 一律 `TokenDigest`
 
 ROOT 只作为派生根；命令层不再直接使用 ROOT：
 
-- `cli`：`runtime`、prefix=`component/cli`，能力与 ROOT 等价（CLI 是进程
+- `cli`：`runtime`、name=`component/cli`，能力与 ROOT 等价（CLI 是进程
   所有者，需覆盖任意源/脚本/导出模块声明的权限）；管理/写路径用它。
-- `placeholder`：由 ROOT 派生的最小权限 token（prefix=`component/library`），
+  命令树各节点从最近的有身份祖先派生，名字是祖先名字 + 节点相对路径。
+- `placeholder`：由 ROOT 派生的最小权限 token（name=`component/library`），
   只随内容库装配交给占位符流水线（建任务、派生子 token）。
 
 **不含** `open://` / `json://` / `read://` —— 那些是写路径，由 source /
@@ -235,24 +245,27 @@ placeholder / scripts 从 `cli` 另行派生。运行期环境不含任何 token
 
 `get://security/tokens/<op>/...`（runner=``get``）：
 
-    derive/<tokenKind>/<prefix>/?permissions=a,b[&ttl=s][&note=n]
-        由**当前调用者**派生：permissions 必须在其授权范围内；
+    derive/<tokenKind>[/<name>]/?permissions=a,b[&ttl=s][&note=n]
+        由**当前调用者**派生：`<name>` 是相对调用者名字的一段（省略 =
+        manager 生成随机段）；permissions 必须在其授权范围内；
         kind=root 禁止（ROOT 是启动级凭证，不可经 URI 复制）
-    query/<prefix>/<data>     token 元数据（digest 口径之外的公开项）
-    test/<prefix>/<data>/?uri=xxx   该 token 是否授权 uri（bool）
-    covers/<prefix>/<data>/?permissions=a,b   该 token 是否**完整覆盖**这些
+    query/<name>              token 元数据（digest 口径之外的公开项）
+    test/<name>/?uri=xxx      该 token 是否授权 uri（bool）
+    covers/<name>/?permissions=a,b   该 token 是否**完整覆盖**这些
         权限模式（逐条都要覆盖；保守判定，证明不了即 False）→ bool
-    revoke/<prefix>/<data>   吊销（bool）
-    list[?prefix=&kind=]     列出非 ROOT / 非 internal 的 token 元数据
+    renew/<name>              按自身策略续期 → 新元数据（不可续期 → 401）
+    revoke/<name>            按名字区撤销（该名及其全部后代）→ bool
+    list[?name=&kind=]       列出非 ROOT / 非 internal 的 token（name 按区过滤）
     prune                    清理过期 token → int
-    query/@digest/<prefix>/<digestPrefix>    按区 + digest 前缀查单条
-    revoke/@digest/<prefix>/<digestPrefix>   按区 + digest 前缀撤单枚
+    query/@digest/<digestPrefix>    按 digest 前缀查单条（全局唯一）
     <op>/@self               目标锁定为调用者自身（需对应 @self 模式显式授权）
 
-`@digest` **只允许 query / revoke**；derive / renew / test / covers 遇到
-`@digest` 一律拒绝（不得发放 / 续期 / 提权）。digest 前缀至少 8 位，必须在
-同一 `<prefix>` 内唯一；解析后校验 `info.prefix == <prefix>`。`list` / `prune`
-不在默认权限集，只有显式授权（ROOT/CLI）可用。
+`<name>` 是**限定名**（唯一、字面路径段），URI 里不放 token 密文；因此按区
+授权模式（`.../query/component/cli/**`）天然成立。`@digest` **只允许 query**
+（不得发放 / 续期 / 提权 / 按枚撤销）；digest 前缀至少 8 位，全局唯一（名字
+唯一后无需再按区限缩）。撤销没有"单枚"形态：`revoke/<name>` 撤该名字区，
+`@self` 撤调用者自己的名字区。`list` / `prune` 不在默认权限集，只有显式授权
+（ROOT/CLI）可用。
 
 ### contribution origin（URI 化登记项管理）
 
@@ -277,8 +290,8 @@ placeholder / scripts 从 `cli` 另行派生。运行期环境不含任何 token
 - 身份是 `ns` / `bare` **两段**，视图带 `id = "ns:bare"`：
   `{"id","kind","ns","bare","description","source","data"?}`；
 - **鉴权同其它 URI**：`get://contribution/...` 不在任何默认权限集里，必须显式声明。
-  写侧另有第二道约束（只放行数据型类别 + 调用者 token 前缀为 `script/<ns>` 时只能
-  写自己命名空间）；
+  写侧只放行数据型类别；脚本 token 的 contribution 写权限在**签发期**按自身 ns
+  收敛（未钉死命名空间的模式直接丢弃，见 `derive_script_token`）；
 - `ctx.contribute(kind, ident, data)` 就是 `dynamic/new` 的薄包装 —— 写路径只有这一条。
 
 ### web 端点（routes.py / server.py）
@@ -290,7 +303,7 @@ handler **不做任何授权判定**：只构造 `uri + token` → `resolve` →
 `_is_authed` / token 比较之类的分支。
 
 浏览器 cookie 里的 token 由 `POST /api/auth/request` 在控制台确认（人工核对
-码，见下）后**从入口授予的 `cli` 身份派生**（persistent，prefix=`browse`）
+码，见下）后**从入口授予的 `cli` 身份派生**（persistent，名字取随机段）
 并 `Set-Cookie` 下发；非 TTY 场景 fail-closed，前端提示"授权失败"。
 persistent token 落盘在 `data/lock/tokens.json`（只存 digest + 元数据），
 cookie 带 `Max-Age`（`server.auth.cookie-days`，0 = 会话级）—— 服务端 /

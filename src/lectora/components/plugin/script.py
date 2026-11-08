@@ -7,9 +7,9 @@
 1. **声明式**：:class:`ScriptManifest` 声明名字 / 描述 / 用法 / 所需 URI 权限 ——
    ``scripts list`` / ``info`` 只读声明就能展示，不必加载插件代码；
 2. **受限身份**：脚本不拿进程全权。框架用声明里的 ``uri_permissions`` 由 CLI
-   管理身份派生一枚 EPHEMERAL 子 token（前缀按插件分区，便于整区吊销），脚本
-   只能经 ``ctx.reader`` 读写资源；声明为空 = **空权限** token（碰不到任何
-   资源），**不**静默给全权；
+   管理身份派生一枚 EPHEMERAL 子 token（相对名 ``script/<ns>/<id>/<随机段>``，
+   完整名带签发节点前缀），脚本只能经 ``ctx.reader`` 读写资源；声明为空 =
+   **空权限** token（碰不到任何资源），**不**静默给全权；
 3. **fail-closed 上下文**：:class:`ScriptContext` 只暴露下面列出的能力，其余
    属性访问即 ``AttributeError``（与 ``module/context.py::PluginContext`` 同一
    套路）；代码本身在宿主进程内以完整 Python 语义执行。
@@ -19,6 +19,7 @@ from lectora.core.session import Session
 
 import json
 import logging
+import secrets
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Optional
@@ -27,7 +28,8 @@ from lectora.components.config import ConfigError
 from lectora.typecheck import FreeDict
 from lectora.utils.console import Progress, ProgressSink, get_logger
 from lectora.utils.identifier import Identifier
-from lectora.utils.permissions import resolve_placeholders
+from lectora.utils.permissions import (contribution_write_unsafe,
+                                       resolve_placeholders)
 
 if TYPE_CHECKING:  # 仅类型：运行期懒 import（避免与 resource / security 循环）
     from lectora.facade import Facade
@@ -208,14 +210,15 @@ class ScriptContext:
 def derive_script_token(root: Optional["TokenLike"], plugin_ns: str,
                         script: PluginScript, *,
                         ttl: float = SCRIPT_TOKEN_TTL) -> Optional["TokenLike"]:
-    """由 ROOT 派生脚本用的**最小权限** token（EPHEMERAL + 有限 TTL）。
+    """由调用者身份派生脚本用的**最小权限** token（EPHEMERAL + 有限 TTL）。
 
-    形态对标 ``resource/origins.py::_derive_export_token``：
+    生产调用方是 CLI 命令节点身份（不是 ROOT）：
 
-    - 权限 = ``ScriptManifest.resolve_uri_permissions(ns, name)``，再过一遍
-      ``granted_subset`` 收敛（父为 ROOT 时通常是无操作，但"派生不得放大"要
-      由这条说了算，不能靠父恰好很大）；
-    - 前缀 ``script/<ns>``：按插件分区，便于整区吊销；
+    - 权限 = ``ScriptManifest.resolve_uri_permissions(ns, name)``；先把
+      **没钉死自身命名空间的 contribution 写权限**整条丢弃（见
+      :func:`lectora.utils.permissions.contribution_write_unsafe`），再过一遍
+      ``granted_subset`` 收敛（"派生不得放大"由后者兜底）；
+    - 名字 ``script/<ns>/<脚本 id>/<随机段>``：可读、天然唯一（脚本可重复运行）；
     - TTL 夹紧到父 token 的剩余寿命（留 1 秒余量，避免毫秒级推进越界）。
 
     ``root`` 缺失 / 父已过期或不可识别 → ``None``：调用方据此 fail-closed 报错，
@@ -231,11 +234,18 @@ def derive_script_token(root: Optional["TokenLike"], plugin_ns: str,
     sec = Session.current().security
     info = sec.lookup(root)
     if info is None:
-        _log.warning("ROOT token 不可识别 / 已过期，拒绝派生脚本 token")
+        _log.warning("脚本派生父 token 不可识别 / 已过期，拒绝签发")
         return None
 
     wanted = script.manifest.resolve_uri_permissions(plugin_ns,
                                                      script.manifest.id)
+    unsafe = [p for p in wanted
+              if contribution_write_unsafe(p, plugin_ns)]
+    if unsafe:
+        _log.warning("脚本 %s:%s 的权限声明未钉死命名空间，已丢弃：%s",
+                     plugin_ns, script.manifest.id, unsafe)
+        wanted = tuple(p for p in wanted if p not in unsafe)
+
     grants = sec.granted_subset(root, wanted)
     lost = [p for p in wanted if p not in grants]
     if lost:
@@ -245,12 +255,14 @@ def derive_script_token(root: Optional["TokenLike"], plugin_ns: str,
     if info.expires_at > 0:
         remain = info.expires_at - time.time() - 1.0
         if remain <= 0:
-            _log.warning("ROOT token 只剩不到 1 秒，拒绝派生脚本 token")
+            _log.warning("脚本派生父 token 只剩不到 1 秒，拒绝签发")
             return None
         ttl = min(ttl, remain)
 
     return sec.derive(root, grants, kind=TokenKind.EPHEMERAL,
-                      prefix=f"script/{plugin_ns}", ttl=ttl,
+                      name=f"script/{plugin_ns}/{script.manifest.id}/"
+                           f"{secrets.token_urlsafe(8)}",
+                      ttl=ttl,
                       note=f"script:{plugin_ns}:{script.manifest.id}")
 
 

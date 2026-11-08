@@ -296,18 +296,19 @@ class _AuthGate:
     def _mint(parent: Optional[TokenLike], permissions: tuple[str, ...],
               ttl: Optional[float] = None,
               renew: Optional[RenewPolicy] = None) -> str:
-        """由调用方传入的 CLI 管理身份派生浏览器会话 token（persistent, prefix=browse）。
+        """由调用方传入的 CLI 管理身份派生浏览器会话 token（persistent）。
 
         父身份由 ``serve`` → ``ExportServer`` → 请求处理链自上而下传入；
-        ``None`` → 拒绝签发（fail-closed）。每次申请都新建一枚（persistent
-        落盘，重启后 cookie 仍有效）；``renew`` 是随 token 下发的续期策略。
+        ``None`` → 拒绝签发（fail-closed）。每次申请都新建一枚（名字取
+        manager 生成的随机段，persistent 落盘，重启后 cookie 仍有效）；
+        ``renew`` 是随 token 下发的续期策略。
         """
         if parent is None:
             _log.warning("未携带签发父身份，拒绝签发浏览器 token")
             return ""
         sec = Session.current().security
         return str(sec.derive(parent, permissions, kind=TokenKind.PERSISTENT,
-                              prefix="browse", ttl=ttl, note="browse",
+                              name=None, ttl=ttl, note="browse",
                               renew=renew))
 
 

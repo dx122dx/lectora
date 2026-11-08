@@ -140,7 +140,7 @@ def root_token(session: Session):
 def make_token(root_token, session: Session):
     """工厂 fixture：由 ROOT 派生一个 token。
 
-    ``make_token(permissions, kind=..., prefix=...)`` → ``Token``。
+    ``make_token(permissions, kind=..., name=...)`` → ``Token``。
     """
 
     def make(permissions, **kw):
@@ -162,7 +162,7 @@ def cli_token(make_token):
     from lectora.components.cli import CLI_PERMISSIONS
     from lectora.components.security import TokenKind
     return make_token(CLI_PERMISSIONS, kind=TokenKind.RUNTIME,
-                      prefix="cli", note="test-cli")
+                      name="cli", note="test-cli")
 
 
 @pytest.fixture
