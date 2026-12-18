@@ -75,13 +75,12 @@ def _expand_targets(content: ContentDomain,
             dir_path, a_name = (a.rsplit("/", 1) if "/" in a else ("", a))
             if a_name.isdigit() and b.isdigit():
                 lo, hi = sorted((int(a_name), int(b)))
-                for c in content.children(dir_path, limit=0).get("children") or []:
-                    name = str(c.get("name") or "")
-                    if c.get("kind") == "md" and name.isdigit():
+                for c in content.children(dir_path, limit=0)["children"]:
+                    name = str(c["name"] or "")
+                    if c["kind"] == "md" and name.isdigit():
                         n = int(name)
                         if lo <= n <= hi:
-                            targets.append({"path": c.get("path") or "",
-                                            "kind": "md"})
+                            targets.append({"path": c["path"], "kind": "md"})
                 continue
 
         if "," in s:

@@ -49,7 +49,9 @@ from .types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL, ERROR_CODE_MALFORMED,
                     ExportTarget, ResourceError, Url)
 
 if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
-    from lectora.components.plugin.contribution import Contribution
+    from lectora.components.plugin.contribution import (
+        Contribution, ContributionRemovedView, ContributionView,
+        ContributionWriteView)
     from lectora.components.resource.fonts import FontFace
     from lectora.components.security import (SecurityManager, TokenDigest,
                                            TokenInfo, TokenLike, TokenStr)
@@ -436,14 +438,14 @@ def _task_manager() -> Any:
     return Session.current().tasks
 
 
-class RenewView(TypedDict, total=False):
+class RenewView(TypedDict):
     """token 续期策略视图（``token.renew``）。"""
     allowed: bool
     max_duration: float
     max_expires_at: float
 
 
-class TokenInfoView(TypedDict, total=False):
+class TokenInfoView(TypedDict):
     """``security/tokens/query`` 等返回的单条 token 视图（封闭键）。"""
     kind: str
     name: str                       # token 文本里的限定名
@@ -453,7 +455,7 @@ class TokenInfoView(TypedDict, total=False):
     expires_at: float
     parent: str
     renew: RenewView
-    digest: str                     # 仅 list / @digest 视图返回
+    digest: NotRequired[str]         # 仅 list / @digest 视图返回
 
 
 def _task_item(segs: list[str], dot_path: tuple[str, ...],
@@ -893,7 +895,7 @@ def _payload_view(kind: str, data: Any) -> Any:
     return data
 
 
-def _contrib_view(c: Any, **extra: Any) -> FreeDict:
+def _contrib_view(c: Any) -> ContributionView:
     """贡献 → 对外视图（``id`` / ``name`` / ``desc`` 三件套，见 ContributionView）。
 
     ``name`` 是**人读名原样**（可空）—— 回落 id 是消费方的事、在展示层做，
@@ -907,7 +909,15 @@ def _contrib_view(c: Any, **extra: Any) -> FreeDict:
         "ns": c.ident.namespace,
         "source": c.source,
         "data": _payload_view(c.kind, c.data),
-        **extra,
+    }
+
+
+def _contrib_write_view(c: Any, *, replaced: bool) -> ContributionWriteView:
+    view = _contrib_view(c)
+    return {
+        "id": view["id"], "name": view["name"], "desc": view["desc"],
+        "kind": view["kind"], "ns": view["ns"], "source": view["source"],
+        "data": view["data"], "replaced": replaced,
     }
 
 
@@ -1208,8 +1218,11 @@ def _resolve_contribution(path: str, params: FreeDict,
                                 code=ERROR_CODE_NOT_FOUND)
         _log.info("动态贡献删除：%s %s（调用者 %s）", kind, ident,
                   _token_name(token) or "-")
-        return {"id": ident.qualified, "kind": kind, "ns": ns, "bare": bare,
-                "removed": True}
+        removed: ContributionRemovedView = {
+            "id": ident.qualified, "kind": kind, "ns": ns, "bare": bare,
+            "removed": True,
+        }
+        return removed
 
     from lectora.components.plugin.overlay import load_overlay, upsert_overlay
 
@@ -1218,8 +1231,8 @@ def _resolve_contribution(path: str, params: FreeDict,
     upsert_overlay(data_dir, ns, kind,
                    _contrib_payload(params, ns, ident, kind))
     # 写入后**回读**：视图反映文件里的真实内容，而不是「我们以为写了什么」
-    view = _contrib_view(_contrib_find("dynamic", spec, ns, bare),
-                         replaced=replaced)
+    view = _contrib_write_view(_contrib_find("dynamic", spec, ns, bare),
+                               replaced=replaced)
     _log.info("动态贡献写入：%s %s（%s，调用者 %s）", kind, ident,
               "覆盖" if replaced else "新增", _token_name(token) or "-")
     return view

@@ -19,7 +19,7 @@ from lectora.components.pipeline.guards import optional_as_group
 from lectora.typecheck import FreeDict
 
 
-class WikiCell(TypedDict, total=False):
+class WikiCell(TypedDict):
     """wikitable 解析出的单元格（封闭键）。"""
     text: str
     href: str
@@ -95,11 +95,12 @@ def _parse_wikitable(page: str, header_keys: list[tuple[str, str]]
     if not tm:
         return []
     rows = _ROW_RE.findall(tm.group(1))
-    parsed: list[list[FreeDict]] = []
+    parsed: list[list[WikiCell]] = []
     for row in rows:
-        cells = [{"text": strip_tags(c), "href": _first_href(c),
-                  "is_header": t.lower() == "h"}
-                 for t, c in _CELL_RE.findall(row)]
+        cells: list[WikiCell] = [
+            {"text": strip_tags(c), "href": _first_href(c),
+             "is_header": t.lower() == "h"}
+            for t, c in _CELL_RE.findall(row)]
         if cells:
             parsed.append(cells)
     if not parsed:

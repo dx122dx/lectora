@@ -291,9 +291,9 @@ class TestScriptContextContribute:
         env = app_env()
         view = self._ctx(self._token(root_token)).contribute(
             KIND_SOURCE, "book-1", self.ITEM)
-        assert (view.get("id"), view.get("kind"), view.get("source")) == (
+        assert (view["id"], view["kind"], view["source"]) == (
             "plug:book-1", KIND_SOURCE, "dynamic:plug")
-        assert view.get("replaced") is False
+        assert view["replaced"] is False
         stored = self._raw(env)["sources"][0]
         assert stored["id"] == "plug:book-1"        # 落盘写限定名
         assert stored["description"] == "测试源"
@@ -309,7 +309,7 @@ class TestScriptContextContribute:
         ctx = self._ctx(self._token(root_token))
         ctx.contribute(KIND_SOURCE, "book-1", self.ITEM)
         view = ctx.contribute(KIND_SOURCE, "plug:book-1", self.ITEM)
-        assert view.get("replaced") is True
+        assert view["replaced"] is True
         assert len(self._raw(env)["sources"]) == 1    # 同标识 → 替换
 
     def test_description_fills_missing(self, app_env, root_token):
@@ -377,7 +377,7 @@ class TestScriptContextContribute:
         env = app_env()
         view = self._ctx(self._token(root_token)).contribute(
             KIND_SOURCE, "book-1", {**self.ITEM, "name": "测试书"})
-        assert view.get("name") == "测试书"
+        assert view["name"] == "测试书"
         stored = self._raw(env)["sources"][0]
         assert stored["name"] == "测试书"
         assert stored["id"] == "plug:book-1"     # 载荷没写 id → 由 URI 身份补齐

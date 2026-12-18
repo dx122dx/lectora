@@ -49,16 +49,16 @@ def _parse_ident(text: str) -> Identifier:
 
 
 def _detail_text(view: ContributionView) -> str:
-    data = view.get("data")
+    data = view["data"]
     data_s = json.dumps(data, ensure_ascii=False, indent=2) \
         if isinstance(data, (dict, list)) else str(data)
     lines = [
-        f"类别    : {view.get('kind', '')}",
-        f"标识    : {view.get('id', '')}",
-        f"命名空间: {view.get('ns', '')}",
-        f"名称    : {view.get('name') or '（未命名）'}",
-        f"描述    : {view.get('desc') or ''}",
-        f"来源    : {view.get('source', '')}",
+        f"类别    : {view['kind']}",
+        f"标识    : {view['id']}",
+        f"命名空间: {view['ns']}",
+        f"名称    : {view['name'] or '（未命名）'}",
+        f"描述    : {view['desc'] or ''}",
+        f"来源    : {view['source']}",
         "数据    :",
         data_s,
     ]
@@ -72,12 +72,12 @@ def _list_views(token: TokenLike, layer: str, kind: str,
     except FacadeError as e:
         fail_from_facade(e, what="读取贡献失败")
     if ns:
-        views = [v for v in views if v.get("ns") == ns]
+        views = [v for v in views if v["ns"] == ns]
     return list(views or [])
 
 
 def _print_detail(view: ContributionView) -> None:
-    console.print(f"[cyan]▸ {view.get('name') or view.get('id')}[/cyan]")
+    console.print(f"[cyan]▸ {view['name'] or view['id']}[/cyan]")
     console.print(_detail_text(view))
 
 
@@ -118,11 +118,11 @@ class ContributionsListCommandNode(CommandNodeBase):
             console.print("[dim]（没有匹配的贡献）[/dim]")
             return
         rows = [{
-            "kind": v.get("kind", ""),
-            "id": v.get("id", ""),
-            "name": v.get("name") or "",
-            "source": v.get("source", ""),
-            "desc": v.get("desc") or "",
+            "kind": v["kind"],
+            "id": v["id"],
+            "name": v["name"] or "",
+            "source": v["source"],
+            "desc": v["desc"] or "",
         } for v in views]
         emit(table(rows, [("kind", "类别"), ("id", "标识"),
                           ("name", "名称"), ("source", "来源"),
@@ -170,11 +170,11 @@ class ContributionsInfoCommandNode(CommandNodeBase):
             return
         emit_sections(
             "贡献详情",
-            [(f"{v.get('kind')} {v.get('id')}", _detail_text(v))
+            [(f"{v['kind']} {v['id']}", _detail_text(v))
              for v in views],
             toc_hint=lambda _name, i: (
-                f"main.py contributions info {views[i - 1].get('kind')} "
-                f"{views[i - 1].get('id')}"))
+                f"main.py contributions info {views[i - 1]['kind']} "
+                f"{views[i - 1]['id']}"))
 
 
 @ContributionsCommandNode.register("remove", permissions=CLI_PERMISSIONS,

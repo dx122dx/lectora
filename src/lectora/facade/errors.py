@@ -8,13 +8,13 @@
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from lectora.components.resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL,
                               ERROR_CODE_MALFORMED, ERROR_CODE_NOT_FOUND,
                               ERROR_CODE_UNAUTHENTICATED,
                               ERROR_CODE_UNAUTHORIZED, ERROR_CODE_UNSUPPORTED,
-                              ORIGIN_ORIGIN)
+                              ORIGIN_ORIGIN, ErrorInfo)
 from lectora.components.resource.uri import Response
 from lectora.typecheck import FreeDict
 
@@ -31,12 +31,11 @@ class FacadeError(Exception):
 
     def __init__(self, response: Response) -> None:
         self.response: Response = response
-        info: FreeDict = (
-            response.data if isinstance(response.data, dict) else {})
-        self.code: str = str(info.get("code") or ERROR_CODE_INTERNAL)
-        self.message: str = str(info.get("message") or "")
-        self.origin: str = str(info.get("origin") or "")
-        self.extra: FreeDict = info.get("extra") or {}
+        info = cast(ErrorInfo, response.data)
+        self.code: str = str(info["code"] or ERROR_CODE_INTERNAL)
+        self.message: str = str(info["message"] or "")
+        self.origin: str = str(info["origin"] or "")
+        self.extra: FreeDict = info["extra"]
         self.uri: str = str(getattr(response.uri, "raw", "") or "")
         super().__init__(self._describe())
 
@@ -47,8 +46,8 @@ class FacadeError(Exception):
     @classmethod
     def from_response(cls, response: Response) -> "FacadeError":
         """按 ``code`` 选子类；未知码回落基类（不隐藏错误）。"""
-        info = response.data if isinstance(response.data, dict) else {}
-        kind = _BY_CODE.get(str(info.get("code") or ""))
+        info = cast(ErrorInfo, response.data)
+        kind = _BY_CODE.get(str(info["code"] or ""))
         return (kind or cls)(response)
 
     @classmethod

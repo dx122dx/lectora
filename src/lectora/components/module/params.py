@@ -43,11 +43,12 @@ class ParamProperty(TypedDict, total=False):
     default: Any                    # 缺省值
 
 
-class ParamsSchema(TypedDict, total=False):
+class ParamsSchema(TypedDict):
     """``params_schema`` 的已知键契约（编译产物，模块不直接写）。"""
 
-    required: list[str]
     properties: dict[str, ParamProperty]
+    #: 仅当有必填参数时输出
+    required: NotRequired[list[str]]
 
 
 @dataclass(frozen=True)

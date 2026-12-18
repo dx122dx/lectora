@@ -64,18 +64,23 @@ _log = get_logger("builtins.export")
 # 通用
 # =========================================================================== #
 
+_NO_VOLUME_NODE: ChainNode = {
+    "name": "", "title": "", "path": "", "is_volume": False, "source": "",
+}
+
+
 def _find_volume_node(chain: list[ChainNode]) -> ChainNode:
     for c in reversed(chain):
-        if c.get("is_volume"):
+        if c["is_volume"]:
             return c
-    return {}
+    return _NO_VOLUME_NODE
 
 
 def _header_label(chain: list[ChainNode], sep: str = " · ") -> str:
     sub = list(chain[1:]) if len(chain) > 1 else []
-    while sub and not sub[-1].get("is_volume"):
+    while sub and not sub[-1]["is_volume"]:
         sub.pop()
-    titles = [str(c.get("title", "") or c.get("name", "")) for c in sub]
+    titles = [str(c["title"] or c["name"]) for c in sub]
     return sep.join(t for t in titles if t)
 
 
@@ -89,7 +94,7 @@ def _group_by_volume(lib: "Library", chapters: list[Chapter],
     for ch in chapters:
         chain = lib.dir_chain(ch.rel)
         vol_node = _find_volume_node(chain)
-        vol_rel = str(vol_node.get("path", "") or "").strip("/")
+        vol_rel = vol_node["path"].strip("/")
 
         if groups and groups[-1]["volume_rel"] == vol_rel:
             groups[-1]["chapters"].append(ch)
@@ -168,9 +173,9 @@ def _all_image_urls(lib: "Library", groups: Sequence[VolumeGroup],
                     token: Optional["TokenLike"] = None) -> list[str]:
     urls: list[str] = []
     for g in groups:
-        if g.get("emit_volume") and g.get("volume_body"):
+        if g["emit_volume"] and g["volume_body"]:
             urls.extend(_body_image_urls(
-                lib, g["volume_body"], g.get("volume_rel") or "", token))
+                lib, g["volume_body"], g["volume_rel"], token))
         for ch in g["chapters"]:
             urls.extend(_body_image_urls(lib, ch.body, ch.rel, token))
     return urls
@@ -224,12 +229,12 @@ def _txt_body(lib: "Library", groups: Sequence[VolumeGroup], opts: "_TxtRenderPa
     parts: list[str] = []
     done = 0
     for g in groups:
-        if g.get("emit_volume"):
-            vol_node = g.get("volume_node") or {}
-            title = vol_node.get("title") or ""
+        if g["emit_volume"]:
+            vol_node = g["volume_node"]
+            title = vol_node["title"]
             if title:
                 parts.extend(["", title, "=" * 30])
-            if g.get("volume_body"):
+            if g["volume_body"]:
                 parts.append(render_with_notes(parse_safe(g["volume_body"])))
                 parts.append("")
         for ch in g["chapters"]:
@@ -506,9 +511,9 @@ def _write_docx(lib: "Library", groups: Sequence[VolumeGroup], opts: FreeDict,
             if show_header:
                 _docx_header_text(sec, xml_safe(_header_label(g["chain"])))
 
-            if g.get("emit_volume"):
-                vol_node = g.get("volume_node") or {}
-                dir_title = xml_safe(vol_node.get("title") or "")
+            if g["emit_volume"]:
+                vol_node = g["volume_node"]
+                dir_title = xml_safe(vol_node["title"])
                 if dir_title:
                     p = add_para()
                     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -517,8 +522,8 @@ def _write_docx(lib: "Library", groups: Sequence[VolumeGroup], opts: FreeDict,
                     r = p.add_run(dir_title)
                     r.bold = True
                     _run_font(r, font, size + 8)
-                if g.get("volume_body"):
-                    vol_rel = g.get("volume_rel") or ""
+                if g["volume_body"]:
+                    vol_rel = g["volume_rel"]
                     _wait_chapter(lib, g["volume_body"], vol_rel, _tok(ctx))
                     renderer.render(parse_safe(g["volume_body"]),
                                     links=_docx_links(lib, vol_rel))
@@ -806,14 +811,14 @@ def _write_pdf_inner(lib: "Library", groups: Sequence[VolumeGroup], opts: FreeDi
                     f'<span class="page-header-source">'
                     f'{_esc(header_text)}</span>')
 
-            if g.get("emit_volume"):
-                vol_node = g.get("volume_node") or {}
-                dir_title = vol_node.get("title") or ""
+            if g["emit_volume"]:
+                vol_node = g["volume_node"]
+                dir_title = vol_node["title"]
                 if dir_title:
                     html_parts.append(
                         f'<h1 class="volume">{_esc(dir_title)}</h1>')
-                if g.get("volume_body"):
-                    vol_rel = g.get("volume_rel") or ""
+                if g["volume_body"]:
+                    vol_rel = g["volume_rel"]
                     _wait_chapter(lib, g["volume_body"], vol_rel, _tok(ctx))
                     html_parts.append(
                         lib.asset_store.render_markdown(
@@ -983,10 +988,10 @@ def _write_epub(lib: "Library", groups: Sequence[VolumeGroup], opts: FreeDict,
             return re.sub(r"<img[^>]*>", repl, html_text)
 
         for g in groups:
-            if g.get("emit_volume") and g.get("volume_body"):
-                vol_node = g.get("volume_node") or {}
-                vol_rel = g.get("volume_rel") or ""
-                vol_title = xml_safe(vol_node.get("title") or "前言")
+            if g["emit_volume"] and g["volume_body"]:
+                vol_node = g["volume_node"]
+                vol_rel = g["volume_rel"]
+                vol_title = xml_safe(vol_node["title"] or "前言")
                 _wait_chapter(lib, g["volume_body"], vol_rel, _tok(ctx))
                 vol_html = lib.asset_store.render_markdown(
                     g["volume_body"], _tok(ctx),

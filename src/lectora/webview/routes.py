@@ -18,7 +18,6 @@ from lectora.utils.paths import is_valid_filename
 from lectora.components.resource.types import ExportTarget
 from lectora.facade import (Facade, FacadeError, FacadeUnauthenticated,
                       FacadeUnauthorized)
-from lectora.components.resource.origins import RenewView
 from lectora.components.resource.types import Chapter
 from lectora.components.resource.uri import Parser
 from lectora.components.security import RenewPolicy
@@ -152,22 +151,19 @@ def _get_auth_info(h: ExportHandler, qs: dict[str, list[str]]) -> None:
         # 无 cookie / 未识别 / 已吊销 / 无 @self 授权 → 未授权（fail-closed）
         h._json({"authorized": False})
         return
-    renew = info.get("renew")
-    if not isinstance(renew, dict):
-        renew = RenewView()
+    renew = info["renew"]
     h._json({
         "authorized": True,
-        "kind": str(info.get("kind") or ""),
-        "name": str(info.get("name") or ""),
-        "permissions": [str(p)
-                        for p in (info.get("permissions") or ())],
-        "issued_at": info.get("issued_at"),
-        "expires_at": info.get("expires_at"),
+        "kind": info["kind"],
+        "name": info["name"],
+        "permissions": [str(p) for p in info["permissions"]],
+        "issued_at": info["issued_at"],
+        "expires_at": info["expires_at"],
         # 续期状态（前端面板据此显示"可续期 / 单次最多 / 最长至"）
         "renew": {
-            "allowed": bool(renew.get("allowed")),
-            "max_duration": float(renew.get("max_duration") or 0.0),
-            "max_expires_at": float(renew.get("max_expires_at") or 0.0),
+            "allowed": bool(renew["allowed"]),
+            "max_duration": float(renew["max_duration"] or 0.0),
+            "max_expires_at": float(renew["max_expires_at"] or 0.0),
         },
     })
     return
@@ -284,8 +280,8 @@ def _get_chapter(h: ExportHandler, qs: dict[str, list[str]]) -> None:
                    "title": x.get("title", "")}
                   for x in chain if isinstance(x, dict)],
         "html": c.get("html", ""),
-        "index": nav.get("index", 0), "total": nav.get("total", 0),
-        "prev": nav.get("prev"), "next": nav.get("next"),
+        "index": nav["index"], "total": nav["total"],
+        "prev": nav["prev"], "next": nav["next"],
         "is_dir": bool(c.get("is_dir")),
     })
     return
@@ -490,7 +486,7 @@ def _auth_renew(h: ExportHandler) -> None:
     except FacadeError as e:
         return h._err(e.message or "续期失败",
                       _http_status(e.code, default=403))
-    body = json.dumps({"ok": True, "expires_at": data.get("expires_at")},
+    body = json.dumps({"ok": True, "expires_at": data["expires_at"]},
                       ensure_ascii=False).encode("utf-8")
     h.send_response(200)
     h.send_header("Content-Type", "application/json; charset=utf-8")

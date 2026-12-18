@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, Generic, TypeVar, TypedDict, cast
+from typing import Any, Callable, Generic, Optional, TypeVar, TypedDict
 
 from lectora.typecheck import FreeDict
 from lectora.utils.identifier import Identifier
@@ -29,7 +29,7 @@ class ModuleView(TypedDict):
     description: str
     io: dict[str, str]
     user_params: list[str]          # 用户可调参数（导出/更新选项的唯一权威）
-    params_schema: ParamsSchema
+    params_schema: Optional[ParamsSchema]  # None = 模块未声明 params
     parallel_mode: str              # 复合 Bundle 的分派方式
     parallel_workers: int           # 组内并发上限（0 = 不限）
     parallel_exclusive: bool        # 严格全局串行（独占执行）
@@ -65,9 +65,10 @@ class ModuleManifest:
     uri_permissions: tuple[str, ...] = ()
     #: 参数契约：模块声明的 TypedDict 类（字段挂 ``Annotated[..., Param(...)]``）。
     params: TypedDictType | None = None
-    #: 编译产物：对外 JSON 形状（``ModuleView`` / UI 选项表 / ``$params_schema``）。
-    params_schema: ParamsSchema = field(
-        default_factory=lambda: ParamsSchema(), init=False)
+    #: 编译产物：对外 JSON 形状（``ModuleView`` / UI 选项表 / ``$params_schema``）；
+    #: ``None`` = 模块未声明 ``params``。
+    params_schema: Optional[ParamsSchema] = field(
+        default=None, init=False)
 
     def __post_init__(self) -> None:
         if self.params is not None:
@@ -90,7 +91,7 @@ class ModuleManifest:
             description=self.description,
             io=dict(self.io),
             user_params=list(self.user_params),
-            params_schema=cast(ParamsSchema, dict(self.params_schema)),
+            params_schema=self.params_schema,
             parallel_mode=self.parallel.mode,
             parallel_workers=self.parallel.workers,
             parallel_exclusive=bool(self.parallel.exclusive),
@@ -123,11 +124,13 @@ class ModuleManifest:
 
     def validate_params(self, params: FreeDict) -> list[str]:
         errs: list[str] = []
-        schema = self.params_schema or {}
-        for k in schema.get("required") or []:
+        schema = self.params_schema
+        if schema is None:
+            return errs
+        for k in (schema["required"] if "required" in schema else []):
             if k not in params or params[k] in (None, ""):
                 errs.append(f"缺少必填参数: {k}")
-        for k, prop in (schema.get("properties") or {}).items():
+        for k, prop in schema["properties"].items():
             if k not in params:
                 continue
             v = params[k]

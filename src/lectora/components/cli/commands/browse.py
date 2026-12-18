@@ -19,6 +19,7 @@ from ..render import HelpSection
 
 if TYPE_CHECKING:
     from lectora.components.config import AppConfig
+    from lectora.components.content.library import TreeNode
 
 
 @Cli.register("browse", permissions=CLI_PERMISSIONS,
@@ -69,17 +70,20 @@ def _meta_of(ch: Any) -> FreeDict:
     return meta if isinstance(meta, dict) else {}
 
 
-def _print_node(n: Any, indent: int) -> None:
+def _print_node(n: "TreeNode", indent: int) -> None:
     pad = "   " * indent
-    src = f"  [dim]［{n['source']}］[/dim]" if n.get("source") else ""
-    extra = (f"[dim]（{n['n']} 篇）[/dim]"
-             if n.get("kind") == "dir" and n.get("n") else "")
-    if n.get("kind") == "dir":
+    src = f"  [dim]［{n['source']}］[/dim]" if n["source"] else ""
+    extra = ""
+    if n["kind"] == "dir":
+        count = n.get("n")
+        if count:
+            extra = f"[dim]（{count} 篇）[/dim]"
+    if n["kind"] == "dir":
         console.print(
-            f"{pad}[cyan]▸ {n.get('name', '')}[/cyan]  {n.get('title', '')}"
+            f"{pad}[cyan]▸ {n['name']}[/cyan]  {n['title']}"
             f"{src}{extra}")
     else:
-        console.print(f"{pad}· {n.get('name', '')}  {n.get('title', '')}{src}")
+        console.print(f"{pad}· {n['name']}  {n['title']}{src}")
 
 
 @Cli.register("list", permissions=CLI_PERMISSIONS, help="列出目录树",
@@ -109,13 +113,13 @@ class ListCommandNode(CommandNodeBase):
             desc = (f"  - {meta['description']}"
                     if meta.get("description") else "")
             console.print(f"[bold cyan]▸ {title}[/bold cyan]{src}{desc}")
-            for c in content.children("", limit=250).get("children") or []:
+            for c in content.children("", limit=250)["children"]:
                 _print_node(c, 1)
             return
         rel = args.path.strip("/")
         if not content.exists(rel):
             fail(Exit.NOT_FOUND, f"未找到 {args.path}")
-        for c in content.children(rel, limit=250).get("children") or []:
+        for c in content.children(rel, limit=250)["children"]:
             _print_node(c, 0)
 
 

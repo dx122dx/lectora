@@ -19,8 +19,8 @@ import threading
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import (TYPE_CHECKING, Any, Callable, Iterator, Optional,
-                    TypedDict, cast)
+from typing import (TYPE_CHECKING, Any, Callable, Iterator, NotRequired,
+                    Optional, TypedDict, cast)
 
 from lectora.core import session
 from lectora.components.config import AppConfig
@@ -79,13 +79,13 @@ def _cache_row(row: object) -> Optional[tuple[str, int, int, TitleIndexEntry]]:
 # 文档 + 边界 ``check_out`` 校验（见 :mod:`lectora.webview.server`）。内部函数返回
 # 仍标 ``dict``（避免 typeguard 因提前返回的 ``{"error": ...}`` 等分支报错）。
 
-class ChainLink(TypedDict, total=False):
+class ChainLink(TypedDict):
     """``dir_chain`` 在 search 结果里的窄投影（仅 name / title）。"""
     name: str
     title: str
 
 
-class ChainNode(TypedDict, total=False):
+class ChainNode(TypedDict):
     """目录链单项。"""
     name: str
     title: str
@@ -94,7 +94,7 @@ class ChainNode(TypedDict, total=False):
     source: str
 
 
-class RootNode(TypedDict, total=False):
+class RootNode(TypedDict):
     """根节点视图。"""
     kind: str
     name: str
@@ -104,31 +104,31 @@ class RootNode(TypedDict, total=False):
     source: str
 
 
-class TreeNodeMeta(TypedDict, total=False):
+class TreeNodeMeta(TypedDict):
     """章节 / 卷节点的 meta 投影：可展示字段 + 其余字段。
 
     ``extra`` 是 front matter 里除可展示字段外的整块内容，原样透传；
     视图层不解析、不枚举其中的键。
     """
     author: str
-    date: datetime | date
+    date: NotRequired[datetime | date]
     tags: list[str]
     extra: FreeDict
 
 
-class TreeNode(TypedDict, total=False):
+class TreeNode(TypedDict):
     """目录树节点。"""
     kind: str
     name: str
     path: str
     title: str
-    description: str
     source: str
-    n: int
     meta: TreeNodeMeta
+    description: NotRequired[str]       # 仅卷节点
+    n: NotRequired[int]                 # 仅卷节点
 
 
-class ChildrenView(TypedDict, total=False):
+class ChildrenView(TypedDict):
     """``/api/node`` / ``/api/children`` 响应。"""
     children: list[TreeNode]
     total: int
@@ -157,14 +157,7 @@ class SearchStream:
     count: int = 0
 
 
-class TreeView(TypedDict, total=False):
-    """``/api/tree`` 响应。"""
-    root: RootNode
-    children: list[TreeNode]
-    total: int
-
-
-class SearchHit(TypedDict, total=False):
+class SearchHit(TypedDict):
     """``/api/search`` 单条命中。"""
     kind: str
     name: str
@@ -175,25 +168,19 @@ class SearchHit(TypedDict, total=False):
     chain: list[ChainLink]
 
 
-class SearchResult(TypedDict, total=False):
+class SearchResult(TypedDict):
     """``/api/search`` 响应。"""
     items: list[SearchHit]
     total: int
-    offset: int
+    offset: NotRequired[int]
 
 
-class NavResult(TypedDict, total=False):
+class NavResult(TypedDict):
     """``Library.nav`` 返回。"""
     prev: Optional[str]
     next: Optional[str]
     index: int
     total: int
-
-
-class CollectItem(TypedDict, total=False):
-    """``Library.collect`` 单条。"""
-    path: str
-    src_target: Optional[str]
 
 
 class TitleIndexEntry(TypedDict):
@@ -464,7 +451,7 @@ class Library:
             self, p: str, info: TitleIndexEntry,
             dirs: Optional[dict[str, list[ChainLink]]] = None
     ) -> SearchHit:
-        tags = info.get("tags") or []
+        tags = info["tags"]
         leaf = p.rsplit("/", 1)[-1] if "/" in p else p
         parent = p.rsplit("/", 1)[0] if "/" in p else ""
         if dirs is None:
@@ -473,8 +460,7 @@ class Library:
         if prefix is None:
             # 同一目录下的命中共享祖先链：整条链只解析一次（同目录几千条命中
             # 不必把根 _index.md 读几千遍），叶子用索引里已有的标题。
-            prefix = [ChainLink(name=x.get("name", ""),
-                                title=x.get("title", ""))
+            prefix = [ChainLink(name=x["name"], title=x["title"])
                       for x in self.dir_chain(parent)]
             dirs[parent] = prefix
         return {

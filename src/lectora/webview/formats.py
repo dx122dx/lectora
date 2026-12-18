@@ -10,7 +10,7 @@ from lectora.components.module.module import ModuleView, ParamProperty
 from lectora.components.security import TokenLike
 from lectora.typecheck import FreeDict, check_meta
 from .contracts import FormatField, FormatView
-from .http_util import _as_dict, _as_dicts, _as_list
+from .http_util import _as_dict, _as_dicts
 
 _log = get_logger("webview")
 
@@ -32,7 +32,7 @@ def _module_view(name: str, tok: Optional[TokenLike]) -> Optional[ModuleView]:
                      name, e.code, e.message)
         return None
     # 登记项视图的三件套在外层，能力信息在 data 里（模块载荷 = ModuleView）
-    payload = view.get("data")
+    payload = view["data"]
     return cast(ModuleView, payload) if isinstance(payload, dict) else None
 
 
@@ -113,9 +113,9 @@ def _formats_view(formats: Any, tok: Optional[TokenLike]) -> list[FormatView]:
             view = cache[name]
             if view is None:
                 continue
-            props = _as_dict(_as_dict(view.get("params_schema"))
-                             .get("properties"))
-            for key in _as_list(view.get("user_params")):
+            schema = view["params_schema"]
+            props = schema["properties"] if schema is not None else {}
+            for key in view["user_params"]:
                 if key in seen:
                     continue
                 seen.add(key)

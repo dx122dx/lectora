@@ -10,7 +10,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from lectora.components.plugin.contribution import ContributionView
+from lectora.components.plugin.contribution import (
+    ContributionRemovedView, ContributionView, ContributionWriteView)
 from lectora.components.resource.types import ERROR_CODE_MALFORMED
 from lectora.typecheck import FreeDict
 from .base import Domain, path_segment
@@ -67,7 +68,7 @@ class ContributionsDomain(Domain):
     # ------------------------------------------------------------------ #
 
     def add(self, kind: str, ns: str, bare: str, data: FreeDict, *,
-            name: str = "", description: str = "") -> ContributionView:
+            name: str = "", description: str = "") -> ContributionWriteView:
         """写入 / 同名覆盖一条数据型登记项（返回视图，含 ``replaced``）。"""
         params: dict[str, str] = {
             "data": json.dumps(data, ensure_ascii=False)}
@@ -78,7 +79,7 @@ class ContributionsDomain(Domain):
         return self._call(
             self._path("dynamic", "new", kind, ns, bare), **params)
 
-    def remove(self, kind: str, ns: str, bare: str) -> FreeDict:
+    def remove(self, kind: str, ns: str, bare: str) -> ContributionRemovedView:
         """删除一条动态登记项（静态层不可删）。"""
         return self._call(self._path("dynamic", "remove", kind, ns, bare))
 

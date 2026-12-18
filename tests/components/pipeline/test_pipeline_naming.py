@@ -12,6 +12,12 @@ from lectora.components.pipeline.naming import (DEFAULT_CONFIG, _trim_to_volume,
                                  chain_label, safe_name, total_items)
 from lectora.components.resource.types import CollectedItem
 
+
+def _node(*, name: str = "", title: str = "",
+          is_volume: bool = False) -> ChainNode:
+    return {"name": name, "title": title, "path": "",
+            "is_volume": is_volume, "source": ""}
+
 # --------------------------------------------------------------------------- #
 # safe_name
 # --------------------------------------------------------------------------- #
@@ -60,22 +66,23 @@ class TestChainLabel:
         assert chain_label([]) == ""
 
     def test_single(self):
-        assert chain_label([{"title": "A"}]) == "A"
+        assert chain_label([_node(title="A")]) == "A"
 
     def test_multiple(self):
-        c: list[ChainNode] = [{"title": "A"}, {"title": "B"}, {"title": "C"}]
+        c: list[ChainNode] = [
+            _node(title="A"), _node(title="B"), _node(title="C")]
         assert chain_label(c) == "A · B · C"
 
     def test_custom_sep(self):
-        c: list[ChainNode] = [{"title": "A"}, {"title": "B"}]
+        c: list[ChainNode] = [_node(title="A"), _node(title="B")]
         assert chain_label(c, " / ") == "A / B"
 
     def test_missing_title_uses_name(self):
-        c: list[ChainNode] = [{"name": "x"}, {"title": "y"}]
+        c: list[ChainNode] = [_node(name="x"), _node(title="y")]
         assert chain_label(c) == "x · y"
 
     def test_empty_titles_skipped(self):
-        c: list[ChainNode] = [{"title": ""}, {"title": "B"}]
+        c: list[ChainNode] = [_node(title=""), _node(title="B")]
         assert chain_label(c) == "B"
 
 
@@ -106,21 +113,20 @@ class TestTrimToVolume:
         assert _trim_to_volume([]) == []
 
     def test_only_volumes(self):
-        c: list[ChainNode] = [{"is_volume": True}, {"is_volume": True}]
+        c: list[ChainNode] = [_node(is_volume=True), _node(is_volume=True)]
         assert _trim_to_volume(c) == c
 
     def test_trailing_chapter(self):
-        c: list[ChainNode] = [{"is_volume": True}, {"is_volume": False}]
-        assert _trim_to_volume(c) == [{"is_volume": True}]
+        c: list[ChainNode] = [_node(is_volume=True), _node()]
+        assert _trim_to_volume(c) == [_node(is_volume=True)]
 
     def test_only_chapters(self):
-        c: list[ChainNode] = [{"is_volume": False}, {"is_volume": False}]
+        c: list[ChainNode] = [_node(), _node()]
         assert _trim_to_volume(c) == []
 
     def test_mixed(self):
-        c: list[ChainNode] = [{"is_volume": True}, {"is_volume": False},
-                              {"is_volume": False}]
-        assert _trim_to_volume(c) == [{"is_volume": True}]
+        c: list[ChainNode] = [_node(is_volume=True), _node(), _node()]
+        assert _trim_to_volume(c) == [_node(is_volume=True)]
 
 
 # --------------------------------------------------------------------------- #

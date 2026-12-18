@@ -13,8 +13,6 @@ from lectora.components.module.params import (Param, ParamProperty, ParamsSchema
 
 
 def _props(schema: ParamsSchema) -> dict[str, ParamProperty]:
-    """``properties`` 是可选键，先断言存在再下标。"""
-    assert "properties" in schema
     return schema["properties"]
 
 

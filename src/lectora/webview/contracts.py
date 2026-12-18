@@ -2,7 +2,7 @@
 """HTTP 边界契约：入参宽松校验与出参严格校验的形状声明。"""
 from __future__ import annotations
 
-from typing import Any, TypedDict
+from typing import Any, Required, TypedDict
 
 from lectora.components.resource.types import ExportTarget
 from lectora.typecheck import FreeDict
@@ -49,7 +49,7 @@ class FormatField(TypedDict, total=False):
     ``params_schema.properties.<key>``（见 ``module.ParamProperty``）。
     """
 
-    key: str                       # 选项键（= 模块 params 里的键名）
+    key: Required[str]             # 选项键（= 模块 params 里的键名）
     type: str                      # string | integer | number | boolean ...
     enum: list[Any]                # 闭合取值集（UI 固定下拉）
     examples: list[Any]            # 建议值（可选可自定义，不是能力上限）

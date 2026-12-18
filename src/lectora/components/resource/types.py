@@ -27,7 +27,7 @@ ORIGIN_RUNNER = "runner"                        # Runner
 ORIGIN_ASSET = "asset"                          # AssetStore
 
 
-class ErrorInfo(TypedDict, total=False):
+class ErrorInfo(TypedDict):
     """失败 Response 的 ``data`` 形态（成功 Response 仍是各 kind 原有负载）。
 
     - ``code``    语义码（上表常量），供机器判定；

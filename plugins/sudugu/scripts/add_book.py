@@ -74,9 +74,9 @@ def run(ctx: Any, argv: list) -> int:
     # 条目自带的 id 必须与 URI 身份一致（resolver 核对，不一致直接拒绝）；
     # name 是人读名，不参与标识。
     view = ctx.contribute("source", ident, entry)
-    human = str(view.get("name") or "")
-    print(f"已{'覆盖' if view.get('replaced') else '新增'}数据源："
-          f"{view.get('id') or ident}" + (f"（{human}）" if human else ""))
+    human = str(view["name"] or "")
+    print(f"已{'覆盖' if view['replaced'] else '新增'}数据源："
+          f"{view['id'] or ident}" + (f"（{human}）" if human else ""))
     print(f"  path = {entry['path']}")
     print(f"  book_id = {_book.resolve_book_id(args.book, _books.BASE_URL)}")
     print(f"\n下一步：python main.py sources update {ident}")

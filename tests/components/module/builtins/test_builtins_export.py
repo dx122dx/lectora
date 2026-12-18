@@ -21,9 +21,14 @@ from lectora.components.module.builtins.export import VolumeGroup
 from lectora.components.module.registry import ModuleRegistry
 
 
+def _chain_node(title: str = "", *, is_volume: bool = False) -> ChainNode:
+    return {"name": "", "title": title, "path": "",
+            "is_volume": is_volume, "source": ""}
+
+
 def _props(name: str) -> dict:
     schema = ModuleRegistry().get(name).manifest.params_schema
-    assert "properties" in schema
+    assert schema is not None
     return schema["properties"]
 
 
@@ -221,11 +226,11 @@ class _FakeAssetStore:
 
 def _group_for(chapter, volume_title: str = "") -> list[VolumeGroup]:
     """手工构造 ``_write_docx`` 需要的分卷组（不经 VFS 扫描分卷）。"""
-    vol_node: ChainNode = ({"title": volume_title, "is_volume": True}
-                           if volume_title else {})
+    vol_node = _chain_node(
+        volume_title, is_volume=True) if volume_title else _chain_node()
     return [{
         "key": "",
-        "chain": cast(list[ChainNode], [{"title": "根"}, vol_node] if volume_title else []),
+        "chain": [_chain_node("根"), vol_node] if volume_title else [],
         "chapters": [chapter],
         "volume_node": vol_node,
         "volume_rel": "",
@@ -334,10 +339,10 @@ def _multi_group(n_chapters: int, n_lines: int) -> list[VolumeGroup]:
     for i in range(n_chapters):
         ch = Chapter(rel=f"0001/{i:04d}", title=f"章{i}",
                      body="\n\n".join(f"段{i}-{j}" for j in range(n_lines)))
-        vol: ChainNode = {"title": f"卷{i}", "is_volume": True}
+        vol = _chain_node(f"卷{i}", is_volume=True)
         out.append({
             "key": f"v{i}",
-            "chain": [{"title": "根"}, vol],
+            "chain": [_chain_node("根"), vol],
             "chapters": [ch],
             "volume_node": vol,
             "volume_rel": f"v{i}",
@@ -445,12 +450,12 @@ class TestEpubXmlSafe:
         from lectora.components.module.builtins.export import _write_epub
         from lectora.components.content.model import Chapter
 
-        vol_node: ChainNode = {"title": f"卷{_CTRL}名", "is_volume": True}
+        vol_node = _chain_node(f"卷{_CTRL}名", is_volume=True)
         ch = Chapter(rel="0001/0001", title=f"章{_CTRL}标题",
                      body=f"正文{_CTRL}段落\n")
         groups: list[VolumeGroup] = [{
             "key": "v1",
-            "chain": [{"title": "根"}, vol_node],
+            "chain": [_chain_node("根"), vol_node],
             "chapters": [ch],
             "volume_node": vol_node,
             "volume_rel": "v1",

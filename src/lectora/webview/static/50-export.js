@@ -57,7 +57,7 @@ function applyFormat(){
   const f=fmtByName($('exp-format').value);
   if(!f) return;
   const fields=new Map();
-  for(const x of (f.fields||[])) if(x&&x.key) fields.set(x.key,x);
+  for(const x of (f.fields||[])) if(x) fields.set(x.key,x);
   CUR={fields,defaults:Object.assign({},f.defaults||{})};
   $('exp-desc').textContent=f.description||'';
   for(const row in ROW_KEYS)

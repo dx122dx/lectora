@@ -99,7 +99,7 @@ class Contribution:
         return self.name or self.ident.name
 
 
-class ContributionView(TypedDict, total=False):
+class ContributionView(TypedDict):
     """登记项的对外视图（``get://contribution/...`` 的产出）。
 
     三件套各有其职，**不要互相顶替**：
@@ -117,8 +117,23 @@ class ContributionView(TypedDict, total=False):
     ns: str
     source: str
     data: Any
-    #: 仅 ``dynamic/new`` 的返回带：本次写入是否覆盖了同 id 的旧条目
+
+
+class ContributionWriteView(ContributionView):
+    """``dynamic/new`` 的写入结果：普通视图 + 是否覆盖旧条目。"""
+
+    #: 本次写入是否覆盖了同 id 的旧条目
     replaced: bool
+
+
+class ContributionRemovedView(TypedDict):
+    """``dynamic/remove`` 的删除结果。"""
+
+    id: str
+    kind: str
+    ns: str
+    bare: str
+    removed: bool
 
 
 class ContributionRegistry:
@@ -205,4 +220,5 @@ __all__ = [
     "KINDS", "SOURCE_BUILTIN", "SOURCE_DYNAMIC_PREFIX",
     "source_plugin", "source_dynamic", "is_dynamic",
     "Contribution", "ContributionRegistry", "ContributionView",
+    "ContributionWriteView", "ContributionRemovedView",
 ]

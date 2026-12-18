@@ -120,7 +120,8 @@ class _FakeCtx:
 
     def contribute(self, kind, ident, data, *, description=""):
         self.contrib.append((kind, str(ident), dict(data)))
-        return {"id": f"{self.plugin}:{ident}", "replaced": False}
+        return {"id": f"{self.plugin}:{ident}", "name": "",
+                "replaced": False}
 
 
 class TestScriptRegistration:
@@ -288,7 +289,8 @@ class TestAddBook:
         class _Replaced(_FakeCtx):
             def contribute(self, kind, ident, data, *, description=""):
                 self.contrib.append((kind, str(ident), dict(data)))
-                return {"id": f"{self.plugin}:{ident}", "replaced": True}
+                return {"id": f"{self.plugin}:{ident}", "name": "",
+                        "replaced": True}
 
         assert _add_book.run(_Replaced(), ["51"]) == 0
         assert "覆盖" in capsys.readouterr().out

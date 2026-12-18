@@ -65,7 +65,7 @@ def plan_groups(lib: Library, items: list[CollectedItem]) -> list[PlanGroup]:
     groups: list[PlanGroup] = []
     for it in items:
         chain = lib.dir_chain(it["path"])
-        key = tuple((c.get("name"), c.get("title")) for c in chain)
+        key = tuple((c["name"], c["title"]) for c in chain)
         if groups and groups[-1]["key"] == key:
             groups[-1]["items"].append(it)
         else:

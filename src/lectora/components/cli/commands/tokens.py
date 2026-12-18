@@ -43,18 +43,18 @@ def _fmt_ts(value: float) -> str:
 
 
 def _view_text(view: TokenInfoView) -> str:
-    perms = view.get("permissions") or []
-    parent = str(view.get("parent") or "")
-    renew = view.get("renew") or {}
+    perms = view["permissions"]
+    parent = str(view["parent"] or "")
+    renew = view["renew"]
     lines = [
         f"digest  : {view.get('digest', '')}",
-        f"kind    : {view.get('kind', '')}",
-        f"name    : {view.get('name', '')}",
-        f"note    : {view.get('note') or ''}",
-        f"签发    : {_fmt_ts(float(view.get('issued_at') or 0))}",
-        f"过期    : {_fmt_ts(float(view.get('expires_at') or 0))}",
+        f"kind    : {view['kind']}",
+        f"name    : {view['name']}",
+        f"note    : {view['note'] or ''}",
+        f"签发    : {_fmt_ts(float(view['issued_at'] or 0))}",
+        f"过期    : {_fmt_ts(float(view['expires_at'] or 0))}",
         f"父 token: {parent[:16] if parent else '-'}",
-        f"可续期  : {'是' if renew.get('allowed') else '否'}",
+        f"可续期  : {'是' if renew['allowed'] else '否'}",
         "权限    :",
     ]
     lines += [f"  {p}" for p in perms] or ["  （无）"]
@@ -104,10 +104,10 @@ class TokensListCommandNode(CommandNodeBase):
         long = bool(getattr(args, "long", False))
         rows = [{
             "digest": (v.get("digest", "") if long else str(v.get("digest", ""))[:12]),
-            "kind": v.get("kind", ""),
-            "name": v.get("name", ""),
-            "expires": _fmt_ts(float(v.get("expires_at") or 0)),
-            "note": v.get("note") or "",
+            "kind": v["kind"],
+            "name": v["name"],
+            "expires": _fmt_ts(float(v["expires_at"] or 0)),
+            "note": v["note"] or "",
         } for v in views]
         emit(table(rows, [("digest", "DIGEST"), ("kind", "KIND"),
                           ("name", "NAME"), ("expires", "EXPIRES"),
@@ -188,7 +188,7 @@ class TokensIssueCommandNode(CommandNodeBase):
             # 明文只走 stdout；元数据走 stderr，便于 `TOKEN=$(...)` 捕获。
             print(issued)
             err_console.print(f"[dim]digest={digest} name={parsed.name} "
-                              f"kind={kind} expires={_fmt_ts(float(view.get('expires_at') or 0))}[/dim]")
+                              f"kind={kind} expires={_fmt_ts(float(view['expires_at'] or 0))}[/dim]")
             err_console.print("[yellow]明文只显示这一次；请立即保存。[/yellow]")
             return
 
@@ -201,7 +201,7 @@ class TokensIssueCommandNode(CommandNodeBase):
             fail(Exit.FAIL, f"写入 token 文件失败：{e}")
         console.print(f"[green]已写入 {path}[/green]")
         console.print(f"[dim]digest={digest} name={parsed.name} "
-                      f"kind={kind} expires={_fmt_ts(float(view.get('expires_at') or 0))}[/dim]")
+                      f"kind={kind} expires={_fmt_ts(float(view['expires_at'] or 0))}[/dim]")
 
 
 @TokensCommandNode.register("revoke", permissions=CLI_PERMISSIONS,

@@ -32,7 +32,7 @@ def safe_name(s: str) -> str:
 
 def chain_label(chain: list[ChainNode], sep: str = " · ") -> str:
     """把目录链拼成可读标题，用于页眉。"""
-    titles = [str(c.get("title", "") or c.get("name", "")) for c in chain]
+    titles = [str(c["title"] or c["name"]) for c in chain]
     titles = [t for t in titles if t]
     return sep.join(titles) if titles else ""
 
@@ -40,7 +40,7 @@ def chain_label(chain: list[ChainNode], sep: str = " · ") -> str:
 def _trim_to_volume(chain: list[ChainNode]) -> list[ChainNode]:
     """从末尾去掉非卷节点（章节 / 单篇）。"""
     out = list(chain)
-    while out and not out[-1].get("is_volume"):
+    while out and not out[-1]["is_volume"]:
         out.pop()
     return out
 
@@ -51,14 +51,14 @@ def dir_name(lib: Library, path: str) -> str:
     sub = chain[1:] if len(chain) > 1 else chain
     if sub:
         return chain_label(sub, " ")
-    return chain[0].get("title", "") if chain else ""
+    return chain[0]["title"] if chain else ""
 
 
 def join_chains(chains: list[list[ChainNode]]) -> list[ChainNode]:
     """多条目录链的公共前缀（连续相同才算公共）。"""
     common: list[ChainNode] = []
     for level in zip(*chains):
-        keys = {(c.get("name"), c.get("title")) for c in level}
+        keys = {(c["name"], c["title"]) for c in level}
         if len(keys) != 1:
             break
         common.append(level[0])

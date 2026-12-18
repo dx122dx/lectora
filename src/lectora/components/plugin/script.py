@@ -33,7 +33,7 @@ from lectora.utils.permissions import (contribution_write_unsafe,
 
 if TYPE_CHECKING:  # 仅类型：运行期懒 import（避免与 resource / security 循环）
     from lectora.facade import Facade
-    from .contribution import ContributionView
+    from .contribution import ContributionWriteView
     from lectora.components.security import TokenLike
 
 _log = get_logger("plugin.script")
@@ -151,7 +151,7 @@ class ScriptContext:
     def contribute(self, kind: str, ident: "Identifier | str",
                    data: FreeDict, *,
                    name: str = "",
-                   description: str = "") -> "ContributionView":
+                   description: str = "") -> "ContributionWriteView":
         """把一条**数据型**贡献写进本插件的动态层。
 
         走 ``facade.contributions.add``，**没有第二条写路径**：鉴权、类别白名单、
@@ -184,7 +184,7 @@ class ScriptContext:
                 f"；确需写入请在 plugin.json 的 uri_permissions 里声明 {wanted}"
             ) from e
         _log.info("脚本 %s 追加贡献：%s %s%s", self._ident.qualified, kind,
-                  ident_obj, "（覆盖）" if view.get("replaced") else "")
+                  ident_obj, "（覆盖）" if view["replaced"] else "")
         return view
 
     # ------------------------------------------------------------------ #
