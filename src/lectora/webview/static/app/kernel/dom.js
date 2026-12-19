@@ -1,0 +1,11 @@
+/* DOM 基础工具：按 id 取元素、HTML 转义、下一帧。 */
+
+export const $ = id => document.getElementById(id);
+
+export function esc(s){
+  return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+export function nextFrame(){
+  return new Promise(r=>requestAnimationFrame(()=>r()));
+}
