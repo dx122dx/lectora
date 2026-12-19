@@ -8,12 +8,22 @@ from __future__ import annotations
 
 import base64
 import importlib.util
+import logging
 from datetime import date, datetime
+from pathlib import Path
 
 import pytest
 
 from lectora.components.content.frontmatter import parse_front_matter
+from lectora.components.content.model import Chapter
+from lectora.components.content.vfs import VFS
+from lectora.components.module import bundle as B
+from lectora.components.module.bundle import Bundle, BundleGroup
+from lectora.components.module.context import ModuleContext
+from lectora.components.module.policy import RetryPolicy
 from lectora.core.session import Session
+from lectora.utils.console import NullSink
+from lectora.utils.http import default_http
 from tests._paths import PLUGINS
 from tests.support import make_registry
 from lectora.components.security import SecurityComponent
@@ -297,3 +307,50 @@ class TestNormalizeFrontMatter:
         out = _normalize(raw, "t", "")
         assert "broken: [" in out
         assert "正文" in out
+
+
+def _run_pick(roots: list[Path], tmp_path: Path) -> list[Chapter]:
+    ctx = ModuleContext(
+        vfs=VFS(tmp_path / "content"), http=default_http(),
+        registry=make_registry(), progress=NullSink(),
+        retry=RetryPolicy(max_times=1, delay=0.0),
+        log=logging.getLogger("test.pick_content"), params={},
+    )
+    group = BundleGroup(
+        items=[Bundle(data=root, meta={"kind": B.BUILTIN_DIRECTORY})
+               for root in roots],
+        meta={"kind": B.BUILTIN_DIRECTORY},
+    )
+    out = _pc.PICK_CONTENT.run(group, ctx)
+    return [b.data for b in out.items]
+
+
+class TestPickContentRel:
+    """章节 rel 必须是相对各根目录的 POSIX 路径，卷索引要被识别为卷。"""
+
+    def test_rel_relative_to_root_and_volume_flags(self, tmp_path):
+        root = tmp_path / "_content"
+        (root / "0001").mkdir(parents=True)
+        (root / "0001" / "_index.md").write_text(
+            "---\ntitle: 卷一\n---\n", encoding="utf-8")
+        (root / "0001" / "0002.md").write_text("正文\n", encoding="utf-8")
+        (root / "_index.md").write_text(
+            "---\ntitle: 总卷\n---\n", encoding="utf-8")
+
+        chapters = _run_pick([root], tmp_path)
+
+        assert {ch.rel: ch.is_volume for ch in chapters} == {
+            "0001": True, "0001/0002": False, "": True,
+        }
+        assert all(str(root) not in ch.rel for ch in chapters)
+
+    def test_each_root_keeps_its_own_base(self, tmp_path):
+        a, b = tmp_path / "a", tmp_path / "b"
+        a.mkdir()
+        b.mkdir()
+        (a / "x.md").write_text("甲\n", encoding="utf-8")
+        (b / "x.md").write_text("乙\n", encoding="utf-8")
+
+        chapters = _run_pick([a, b], tmp_path)
+
+        assert [ch.rel for ch in chapters] == ["x", "x"]

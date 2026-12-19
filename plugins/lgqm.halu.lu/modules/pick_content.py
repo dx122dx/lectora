@@ -240,18 +240,19 @@ def _run_pick_content(group: BundleGroup[Any],
     for root in roots:
         if not hasattr(root, "rglob"):
             raise RuntimeError("pick-content 需要 directory bundle（data 为目录）")
-    all_md = [p for root in roots for p in sorted(root.rglob("*.md"))]
+    all_md = [(root, p) for root in roots
+              for p in sorted(root.rglob("*.md"))]
     total = len(all_md)
     chapters: list[Chapter] = []
 
     with stage(ctx.progress, "规范化内容", total=total) as st:
-        for processed, p in enumerate(all_md, 1):
+        for processed, (root, p) in enumerate(all_md, 1):
             text = _normalize(_read_text_safe(p), _default_title(p),
                               qualified, saver=saver)
             if not text.strip():
                 st.update(done=processed)
                 continue
-            rel = str(p)
+            rel = p.relative_to(root).as_posix()
             if rel.endswith("/_index.md"):
                 rel = rel[:-len("/_index.md")]
                 is_volume = True
