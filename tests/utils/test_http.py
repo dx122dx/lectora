@@ -11,6 +11,7 @@ from __future__ import annotations
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -331,3 +332,71 @@ class TestCloudflareChallenge:
         with http.open_stream(f"{challenge_server}/page", timeout=5) as resp:
             assert resp.status == 200
             assert b"".join(resp.chunks(64)) == b"ok"
+
+
+class TestCurlCaBundle:
+    """curl 与 urllib 共用系统信任根：合并系统证书库与 certifi。"""
+
+    @staticmethod
+    def _clean_env(monkeypatch):
+        from lectora.utils import http as http_mod
+        for name in http_mod._CA_ENV_VARS:
+            monkeypatch.delenv(name, raising=False)
+
+    def test_explicit_ca_env_defers_to_curl(self, monkeypatch, tmp_path):
+        from lectora.utils import http as http_mod
+        self._clean_env(monkeypatch)
+        p = tmp_path / "custom.pem"
+        p.write_text("custom", encoding="ascii")
+        monkeypatch.setenv("CURL_CA_BUNDLE", str(p))
+        assert http_mod._make_curl_ca_bundle() is None
+
+    def test_bundle_merges_certifi_and_os_store(self, monkeypatch, tmp_path):
+        from lectora.utils import http as http_mod
+
+        self._clean_env(monkeypatch)
+        certifi_pem = tmp_path / "certifi.pem"
+        certifi_pem.write_text("CERTIFI_MARKER", encoding="ascii")
+
+        class _Ctx:
+            def get_ca_certs(self, binary_form=False):
+                assert binary_form
+                return [b"os-der"]
+
+        monkeypatch.setattr("certifi.where", lambda: str(certifi_pem))
+        monkeypatch.setattr(http_mod.ssl, "create_default_context", lambda: _Ctx())
+        monkeypatch.setattr(http_mod.ssl, "DER_cert_to_PEM_cert",
+                            lambda _der: "OS_STORE_MARKER")
+        monkeypatch.setattr(http_mod.tempfile, "gettempdir", lambda: str(tmp_path))
+
+        path = http_mod._make_curl_ca_bundle()
+        assert path and Path(path).is_file()
+        text = Path(path).read_text(encoding="ascii")
+        assert "CERTIFI_MARKER" in text
+        assert "OS_STORE_MARKER" in text
+
+    def test_failure_defers_to_curl(self, monkeypatch):
+        from lectora.utils import http as http_mod
+        self._clean_env(monkeypatch)
+        monkeypatch.setattr(http_mod.ssl, "create_default_context",
+                            lambda: (_ for _ in ()).throw(OSError("boom")))
+        assert http_mod._make_curl_ca_bundle() is None
+
+    def test_session_uses_bundle(self, monkeypatch):
+        from lectora.utils import http as http_mod
+        import curl_cffi.requests as creq
+
+        seen = {}
+
+        class _FakeSession:
+            def __init__(self, **kw):
+                seen.update(kw)
+
+            def close(self):
+                pass
+
+        monkeypatch.setattr(http_mod, "_curl_ca_bundle", lambda: "bundle.pem")
+        monkeypatch.setattr(creq, "Session", _FakeSession)
+        http = HttpHelper()
+        assert http._get_session() is not None
+        assert seen["verify"] == "bundle.pem"

@@ -15,14 +15,19 @@
 """
 from __future__ import annotations
 
+import atexit
 import ipaddress
+import os
 import socket
+import ssl
+import tempfile
 import threading
 import urllib.error
 import urllib.parse
 import urllib.request
 from email.message import Message
-from typing import Any, Callable, IO, Iterator, Mapping, Optional
+from pathlib import Path
+from typing import Any, Callable, IO, Iterator, Mapping, Optional, cast
 
 from .console import get_logger
 
@@ -47,6 +52,53 @@ _TLS_STACK_MARKERS = (
 def _is_tls_stack_error(exc: BaseException) -> bool:
     msg = str(exc).lower()
     return any(k in msg for k in _TLS_STACK_MARKERS)
+
+
+# curl_cffi 在 Windows 上默认读 certifi，urllib 读系统证书库；本机代理重签 TLS
+# 时两者信任集不同，curl 报 (60) 而 urllib 正常。合并两者后交给 curl，保持
+# 两个后端同一信任口径，不放宽校验。
+_CA_ENV_VARS = ("SSL_CERT_FILE", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE")
+_CA_BUNDLE_LOCK = threading.Lock()
+_ca_bundle: Optional[str] = None
+_ca_bundle_done = False
+
+
+def _remove_ca_bundle(path: str) -> None:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def _make_curl_ca_bundle() -> Optional[str]:
+    """生成系统根证书 + certifi 的 PEM 包；显式指定 CA 或失败时返回 None。"""
+    if any(os.environ.get(v) and os.path.isfile(os.environ[v])
+           for v in _CA_ENV_VARS):
+        return None
+    try:
+        import certifi
+
+        parts = [Path(certifi.where()).read_text(encoding="ascii")]
+        parts.extend(ssl.DER_cert_to_PEM_cert(der)
+                     for der in ssl.create_default_context().get_ca_certs(
+                         binary_form=True))
+        path = Path(tempfile.gettempdir()) / f"reader-curl-ca-{os.getpid()}.pem"
+        path.write_text("\n".join(parts), encoding="ascii")
+        atexit.register(_remove_ca_bundle, str(path))
+        return str(path)
+    except Exception:                        # noqa: BLE001 - CA 不可用退回默认
+        _log.debug("无法生成 curl CA 包，使用默认配置", exc_info=True)
+        return None
+
+
+def _curl_ca_bundle() -> Optional[str]:
+    global _ca_bundle, _ca_bundle_done
+    if not _ca_bundle_done:
+        with _CA_BUNDLE_LOCK:
+            if not _ca_bundle_done:
+                _ca_bundle = _make_curl_ca_bundle()
+                _ca_bundle_done = True
+    return _ca_bundle
 
 
 #: Cloudflare 管理挑战的响应头（``403/503 + cf-mitigated: challenge``）。
@@ -314,7 +366,8 @@ class HttpHelper:
 
         s = getattr(self._tls, "session", None)
         if s is None:
-            s = crequests.Session()
+            # curl_cffi 标注 verify 为 bool，运行时接受 CA 包路径。
+            s = crequests.Session(verify=cast(Any, _curl_ca_bundle()))
             self._tls.session = s
         return s
 
