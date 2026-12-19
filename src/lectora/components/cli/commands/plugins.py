@@ -29,7 +29,8 @@ from lectora.components.plugin.kinds import summarize
 from lectora.components.plugin.settings import PluginSettingsStore
 from lectora.components.plugin.view import (PluginInfo, PluginView,
                                             PluginViewComponent)
-from lectora.utils.console import console, err_console, get_logger
+from lectora.utils.console import (console, err_console, get_logger,
+                                   tree_marker)
 from lectora.utils.dotkeys import dot_get, dot_set, dot_unset
 from lectora.utils.sentinels import MISSING
 
@@ -57,7 +58,7 @@ def _display(info: PluginInfo, out: Optional[Console] = None) -> None:
     """打印单个插件的详情（info / trust 共用）：名称做标题、标识单独一行。"""
     c = out or console
     manifest = info.manifest
-    head = f"[cyan]▸ {info.display_name}[/cyan]"
+    head = f"[cyan]{tree_marker()} {info.display_name}[/cyan]"
     if manifest is not None:
         c.print(f"{head}  v{manifest.version}")
         c.print(f"  标识    : {manifest.id}")
