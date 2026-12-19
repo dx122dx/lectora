@@ -172,7 +172,9 @@ data/ assets/ content/ tasks/     运行期数据（不入 git）
 
 ```bash
 uv sync --group dev                     # 先装测试依赖
-pytest -q                               # 全量并行（pyproject 已默认 -n auto）
+pytest -q                               # 并行跑非 e2e 测试（默认 -n auto -m 'not e2e'）
+pytest -q -m e2e                        # 单独跑 e2e 慢组（子进程 / HTTP）
+pytest -q -m 'e2e or not e2e'            # 全量（含 e2e）
 pytest -q -n 0                          # 串行跑测试（单文件调试用）
 ```
 
@@ -180,7 +182,7 @@ pytest -q -n 0                          # 串行跑测试（单文件调试用�
 
 ```bash
 coverage erase
-coverage run -m pytest -q              # 串行，尊重 pyproject.toml 的 [tool.coverage]
+coverage run -m pytest -q -m 'e2e or not e2e'  # 串行全量；尊重 pyproject.toml 的 [tool.coverage]
 coverage report
 ```
 

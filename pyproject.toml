@@ -37,9 +37,9 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-n auto"
+addopts = "-n auto -m 'not e2e'"
 markers = [
-    # 起子进程或真实 HTTP 服务：耗时集中在 I/O 与进程启动。
+    # 起子进程或真实 HTTP 服务：耗时集中在 I/O 与进程启动；默认跳过，用 -m e2e 单独跑。
     "e2e: 需要子进程或真实 HTTP 服务",
 ]
 
