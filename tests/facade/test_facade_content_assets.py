@@ -17,6 +17,8 @@ from lectora.components.config import AppConfig
 from lectora.facade import Facade, FacadeNotFound
 from lectora.components.resource.uri import Response
 from lectora.components.security import Token, TokenKind
+from lectora.components.security import SecurityComponent
+from lectora.components.resource.uri import UriRegistryComponent
 
 
 class _Recorder:
@@ -260,10 +262,10 @@ def real(tmp_path, app_env, root_token, session, content_root):
     from lectora.components.content.library import Library
 
     app_env(lib=make_library(make_config(root=tmp_path)), content=content_root)
-    tok = session.security.derive(
+    tok = session.get[SecurityComponent]().derive(
         root_token, ["get://content/**", "library://content/**"],
         note="test-facade-content")
-    return SimpleNamespace(facade=Facade(tok, registry=session.uri_registry),
+    return SimpleNamespace(facade=Facade(tok, registry=session.get[UriRegistryComponent]()),
                            root=content_root)
 
 

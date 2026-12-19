@@ -27,6 +27,7 @@ from lectora.components.pipeline.steps import (derive_pipeline_token, load_pipel
 from lectora.components.security import (_ROOT_TOKEN_ATTR, TokenKind,  # noqa: PLC2701
                                          TokenLike, TokenStr)
 from lectora.core.session import Session
+from lectora.components.security import SecurityComponent
 
 _SUB = ["get-web",
         {"module": "process-html", "params": {"split_on": "h2"}},
@@ -36,7 +37,7 @@ _SUB = ["get-web",
 def _parent_token(permissions: list[str]) -> TokenLike:
     """派生一个受限的 runtime token（模拟源更新 / 插件的身份）。"""
     sess = Session.current()
-    sec = sess.security
+    sec = sess.get[SecurityComponent]()
     root = getattr(sess, _ROOT_TOKEN_ATTR)
     assert root is not None
     return sec.derive(root, permissions, kind=TokenKind.RUNTIME,
@@ -124,7 +125,7 @@ def test_derive_pipeline_token_is_minimal():
         note="placeholder pipeline")
     assert tok
 
-    sec = Session.current().security
+    sec = Session.current().get[SecurityComponent]()
     info = sec.lookup(tok)
     assert info is not None
     assert info.kind is TokenKind.PERSISTENT
@@ -258,7 +259,7 @@ def test_create_placeholder_derives_token(tmp_path: Path, monkeypatch):
     pf = load_pipeline_file(chapters[0], data_dir)
     assert pf.steps and pf.token
 
-    sec = Session.current().security
+    sec = Session.current().get[SecurityComponent]()
     assert sec.lookup(pf.token) is not None
     assert sec.check(
         pf.token,

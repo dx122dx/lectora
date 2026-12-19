@@ -23,7 +23,14 @@ from typing import (TYPE_CHECKING, Any, Callable, Iterator, NotRequired,
                     Optional, TypedDict, cast)
 
 from lectora.core import session
+from lectora.core.session import Component
 from lectora.components.config import AppConfig
+from lectora.components.config.component import ConfigComponent
+from lectora.components.module.registry import ModulesComponent
+from lectora.components.paths.component import PathsComponent
+from lectora.components.resource.uri import UriRegistryComponent
+from lectora.components.security import SecurityComponent
+from lectora.components.task.manager import TaskComponent
 from lectora.utils.console import get_logger
 from lectora.utils.paths import is_hidden_name, norm_rel
 from lectora.components.resource.permissions import PLACEHOLDER_PERMISSIONS
@@ -629,12 +636,13 @@ class Library:
 # --------------------------------------------------------------------------- #
 
 
-@session.register
-@session.marks.component("library", "Library")
+@session.marks.component("library")
 @acquire_token(PLACEHOLDER_PERMISSIONS)
-@session.marks.stub_import(["from lectora.components.content.library import Library"])
-class LibraryComponent:
-    """内容库（``session.library``）：VFS / AssetStore / 占位符执行器。
+@session.marks.dependencies(
+    ConfigComponent, TaskComponent, UriRegistryComponent, PathsComponent,
+    ModulesComponent, SecurityComponent)
+class LibraryComponent(Component[Library]):
+    """内容库（``session.get[LibraryComponent]()``）：VFS / AssetStore / 占位符执行器。
 
     ``token`` 由注册器按 :data:`PLACEHOLDER_PERMISSIONS` 派生后注入 —— 它是
     占位符流水线的装配输入，不是身份入口（身份是调用链级的）。
@@ -648,17 +656,22 @@ class LibraryComponent:
 
         self.session: "Session" = session
         self._legacy_warned: bool = False
+        config = session.get[ConfigComponent]()
+        tasks = session.get[TaskComponent]()
+        uri_registry = session.get[UriRegistryComponent]()
+        paths = session.get[PathsComponent]()
+        modules = session.get[ModulesComponent]()
         self.value: Library = Library(
-            session.config,
+            config,
             placeholder_factory=lambda vfs: partial(
-                run_placeholder, vfs=vfs, tasks=session.tasks,
-                registry=session.uri_registry,
-                data_dir=session.paths.data_dir,
-                lock_dir=session.paths.lock_dir,
-                modules=session.modules, token=token),
-            uri_registry=session.uri_registry,
+                run_placeholder, vfs=vfs, tasks=tasks,
+                registry=uri_registry,
+                data_dir=paths.data_dir,
+                lock_dir=paths.lock_dir,
+                modules=modules, token=token),
+            uri_registry=uri_registry,
         )
-        # AssetStore 不在组件表里，绑定由创建点负责（进度窗口要用 session.tasks）
+        # AssetStore 不在组件表里，绑定由创建点负责（进度窗口要用 TaskComponent）
         self.value.asset_store.bind(session)
         self._warn_legacy_exports()
 
@@ -667,11 +680,12 @@ class LibraryComponent:
         if self._legacy_warned:
             return
         self._legacy_warned = True
-        legacy = self.session.paths.project_root / "exports"
+        paths = self.session.get[PathsComponent]()
+        legacy = paths.project_root / "exports"
         if legacy.is_dir():
             get_logger("core.session").info(
                 "检测到旧导出目录 %s；已改用 %s，可手动删除旧目录",
-                legacy, self.session.paths.tasks_dir / "product")
+                legacy, paths.tasks_dir / "product")
 
     def cleanup(self) -> None:
         self.value.close()

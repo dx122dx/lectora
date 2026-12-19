@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""``session.cli``：命令树根节点。
+"""``session.get[CliComponent]()``：命令树根节点。
 
 对外只有一个入口 :meth:`Cli.run`：建 parser（由节点树生成）、解析 argv、注入
 ``--`` 尾段，然后交给 :meth:`CommandNodeBase.run` 逐级下钻。parser 每次重建，
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional, Sequence
 
+from lectora.components.config.component import ConfigComponent
 from lectora.core.session import SessionBound
 from lectora.utils.argv import split_terminator
 
@@ -39,7 +40,8 @@ class Cli(SessionBound, CommandNodeBase):
         留在流里交给 argparse，尾段另外注入 Namespace 供 ``scripts run`` 使用。
         """
         _, tail = split_terminator(argv)
-        parser = build_parser(self.session.config, root=self)
+        parser = build_parser(
+            self.session.get[ConfigComponent](), root=self)
         self._parser = parser
         args = parser.parse_args(argv)
         args.reserved_tail = tail

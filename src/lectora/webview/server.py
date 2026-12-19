@@ -12,7 +12,10 @@ from pathlib import Path
 from typing import IO, Any, Callable, Optional
 from urllib.parse import quote, unquote, urlparse
 
-from lectora.components.content.library import ChildrenStream, Library, SearchStream
+from lectora.components.content.library import (ChildrenStream, Library,
+                                                LibraryComponent, SearchStream)
+from lectora.components.paths.component import PathsComponent
+from lectora.components.task.manager import TaskComponent
 from lectora.utils.console import get_logger
 from lectora.utils.paths import is_contained, is_valid_rel_path
 from lectora.components.resource.asset import Asset
@@ -348,12 +351,13 @@ def serve(session: Session, token: TokenLike | None,
     的管理身份，用作浏览器 token 的签发父身份。``output_dir`` 非空时，每个完成
     的导出任务会额外复制一份到该目录。
     """
-    tasks_dir = Path(session.paths.tasks_dir)
+    tasks_dir = Path(session.get[PathsComponent]().tasks_dir)
     tasks_dir.mkdir(parents=True, exist_ok=True)
-    manager = session.tasks
+    manager = session.get[TaskComponent]()
     manager.cleanup(force_sweep=True)
     manager.start_sweeper()
-    server = ExportServer((host, port), session.library, tasks_dir,
+    server = ExportServer((host, port), session.get[LibraryComponent](),
+                          tasks_dir,
                           Path(output_dir) if output_dir else None,
                           parent_token=token)
     url = server.url

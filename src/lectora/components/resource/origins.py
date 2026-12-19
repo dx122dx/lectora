@@ -298,8 +298,10 @@ def _parse_assets_path(path: str) -> AssetRef:
 def _resolve_assets(path: str, params: FreeDict,
                     token: "TokenLike | None" = None) -> Any:
     """``assets/...`` -> ``Path``；带 ``$`` / ``@`` -> 字段值。"""
+    from lectora.components.paths.component import PathsComponent
+
     ref = _parse_assets_path(path)
-    assets_dir = _env().paths.assets_dir
+    assets_dir = _env().get[PathsComponent]().assets_dir
     p = ref.locate(Path(assets_dir))
     if ref.dot_path:
         return _read_json_field(p, ref.dot_path)
@@ -324,8 +326,10 @@ def _resolve_content(path: str, params: FreeDict,
     展开**），供 CLI 读与导出目标枚举这类"要原文、不要副作用"的调用方。
     ``library://`` 的统计 / 导航 query 同理：只要 rel。
     """
+    from lectora.components.content.library import LibraryComponent
+
     rel = (path or "").strip("/")
-    lib = _env().library
+    lib = _env().get[LibraryComponent]()
     raw = to_bool(params.get("raw"))
     if raw or str(params.get("query") or "").strip() in _NO_LOAD_QUERIES:
         ch = lib.vfs.read(rel, load=False)
@@ -368,10 +372,13 @@ def _resolve_external(path: str, params: FreeDict,
 # =========================================================================== #
 
 def _config_data(name: str) -> tuple[FreeDict, Path]:
+    from lectora.components.catalog.views import FormatsComponent
+    from lectora.components.config.component import ConfigComponent
+
     env = _env()
     if name in ("exports", "export", "formats"):
-        files = list(env.config.snapshot.export_config)
-        return ({"formats": env.formats.require()},
+        files = list(env.get[ConfigComponent]().snapshot.export_config)
+        return ({"formats": env.get[FormatsComponent]().require()},
                 Path(files[0]) if files else Path("config/exports.json"))
     raise ResourceError(f"未知 config：{name}", code=ERROR_CODE_NOT_FOUND)
 
@@ -430,12 +437,16 @@ def _dig(data: Any, parts: tuple[str, ...]) -> Any:
 
 def _task_file(label: str) -> Path:
     """任务数据的落盘位置（仅作 JsonFile 的 path；不实际写盘）。"""
-    return Path(_env().paths.tasks_dir) / f"{label}.json"
+    from lectora.components.paths.component import PathsComponent
+
+    return Path(_env().get[PathsComponent]().tasks_dir) / f"{label}.json"
 
 
 def _task_manager() -> Any:
     """任务门面单例（延迟 import，避免 resource → tasks 的模块级依赖）。"""
-    return Session.current().tasks
+    from lectora.components.task.manager import TaskComponent
+
+    return Session.current().get[TaskComponent]()
 
 
 class RenewView(TypedDict):
@@ -537,7 +548,9 @@ def _task_new(segs: list[str], params: FreeDict,
     output = str(params.get("output") or "")
 
     def _run(t: Any) -> None:
-        export_task(t, env.library, targets, fmt,
+        from lectora.components.content.library import LibraryComponent
+
+        export_task(t, env.get[LibraryComponent](), targets, fmt,
                     params.get("options") or {},
                     name=str(params.get("name") or ""), token=child)
         if output:
@@ -600,7 +613,9 @@ def _resolve_task(path: str, params: FreeDict,
 
 def _security_manager() -> Any:
     """当前 SecurityManager 单例（延迟 import 避免循环）。"""
-    return Session.current().security
+    from lectora.components.security import SecurityComponent
+
+    return Session.current().get[SecurityComponent]()
 
 
 def _sec_derive(rest: list[str], params: FreeDict,
@@ -923,21 +938,25 @@ def _contrib_write_view(c: Any, *, replaced: bool) -> ContributionWriteView:
 
 def _contrib_registry() -> Any:
     """插件登记表；没环境 / 插件未启用 → ``None``（静态层退化为「只有内置」）。"""
+    from lectora.components.plugin.registry import PluginRegistryComponent
+
     env = Session.maybe_current()
     if env is None:
         warn_once(_log, "origins.no-session",
                   "环境缺失：贡献登记表退化为「只有内置贡献」")
         return None
-    return env.maybe("plugin_registry")
+    return env.maybe[PluginRegistryComponent]()
 
 
 def _contrib_data_dir() -> Path:
     """``data/`` 根（动态层落点）。环境缺失 → internal（不是静默空表）。"""
+    from lectora.components.paths.component import PathsComponent
+
     env = Session.maybe_current()
     if env is None:
         raise ResourceError("contribution 需要 Session（data 目录）",
                             code=ERROR_CODE_INTERNAL)
-    return Path(env.paths.data_dir)
+    return Path(env.get[PathsComponent]().data_dir)
 
 
 def _builtin_contribs(kind: str) -> list[Contribution]:

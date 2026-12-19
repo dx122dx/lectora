@@ -13,8 +13,14 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional, cast
 
 from lectora.components.catalog import SourceInfo, UpdatePolicy
+from lectora.components.catalog.views import SourcesComponent
 from lectora.components.config import ConfigError
+from lectora.components.config.component import ConfigComponent
+from lectora.components.content.library import LibraryComponent
+from lectora.components.module.registry import ModulesComponent
+from lectora.components.paths.component import PathsComponent
 from lectora.components.pipeline.overrides import apply_source_rules
+from lectora.components.pipeline.state import PipelineComponent
 from lectora.components.pipeline.source import (SourceSpec, ensure_root_index,
                                                 update_sources,
                                                 write_index_if_missing)
@@ -239,7 +245,7 @@ def _run_update(session: Session, token: TokenLike,
     env = session
 
     # 更新会往 content 里写源目录 / 章节：根卷要先存在（只读动作不碰它）。
-    ensure_root_index(env.library.vfs)
+    ensure_root_index(env.get[LibraryComponent]().vfs)
 
     # --override：命令行层（类别由命令上下文补；只作用于本次更新的源）
     rules = cli_rules(list(getattr(args, "override", None) or []), "source")
@@ -255,7 +261,7 @@ def _run_update(session: Session, token: TokenLike,
         todo = apply_source_rules(
             todo, rules,
             all_names=[s.qualified_name for s in all_sources],
-            warn=session.pipeline.warn)
+            warn=session.get[PipelineComponent]().warn)
 
     src_dicts: list[SourceSpec] = [
         {
@@ -276,10 +282,10 @@ def _run_update(session: Session, token: TokenLike,
 
     try:
         results = update_sources(
-            src_dicts, env.library.vfs,
+            src_dicts, env.get[LibraryComponent]().vfs,
             jobs=jobs,
-            lock_dir=env.paths.lock_dir,
-            modules=env.modules,
+            lock_dir=env.get[PathsComponent]().lock_dir,
+            modules=env.get[ModulesComponent](),
             parent_token=token,
         )
     except KeyboardInterrupt:
@@ -287,7 +293,7 @@ def _run_update(session: Session, token: TokenLike,
         raise
 
     # 状态写入集中在汇总阶段：并行线程不碰文件，整表读一次、写一次。
-    lock_file = session.paths.sources_lock
+    lock_file = session.get[PathsComponent]().sources_lock
     table = load(lock_file)
     versions = {s.qualified_name: s.version for s in todo}
 
@@ -301,13 +307,13 @@ def _run_update(session: Session, token: TokenLike,
             err_console.print(
                 f"  [red]✘ {s['id']} 更新失败: {err}[/red]")
             continue
-        write_index_if_missing(s, env.library.vfs)
+        write_index_if_missing(s, env.get[LibraryComponent]().vfs)
         console.print(
             f"  [green]✔ {s['id']}：{n_dir} 目录、{n_md} 篇章节[/green]")
         ok += 1
     save(lock_file, table)
 
-    lib2 = session.library
+    lib2 = session.get[LibraryComponent]()
     total = len(lib2.collect([{"path": "", "kind": "dir"}]))
     console.print(
         f"[bold]更新完成（{ok}/{len(src_dicts)}）："
@@ -345,17 +351,19 @@ class SourcesCommandNode(CommandNodeBase):
         NAME 未命中在这里按退出码 4 终止（三个子命令口径一致）。
         """
         session = self.session
-        config = session.config
+        config = session.get[ConfigComponent]()
 
-        err = session.sources.error()
+        err = session.get[SourcesComponent]().error()
         if err is not None:
             files = ", ".join(str(p) for p in config.snapshot.sources) \
                 or "(未配置)"
             fail(Exit.CONFIG, f"数据源配置错误：{err}",
                  detail=f"请检查配置文件：{files}")
-        sources = _overridden_sources(session.pipeline, session.sources.sources())
-        domain = session.sources.tags()
-        table = load(session.paths.sources_lock)       # 只读：不建文件
+        catalog = session.get[SourcesComponent]()
+        sources = _overridden_sources(session.get[PipelineComponent](),
+                                      catalog.sources())
+        domain = catalog.tags()
+        table = load(session.get[PathsComponent]().sources_lock)  # 只读：不建文件
 
         wanted = list(getattr(args, "names", None) or [])
         raw_tags = getattr(args, "tag", None)

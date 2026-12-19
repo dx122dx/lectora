@@ -59,6 +59,7 @@ from lectora.components.module.context import ModuleContext, PluginContext  # no
 from lectora.components.module.module import Module  # noqa: E402
 from lectora.components.pipeline.source import source_permissions  # noqa: E402
 from lectora.components.resource.uri import Response
+from lectora.components.security import SecurityComponent
 
 # --------------------------------------------------------------------------- #
 # 夹具：结构与真实站点一致，内容是杜撰的
@@ -211,7 +212,7 @@ def sdg_ctx(tmp_path, app_env, root_token) -> ModuleContext:
     from lectora.components.security import TokenKind
 
     app_env(assets=tmp_path / "assets")
-    tok = Session.current().security.derive(
+    tok = Session.current().get[SecurityComponent]().derive(
         root_token, _SOURCE_PERMISSIONS, kind=TokenKind.EPHEMERAL,
         name=None, note="test:sudugu")
     return ModuleContext(

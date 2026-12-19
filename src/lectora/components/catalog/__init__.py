@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """数据源与导出格式：模型、加载与运行期视图。
 
-``session.sources`` / ``session.formats`` 由本域的两个组件提供；
+``session.get[SourcesComponent]()`` / ``session.get[FormatsComponent]()`` 由本域的两个组件提供；
 数据源（sources.json）与导出格式（exports.json）的模型与加载也在这里，
 配置组件（``lectora.components.config``）不碰这两个域。
 """

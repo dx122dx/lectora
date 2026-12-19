@@ -28,6 +28,8 @@ from tests.webview._webview_support import (  # noqa: F401
     _get, _head, _json_any, _json_dict, _ndjson, _patch_ask, _patch_confirm,
     _post, _post_headers, env,
 )
+from lectora.components.security import SecurityComponent
+from lectora.components.task.manager import TaskComponent
 
 pytestmark = pytest.mark.e2e
 
@@ -291,7 +293,7 @@ class TestApiFormats:
              "pipeline": [{"module": "docx-render", "params": {}},
                           "export-files"]}])
         Session.current().reload()
-        narrow = str(Session.current().security.derive(
+        narrow = str(Session.current().get[SecurityComponent]().derive(
             root_token, ["get://config/**", "get://contribution/all/**"],
             note="no-fonts"))
         code, data = _json_any(srv, "/api/formats", token=narrow)
@@ -305,7 +307,7 @@ class TestApiFormats:
         self._write_formats(tmp_path, [
             {"id": "txt", "pipeline": ["txt-render", "export-files"]}])
         Session.current().reload()
-        narrow = str(Session.current().security.derive(
+        narrow = str(Session.current().get[SecurityComponent]().derive(
             root_token, ["get://config/**"], note="narrow"))
         code, data = _json_any(srv, "/api/formats", token=narrow)
         assert code == 200
@@ -337,7 +339,7 @@ class TestApiTask:
     def test_placeholder_snapshot(self, env):
         
         srv, lib, _ = env
-        Session.current().tasks.create("placeholder", "A/1")
+        Session.current().get[TaskComponent]().create("placeholder", "A/1")
         code, data = _json_dict(
             srv, "/api/task?kind=placeholder&key=A%2F1",
             token=lib._test_token)

@@ -19,6 +19,10 @@ from lectora.components.plugin.contribution import KIND_MODULE, KIND_SOURCE, sou
 from lectora.components.plugin.registry import PluginRegistry
 from lectora.components.security import (DEFAULT_PERMISSIONS, TokenKind)
 from lectora.core.session import Session
+from lectora.components.paths.component import PathsComponent
+from lectora.components.plugin.registry import PluginRegistryComponent
+from lectora.components.security import SecurityComponent
+from lectora.components.resource.uri import UriRegistryComponent
 
 ITEM = {"description": "脚本加的书", "path": "T/b/",
         "pipeline": [{"module": "plug:noop", "params": {}}]}
@@ -38,22 +42,22 @@ def _reg() -> PluginRegistry:
 
 @pytest.fixture
 def env(app_env):
-    """装好的环境；``session.plugin_registry`` 里放一份静态贡献。"""
+    """装好的环境；``session.get[PluginRegistryComponent]()`` 里放一份静态贡献。"""
     return app_env(plugin_registry=_reg())
 
 
 def _resolve(uri: str, token=None, **params):
-    return Session.current().uri_registry.resolve(uri, token=token, **params)
+    return Session.current().get[UriRegistryComponent]().resolve(uri, token=token, **params)
 
 
 def _token(root, perms=("get://contribution/dynamic/new/source/plug/*",)):
-    return Session.current().security.derive(root, list(perms),
+    return Session.current().get[SecurityComponent]().derive(root, list(perms),
                                          kind=TokenKind.EPHEMERAL,
                                          name="app", ttl=60)
 
 
 def _raw(env) -> dict:
-    p = env.paths.data_dir / "plugins" / "plug" / "contributions.json"
+    p = env.get[PathsComponent]().data_dir / "plugins" / "plug" / "contributions.json"
     return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
 
 
@@ -68,11 +72,11 @@ def _new(env, token, name: str = "book-2", **params):
 
 class TestRegistered:
     def test_get_runner_registered(self):
-        assert Session.current().uri_registry.has("get", "contribution") is True
+        assert Session.current().get[UriRegistryComponent]().has("get", "contribution") is True
 
     def test_no_other_op(self):
         """管理面统一走 ``get``（与 ``get × security`` 同例），不新增 op。"""
-        assert Session.current().uri_registry.has("delete", "contribution") is False
+        assert Session.current().get[UriRegistryComponent]().has("delete", "contribution") is False
 
 
 # --------------------------------------------------------------------------- #
@@ -332,7 +336,7 @@ class TestAuthorization:
     def test_default_permissions_do_not_cover_contribution(self, env,
                                                            root_token):
         """``get://contribution/...`` 不在任何默认权限集里。"""
-        tok = Session.current().security.derive(
+        tok = Session.current().get[SecurityComponent]().derive(
             root_token, DEFAULT_PERMISSIONS, kind=TokenKind.RUNTIME,
             name="app", ttl=60)
         resp = _resolve("get://contribution/static/list/module", tok)

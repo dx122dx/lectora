@@ -13,9 +13,12 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
+from lectora.components.config.component import ConfigComponent
+from lectora.components.paths.component import PathsComponent
+from lectora.components.security import SecurityComponent
 from lectora.core import session
 from lectora.typecheck import FreeDict
-from lectora.core.session import SessionBound
+from lectora.core.session import Component, SessionBound
 from lectora.utils.console import Progress, ProgressSink, get_logger, get_rich_hub
 from .index import (_INDEX_FILE, TaskMeta, meta_from_task, read_records,
                     should_persist, wall_to_mono, write_records)
@@ -395,9 +398,10 @@ class TaskManager(SessionBound):
         # 撤销只按名字区：先查回 token 的名字，再撤它自己的区（叶子 = 这一枚）
         for tok in tokens:
             try:
-                info = self.session.security.lookup(tok)
+                sec = self.session.get[SecurityComponent]()
+                info = sec.lookup(tok)
                 if info is not None:
-                    self.session.security.revoke(info.name)
+                    sec.revoke(info.name)
             except Exception:
                 pass
         _rmtree(temp_dir)
@@ -688,11 +692,10 @@ def _append_log(task: Task, message: str, limit: int) -> None:
 # --------------------------------------------------------------------------- #
 
 
-@session.register
-@session.marks.component("tasks", "TaskManager")
-@session.marks.stub_import(["from lectora.components.task.manager import TaskManager"])
-class TaskComponent:
-    """Session 的任务表（``session.tasks``）。
+@session.marks.component("tasks")
+@session.marks.dependencies(ConfigComponent, PathsComponent)
+class TaskComponent(Component[TaskManager]):
+    """Session 的任务表（``session.get[TaskComponent]()``）。
 
     生命周期策略来自配置（缺失时回落到默认）；``cleanup`` 停机会等在跑
     任务结束再停 sweeper —— 收尾栈按创建顺序逆序调用它。
@@ -700,9 +703,10 @@ class TaskComponent:
 
     def __init__(self, session: "Session", params: FreeDict,
                  *, token: object = None) -> None:
-        policy = task_policy_from_config(session.config)
+        policy = task_policy_from_config(session.get[ConfigComponent]())
         self.session: "Session" = session
-        self.value: TaskManager = TaskManager(session.paths.tasks_dir, policy)
+        self.value: TaskManager = TaskManager(
+            session.get[PathsComponent]().tasks_dir, policy)
 
     def cleanup(self) -> None:
         self.value.close()

@@ -207,8 +207,8 @@ class Task:
         """
         if self.owner is None:
             return None
-        from lectora.components.security import TokenKind
-        sec = self._manager.session.security
+        from lectora.components.security import SecurityComponent, TokenKind
+        sec = self._manager.session.get[SecurityComponent]()
         grants = sec.granted_subset(self.owner, permissions)
         if not grants:
             _log.warning("任务 %s:%s 的创建者不具备所需权限，派生为空",

@@ -22,6 +22,8 @@ import pytest
 from lectora.utils.log_scope import install
 from lectora.components.module.policy import ParallelPolicy
 from lectora.components.pipeline.source import SourceSpec, download_source, update_sources
+from lectora.components.content.library import LibraryComponent
+from lectora.components.task.manager import TaskComponent
 
 
 @pytest.fixture
@@ -140,7 +142,7 @@ def test_update_sources_creates_tasks(app_env, fake_pipeline, cli_token):
     app_env()
     update_sources([_source("ns", "src", "Demo")], _vfs(), jobs=1,
                    parent_token=cli_token)
-    task = Session.current().tasks.get("source", "src")
+    task = Session.current().get[TaskComponent]().get("source", "src")
     assert task is not None
     assert task.snapshot["state"] == "done"
 
@@ -168,4 +170,4 @@ def test_update_sources_timeout_reports_failure(app_env, fake_pipeline,
 def _vfs():
     """content 目录（app_env 已建）对应的 VFS。"""
     
-    return Session.current().library.vfs
+    return Session.current().get[LibraryComponent]().vfs

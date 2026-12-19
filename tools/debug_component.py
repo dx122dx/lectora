@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
-"""调试组件：把常用调试动作挂成 ``session.<字段名>``。
+"""调试组件：把常用调试动作挂成 ``DebugComponent``。
 
 作为 ``agent.py`` 的 agent 挂载::
 
-    python agent.py --agent:tools/debug_component.py=d1,d2 browse
+    python agent.py --agent:tools/debug_component.py browse
 
-参数是逗号分隔的字段名（省略 = ``debug``）。一个名字一个视图，多个可以并存，
-互不覆盖；与其他组件重名时跳过并告警（不抢别人的资源）。
+通过 ``session.get[DebugComponent]()`` 获取视图；命令后的参数不再用于字段别名。
 
 视图里的方法都走真实调用链（同样的 URI 语义、同样的鉴权），不复制业务逻辑：
 ``resolve`` 是原始分派，其余是 facade 的薄包装。持有的 token 是 ``*://**``，
@@ -17,6 +16,7 @@ from __future__ import annotations
 import pydoc
 import sys
 import sys as _sys
+import time
 from pathlib import Path as _Path
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -26,6 +26,7 @@ if str(_SRC) not in _sys.path:
 
 from lectora.components.security import TokenLike, TokenStr, acquire_token
 from lectora.core import session  # noqa: E402
+from lectora.core.session import Component  # noqa: E402
 from lectora.facade import Facade
 
 if TYPE_CHECKING:
@@ -37,10 +38,6 @@ if TYPE_CHECKING:
 
 #: 调试视图持有的权限：能摸到任何 URI。调试专用，不要用在非受信环境。
 DEBUG_PERMISSIONS = ("*://**",)
-
-#: 本 agent 注册过的字段名（用于区分「自己重复注册」与「被别人占用」）。
-_FIELDS: set[str] = set()
-
 
 class HelpText(str):
     """``help()`` 的返回值：顶层回显直接给出文本，不必再套 ``print``。
@@ -56,7 +53,7 @@ class HelpText(str):
 
 
 class DebugView:
-    """``session.<字段名>`` 的值：常用调试动作的薄包装。"""
+    """``session.get[DebugComponent]()`` 的产出：常用调试动作的薄包装。"""
 
     __slots__ = ("session", "token")
 
@@ -69,7 +66,9 @@ class DebugView:
 
     def resolve(self, uri: str, **params: Any) -> "Response":
         """按 URI 走完整链路：解析 → 鉴权 → origin 产出 → runner 分派。"""
-        return self.session.uri_registry.resolve(
+        from lectora.components.resource.uri import UriRegistryComponent
+
+        return self.session.get[UriRegistryComponent]().resolve(
             uri, token=self.token, **params)
 
     # ---- 内容 ---- #
@@ -99,14 +98,18 @@ class DebugView:
 
     def task(self, kind: str, key: str) -> Optional["TaskSnapshot"]:
         """单个任务快照；不存在 → ``None``。"""
-        tasks = self.session.tasks
+        from lectora.components.task.manager import TaskComponent
+
+        tasks = self.session.get[TaskComponent]()
         found = tasks.get(kind, key)
         return tasks.snapshot(found) if found is not None else None
 
     def tasks(self, *, kind: str = "",
               state: str = "") -> list["TaskSnapshot"]:
         """任务快照列表（``kind`` / ``state`` 过滤）。"""
-        return self.session.tasks.list(kind=kind, state=state)
+        from lectora.components.task.manager import TaskComponent
+
+        return self.session.get[TaskComponent]().list(kind=kind, state=state)
 
     # ---- 缓存 ---- #
 
@@ -117,7 +120,9 @@ class DebugView:
         全库扫描，慢）。缓存是 Library / VFS 的私有状态，调试工具直接读它们的
         字段比在 lectora 上开一个「清缓存」API 更合适——后者只为调试而存在。
         """
-        lib = self.session.library
+        from lectora.components.content.library import LibraryComponent
+
+        lib = self.session.get[LibraryComponent]()
         rel = rel.strip("/")
         chapter_cache = lib._chapter_cache                    # noqa: SLF001
         cleared = len(chapter_cache) if not rel else int(rel in chapter_cache)
@@ -156,9 +161,10 @@ class DebugView:
         return f"<DebugView token={token!r}>"
 
 
+@session.marks.component("debug")
 @acquire_token(DEBUG_PERMISSIONS)
-class DebugComponent:
-    """调试视图的 Session 组件；字段名由 ``premain`` 按参数注册。"""
+class DebugComponent(Component[DebugView]):
+    """调试视图的 Session 组件；在 Session 就绪后注册。"""
 
     def __init__(self, session: "session.Session", params: dict,
                  *, token: TokenLike | None = None) -> None:
@@ -166,43 +172,26 @@ class DebugComponent:
         self.value: DebugView = DebugView(session, token)
 
 
-def _field_names(args: str) -> tuple[str, ...]:
-    """``"d1,d2"`` → ``("d1", "d2")``；空串 → ``("debug",)``。
-
-    非法标识符直接抛：启动器会跳过本 agent，比注册出一个访问不了的属性好。
-    """
-    raw = (args or "").strip()
-    if not raw:
-        return ("debug",)
-    names: list[str] = []
-    for part in raw.split(","):
-        name = part.strip()
-        if not name or name in names:
-            continue
-        if not name.isidentifier():
-            raise ValueError(f"字段名不是合法标识符：{name!r}")
-        names.append(name)
-    return tuple(names) or ("debug",)
-
-
 def premain(args: str) -> None:
-    """按参数注册字段；重复调用幂等，占用他人字段名时跳过。"""
-    added: list[str] = []
-    for name in _field_names(args):
-        if name in session.marks._REGISTRY and name not in _FIELDS:
-            print(f"[debug_component] 字段 session.{name} 已被占用，跳过",
-                  file=sys.stderr)
-            continue
-        session.register(session.marks.component(name, "Any")(DebugComponent))
-        _FIELDS.add(name)
-        added.append(name)
-    if not added:
-        print("[debug_component] 未注册任何字段", file=sys.stderr)
-        return
-    print("[debug_component] 已注册 "
-          + " / ".join(f"session.{n}" for n in added)
-          + f"（DebugView，权限 {' '.join(DEBUG_PERMISSIONS)}）",
-          file=sys.stderr)
+    """校验启动；实际注册在 ``agentmain`` 等待 Session 就绪后进行。"""
+    if (args or "").strip():
+        print("[debug_component] 参数已忽略：通过 "
+              "session.get[DebugComponent]() 获取调试视图", file=sys.stderr)
+
+
+def agentmain(args: str) -> None:
+    """等待主程序建好 Session 后显式注册 DebugComponent。"""
+    from lectora.core.session import Session
+
+    while True:
+        sess = Session.maybe_current()
+        if sess is not None:
+            break
+        time.sleep(0.05)
+    sess.register(DebugComponent)
+    print(f"[debug_component] 已注册 DebugComponent（DebugView，"
+          f"权限 {' '.join(DEBUG_PERMISSIONS)}）；"
+          "通过 session.get[DebugComponent]() 获取", file=sys.stderr)
 
 
 __all__ = ["DEBUG_PERMISSIONS", "HelpText", "DebugView", "DebugComponent",

@@ -7,10 +7,12 @@ import threading
 from typing import Any, Iterable, Optional, cast
 
 from lectora.components.config import ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS, AuthGroupSpec
+from lectora.components.config.component import ConfigComponent
 from lectora.utils.console import (ask_code, ask_confirm, get_logger, markup_escape,
                             tree_marker, warn_once)
 from lectora.core.session import Session
-from lectora.components.security import RenewPolicy, TokenKind, TokenLike
+from lectora.components.security import (RenewPolicy, SecurityComponent,
+                                         TokenKind, TokenLike)
 from .contracts import AuthMenuEntry
 
 _log = get_logger("webview")
@@ -56,7 +58,7 @@ def _auth_settings() -> Any:
         warn_once(_log, "auth.no-session",
                   "环境缺失：网页授权退回内置默认权限组")
         return None
-    return env.config.snapshot.server.auth
+    return env.get[ConfigComponent]().snapshot.server.auth
 
 
 def _auth_groups() -> dict[str, AuthGroupSpec]:
@@ -306,7 +308,7 @@ class _AuthGate:
         if parent is None:
             _log.warning("未携带签发父身份，拒绝签发浏览器 token")
             return ""
-        sec = Session.current().security
+        sec = Session.current().get[SecurityComponent]()
         return str(sec.derive(parent, permissions, kind=TokenKind.PERSISTENT,
                               name=None, ttl=ttl, note="browse",
                               renew=renew))

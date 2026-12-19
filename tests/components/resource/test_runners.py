@@ -16,6 +16,9 @@ from lectora.utils.json_file import JsonFile
 from lectora.components.resource.uri import AssetRef, UriRegistry
 from lectora.core.session import Session
 from tests.support import make_registry, make_task_policy
+from lectora.components.security import SecurityComponent
+from lectora.components.task.manager import TaskComponent
+from lectora.components.resource.uri import UriRegistryComponent
 
 
 @pytest.fixture
@@ -37,7 +40,7 @@ _RUNNER_PERMISSIONS = [
 
 @pytest.fixture
 def runner_token(root_token) -> str:
-    return str(Session.current().security.derive(root_token, _RUNNER_PERMISSIONS,
+    return str(Session.current().get[SecurityComponent]().derive(root_token, _RUNNER_PERMISSIONS,
                                              note="test-runners"))
 
 
@@ -291,7 +294,7 @@ class TestDispatch:
 
 class TestDefaultRegistryBuiltins:
     def test_builtins_registered(self):
-        reg = Session.current().uri_registry
+        reg = Session.current().get[UriRegistryComponent]()
         for runner, origin in (
             ("get",       "assets"),
             ("get",       "content"),
@@ -517,7 +520,7 @@ class TestTaskOrigin:
 
     @staticmethod
     def _manager():
-        return Session.current().tasks
+        return Session.current().get[TaskComponent]()
 
     def test_new_then_item(self, reg, ctx, patch_env, monkeypatch):
         import importlib
@@ -633,7 +636,7 @@ class TestExportTokenTtl:
         from lectora.components.pipeline.export import EXPORT_PERMISSIONS
         from lectora.components.security import TokenKind
 
-        sec = Session.current().security
+        sec = Session.current().get[SecurityComponent]()
         parent = sec.derive(root_token, EXPORT_PERMISSIONS,
                             kind=TokenKind.PERSISTENT, ttl=60, note="p")
         child = self._task(tmp_path, parent).derive_token(
@@ -649,7 +652,7 @@ class TestExportTokenTtl:
 
         from lectora.components.pipeline.export import EXPORT_PERMISSIONS
 
-        sec = Session.current().security
+        sec = Session.current().get[SecurityComponent]()
         child = self._task(tmp_path, root_token).derive_token(
             list(EXPORT_PERMISSIONS), ttl=30 * 60.0)
         assert child is not None
@@ -664,7 +667,7 @@ class TestExportTokenTtl:
         from lectora.components.pipeline.export import EXPORT_PERMISSIONS
         from lectora.components.security import TokenKind
 
-        sec = Session.current().security
+        sec = Session.current().get[SecurityComponent]()
         parent = sec.derive(root_token, EXPORT_PERMISSIONS,
                             kind=TokenKind.PERSISTENT, ttl=0.01)
         time.sleep(0.05)

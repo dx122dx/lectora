@@ -17,11 +17,15 @@ from typing import TYPE_CHECKING, Optional
 
 from lectora.components.plugin.contribution import (KIND_SCRIPT, Contribution,
                                                     ContributionRegistry)
-from lectora.components.plugin.registry import PluginRegistry
+from lectora.components.plugin.registry import (PluginRegistry,
+                                                PluginRegistryComponent)
 from lectora.components.plugin.script import (PluginScript, ScriptContext,
                                               derive_script_token)
+from lectora.components.plugin.view import PluginViewComponent
+from lectora.components.resource.uri import UriRegistryComponent
 from lectora.components.security import TokenLike
 from lectora.components.task import Task
+from lectora.components.task.manager import TaskComponent
 from lectora.core.session import Session
 from lectora.utils.console import console, err_console, get_logger
 from lectora.utils.identifier import IdentifierError
@@ -192,7 +196,7 @@ def _info_scripts(registry: Optional[PluginRegistry],
 
 def _run_script(session: Session, token: TokenLike,
              args: argparse.Namespace) -> int:
-    registry = session.maybe("plugin_registry")
+    registry = session.maybe[PluginRegistryComponent]()
     table = _contributions(registry)
     if table is None:
         _disabled_hint()
@@ -221,7 +225,7 @@ def _run_script(session: Session, token: TokenLike,
             f"缺少可用的管理身份[/red]")
         return int(Exit.DENIED)
 
-    mgr = session.tasks
+    mgr = session.get[TaskComponent]()
     task = mgr.create("script", contrib.qualified_name,
                       title=f"脚本 {contrib.qualified_name}",
                       token=token, render=True)
@@ -233,9 +237,10 @@ def _run_script(session: Session, token: TokenLike,
 
     def _run(t: Task) -> None:
         ctx = ScriptContext(
-            reader=Facade(script_token, registry=session.uri_registry),
+            reader=Facade(script_token,
+                          registry=session.get[UriRegistryComponent]()),
             ident=contrib.ident,
-            settings=session.plugin_view.settings.load(ns),
+            settings=session.get[PluginViewComponent]().settings.load(ns),
             progress=t.sink,
         )
         _log.info("脚本执行 %s argv=%r", contrib.qualified_name, argv)
@@ -274,7 +279,7 @@ class ScriptsCommandNode(CommandNodeBase):
 @ScriptsCommandNode.register("list", help="列出全部脚本（不接受 NAME）")
 class ScriptsListCommandNode(CommandNodeBase):
     def run(self, args: argparse.Namespace) -> None:
-        sys.exit(_list_scripts(self.session.maybe("plugin_registry")))
+        sys.exit(_list_scripts(self.session.maybe[PluginRegistryComponent]()))
 
 
 @ScriptsCommandNode.register("info", help="显示脚本详情")
@@ -286,8 +291,8 @@ class ScriptsInfoCommandNode(CommandNodeBase):
                             help="目标脚本名（可多个）；省略 = 全部")
 
     def run(self, args: argparse.Namespace) -> None:
-        sys.exit(_info_scripts(self.session.maybe("plugin_registry"),
-                           list(getattr(args, "names", None) or [])))
+        sys.exit(_info_scripts(self.session.maybe[PluginRegistryComponent](),
+                          list(getattr(args, "names", None) or [])))
 
 
 @ScriptsCommandNode.register("run", permissions=CLI_PERMISSIONS,

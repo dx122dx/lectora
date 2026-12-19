@@ -12,6 +12,7 @@ from lectora.components.resource.types import (ERROR_CODE_MALFORMED,
 from lectora.components.security import (DEFAULT_PERMISSIONS, RenewPolicy, TokenKind, TokenStr)
 from lectora.core.session import Session
 from tests.support import make_registry
+from lectora.components.security import SecurityComponent
 
 
 @pytest.fixture
@@ -22,7 +23,7 @@ def reg():
 @pytest.fixture
 def admin_factory(root_token):
     """ROOT → 管理 token 工厂（所有 token 都从 ROOT 派生）。"""
-    sec = Session.current().security
+    sec = Session.current().get[SecurityComponent]()
 
     def make(permissions):
         return sec.derive(root_token, permissions,
@@ -89,15 +90,15 @@ class TestDerive:
         assert isinstance(tok_str, TokenStr)
         parsed = TokenStr.of(tok_str)
         assert parsed is not None
-        admin_info = Session.current().security.lookup(admin)
+        admin_info = Session.current().get[SecurityComponent]().lookup(admin)
         assert admin_info is not None
         # URI 里的 name 是**相对调用者**的一段
         assert parsed.name == f"{admin_info.name}/sources/ns:src"
         # 新 token 可访问其申请的权限
-        assert Session.current().security.check(
+        assert Session.current().get[SecurityComponent]().check(
             tok_str, "get://assets/cache/x.png") is None
         # kind / ttl 落库
-        info = Session.current().security.lookup(tok_str)
+        info = Session.current().get[SecurityComponent]().lookup(tok_str)
         assert info is not None
         assert info.kind is TokenKind.EPHEMERAL
         assert info.expires_at > 0
@@ -174,13 +175,13 @@ class TestDerive:
 
 class TestQueryTestRevoke:
     def _child(self, admin_factory):
-        return Session.current().security.derive(
+        return Session.current().get[SecurityComponent]().derive(
             admin_factory(["get://assets/**"]),
             ["get://assets/**"], kind=TokenKind.RUNTIME,
             name="sources/ns:src")
 
     def _name(self, token) -> str:
-        info = Session.current().security.lookup(token)
+        info = Session.current().get[SecurityComponent]().lookup(token)
         assert info is not None
         return info.name
 
@@ -240,7 +241,7 @@ class TestQueryTestRevoke:
         assert r.data["code"] == "malformed"
 
     def test_revoke_by_name(self, reg, admin_factory):
-        sec = Session.current().security
+        sec = Session.current().get[SecurityComponent]()
         admin = admin_factory(["get://security/tokens/revoke/**",
                                "get://assets/**"])
         child = self._child(admin_factory)
@@ -259,7 +260,7 @@ class TestQueryTestRevoke:
 
     def test_revoke_name_drops_zone(self, reg, admin_factory):
         """``tokens/revoke/<name>`` 撤该名字区（含全部后代）。"""
-        sec = Session.current().security
+        sec = Session.current().get[SecurityComponent]()
         admin = admin_factory(["get://security/tokens/revoke/**"])
         admin_info = sec.lookup(admin)
         assert admin_info is not None
@@ -278,7 +279,7 @@ class TestQueryTestRevoke:
 
     def test_revoke_by_name_needs_permission(self, reg, admin_factory):
         """撤别人的名字区也要鉴权：只有 ``@self`` 权限的 token 不能撤。"""
-        sec = Session.current().security
+        sec = Session.current().get[SecurityComponent]()
         child = self._child(admin_factory)
         info = sec.lookup(child)
         assert info is not None
@@ -290,7 +291,7 @@ class TestQueryTestRevoke:
         assert sec.check(child, "get://assets/x") is None   # 未被误伤
 
     def test_revoke_zone_scoped(self, reg, admin_factory):
-        sec = Session.current().security
+        sec = Session.current().get[SecurityComponent]()
         child = self._child(admin_factory)
         info = sec.lookup(child)
         assert info is not None
@@ -317,14 +318,14 @@ class TestRenew:
         权限用 ``tokens/*/@self``：与内置 ``manage`` 组同款 —— 一个模式同时
         覆盖 query / renew / revoke 等单段操作。
         """
-        return Session.current().security.derive(
+        return Session.current().get[SecurityComponent]().derive(
             root_token, ["get://assets/**", "get://security/tokens/*/@self"],
             kind=TokenKind.RUNTIME, name=name, ttl=ttl,
             renew=RenewPolicy(allowed=True, max_duration=max_duration,
                               max_expires_at=max_expires_at))
 
     def test_renew_self(self, reg, root_token):
-        sec = Session.current().security
+        sec = Session.current().get[SecurityComponent]()
         tok = self._renewable(root_token)
         first = sec.lookup(tok)
         assert first is not None
@@ -338,7 +339,7 @@ class TestRenew:
         assert after is not None and after.expires_at == r.data["expires_at"]
 
     def test_renew_path_form(self, reg, root_token, admin_factory):
-        sec = Session.current().security
+        sec = Session.current().get[SecurityComponent]()
         target = self._renewable(root_token, name="sources/ns:src")
         caller = admin_factory(["get://security/tokens/renew/**"])
         first = sec.lookup(target)
@@ -363,7 +364,7 @@ class TestRenew:
     def test_zone_scoped(self, reg, root_token, admin_factory):
         """A 区不能续 B 区（按 URI 模式划区，与 query / revoke 同口径）。"""
         target = self._renewable(root_token, name="sources/ns:src")
-        info = Session.current().security.lookup(target)
+        info = Session.current().get[SecurityComponent]().lookup(target)
         assert info is not None
         zone_admin = admin_factory(["get://security/tokens/renew/other/**"])
         r = reg.resolve(f"get://security/tokens/renew/{info.name}",
@@ -399,13 +400,13 @@ class TestSelf:
         r = reg.resolve(
             "get://security/tokens/revoke/@self", token=str(admin))
         assert r.ok and r.data is True
-        d = Session.current().security.check(admin, "get://assets/cache/x.png")
+        d = Session.current().get[SecurityComponent]().check(admin, "get://assets/cache/x.png")
         assert d is not None
 
     def test_revoke_self_keeps_other_names(self, reg, admin_factory,
                                            root_token):
         """``revoke/@self`` 只撤自己的名字区：别的名字区不受影响。"""
-        sec = Session.current().security
+        sec = Session.current().get[SecurityComponent]()
         admin = admin_factory(["get://security/tokens/revoke/@self",
                                "get://assets/**"])
         sibling = sec.derive(root_token, ["get://assets/**"],
@@ -432,7 +433,7 @@ class TestSelf:
         """只有 @self 模式的 token 不能碰别人的 token（模式天然隔离）。"""
         admin = admin_factory(["get://security/tokens/revoke/@self"])
         child = self._child_for_others(admin_factory)
-        info = Session.current().security.lookup(child)
+        info = Session.current().get[SecurityComponent]().lookup(child)
         assert info is not None
         r = reg.resolve(
             f"get://security/tokens/revoke/{info.name}", token=str(admin))
@@ -464,7 +465,7 @@ class TestSelf:
 
     @staticmethod
     def _child_for_others(admin_factory):
-        return Session.current().security.derive(
+        return Session.current().get[SecurityComponent]().derive(
             admin_factory(["get://assets/**"]),
             ["get://assets/**"], kind=TokenKind.RUNTIME,
             name="sources/ns:src")
@@ -475,7 +476,7 @@ class TestDigestAddressing:
                           kind=TokenKind.PERSISTENT, name="browse")
 
     def test_query_by_digest_prefix(self, reg, admin_factory):
-        sec = Session.current().security
+        sec = Session.current().get[SecurityComponent]()
         admin = admin_factory(["get://security/tokens/**",
                                "get://assets/**"])
         child = self._child(sec, admin)
@@ -490,7 +491,7 @@ class TestDigestAddressing:
 
     def test_revoke_by_digest_removed(self, reg, admin_factory):
         """撤销只按名字区：``@digest`` 不再支持（不得按枚撤销）。"""
-        sec = Session.current().security
+        sec = Session.current().get[SecurityComponent]()
         admin = admin_factory(["get://security/tokens/**",
                                "get://assets/**"])
         child = self._child(sec, admin)
@@ -512,7 +513,7 @@ class TestDigestAddressing:
 
     def test_list_filters_by_name_zone(self, reg, admin_factory):
         """``list?name=`` 按名字区过滤：该名及其全部后代。"""
-        sec = Session.current().security
+        sec = Session.current().get[SecurityComponent]()
         admin = admin_factory(["get://security/tokens/**",
                                "get://assets/**"])
         admin_info = sec.lookup(admin)

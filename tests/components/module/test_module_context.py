@@ -13,6 +13,7 @@ from lectora.utils.json_file import JsonFile
 from lectora.facade import Facade
 from lectora.components.module.context import ModuleContext
 from lectora.core.session import Session
+from lectora.components.security import SecurityComponent
 
 if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
     from lectora.components.security import TokenLike
@@ -24,7 +25,7 @@ def make_ctx_token(root_token, session):
 
     默认只授权本源的 ``constants.json``（json:// 是写路径，须显式授予）。
     """
-    sec = session.security            # 夹具期取定：用例内可能已 reset_session
+    sec = session.get[SecurityComponent]()            # 夹具期取定：用例内可能已 reset_session
 
     def make(ns: str, name: str, *, permissions=None) -> "TokenLike":
         ns = ns or "builtin"

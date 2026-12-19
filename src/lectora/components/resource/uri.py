@@ -24,9 +24,10 @@ import urllib.parse
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Optional
 
+from lectora.components.security import SecurityComponent
 from lectora.core import session
 from lectora.typecheck import FreeDict
-from lectora.core.session import Session, SessionBound
+from lectora.core.session import Component, Session, SessionBound
 from .origins import (ORIGIN_RESOLVERS, AssetRef, parse_resource,
                       register_origin)
 
@@ -213,7 +214,7 @@ class UriRegistry(SessionBound):
 
         # ---- 鉴权（显式 token）：唯一鉴权点 ----
         caller = token                    # TokenLike | None（边界已归一，无裸 str）
-        denial = self.session.security.check(caller, uri)
+        denial = self.session.get[SecurityComponent]().check(caller, uri)
         if denial is not None:
             return Response.fail(
                 denial.code, denial.message,
@@ -275,11 +276,9 @@ class UriRegistry(SessionBound):
 # --------------------------------------------------------------------------- #
 
 
-@session.register
-@session.marks.component("uri_registry", "UriRegistry")
-@session.marks.stub_import(["from lectora.components.resource.uri import UriRegistry"])
-class UriRegistryComponent:
-    """Session 的 URI 注册表（``session.uri_registry``）。
+@session.marks.component("uri_registry")
+class UriRegistryComponent(Component[UriRegistry]):
+    """Session 的 URI 注册表（``session.get[UriRegistryComponent]()``）。
 
     内置 runner × origin 矩阵在构造时注册；runner 实现经函数体内导入，
     避免 ``uri`` ↔ ``runners`` 的模块级循环。

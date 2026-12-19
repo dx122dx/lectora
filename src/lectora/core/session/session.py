@@ -1,14 +1,23 @@
 # -*- coding: utf-8 -*-
 """Session：进程级唯一入口（组件注册表 + 懒加载 + LIFO 收尾）。
 
-``boot`` / ``params`` / ``args`` 在构造时确定；组件由 :mod:`.marks` 的
-``@component`` 声明、``register`` 注册，首次访问才创建并登记收尾，
-``close()`` 逆序执行。``bootstrap=True`` 的组件在构造期立即创建，因此
-只读命令也只碰配置这类必需资源，不会建 VFS。
+``boot`` 在构造时确定；组件由 :mod:`.marks` 声明、经
+:meth:`Session.register` **显式注册**（组件模块导入本身不产生注册副作用），
+首次获取才创建并登记收尾，``close()`` 逆序执行。``bootstrap=True`` 的组件
+在注册时立即创建，因此只读命令也只碰配置这类必需资源，不会建 VFS。
+组件自己的构造参数在组件内声明为 ``Params``，仅随下标注册传入；
+调用形式 ``session.register(C1, ...)`` 不接受参数。
 
-组件由**入口**（CLI / 测试夹具）提前导入完成注册，``Session.__init__``
-只把「当前已注册的字段」装成惰性属性 —— 本模块不导入任何 Component，
-``core.session`` 因此不反向依赖上层。
+获取与注册统一为「调用式返回 tuple / 下标式返回单值」：
+
+- ``session.register(C1, C2)`` / ``session.register[C](Params(...))`` /
+  ``session.register[C]()``
+- ``session.get(C1, C2)`` / ``session.get[C]()`` —— 产出对象（value）
+- ``session.get_component(C1, C2)`` / ``session.get_component[C]()`` —— 组件实例
+- ``session.maybe(...)`` / ``session.maybe[C]()`` —— 获取失败返回 ``None``
+- ``session.maybe_component(...)`` / ``session.maybe_component[C]()``
+
+组件按类作键查找，类型由 ``marks.Component[T]`` 泛型参数静态推导，无需生成存根。
 
 安装语义沿用 ``contextvar + 进程级回退``：``ThreadingHTTPServer`` 的请求
 线程不继承 contextvar，靠 ``_fallback`` 取到同一个 Session。
@@ -17,18 +26,20 @@ from __future__ import annotations
 
 import contextvars
 import threading
+from collections.abc import Mapping
 from contextlib import contextmanager
-from functools import partial
 from typing import (TYPE_CHECKING, Any, Callable, Generator, Literal, Optional,
-                    overload)
+                    TypeVar, cast, overload)
+
+from typing_extensions import TypeVarTuple, Unpack
 
 from lectora.utils.console import get_logger
 
-from ..bootstrap import Boot, ComponentParams
+from ..bootstrap import Boot
 from . import marks
 from .bound import SessionBound, SessionError
 
-if TYPE_CHECKING:  # 仅类型：模块内签名自用，组件类型见类内生成区
+if TYPE_CHECKING:  # 仅类型：模块内签名自用，组件类型见各 Component
     from lectora.components.plugin.registry import PluginRegistry
     from lectora.components.security import TokenLike
 else:
@@ -47,131 +58,216 @@ _current: contextvars.ContextVar[Optional["Session"]] = \
 _fallback: Optional["Session"] = None
 
 
+_T = TypeVar("_T")
+_T1 = TypeVar("_T1")
+_T2 = TypeVar("_T2")
+_T3 = TypeVar("_T3")
+_T4 = TypeVar("_T4")
+_Ts = TypeVarTuple("_Ts")
+
+
 # --------------------------------------------------------------------------- #
-# 组件查找
+# 访问 / 注册代理
 # --------------------------------------------------------------------------- #
+class _Proxy:
+    """组件操作代理基类：实例绑定到所属 Session。"""
+
+    __slots__ = ("_session",)
+
+    def __init__(self, session: "Session") -> None:
+        self._session = session
 
 
-def _lookup(spec: marks.ComponentSpec, sess: "Session") -> Any:
-    """首次访问建组件并登记收尾；收尾期间仍返回已建对象。"""
-    sess._ensure_open()
-    with sess._lock:
-        built = sess._resources
-        if spec.name in built:
-            return built[spec.name]
-        kwargs: dict[str, Any] = {}
-        for index, pre in enumerate(spec.hooks.preinit):
-            pre(sess, kwargs, marks.HookContext(
-                stage="preinit", index=index, spec=spec))
-        params = getattr(sess._params, spec.name, None) or {}
-        cls = spec.cls
-        assert cls is not None          # register 已校验
-        component = cls(sess, params, **kwargs)
-        value = component.value
-        # 运行期对象在此统一拿到会话环境，业务类不必手写 self._session = …
-        if isinstance(value, SessionBound):
-            value.bind(sess)
-        built[spec.name] = value
-        sess._components[spec.name] = component
-        for index, post in enumerate(spec.hooks.postinit):
-            post(sess, component, marks.HookContext(
-                stage="postinit", index=index, spec=spec))
-        cleanup = getattr(component, "cleanup", None)
-        if cleanup is not None:
-            sess.register(spec.name, cleanup)
-        return value
+class _GetProxy(_Proxy):
+    """``session.get(C1, ...)`` → tuple[value, ...]；``session.get[C]()`` → value。"""
+
+    @overload
+    def __call__(self, c: type[marks.Component[_T]], /) -> tuple[_T]: ...
+    @overload
+    def __call__(self, c1: type[marks.Component[_T1]],
+                 c2: type[marks.Component[_T2]], /) -> tuple[_T1, _T2]: ...
+    @overload
+    def __call__(self, c1: type[marks.Component[_T1]],
+                 c2: type[marks.Component[_T2]],
+                 c3: type[marks.Component[_T3]], /) \
+            -> tuple[_T1, _T2, _T3]: ...
+    @overload
+    def __call__(self, c1: type[marks.Component[_T1]],
+                 c2: type[marks.Component[_T2]],
+                 c3: type[marks.Component[_T3]],
+                 c4: type[marks.Component[_T4]], /) \
+            -> tuple[_T1, _T2, _T3, _T4]: ...
+    @overload
+    def __call__(self, *components: type[marks.Component[Any]]) \
+            -> tuple[Any, ...]: ...
+
+    def __call__(self, *components: type[marks.Component[Any]]) \
+            -> tuple[Any, ...]:
+        return tuple(self._session._component_value(cls) for cls in components)
+
+    def __getitem__(self, component: type[marks.Component[_T]]) \
+            -> Callable[[], _T]:
+        def get_one() -> _T:
+            return cast(_T, self._session._component_value(component))
+
+        return get_one
 
 
-class Session:
-    """进程环境：引导参数 + 惰性组件 + 收尾栈。
+class _GetComponentProxy(_Proxy):
+    """``get_component(C1, ...)`` → tuple[组件, ...]；``get_component[C]()`` → 组件。"""
 
-    ``boot`` / ``params`` 在构造时确定；组件由 ``@component`` 声明，首次访问
-    才创建并登记收尾；``bootstrap=True`` 的组件在构造期立即创建。
+    @overload
+    def __call__(self, c: type[_T], /) -> tuple[_T]: ...
+    @overload
+    def __call__(self, c1: type[_T1], c2: type[_T2], /) \
+            -> tuple[_T1, _T2]: ...
+    @overload
+    def __call__(self, c1: type[_T1], c2: type[_T2], c3: type[_T3], /) \
+            -> tuple[_T1, _T2, _T3]: ...
+    @overload
+    def __call__(self, c1: type[_T1], c2: type[_T2], c3: type[_T3],
+                 c4: type[_T4], /) -> tuple[_T1, _T2, _T3, _T4]: ...
+    @overload
+    def __call__(self, *components: type[Any]) -> tuple[Any, ...]: ...
+
+    def __call__(self, *components: type[Any]) -> tuple[Any, ...]:
+        return tuple(self._session._component(cls) for cls in components)
+
+    def __getitem__(self, component: type[_T]) -> Callable[[], _T]:
+        def get_one() -> _T:
+            return cast(_T, self._session._component(component))
+
+        return get_one
+
+
+class _MaybeProxy(_Proxy):
+    """``maybe(...)`` / ``maybe[C]()``：获取失败（未注册 / 未启用）→ ``None``。"""
+
+    @overload
+    def __call__(self, c: type[marks.Component[_T]], /) \
+            -> tuple[Optional[_T]]: ...
+    @overload
+    def __call__(self, c1: type[marks.Component[_T1]],
+                 c2: type[marks.Component[_T2]], /) \
+            -> tuple[Optional[_T1], Optional[_T2]]: ...
+    @overload
+    def __call__(self, c1: type[marks.Component[_T1]],
+                 c2: type[marks.Component[_T2]],
+                 c3: type[marks.Component[_T3]], /) \
+            -> tuple[Optional[_T1], Optional[_T2], Optional[_T3]]: ...
+    @overload
+    def __call__(self, *components: type[marks.Component[Any]]) \
+            -> tuple[Any, ...]: ...
+
+    def __call__(self, *components: type[marks.Component[Any]]) \
+            -> tuple[Any, ...]:
+        return tuple(self._session._maybe_value(cls) for cls in components)
+
+    def __getitem__(self, component: type[marks.Component[_T]]) \
+            -> Callable[[], Optional[_T]]:
+        def maybe_one() -> Optional[_T]:
+            return cast(Optional[_T], self._session._maybe_value(component))
+
+        return maybe_one
+
+
+class _MaybeComponentProxy(_Proxy):
+    """``maybe_component(...)`` / ``maybe_component[C]()``：失败 → ``None``。"""
+
+    @overload
+    def __call__(self, c: type[_T], /) -> tuple[Optional[_T]]: ...
+    @overload
+    def __call__(self, c1: type[_T1], c2: type[_T2], /) \
+            -> tuple[Optional[_T1], Optional[_T2]]: ...
+    @overload
+    def __call__(self, c1: type[_T1], c2: type[_T2], c3: type[_T3], /) \
+            -> tuple[Optional[_T1], Optional[_T2], Optional[_T3]]: ...
+    @overload
+    def __call__(self, *components: type[Any]) \
+            -> tuple[Any, ...]: ...
+
+    def __call__(self, *components: type[Any]) -> tuple[Any, ...]:
+        return tuple(self._session._maybe_component(cls) for cls in components)
+
+    def __getitem__(self, component: type[_T]) \
+            -> Callable[[], Optional[_T]]:
+        def maybe_one() -> Optional[_T]:
+            return cast(Optional[_T],
+                        self._session._maybe_component(component))
+
+        return maybe_one
+
+
+class _RegisterTarget:
+    """``session.register[C](Params(...))`` / ``session.register[C]()``。
+
+    只有下标单组件形式允许携带该组件自己的 Params；调用形式
+    ``session.register(C1, ...)`` 不接受参数。
     """
 
-    # 由 tools/gen_session_stub.py 自动维护的注解。
-    # >>> BEGIN >>>
-    if TYPE_CHECKING:
-        from ...components.catalog import FormatCatalog, SourceCatalog
-        from ...components.cli import Cli
-        from ...components.config.app import AppConfig
-        from ...components.content.library import Library
-        from ...components.module.registry import ModuleRegistry
-        from ...components.paths.layout import Paths
-        from ...components.pipeline.state import Pipeline
-        from ...components.plugin.registry import PluginRegistry
-        from ...components.plugin.view import PluginView
-        from ...components.resource.uri import UriRegistry
-        from ...components.security import SecurityManager
-        from ...components.task.manager import TaskManager
+    __slots__ = ("_session", "_component")
 
-    cli: "Cli"
-    config: "AppConfig"
-    formats: "FormatCatalog"
-    library: "Library"
-    modules: "ModuleRegistry"
-    paths: "Paths"
-    pipeline: "Pipeline"
-    plugin_registry: "PluginRegistry"
-    plugin_view: "PluginView"
-    security: "SecurityManager"
-    sources: "SourceCatalog"
-    tasks: "TaskManager"
-    uri_registry: "UriRegistry"
+    def __init__(self, session: "Session",
+                 component: type[marks.Component[Any]]) -> None:
+        self._session = session
+        self._component = component
 
-    @overload
-    def maybe(self, name: Literal["cli"]) -> Optional["Cli"]: ...
-    @overload
-    def maybe(self, name: Literal["config"]) -> Optional["AppConfig"]: ...
-    @overload
-    def maybe(self, name: Literal["formats"]) -> Optional["FormatCatalog"]: ...
-    @overload
-    def maybe(self, name: Literal["library"]) -> Optional["Library"]: ...
-    @overload
-    def maybe(self, name: Literal["modules"]) -> Optional["ModuleRegistry"]: ...
-    @overload
-    def maybe(self, name: Literal["paths"]) -> Optional["Paths"]: ...
-    @overload
-    def maybe(self, name: Literal["pipeline"]) -> Optional["Pipeline"]: ...
-    @overload
-    def maybe(self, name: Literal["plugin_registry"]) -> Optional["PluginRegistry"]: ...
-    @overload
-    def maybe(self, name: Literal["plugin_view"]) -> Optional["PluginView"]: ...
-    @overload
-    def maybe(self, name: Literal["security"]) -> Optional["SecurityManager"]: ...
-    @overload
-    def maybe(self, name: Literal["sources"]) -> Optional["SourceCatalog"]: ...
-    @overload
-    def maybe(self, name: Literal["tasks"]) -> Optional["TaskManager"]: ...
-    @overload
-    def maybe(self, name: Literal["uri_registry"]) -> Optional["UriRegistry"]: ...
-    # <<< END <<<
+    def __call__(self, params: Mapping[str, Any] | None = None) -> bool:
+        if params is not None and not isinstance(params, Mapping):
+            raise TypeError(
+                f"{getattr(self._component, '__name__', self._component)} "
+                f"的 Params 必须是 Mapping，得到 {type(params).__name__}")
+        return self._session._register_component(self._component, params)
 
-    def __init__(self, boot: Boot,
-                 params: ComponentParams | None = None) -> None:
+
+class _RegisterProxy(_Proxy):
+    """``session.register(C1, ...)`` → tuple[bool, ...]；``register[C](...)`` → bool。"""
+
+    def __call__(self, *components: type[marks.Component[Any]]) \
+            -> tuple[bool, ...]:
+        return tuple(self._session._register_component(cls) for cls in components)
+
+    def __getitem__(self, component: type[marks.Component[Any]]) \
+            -> _RegisterTarget:
+        return _RegisterTarget(self._session, component)
+
+
+# --------------------------------------------------------------------------- #
+# Session
+# --------------------------------------------------------------------------- #
+class Session:
+    """进程环境：引导参数 + 组件注册表 + 惰性构造 + 收尾栈。
+
+    ``boot`` 在构造时确定；注册与获取经实例上的代理完成
+    （``register`` / ``get`` / ``get_component`` / ``maybe`` /
+    ``maybe_component``）。``bootstrap=True`` 的组件在注册时立即创建。
+    """
+
+    get: _GetProxy
+    get_component: _GetComponentProxy
+    maybe: _MaybeProxy
+    maybe_component: _MaybeComponentProxy
+    register: _RegisterProxy
+
+    def __init__(self, boot: Boot) -> None:
         self.boot: Boot = boot
-        self._params: ComponentParams = (
-            params if params is not None else ComponentParams())
+        self._params: dict[type[Any], Mapping[str, Any]] = {}
         self._lock: threading.RLock = threading.RLock()
         self._stack: list[tuple[str, Callable[[], None]]] = []
         self._closed: bool = False
         self._closing: bool = False
-        #: 组件产出的对象（``session.<name>`` 的值）
-        self._resources: dict[str, object] = {}
-        #: 组件实例本身（``reload`` / 诊断用；不对外）
-        self._components: dict[str, marks.ComponentLike] = {}
+        #: 已注册组件的声明（按组件类索引）
+        self._registry: dict[type[Any], marks.ComponentSpec] = {}
+        #: 组件产出的对象（``session.get(C)`` 的值）
+        self._resources: dict[type[Any], object] = {}
+        #: 组件实例本身（``get_component`` / ``reload`` / 诊断用）
+        self._components: dict[type[Any], marks.Component[Any]] = {}
 
-        # 入口已导入的组件在此装成惰性属性：本模块不导入任何 Component
-        install(type(self))
-
-        # 启动期必需的组件（如配置）在构造期就建好，生命周期归 Session
-        for spec in marks._REGISTRY.values():
-            if spec.bootstrap:
-                getattr(self, spec.name)
-
-    # ------------------------------------------------------------------ #
-    # 读取
-    # ------------------------------------------------------------------ #
+        self.get = _GetProxy(self)
+        self.get_component = _GetComponentProxy(self)
+        self.maybe = _MaybeProxy(self)
+        self.maybe_component = _MaybeComponentProxy(self)
+        self.register = _RegisterProxy(self)
 
     @classmethod
     def current(cls) -> "Session":
@@ -182,15 +278,88 @@ class Session:
     def maybe_current(cls) -> Optional["Session"]:
         return maybe_current()
 
-    def maybe(self, name: str) -> Any:
-        """按名字取组件；当前不可用（``enable_if`` 为假）→ ``None``。
+    # ------------------------------------------------------------------ #
+    # 注册
+    # ------------------------------------------------------------------ #
 
-        可选性用「访问失败」表达，调用方不必知道具体判据（例如插件是否
-        启用属于 ``plugin`` 域的知识）。名字的精确返回类型由上方 ``overload``
-        给出，实现只做一次转发。
-        """
+    def _register_component(self, cls: type[Any],
+                            params: Mapping[str, Any] | None = None) -> bool:
+        """登记一个组件类；已登记 → ``False``（不重复执行钩子）。"""
+        self._ensure_open()
+        if not (isinstance(cls, type)
+                and issubclass(cls, marks.Component)):
+            raise TypeError(f"{cls!r} 不是 Component 子类")
+        with self._lock:
+            if cls in self._registry:
+                return False
+            spec = marks.spec_of(cls)
+            self._registry[cls] = spec
+            if params is not None:
+                self._params[cls] = params
         try:
-            return getattr(self, name)
+            for post in spec.hooks.postregister:
+                post(self)
+        except Exception:
+            with self._lock:
+                self._registry.pop(cls, None)
+                self._params.pop(cls, None)
+            raise
+        if spec.bootstrap:
+            self._component(cls)
+        return True
+
+    # ------------------------------------------------------------------ #
+    # 获取
+    # ------------------------------------------------------------------ #
+
+    def _component(self, cls: type[Any]) -> marks.Component[Any]:
+        """按组件类取组件实例；首次访问才构造并登记收尾。"""
+        self._ensure_open()
+        with self._lock:
+            built = self._components.get(cls)
+            if built is not None:
+                return built
+            spec = self._registry.get(cls)
+            if spec is None:
+                raise SessionError(
+                    f"组件 {getattr(cls, '__name__', cls)} 未注册")
+            kwargs: dict[str, Any] = {}
+            for index, pre in enumerate(spec.hooks.preinit):
+                pre(self, kwargs, marks.HookContext(
+                    stage="preinit", index=index, spec=spec))
+            params = self._params.get(cls, {})
+            component_cls = spec.cls if spec.cls is not None else cls
+            component = component_cls(self, params, **kwargs)
+            value = component.value
+            # 运行期对象在此统一拿到会话环境，业务类不必手写 self._session = …
+            if isinstance(value, SessionBound):
+                value.bind(self)
+            self._resources[cls] = value
+            self._components[cls] = component
+            for index, post in enumerate(spec.hooks.postinit):
+                post(self, component, marks.HookContext(
+                    stage="postinit", index=index, spec=spec))
+            cleanup = getattr(component, "cleanup", None)
+            if cleanup is not None:
+                self.add_cleanup(getattr(cls, "__name__", str(cls)), cleanup)
+            return component
+
+    def _component_value(self, cls: type[Any]) -> Any:
+        self._ensure_open()
+        with self._lock:
+            if cls in self._resources:
+                return self._resources[cls]
+        return self._component(cls).value
+
+    def _maybe_component(self, cls: type[Any]) -> Any:
+        try:
+            return self._component(cls)
+        except SessionError:
+            return None
+
+    def _maybe_value(self, cls: type[Any]) -> Any:
+        try:
+            return self._component_value(cls)
         except SessionError:
             return None
 
@@ -198,7 +367,7 @@ class Session:
     # 收尾栈
     # ------------------------------------------------------------------ #
 
-    def register(self, name: str, close: Callable[[], None]) -> None:
+    def add_cleanup(self, name: str, close: Callable[[], None]) -> None:
         """登记一个收尾动作（后登记的先执行）。
 
         已收尾的 Session 上再登记 = 立刻执行，绝不把资源挂在死栈上。
@@ -217,7 +386,7 @@ class Session:
 
         收尾期间（``_closing``）资源仍可读：任务取消要用到 security / tasks，
         提前置空会让它们在半关闭的 Session 上重新造一份。全部跑完才置
-        ``_closed`` 并清字段，此后惰性属性一律 ``SessionError``。
+        ``_closed`` 并清字段，此后获取一律 ``SessionError``。
         """
         with self._lock:
             if self._closed or self._closing:
@@ -260,28 +429,6 @@ class Session:
 # --------------------------------------------------------------------------- #
 
 
-def register(cls: type[object]) -> type[object]:
-    """把 ``@marks.component`` 写好的 spec 注册为 Session 字段。
-
-    name 为空或 spec 未绑定类都视为声明错误：条目不进注册表，``install``
-    因此也不会给它挂属性。
-    """
-    spec = marks.spec_of(cls)
-    if not spec.name:
-        raise ValueError(
-            f"组件 {cls.__name__} 缺少 @marks.component(name=...)：spec.name 为空")
-    if spec.cls is None:
-        raise ValueError(f"组件 {cls.__name__} 的 spec 未绑定类")
-    marks._REGISTRY[spec.name] = spec
-    return cls
-
-
-def install(cls: type[object]) -> None:
-    """把当前已注册的字段装成 ``cls`` 的惰性属性（幂等）。"""
-    for spec in marks._REGISTRY.values():
-        setattr(cls, spec.name, property(partial(_lookup, spec)))
-
-
 def install_session(session: Session) -> Optional[Session]:
     """进程级安装（同时写 contextvar 与回退）。返回被替换的 Session。"""
     global _fallback
@@ -315,8 +462,8 @@ def session_scope(session: Session, *,
                   global_fallback: bool = False) -> Generator[Session, None, None]:
     """安装 → 执行 → 收尾；退出时恢复上一层（支持嵌套）。
 
-    ``global_fallback=True`` 同时写进程级回退（CLI 用：HTTP 请求线程不继承
-    contextvar）；默认只切本线程作用域（测试 / 子流程）。
+    ``global_fallback=True`` 同时写进程级回退（CLI 用：HTTP 请求线程不
+    继承 contextvar）；默认只切本线程作用域（测试 / 子流程）。
     """
     global _fallback
     token = _current.set(session)
@@ -334,6 +481,6 @@ def session_scope(session: Session, *,
 
 __all__ = [
     "Session", "SessionError",
-    "register", "install", "install_session", "current", "maybe_current",
+    "install_session", "current", "maybe_current",
     "reset_session", "session_scope",
 ]

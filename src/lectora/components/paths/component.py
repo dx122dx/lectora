@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from lectora.core.session import marks, register
+from lectora.components.config.component import ConfigComponent
+from lectora.core.session import marks
 from lectora.typecheck import FreeDict
 from .layout import Paths
 
@@ -12,16 +13,15 @@ if TYPE_CHECKING:
     from lectora.core.session import Session
 
 
-@register
-@marks.component("paths", "Paths")
-@marks.stub_import(["from lectora.components.paths.layout import Paths"])
-class PathsComponent:
-    """``session.paths``：目录布局的唯一拼写处。"""
+@marks.component("paths")
+@marks.dependencies(ConfigComponent)
+class PathsComponent(marks.Component[Paths]):
+    """``session.get[PathsComponent]()``：目录布局的唯一拼写处。"""
 
     def __init__(self, session: "Session", params: FreeDict,
                  *, token: object = None) -> None:
-        self.value: Paths = Paths.from_boot(session.boot,
-                                            session.config.snapshot)
+        self.value: Paths = Paths.from_boot(
+            session.boot, session.get[ConfigComponent]().snapshot)
 
 
 __all__ = ["PathsComponent"]

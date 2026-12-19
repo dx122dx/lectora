@@ -6,6 +6,9 @@ import argparse
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from lectora.components.catalog.views import (FormatsComponent,
+                                              SourcesComponent)
+from lectora.components.config.component import ConfigComponent
 from lectora.facade import Facade, FacadeError, FacadeNotFound
 from lectora.typecheck import FreeDict
 from lectora.utils.console import console, err_console, get_logger
@@ -45,7 +48,7 @@ class BrowseCommandNode(CommandNodeBase):
 
     def run(self, args: argparse.Namespace) -> None:
         session = self.session
-        config = session.config
+        config = session.get[ConfigComponent]()
         log = get_logger("cli.browse")
         host = args.host or config.snapshot.server.host
         port = (args.port if args.port is not None
@@ -56,9 +59,9 @@ class BrowseCommandNode(CommandNodeBase):
         from lectora.webview.server import serve
         output = (Path(args.output).expanduser().resolve()
                   if args.output else None)
-        if (err := session.sources.error()) is not None:
+        if (err := session.get[SourcesComponent]().error()) is not None:
             err_console.print(f"[yellow]提示：数据源配置存在问题。\n  {err}[/yellow]")
-        if (err := session.formats.error()) is not None:
+        if (err := session.get[FormatsComponent]().error()) is not None:
             err_console.print(f"[yellow]提示：导出格式配置存在问题。\n  {err}[/yellow]")
         serve(session, self._token, host=host, port=port,
               open_browser=args.open, output_dir=output)

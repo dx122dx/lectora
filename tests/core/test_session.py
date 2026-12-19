@@ -1,30 +1,73 @@
 # -*- coding: utf-8 -*-
-"""Session：进程级唯一入口的作用域、惰性加载与收尾。
+"""Session：进程级唯一入口的作用域、显式注册、惰性加载与收尾。
 
 - ``Session.current()`` 未安装 → ``SessionError``（不给隐式默认）；
 - ``session_scope`` 退出后恢复上一层（嵌套安全）；
 - ``global_fallback`` 决定请求线程能否看到（HTTP server 需要，普通作用域不要）；
-- 惰性：只碰 ``config`` / 目录代理不会建 VFS；``ctx`` / ``tasks`` 首次访问才建；
+- 组件显式注册（``register``），首次获取（``get`` / ``get_component``）才构造；
+- 依赖由 ``@marks.dependencies`` 在注册时自动拉起；
 - ``close()`` 逆序执行且幂等。
 """
 from __future__ import annotations
 
 import threading
 from pathlib import Path
+from typing import Any, TypedDict
 
 import pytest
 
-from tests.support import make_config, make_session
-from lectora.components.config import AppConfig
-from lectora.components.security import _ROOT_TOKEN_ATTR  # noqa: PLC2701
-from lectora.core.session import (Session, SessionError, install_session, reset_session,
-                              session_scope)
+from lectora.components.catalog.views import (FormatsComponent,
+                                              SourcesComponent)
+from lectora.components.cli.component import CliComponent
+from lectora.components.config.component import ConfigComponent
+from lectora.components.content.library import LibraryComponent
+from lectora.components.module.registry import ModulesComponent
+from lectora.components.paths.component import PathsComponent
+from lectora.components.pipeline.state import PipelineComponent
+from lectora.components.plugin.registry import PluginRegistryComponent
+from lectora.components.plugin.view import PluginViewComponent
+from lectora.components.resource.uri import UriRegistryComponent
+from lectora.components.security import (SecurityComponent,
+                                         _ROOT_TOKEN_ATTR)  # noqa: PLC2701
+from lectora.components.task.manager import TaskComponent
+from lectora.core.session import (Component, Session, SessionError,
+                                  install_session, marks, reset_session,
+                                  session_scope)
+from tests.support import make_boot, make_session
 
 
 def _make(tmp_path: Path, name: str = "c1") -> Session:
     root = tmp_path / name
     root.mkdir(parents=True, exist_ok=True)
     return make_session(root)
+
+
+@marks.component("echo")
+class EchoComponent(Component[str]):
+    class Params(TypedDict, total=False):
+        msg: str
+
+    def __init__(self, session: "Session", params: EchoComponent.Params,
+                 *, token: object = None) -> None:
+        self.value: str = f"echo:{params.get('msg', '')}"
+
+    def cleanup(self) -> None:
+        self.session_cleanup_seen = True
+
+
+@marks.component("count")
+class CountComponent(Component[int]):
+    def __init__(self, session: "Session", params: dict[str, Any],
+                 *, token: object = None) -> None:
+        self.value: int = 1
+
+
+@marks.dependencies(EchoComponent, CountComponent)
+@marks.component("rootful")
+class RootfulComponent(Component[str]):
+    def __init__(self, session: "Session", params: dict[str, Any],
+                 *, token: object = None) -> None:
+        self.value: str = "root"
 
 
 def test_current_without_injection_raises(tmp_path):
@@ -95,26 +138,29 @@ def test_global_fallback_visible_to_thread(tmp_path):
 
 def test_dir_access_does_not_build_library(tmp_path):
     sess = _make(tmp_path)
-    assert sess.paths.assets_dir == sess.config.snapshot.assets
-    assert sess.paths.tasks_dir == sess.config.snapshot.tasks.dir
-    assert sess.paths.lock_dir == sess.paths.data_dir / "lock"
-    assert "library" not in sess._resources       # 目录访问不建 VFS
+    assert sess.get[PathsComponent]().assets_dir \
+        == sess.get[ConfigComponent]().snapshot.assets
+    assert sess.get[PathsComponent]().tasks_dir \
+        == sess.get[ConfigComponent]().snapshot.tasks.dir
+    assert sess.get[PathsComponent]().lock_dir \
+        == sess.get[PathsComponent]().data_dir / "lock"
+    assert LibraryComponent not in sess._resources   # 目录访问不建 VFS
 
 
 def test_library_built_on_first_access(tmp_path):
     sess = _make(tmp_path)
-    assert "library" not in sess._resources
-    lib = sess.library
-    assert lib is sess.library                    # 只建一次
-    assert lib.vfs is sess.library.vfs
+    assert LibraryComponent not in sess._resources
+    lib = sess.get[LibraryComponent]()
+    assert lib is sess.get[LibraryComponent]()                    # 只建一次
+    assert lib.vfs is sess.get[LibraryComponent]().vfs
 
 
 def test_close_is_idempotent_and_clears(tmp_path):
     sess = _make(tmp_path)
-    sess.library
+    sess.get[LibraryComponent]()
     calls: list[str] = []
-    sess.register("a", lambda: calls.append("a"))
-    sess.register("b", lambda: calls.append("b"))
+    sess.add_cleanup("a", lambda: calls.append("a"))
+    sess.add_cleanup("b", lambda: calls.append("b"))
     sess.close()
     sess.close()
     assert calls == ["b", "a"]                    # LIFO
@@ -124,7 +170,7 @@ def test_close_is_idempotent_and_clears(tmp_path):
 def test_close_stops_sweeper_thread(tmp_path):
     """任务清理线程是「只启动、无停止」的老缺陷：close 必须把它停掉。"""
     sess = _make(tmp_path)
-    sess.tasks.start_sweeper()
+    sess.get[TaskComponent]().start_sweeper()
     assert any(t.name == "task-sweeper" and t.is_alive()
                for t in threading.enumerate())
     sess.close()
@@ -139,8 +185,8 @@ def test_close_runs_even_if_one_teardown_fails(tmp_path):
     def boom():
         raise RuntimeError("boom")
 
-    sess.register("boom", boom)
-    sess.register("ok", lambda: calls.append("ok"))
+    sess.add_cleanup("boom", boom)
+    sess.add_cleanup("ok", lambda: calls.append("ok"))
     sess.close()
     assert calls == ["ok"]
 
@@ -148,64 +194,66 @@ def test_close_runs_even_if_one_teardown_fails(tmp_path):
 def test_teardown_sees_live_resources(tmp_path):
     """收尾期间资源仍可读：提前置空会让 teardown 在半关闭的 Session 上重建。"""
     sess = _make(tmp_path)
-    lib = sess.library
+    lib = sess.get[LibraryComponent]()
     seen: dict = {}
-    sess.register("peek", lambda: seen.update(lib=sess.library,
-                                              sec=sess.security))
+    sess.add_cleanup("peek", lambda: seen.update(
+        lib=sess.get[LibraryComponent](), sec=sess.get[SecurityComponent]()))
     sess.close()
     assert seen["lib"] is lib
     assert seen["sec"] is not None
 
 
 def test_lazy_attrs_do_not_resurrect_after_close(tmp_path):
-    """收尾后惰性属性一律 fail-fast：不会悄悄重建资源。"""
+    """收尾后惰性获取一律 fail-fast：不会悄悄重建资源。"""
     sess = _make(tmp_path)
-    sess.tasks
+    sess.get[TaskComponent]()
     sess.close()
-    for name in ("security", "tasks", "uri_registry", "plugin_view",
-                 "sources", "formats", "library"):
+    for cls in (SecurityComponent, TaskComponent, UriRegistryComponent,
+                PluginViewComponent, SourcesComponent, FormatsComponent,
+                LibraryComponent):
         with pytest.raises(SessionError):
-            getattr(sess, name)
+            sess.get(cls)
 
 
 def test_sources_cached_until_reload(tmp_path):
     """sources 惰性加载并缓存；reload() 后重新读文件。"""
     sess = _make(tmp_path)
-    data = sess.paths.data_dir
+    data = sess.get[PathsComponent]().data_dir
     data.mkdir(parents=True, exist_ok=True)
     src = data / "sources.json"
     src.write_text('[{"id": "s1", "path": "A/"}]', encoding="utf-8")
     with session_scope(sess):
-        assert [s.id for s in sess.sources.sources()] == ["s1"]
+        assert [s.id for s in sess.get[SourcesComponent]().sources()] == ["s1"]
         src.write_text('[{"id": "s1", "path": "A/"}, '
                        '{"id": "s2", "path": "B/"}]', encoding="utf-8")
-        assert [s.id for s in sess.sources.sources()] == ["s1"]       # 命中缓存
+        assert [s.id for s in sess.get[SourcesComponent]().sources()] == ["s1"]
         sess.reload()
-        assert [s.id for s in sess.sources.sources()] == ["s1", "s2"]
+        assert [s.id for s in sess.get[SourcesComponent]().sources()] \
+            == ["s1", "s2"]
 
 
 def test_formats_error_cached_until_reload(tmp_path):
     """坏配置的 error 也被缓存；reload() 后恢复。"""
     sess = _make(tmp_path)
-    data = sess.paths.data_dir
+    data = sess.get[PathsComponent]().data_dir
     data.mkdir(parents=True, exist_ok=True)
     target = data / "exports.json"
     target.write_text("{", encoding="utf-8")
     with session_scope(sess):
-        assert sess.formats.error() is not None
-        assert sess.formats.formats() == []
+        assert sess.get[FormatsComponent]().error() is not None
+        assert sess.get[FormatsComponent]().formats() == []
         target.write_text('[{"id": "txt"}]', encoding="utf-8")
-        assert sess.formats.error() is not None                # 仍命中缓存
+        assert sess.get[FormatsComponent]().error() is not None  # 仍命中缓存
         sess.reload()
-        assert sess.formats.error() is None
-        fmt = sess.formats.find("txt")
+        assert sess.get[FormatsComponent]().error() is None
+        fmt = sess.get[FormatsComponent]().find("txt")
         assert fmt is not None and fmt["id"] == "builtin:txt"
 
 
 def test_tasks_close_waits_then_rejects(tmp_path):
     """停机：等在跑任务结束；之后 create 一律拒绝。"""
     sess = _make(tmp_path)
-    mgr = sess.tasks
+    mgr = sess.get[TaskComponent]()
     done: list[str] = []
     task = mgr.create("unit", "k1", render=False)
     mgr.submit(task, lambda t: done.append("ran"))
@@ -219,24 +267,25 @@ def test_tasks_close_waits_then_rejects(tmp_path):
 def test_root_token_released_on_close(tmp_path):
     """ROOT 由 Session 持有，收尾时丢弃引用（不清 SecurityManager 的 digest）。"""
     sess = _make(tmp_path)
-    sess.security                       # 装配时取走 ROOT 并交给 Session
+    sess.get[SecurityComponent]()       # 装配时取走 ROOT 并交给 Session
     assert getattr(sess, _ROOT_TOKEN_ATTR, None) is not None
     sess.close()
     assert not hasattr(sess, _ROOT_TOKEN_ATTR)
 
 
 def test_disabled_component_raises_and_maybe_is_none(tmp_path):
-    """``enable_if`` 为假：直接访问报错，``maybe`` 给 ``None``。"""
+    """``enable_if`` 为假：直接获取报错，``maybe`` 给 ``None``。"""
     root = tmp_path / "noplugin"
     root.mkdir(parents=True, exist_ok=True)
     sess = make_session(root, {"plugin.enabled": "false"})
     try:
         with pytest.raises(SessionError):
-            sess.plugin_registry
-        assert sess.maybe("plugin_registry") is None
+            sess.get[PluginRegistryComponent]()
+        assert sess.maybe[PluginRegistryComponent]() is None
+        assert sess.maybe(PluginRegistryComponent) == (None,)
         # 依赖插件贡献的组件仍可构建：插件关闭 = 贡献为空，不是硬依赖
-        assert sess.modules.plugins is None
-        assert sess.sources.tags() is not None
+        assert sess.get[ModulesComponent]().plugins is None
+        assert sess.get[SourcesComponent]().tags() is not None
     finally:
         sess.close()
 
@@ -245,25 +294,108 @@ def test_maybe_returns_live_component(tmp_path):
     """启用的组件经 ``maybe`` 拿到的是同一份对象（不复制、不重建）。"""
     sess = _make(tmp_path)
     try:
-        assert sess.maybe("tasks") is sess.tasks
-        assert sess.maybe("security") is sess.security
+        assert sess.maybe[TaskComponent]() is sess.get[TaskComponent]()
+        assert sess.maybe[SecurityComponent]() is sess.get[SecurityComponent]()
     finally:
         sess.close()
 
 
 def test_resources_build_once_and_cache(tmp_path):
-    """资源表：bootstrap 组件构造期建好，其余首次访问才建并缓存。"""
+    """资源表：bootstrap 组件注册即建好，其余首次获取才建并缓存。"""
     sess = _make(tmp_path)
-    assert set(sess._resources) == {"config"}
-    mgr = sess.tasks
-    assert sess.tasks is mgr
+    assert set(sess._resources) == {ConfigComponent}
+    mgr = sess.get[TaskComponent]()
+    assert sess.get[TaskComponent]() is mgr
     # tasks 的根目录来自 paths，因此装配任务表会连带建出 paths
-    assert set(sess._resources) == {"config", "paths", "tasks"}
-    assert "security" not in sess._resources
+    assert set(sess._resources) == {
+        ConfigComponent, PathsComponent, TaskComponent}
+    assert SecurityComponent not in sess._resources
 
 
 def test_reload_does_not_build_resources(tmp_path):
     """reload 只作用在已建资源上，不触发构建。"""
     sess = _make(tmp_path)
     sess.reload()
-    assert set(sess._resources) == {"config"}
+    assert set(sess._resources) == {ConfigComponent}
+
+
+def test_explicit_register_and_access_forms(tmp_path):
+    """register/get/get_component/maybe/maybe_component 的调用式与下标式。"""
+    boot = make_boot(tmp_path)
+    sess = Session(boot)
+    try:
+        assert sess._registry == {}
+        assert sess.register(EchoComponent) == (True,)
+        assert sess.register[EchoComponent]() is False
+        assert sess.register(CountComponent) == (True,)
+
+        assert sess.get[EchoComponent]() == "echo:"
+        assert sess.get(EchoComponent) == ("echo:",)
+        assert sess.get(EchoComponent, CountComponent) == ("echo:", 1)
+        assert isinstance(sess.get_component[EchoComponent](),
+                          EchoComponent)
+        assert len(sess.get_component(EchoComponent, CountComponent)) == 2
+        assert sess.maybe[EchoComponent]() == "echo:"
+        assert sess.maybe(EchoComponent, CountComponent) == ("echo:", 1)
+        assert sess.maybe_component[EchoComponent]() \
+            is sess.get_component[EchoComponent]()
+        assert len(sess.maybe_component(EchoComponent)) == 1
+    finally:
+        sess.close()
+
+
+def test_register_with_component_params(tmp_path):
+    """下标注册形式可携带组件自己的 Params，重复注册不覆盖。"""
+    sess = Session(make_boot(tmp_path))
+    try:
+        assert sess.register[EchoComponent](
+            EchoComponent.Params(msg="hi")) is True
+        assert sess.get[EchoComponent]() == "echo:hi"
+        assert sess.register[EchoComponent](
+            EchoComponent.Params(msg="other")) is False
+        assert sess.get[EchoComponent]() == "echo:hi"
+    finally:
+        sess.close()
+
+
+def test_register_pulls_dependencies(tmp_path):
+    """``@marks.dependencies`` 在注册时自动拉起依赖。"""
+    boot = make_boot(tmp_path)
+    sess = Session(boot)
+    try:
+        assert sess.register[RootfulComponent]() is True
+        assert sess.register[EchoComponent]() is False
+        assert sess.register[CountComponent]() is False
+        assert sess.get[RootfulComponent]() == "root"
+        assert sess.get(EchoComponent, CountComponent) == ("echo:", 1)
+    finally:
+        sess.close()
+
+
+def test_import_does_not_register_components(tmp_path):
+    """只导入组件模块不产生注册：新 Session 注册表为空。"""
+    import lectora.components.content.library  # noqa: F401
+    import lectora.components.config.component  # noqa: F401
+    sess = Session(make_boot(tmp_path))
+    try:
+        assert sess._registry == {}
+        with pytest.raises(SessionError):
+            sess.get[LibraryComponent]()
+    finally:
+        sess.close()
+
+
+def test_unregistered_and_missing_errors(tmp_path):
+    boot = make_boot(tmp_path)
+    sess = Session(boot)
+    try:
+        with pytest.raises(SessionError):
+            sess.get[EchoComponent]()
+        assert sess.maybe[EchoComponent]() is None
+        assert sess.maybe_component[EchoComponent]() is None
+        with pytest.raises(TypeError):
+            sess.register(int)  # type: ignore[arg-type]
+        with pytest.raises(SessionError):
+            sess.get[CliComponent]()
+    finally:
+        sess.close()

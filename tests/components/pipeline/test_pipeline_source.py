@@ -11,13 +11,14 @@ from __future__ import annotations
 from lectora.components.pipeline.source import source_permissions
 from lectora.components.security import TokenKind, TokenLike
 from lectora.core.session import Session
+from lectora.components.security import SecurityComponent
 
 _NS = "sudugu"
 _NAME = "sudugu-51"
 
 
 def _token(root_token) -> TokenLike:
-    sec = Session.current().security
+    sec = Session.current().get[SecurityComponent]()
     return sec.derive(root_token, list(source_permissions(_NS, _NAME)),
                       kind=TokenKind.EPHEMERAL,
                       name=None, ttl=60,
@@ -27,7 +28,7 @@ def _token(root_token) -> TokenLike:
 class TestSourcePermissions:
     def test_owned_zones_allowed(self, root_token):
         tok = _token(root_token)
-        sec = Session.current().security
+        sec = Session.current().get[SecurityComponent]()
         for uri in (
             f"json://assets/sources/{_NS}:{_NAME}/constants.json",
             f"open://assets/sources/{_NS}:{_NAME}/cache/x.bin",
@@ -44,7 +45,7 @@ class TestSourcePermissions:
 
     def test_other_zones_denied(self, root_token):
         tok = _token(root_token)
-        sec = Session.current().security
+        sec = Session.current().get[SecurityComponent]()
         for uri in (
             "json://assets/plugins/other.org/urls.json",
             "open://assets/modules/other.org:get-txt/meta.json",
@@ -56,7 +57,7 @@ class TestSourcePermissions:
 
     def test_modules_pattern_requires_colon_wildcard(self, root_token):
         """反例：把 ``:*`` 写丢就匹配不到模块 URI（回归守卫）。"""
-        sec = Session.current().security
+        sec = Session.current().get[SecurityComponent]()
         wrong = sec.derive(
             root_token, [f"json://assets/modules/{_NS}/**"],
             kind=TokenKind.EPHEMERAL, name="t-wrong", ttl=60)

@@ -362,7 +362,8 @@ class AssetStore(SessionBound):
         if self._sink is not None:
             return self._sink
         try:
-            task = self.session.tasks.get_or_create(
+            from lectora.components.task.manager import TaskComponent
+            task = self.session.get[TaskComponent]().get_or_create(
                 "image-cache", "image-cache", title="图片预热",
                 persistent=True)
             self._task = task
@@ -399,7 +400,8 @@ class AssetStore(SessionBound):
             self._sink = None
             if task is not None:
                 try:
-                    self.session.tasks.finish(task)
+                    from lectora.components.task.manager import TaskComponent
+                    self.session.get[TaskComponent]().finish(task)
                 except Exception:
                     pass
             return

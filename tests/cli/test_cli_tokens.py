@@ -10,13 +10,14 @@ import pytest
 from lectora.components.security import TokenKind, TokenStr
 from tests.support import find_node, make_session
 from lectora.core.session import session_scope
+from lectora.components.cli.component import CliComponent
 
 
 def _run(tmp_path, action, **kw):
     sess = make_session(tmp_path)
     args = argparse.Namespace(**kw)
     with session_scope(sess, global_fallback=True):
-        find_node(sess.cli, "tokens", action).run(args)
+        find_node(sess.get[CliComponent](), "tokens", action).run(args)
 
 
 def _issue(tmp_path, capsys, print_to="console", name="test"):

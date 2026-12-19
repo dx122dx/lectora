@@ -22,6 +22,8 @@ from lectora.webview.assets import _collect_internal_uris
 from lectora.webview.http_util import _json_safe
 from lectora.webview.server import ExportServer
 from lectora.webview.static_assets import _STATIC_DIR
+from lectora.components.cli.component import CliComponent
+from lectora.components.security import SecurityComponent
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
@@ -209,7 +211,7 @@ def env(tmp_path, app_env, root_token):
 
     # 供测试使用的浏览器会话 token（模拟 cookie）：由 ROOT 派生
     from lectora.components.security import DEFAULT_PERMISSIONS
-    setattr(lib, "_test_token", str(Session.current().security.derive(
+    setattr(lib, "_test_token", str(Session.current().get[SecurityComponent]().derive(
         root_token, DEFAULT_PERMISSIONS, note="test",
     )))
     # 真实签发的浏览器 token：默认权限 + required 组（manage）——
@@ -218,13 +220,13 @@ def env(tmp_path, app_env, root_token):
     _required = [p for spec in DEFAULT_AUTH_GROUPS.values()
                  if spec.get("type") == "required"
                  for p in spec.get("permission") or []]
-    setattr(lib, "_browser_token", str(Session.current().security.derive(
+    setattr(lib, "_browser_token", str(Session.current().get[SecurityComponent]().derive(
         root_token, tuple(dict.fromkeys(tuple(DEFAULT_PERMISSIONS)
                                        + tuple(_required))),
         note="browser",
     )))
     # 带「授权管理」权限（内置 manage 组）的 token：查看 / 撤销自身
-    setattr(lib, "_manage_token", str(Session.current().security.derive(
+    setattr(lib, "_manage_token", str(Session.current().get[SecurityComponent]().derive(
         root_token, ["get://security/tokens/*/@self"],
         name="manage", note="manage")))
 
@@ -237,7 +239,7 @@ def env(tmp_path, app_env, root_token):
             tasks=tasks_dir, lib=lib, config=config)
 
     # 浏览器 token 的签发父身份 = 管理身份（与生产 serve 一致）
-    parent = Session.current().cli._token
+    parent = Session.current().get[CliComponent]()._token
     srv = ExportServer(("127.0.0.1", 0), lib, tasks_dir, parent_token=parent)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()

@@ -1,18 +1,14 @@
 # -*- coding: utf-8 -*-
-"""CLI 域组件：``session.cli``（命令节点树）。
+"""CLI 域组件：``CliComponent``（命令节点树）。
 
 执行面（节点树、parser、命令、帮助渲染、退出码映射）全在本包内；
 ``lectora.cli`` 只保留引导（``-c`` / ``-D`` 剥离、Boot、Session）与异常兜底。
 
-本包同时导入 ``session.cli`` 的装配依赖：parser 的默认值读 ``config``，
-``security`` 的持久化路径来自 ``paths``。命令模块的导入是**注册动作** ——
-顺序即帮助里的命令顺序，漏一个命令就会从树里消失。
+命令模块的导入是**CLI 节点树注册**（顺序即帮助里的命令顺序，漏一个命令就会
+从树里消失）；Session 组件本身由 :class:`CliComponent` 的 ``dependencies``
+声明并在入口显式注册时拉起。
 """
 from __future__ import annotations
-
-from lectora.components.config.component import ConfigComponent  # noqa: F401
-from lectora.components.paths.component import PathsComponent  # noqa: F401
-from lectora.components.security import SecurityComponent  # noqa: F401
 
 from .api import Cli
 from .component import CLI_PERMISSIONS, CliComponent

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, TypedDict
 
 from lectora.utils.console import setup_logging, shutdown_logging
-from lectora.core.session import marks, register
+from lectora.core.session import marks
 from lectora.utils.config import render_problems
 from lectora.utils.errors import ConfigError
 from .app import AppConfig, load_app_config
@@ -15,25 +15,22 @@ if TYPE_CHECKING:
     from lectora.core.session import Session
 
 
-class ConfigParams(TypedDict, total=False):
-    """``ConfigComponent`` 的构造参数。"""
-
-    overrides: dict[str, str]
-    enable_logging: bool
-
-
-@register
-@marks.component("config", "AppConfig", bootstrap=True)
-@marks.params(ConfigParams)
-@marks.stub_import(["from lectora.components.config.app import AppConfig"])
-class ConfigComponent:
-    """``session.config``：全应用配置的唯一加载点。
+@marks.component("config", bootstrap=True)
+class ConfigComponent(marks.Component[AppConfig]):
+    """``session.get[ConfigComponent]()``：全应用配置的唯一加载点。
 
     顺序固定为「装载 → 严格模式判定 → 应用类型校验配置 → 装配日志 → 上报
     诊断」：诊断走正常 logger，早于 ``setup_logging`` 只能落到 lastResort。
     """
 
-    def __init__(self, session: "Session", params: ConfigParams,
+    class Params(TypedDict, total=False):
+        """``ConfigComponent`` 的构造参数。"""
+
+        overrides: dict[str, str]
+        enable_logging: bool
+
+    def __init__(self, session: "Session",
+                 params: ConfigComponent.Params,
                  *, token: object = None) -> None:
         boot = session.boot.snapshot
         value = load_app_config(session.boot,
@@ -54,9 +51,9 @@ class ConfigComponent:
         if params.get("enable_logging", True):
             setup_logging(value.snapshot.log.level, value.snapshot.log.file,
                           value.snapshot.log.stream)
-            session.register("logging", shutdown_logging)
+            session.add_cleanup("logging", shutdown_logging)
         report_problems(value.problems)
         self.value: AppConfig = value
 
 
-__all__ = ["ConfigComponent", "ConfigParams"]
+__all__ = ["ConfigComponent"]

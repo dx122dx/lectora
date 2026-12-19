@@ -123,7 +123,8 @@ class LibraryRunner:
                 f"library 只接受 Chapter：{type(content).__name__}",
                 origin=ORIGIN_RUNNER)
         try:
-            lib = Session.current().library
+            from lectora.components.content.library import LibraryComponent
+            lib = Session.current().get[LibraryComponent]()
         except Exception as e:  # noqa: BLE001（环境缺失 → internal）
             return Response.fail(ERROR_CODE_INTERNAL,
                                  f"library 需要 Session：{e}",
@@ -288,7 +289,8 @@ class DeleteRunner:
             return Response.fail(ERROR_CODE_MALFORMED, "delete 只接受文件",
                                  origin=ORIGIN_RUNNER)
         try:
-            assets = Path(Session.current().paths.assets_dir)
+            from lectora.components.paths.component import PathsComponent
+            assets = Path(Session.current().get[PathsComponent]().assets_dir)
         except Exception as e:  # noqa: BLE001（环境缺失 → internal）
             return Response.fail(ERROR_CODE_INTERNAL,
                                  f"delete 需要 Session：{e}",

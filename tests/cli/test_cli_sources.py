@@ -21,6 +21,9 @@ from lectora.components.cli.overrides import _override_type
 from tests.support import find_node
 from lectora.components.config import AppConfig
 from lectora.core.session import Session, session_scope
+from lectora.components.cli.component import CliComponent
+from lectora.components.content.library import LibraryComponent
+from lectora.components.security import SecurityComponent
 
 
 # --------------------------------------------------------------------------- #
@@ -60,7 +63,7 @@ def _run(config: AppConfig, *, names=(), cmd="info", jobs=None, override=(),
     sess = make_session_from(config)
     with session_scope(sess, global_fallback=True):
         # 只有 update 节点声明了身份：list / info 不建 SecurityManager
-        find_node(sess.cli, "sources", cmd).run(args)
+        find_node(sess.get[CliComponent](), "sources", cmd).run(args)
 
 
 def _code(config: AppConfig, **kw) -> int:
@@ -179,10 +182,10 @@ class TestList:
         args = argparse.Namespace(names=[], jobs=None, override=[])
         sess = make_session_from(make_config(root=project))
         with session_scope(sess, global_fallback=True):
-            find_node(sess.cli, "sources", "list").run(args)
+            find_node(sess.get[CliComponent](), "sources", "list").run(args)
         capsys.readouterr()
-        assert "library" not in sess._resources      # 没建 VFS
-        assert "security" not in sess._resources     # 连安全管理器都没建
+        assert LibraryComponent not in sess._resources    # 没建 VFS
+        assert SecurityComponent not in sess._resources   # 连安全管理器都没建
         assert not (project / "content").exists()
 
 

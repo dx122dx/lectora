@@ -19,7 +19,7 @@ class SessionError(RuntimeError):
 
 
 class SessionBound:
-    """持有 Session 的弱引用：方法内 ``self.session.xxx`` 取环境。
+    """持有 Session 的弱引用：方法内经 ``self.session.get[...]()`` 取环境。
 
     弱引用是必须的：``Session._resources`` 持有 value，value 再强引用 Session
     会让资源图在 ``close()`` 之后仍无法回收。

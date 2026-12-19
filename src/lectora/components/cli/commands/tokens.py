@@ -13,7 +13,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from lectora.components.resource.origins import TokenInfoView
-from lectora.components.security import (TokenKind, TokenLike, TokenStr)
+from lectora.components.security import (SecurityComponent, TokenKind,
+                                         TokenLike, TokenStr)
 from lectora.facade import Facade, FacadeError
 from lectora.facade.tokens import TokensDomain
 from lectora.utils.console import console, err_console, get_logger
@@ -218,7 +219,7 @@ class TokensRevokeCommandNode(CommandNodeBase):
             fail(Exit.USAGE, "tokens revoke 需要 NAME")
         # 内部身份就挂在 component/<field> 下；用户签发的 token 也在同一
         # 名字树里，所以只能按"区里有没有 internal 身份"拦，不能按名字前缀。
-        if self.session.security.has_internal(name):
+        if self.session.get[SecurityComponent]().has_internal(name):
             fail(Exit.DENIED, f"名字区内含内部身份，不可由 CLI 吊销：{name}")
         try:
             ok = _tokens(token).revoke(name)

@@ -4,7 +4,7 @@
 可出现在子命令前后任意位置；首个裸 `--` 之后原样交给命令。
 
 实现分两层：`src/lectora/cli/` 只做引导（保留参数剥离、Boot、Session、异常兜底），
-命令树在 `src/lectora/components/cli/`，经 `session.cli.run(argv)` 访问。
+命令树在 `src/lectora/components/cli/`，经 `session.get[CliComponent]().run(argv)` 访问。
 
 命令树由节点（`CommandNodeBase`）组成：每个层级一个节点，自己声明 argparse 参数、
 帮助节与所需权限，用 `@父节点.register(name, permissions=...)` 注册，注册顺序即帮助
@@ -122,7 +122,7 @@ python main.py tokens prune
   文件已存在则拒绝。明文只显示一次。
 - `list/info` 不返回明文；ROOT 与内部 `component/*` 身份不出现在列表中。
 - **跨进程**：只改 `data/lock/tokens.json`；运行中的 browse 不感知，需重启。
-  线程内调试请直接使用 `Session.security`，本 CLI 不做 IPC。
+  线程内调试请直接使用 `session.get[SecurityComponent]()`，本 CLI 不做 IPC。
 
 ## tasks
 
@@ -138,7 +138,7 @@ python main.py tasks prune
 
 ## 身份
 
-`session.cli` 装配时由 ROOT 派生根节点的管理身份（`component/cli`，权限 `*://**`）。
+`CliComponent` 装配时由 ROOT 派生根节点的管理身份（`component/cli`，权限 `*://**`）。
 ROOT 派生完即由 Session 持有至收尾，运行期没有途径再造。
 
 命令节点在 `register(permissions=...)` 里声明自己要申请的权限，首次用身份时从最近的

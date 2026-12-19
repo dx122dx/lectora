@@ -26,6 +26,7 @@ from lectora.components.config import AppConfig
 from lectora.webview.server import ExportServer
 from lectora.core.session import Session
 from tests._paths import SRC
+from lectora.components.security import SecurityComponent
 
 pytestmark = pytest.mark.e2e
 
@@ -76,7 +77,7 @@ def env(tmp_path, app_env, root_token):
     lib = make_library(config)
 
     from lectora.components.security import DEFAULT_PERMISSIONS
-    setattr(lib, "_test_token", str(Session.current().security.derive(
+    setattr(lib, "_test_token", str(Session.current().get[SecurityComponent]().derive(
         root_token, DEFAULT_PERMISSIONS, note="stream-test")))
 
     tasks_dir = tmp_path / "tasks"

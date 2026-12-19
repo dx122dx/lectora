@@ -219,8 +219,8 @@ config.snapshot.export.warm_images         # export.warm-images
   （生成物入库，勿手改；`--check` 校验）；
 - 引导期事实同构：`Boot.snapshot` 的类型在 `src/lectora/core/bootstrap/schema.pyi`，
   由同一生成器从 `BOOT_FIELDS` 生成；
-- 数据源 / 导出格式的加载与缓存属于运行期环境（`session.sources()` /
-  `session.formats()`），不在 `AppConfig` 上。
+- 数据源 / 导出格式的加载与缓存属于运行期环境（`session.get[SourcesComponent]()` /
+  `session.get[FormatsComponent]()`），不在 `AppConfig` 上。
 
 ## 数据源条目（sources.json）
 
@@ -713,24 +713,26 @@ python agent.py --agent:tools/typeguard_hook.py browse
 ## 加载流程与进程入口
 
 `Session` 是**进程唯一入口**：配置之外的一切（插件注册表、Library/VFS、
-任务、安全存储、URI 注册表、日志）都在**首次访问**时创建，创建即登记进
-收尾栈，`Session.close()` 逆序执行。
+任务、安全存储、URI 注册表、日志）都由组件声明、**显式注册**后按需构建；
+首次获取时创建，创建即登记进收尾栈，`Session.close()` 逆序执行。
 
 ```
 main(argv)
   ├── extract_reserved(argv)  → -c overrides / -D defines / tail
   ├── build_boot(defines) → load_boot → Boot(snapshot, problems)
   │     └── 相对路径落绝对（root←CWD、data←root、config.file←CWD）；有问题 → exit 3
-  ├── build_parser(...) / parse_args(argv)         # 只读文件，无需环境
-  └── Session(boot, params)
-        ├── ConfigComponent（bootstrap 组件，构造期）
-        │     ├── load_config(config_file, data_dir)     # 只读文件
-        │     └── schema.load(raw, -c, root) → (problems, snapshot) → AppConfig
-        ├── 日志（立即配置）                       # 收尾：flush + 移除 handler
-        ├── 资源表（惰性）：security / cli / uri_registry / plugin_view /
-        │   plugin_registry / modules / catalog / tasks / library
-        ├── 组件令牌：装配时从 ROOT 派生 component/<name>
-        └── session.close()                        # LIFO 逆序
+  ├── Session(boot)
+  │     ├── session.register[ConfigComponent](ConfigComponent.Params(overrides=..., enable_logging=True))
+  │     ├── session.register[PluginViewComponent](PluginViewComponent.Params(overrides=...))
+  │     └── session.register[CliComponent]()         # 显式注册；依赖由 @marks.dependencies 拉起
+  ├── ConfigComponent（bootstrap 组件，注册即构造）
+  │     ├── load_config(config_file, data_dir)       # 只读文件
+  │     └── schema.load(raw, -c, root) → (problems, snapshot) → AppConfig
+  ├── 日志（立即配置）                               # 收尾：flush + 移除 handler
+  ├── 组件（首次 session.get[Component]() 时构造）：security / cli / uri_registry /
+  │   plugin_view / plugin_registry / modules / catalog / tasks / library
+  ├── 组件令牌：装配时从 ROOT 派生 component/<name>
+  └── session.close()                                # LIFO 逆序
 ```
 
 **停机顺序**（`Session.close()`，逆序执行）：
@@ -741,19 +743,23 @@ main(argv)
 4. 日志：flush 并摘掉 handler。
 
 收尾**期间**资源仍可读（任务取消要用 security / tasks），全部跑完才置
-「已收尾」；此后任何惰性属性都直接抛错，不会再悄悄重建资源。
+「已收尾」；此后任何获取都直接抛错，不会再悄悄重建资源。
 
-**资源表**（`src/lectora/core/session/marks.py` 的 `_REGISTRY`）是资源的**唯一声明处**：
-每项写明属性名、类型与构建方式（构造期 / 惰性），组件可选实现 `cleanup` / `reload`。
-类型侧由 `tools/gen_session_stub.py` 写入 `src/lectora/core/session/session.py` 的
-`# >>> BEGIN >>>` 生成区（生成物入库，勿手改），
-`tests/contract/test_session_stub.py` 守着它与声明表一致。
+**组件声明**在 `src/lectora/core/session/marks.py`：组件类继承 `Component[T]`，
+装饰器（`@marks.component` / `enable_if` / `dependencies` 等）把 spec 与 hooks 写在
+类属性上；导入组件模块本身不注册。注册由调用方在 Session 实例上显式执行
+（`session.register(C1, ...)` / `session.register[C1]()`），返回是否新增；
+注册时执行 `postregister` 钩子拉起 `@marks.dependencies(...)` 声明的依赖（不做拓扑
+排序，构造顺序仍由首次获取的惰性访问决定）。获取用 `session.get[C]()`（产出对象）、
+`session.get_component[C]()`（组件实例）；组件类型由泛型 `Component[T]` 直接推导，
+不需要类型存根或生成器。
 
 **分级由调用栈决定**：命令不声明"要哪一级环境"——`sources list` 只碰
-`session.config` 与 `session.catalog`，不会建 VFS；`export` / `list` / `read`
-走到 `session.library` 的那一刻才构建 Library 与 VFS。
+`session.get[ConfigComponent]()` 与 `session.get[SourcesComponent]()`，不会建 VFS；
+`export` / `list` / `read` 走到 `session.get[LibraryComponent]()` 的那一刻才构建
+Library 与 VFS。
 
-**身份由入口授予**：`session.cli` 装配时从 ROOT 派生 `component/cli`
+**身份由入口授予**：`CliComponent` 装配时从 ROOT 派生 `component/cli`
 （ROOT 由 SecurityComponent 取走并交 Session 持有至收尾）；CLI 的所有命令共用
 这枚管理身份，命令自己既不选择也不派生身份。
 

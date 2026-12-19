@@ -16,6 +16,7 @@ from lectora.components.content.frontmatter import parse_front_matter
 from lectora.core.session import Session
 from tests._paths import PLUGINS
 from tests.support import make_registry
+from lectora.components.security import SecurityComponent
 
 # --------------------------------------------------------------------------- #
 # 动态加载插件模块
@@ -157,7 +158,7 @@ def saver(tmp_path, app_env, root_token):
     from lectora.components.module.context import ModuleContext
 
     app_env(assets=tmp_path / "assets")
-    tok = Session.current().security.derive(
+    tok = Session.current().get[SecurityComponent]().derive(
         root_token, ["get://assets/**", "open://assets/cache/**"],
         note="test-pick")
     return ModuleContext(vfs=VFS(tmp_path / "content"),
@@ -218,7 +219,7 @@ class TestDataUri:
         from lectora.components.module.context import ModuleContext
 
         app_env(assets=tmp_path / "assets")
-        tok = Session.current().security.derive(
+        tok = Session.current().get[SecurityComponent]().derive(
             root_token, ["get://assets/**"], note="test-pick-ro")
         saver = ModuleContext(vfs=VFS(tmp_path / "content"),
                               http=default_http(), registry=make_registry(),

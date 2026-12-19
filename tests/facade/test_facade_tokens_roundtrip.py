@@ -11,6 +11,7 @@ import pytest
 from lectora.components.security import RenewPolicy, TokenKind
 from lectora.facade import Facade
 from tests.support import make_registry
+from lectora.components.security import SecurityComponent
 
 
 @pytest.fixture
@@ -24,7 +25,7 @@ def _admin(sec, root_token, *extra: str):
 
 
 def test_query_by_name_roundtrip(session, reg, root_token):
-    sec = session.security
+    sec = session.get[SecurityComponent]()
     admin = _admin(sec, root_token, "get://assets/**")
     child = sec.derive(admin, ["get://assets/**"], name="child")
 
@@ -37,7 +38,7 @@ def test_query_by_name_roundtrip(session, reg, root_token):
 
 
 def test_test_covers_renew_roundtrip(session, reg, root_token):
-    sec = session.security
+    sec = session.get[SecurityComponent]()
     admin = _admin(sec, root_token, "get://assets/**")
     child = sec.derive(
         admin, ["get://assets/**"], name="child",
@@ -57,7 +58,7 @@ def test_test_covers_renew_roundtrip(session, reg, root_token):
 
 
 def test_derive_and_revoke_by_name_roundtrip(session, reg, root_token):
-    sec = session.security
+    sec = session.get[SecurityComponent]()
     admin = _admin(sec, root_token, "get://assets/**")
     tokens = Facade(admin, registry=reg).tokens
 

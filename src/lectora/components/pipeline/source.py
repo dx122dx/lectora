@@ -19,7 +19,10 @@ from lectora.components.module import bundle as B
 from lectora.components.module.bundle import Bundle
 from lectora.components.module.context import ModuleContext
 from lectora.components.module.policy import RetryPolicy
-from lectora.components.security import TokenLike
+from lectora.components.plugin.view import PluginViewComponent
+from lectora.components.resource.uri import UriRegistryComponent
+from lectora.components.security import SecurityComponent, TokenLike
+from lectora.components.task.manager import TaskComponent
 from .executor import pmap
 from .steps import build_steps, run_steps
 
@@ -156,7 +159,7 @@ def download_source(source: SourceSpec,
         # （sources / plugins / modules，见 source_permissions）与 cache。
         # 有任务 → 由任务派生并统一回收；直调 → 就地派生 / finally 吊销。
         from lectora.components.security import TokenKind
-        sec = Session.current().security
+        sec = Session.current().get[SecurityComponent]()
         sess = Session.current()
         if task is not None:
             token = task.derive_token(list(source_permissions(ns, name)),
@@ -177,7 +180,7 @@ def download_source(source: SourceSpec,
 
         ctx = ModuleContext(
             vfs=vfs, http=default_http(),
-            registry=sess.uri_registry,
+            registry=sess.get[UriRegistryComponent](),
             progress=sink_out, retry=RetryPolicy(), log=_log,
             params={},
             work_dir=str(source.get("path") or "").strip("/"),
@@ -186,7 +189,7 @@ def download_source(source: SourceSpec,
             source_ns=ns,
             source_name=name,
             access_token=token,
-            settings=sess.plugin_view.settings.load(ns),
+            settings=sess.get[PluginViewComponent]().settings.load(ns),
         )
         initial = Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST})
         target = str(source.get("path") or "")
@@ -197,7 +200,7 @@ def download_source(source: SourceSpec,
                       cancel=task.check_cancel if task is not None else None)
         finally:
             if task is None:
-                sec = Session.current().security
+                sec = Session.current().get[SecurityComponent]()
                 info = sec.lookup(token)
                 if info is not None:
                     sec.revoke(info.name)
@@ -241,7 +244,7 @@ def update_sources(sources: list[SourceSpec],
            else VFS(content_dir_or_vfs))
     if parent_token is None:
         raise RuntimeError("update_sources 缺少调用方 token（parent_token）")
-    mgr = Session.current().tasks
+    mgr = Session.current().get[TaskComponent]()
     tasks: list[Any] = []
     tasks_lock = threading.Lock()
 

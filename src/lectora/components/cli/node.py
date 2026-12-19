@@ -14,7 +14,7 @@ import argparse
 from typing import (TYPE_CHECKING, Any, Callable, ClassVar, Iterable, Optional,
                     TypeVar, cast)
 
-from lectora.components.security import TokenKind
+from lectora.components.security import SecurityComponent, TokenKind
 from lectora.core.session import SessionError
 
 from .render import HelpSection
@@ -158,7 +158,7 @@ class CommandNodeBase:
         parent = self._parent_node()
         parent_path = parent.path
         relative = self.path[len(parent_path) + 1:] if parent_path else self.path
-        token = self.session.security.derive(
+        token = self.session.get[SecurityComponent]().derive(
             parent._token, perms, kind=TokenKind.RUNTIME, name=relative,
             note=f"internal:component/cli/{self.path}")
         self._own_token = token

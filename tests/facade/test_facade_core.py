@@ -20,6 +20,7 @@ from lectora.components.resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTER
                                 ERROR_CODE_UNAUTHORIZED, ERROR_CODE_UNSUPPORTED)
 from lectora.components.resource.uri import ParsedURI, Response
 from lectora.components.security import Token, TokenKind
+from lectora.components.resource.uri import UriRegistryComponent
 
 
 class _Recorder:
@@ -140,4 +141,4 @@ class TestEnvironment:
         """省略 registry → 构造期不碰环境，首次使用时才取。"""
         facade = Facade(token)
         assert facade._registry is None          # 构造期不碰环境
-        assert facade.registry is session.uri_registry
+        assert facade.registry is session.get[UriRegistryComponent]()

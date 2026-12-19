@@ -15,6 +15,7 @@ import pytest
 from tests.support import find_node, make_config, make_session
 from lectora.components.config import AppConfig
 from lectora.core.session import Session, session_scope
+from lectora.components.cli.component import CliComponent
 
 
 def _write_formats(root: Path, items: list[dict]) -> None:
@@ -31,7 +32,7 @@ def _run(root: Path, **kw) -> None:
     args = argparse.Namespace(**base)
     sess = make_session(root)
     with session_scope(sess, global_fallback=True):
-        find_node(sess.cli, "export").run(args)
+        find_node(sess.get[CliComponent](), "export").run(args)
 
 
 def test_list_shows_configured_formats(tmp_path: Path, capsys):

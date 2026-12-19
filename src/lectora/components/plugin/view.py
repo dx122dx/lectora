@@ -14,7 +14,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Optional, TypedDict
 
+from lectora.components.config.component import ConfigComponent
 from lectora.core import session
+from lectora.core.session import Component
 from lectora.utils.console import get_logger
 from lectora.components.paths.layout import Paths
 from lectora.utils.deps import check_requirements
@@ -277,33 +279,31 @@ def detect_zip_inner(zip_path: Path) -> str:
 # --------------------------------------------------------------------------- #
 
 
-class PluginViewParams(TypedDict, total=False):
-    """``PluginViewComponent`` 的构造参数。"""
-
-    #: ``-cplugin:<ns>:<dot.key>=<v>``：本次运行生效、不落盘
-    overrides: dict[str, FreeDict]
-
-
-@session.register
-@session.marks.component("plugin_view", "PluginView")
-@session.marks.params(PluginViewParams)
-@session.marks.stub_import(["from lectora.components.plugin.view import PluginView"])
-class PluginViewComponent:
-    """Session 的插件视图（``session.plugin_view``）。
+@session.marks.component("plugin_view")
+@session.marks.dependencies(ConfigComponent)
+class PluginViewComponent(Component[PluginView]):
+    """Session 的插件视图（``session.get[PluginViewComponent]()``）。
 
     只读盘发现 / 信任表；``reload()`` 丢弃缓存，下次访问重新读盘。
     """
 
-    def __init__(self, session: "Session", params: PluginViewParams,
+    class Params(TypedDict, total=False):
+        """``PluginViewComponent`` 的构造参数。"""
+
+        #: ``-cplugin:<ns>:<dot.key>=<v>``：本次运行生效、不落盘
+        overrides: dict[str, FreeDict]
+
+    def __init__(self, session: "Session",
+                 params: PluginViewComponent.Params,
                  *, token: object = None) -> None:
         self.session: "Session" = session
         self.value: PluginView = PluginView.from_boot(
-            session.boot, session.config,
+            session.boot, session.get[ConfigComponent](),
             overrides=params.get("overrides"))
 
     def reload(self) -> None:
         self.value.reload()
 
 
-__all__ = ["PluginInfo", "PluginView", "PluginViewComponent", "PluginViewParams",
+__all__ = ["PluginInfo", "PluginView", "PluginViewComponent",
            "detect_zip_inner", "discover"]

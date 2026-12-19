@@ -18,6 +18,7 @@ from lectora.components.plugin.settings import (PluginSettingsStore,
                                                 settings_path)
 from lectora.utils.dotkeys import dot_get, dot_parts, dot_set, dot_unset
 from lectora.utils.sentinels import MISSING
+from lectora.components.content.library import LibraryComponent
 
 
 # --------------------------------------------------------------------------- #
@@ -270,7 +271,7 @@ def test_download_source_injects_settings(tmp_path: Path, app_env, monkeypatch,
                        "path": "Demo",
                        "pipeline": [{"module": "builtin:noop", "params": {}}]}
 
-    n_dir, n_md = download_source(src, Session.current().library.vfs,
+    n_dir, n_md = download_source(src, Session.current().get[LibraryComponent]().vfs,
                                  parent_token=cli_token)
     assert (n_dir, n_md) == (0, 0)
     assert seen["settings"] == {"base_url": "https://x/"}
@@ -291,7 +292,7 @@ def test_download_source_without_settings_file(tmp_path: Path, app_env,
                        "path": "Demo",
                        "pipeline": [{"module": "builtin:noop", "params": {}}]}
 
-    download_source(src, Session.current().library.vfs, parent_token=cli_token)
+    download_source(src, Session.current().get[LibraryComponent]().vfs, parent_token=cli_token)
     assert seen["settings"] == {}
 
 

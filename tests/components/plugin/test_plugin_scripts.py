@@ -42,6 +42,9 @@ from lectora.components.plugin.settings import PluginSettingsStore
 from lectora.facade import Facade
 from lectora.components.security import _ROOT_TOKEN_ATTR, TokenKind  # noqa: PLC2701
 from tests._paths import ROOT
+from lectora.components.paths.component import PathsComponent
+from lectora.components.security import SecurityComponent
+from lectora.components.resource.uri import UriRegistryComponent
 
 
 def _script(**kw) -> PluginScript:
@@ -57,7 +60,7 @@ class _FakeFacade:
 @pytest.fixture
 def sec():
     """默认 SecurityManager 单例（装配 security 时 ROOT 已被取走）。"""
-    yield Session.current().security
+    yield Session.current().get[SecurityComponent]()
 
 
 @pytest.fixture
@@ -273,18 +276,18 @@ class TestScriptContextContribute:
     @staticmethod
     def _ctx(token) -> ScriptContext:
         return ScriptContext(
-            reader=Facade(token, registry=Session.current().uri_registry),
+            reader=Facade(token, registry=Session.current().get[UriRegistryComponent]()),
             ident=Identifier("plug", "add-book"))
 
     @staticmethod
     def _token(root, *, perms=(WRITE_PERM,), name="script/plug/add-book"):
-        return Session.current().security.derive(
+        return Session.current().get[SecurityComponent]().derive(
             root, list(perms), kind=TokenKind.EPHEMERAL, name=name,
             ttl=60)
 
     @staticmethod
     def _raw(env) -> dict:
-        p = env.paths.data_dir / "plugins" / "plug" / "contributions.json"
+        p = env.get[PathsComponent]().data_dir / "plugins" / "plug" / "contributions.json"
         return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
 
     def test_writes_via_uri(self, app_env, root_token):

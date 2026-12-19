@@ -15,6 +15,7 @@ from lectora.utils.console import Progress
 from lectora.components.task import Task, TaskManager, TaskPolicy
 from lectora.core.session import Session
 from tests.support import make_task_policy
+from lectora.components.security import SecurityComponent
 
 
 def _policy(**overrides) -> TaskPolicy:
@@ -379,7 +380,7 @@ class TestToken:
     def test_derive_and_revoke(self, mgr, app_env, root_token):
         app_env()
 
-        sec = Session.current().security
+        sec = Session.current().get[SecurityComponent]()
         t = mgr.create("demo", "k", token=root_token)
         tok = t.derive_token(["get://assets/**"], ttl=60)
         assert tok is not None

@@ -4,7 +4,7 @@
 形态：``plugins list | info NAME… | check [NAME…] | trust NAME… |
 untrust NAME… | config …``。
 
-发现与信任表都走 ``session.plugin_view``（``plugin.view.PluginView``），全程
+发现与信任表都走 ``session.get[PluginViewComponent]()``（``plugin.view.PluginView``），全程
 不 import 插件代码、不询问信任 —— 显式执行 ``plugins trust`` 即为确认。插件
 配置同理：只读写 ``data/plugins/<id>/config.json``，不加载插件代码。
 
@@ -23,10 +23,12 @@ from typing import TYPE_CHECKING, Any, Optional, cast
 from rich.console import Console
 
 from lectora.components.config import ConfigError
+from lectora.components.paths.component import PathsComponent
 from lectora.components.pipeline.overrides import parse_scalar
 from lectora.components.plugin.kinds import summarize
 from lectora.components.plugin.settings import PluginSettingsStore
-from lectora.components.plugin.view import PluginInfo, PluginView
+from lectora.components.plugin.view import (PluginInfo, PluginView,
+                                            PluginViewComponent)
 from lectora.utils.console import console, err_console, get_logger
 from lectora.utils.dotkeys import dot_get, dot_set, dot_unset
 from lectora.utils.sentinels import MISSING
@@ -270,7 +272,7 @@ class PluginsCommandNode(CommandNodeBase):
              ) -> tuple[list[PluginInfo], list[str]]:
         """按 NAME 解析目标插件，未命中的打印一行（由调用方决定是否终止）。"""
         names = list(getattr(args, "names", None) or [])
-        targets, missing = self.session.plugin_view.find(names)
+        targets, missing = self.session.get[PluginViewComponent]().find(names)
         for m in missing:
             err_console.print(f"[red]未找到插件：{m}[/red]")
         return targets, missing
@@ -280,7 +282,7 @@ class PluginsCommandNode(CommandNodeBase):
 class PluginsListCommandNode(CommandNodeBase):
     def run(self, args: argparse.Namespace) -> None:
         session = self.session
-        code_dir = session.paths.plugin_code_dir
+        code_dir = session.get[PathsComponent]().plugin_code_dir
         targets, missing = cast(PluginsCommandNode, self.parent).find(args)
         if missing:
             sys.exit(int(Exit.NOT_FOUND))
@@ -301,7 +303,7 @@ class PluginsInfoCommandNode(CommandNodeBase):
 
     def run(self, args: argparse.Namespace) -> None:
         session = self.session
-        code_dir = session.paths.plugin_code_dir
+        code_dir = session.get[PathsComponent]().plugin_code_dir
         targets, missing = cast(PluginsCommandNode, self.parent).find(args)
         if missing:
             sys.exit(int(Exit.NOT_FOUND))
@@ -339,7 +341,7 @@ class PluginsTrustCommandNode(CommandNodeBase):
                             help="目标插件名（可多个）")
 
     def run(self, args: argparse.Namespace) -> None:
-        view = self.session.plugin_view
+        view = self.session.get[PluginViewComponent]()
         targets, missing = cast(PluginsCommandNode, self.parent).find(args)
         if missing:
             sys.exit(int(Exit.NOT_FOUND))
@@ -354,7 +356,7 @@ class PluginsUntrustCommandNode(CommandNodeBase):
                             help="目标插件名（可多个）")
 
     def run(self, args: argparse.Namespace) -> None:
-        view = self.session.plugin_view
+        view = self.session.get[PluginViewComponent]()
         names = list(getattr(args, "names", None) or [])
         targets, missing = cast(PluginsCommandNode, self.parent).find(args)
         if missing:
@@ -372,7 +374,7 @@ class PluginsConfigCommandNode(CommandNodeBase):
     def target(self, args: argparse.Namespace
                ) -> tuple[PluginSettingsStore, PluginInfo]:
         """按 ``--ns`` 定位插件配置；省略规则与 ``plugins config`` 一致。"""
-        view = self.session.plugin_view
+        view = self.session.get[PluginViewComponent]()
         ns = str(getattr(args, "ns", "") or "").strip()
         info = next((i for i in view.infos() if i.id == ns), None)
         if info is None:
@@ -385,9 +387,9 @@ class PluginsConfigCommandNode(CommandNodeBase):
 class PluginsConfigListCommandNode(CommandNodeBase):
     def run(self, args: argparse.Namespace) -> None:
         session = self.session
-        view = session.plugin_view
+        view = session.get[PluginViewComponent]()
         store = view.settings
-        code_dir = session.paths.plugin_code_dir
+        code_dir = session.get[PathsComponent]().plugin_code_dir
         infos = view.infos()
         if not infos:
             console.print(f"[dim]插件目录：{code_dir}（无插件）[/dim]")

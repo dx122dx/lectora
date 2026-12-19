@@ -10,14 +10,18 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
 from lectora.components.catalog.contracts import FormatItem
+from lectora.components.catalog.views import FormatsComponent
 from lectora.components.config import AppConfig, ConfigError
-from lectora.components.content.library import Library
+from lectora.components.config.component import ConfigComponent
+from lectora.components.content.library import Library, LibraryComponent
 from lectora.components.pipeline.export import (EXPORT_PERMISSIONS,
                                                 EXPORT_TOKEN_TTL, export_task)
 from lectora.components.pipeline.overrides import apply_format_rules
+from lectora.components.pipeline.state import PipelineComponent
 from lectora.components.resource.types import ExportTarget
 from lectora.components.security import TokenLike
 from lectora.components.task import Task, TaskSnapshot
+from lectora.components.task.manager import TaskComponent
 from lectora.core.session import Session
 from lectora.facade import Facade, FacadeNotFound
 from lectora.facade.content import ContentDomain
@@ -112,7 +116,7 @@ def _spec_target(content: ContentDomain, spec: str) -> ExportTarget:
 
 def _check_formats(session: Session, config: AppConfig) -> None:
     """导出格式配置有误就按 CONFIG 退出，不进入任务。"""
-    err = session.formats.error()
+    err = session.get[FormatsComponent]().error()
     if err is None:
         return
     files = ", ".join(str(p) for p in config.snapshot.export_config) \
@@ -125,7 +129,7 @@ def _list_formats(session: Session) -> None:
     """列出可用格式（本地配置 + 插件贡献）。"""
     rows = [{"id": f.get("id"), "name": f.get("name"),
              "description": f.get("description")}
-            for f in session.formats.formats()]
+            for f in session.get[FormatsComponent]().formats()]
     if not rows:
         console.print("[dim]（没有可用格式）[/dim]")
         return
@@ -139,14 +143,15 @@ def _resolve_format(session: Session, args: argparse.Namespace,
     返回 ``(格式, 是否被覆盖)``；只有被覆盖时才需要把格式传进导出链。
     覆盖链只作用于 ``-f`` 指定的格式，其它格式走自身的默认导出。
     """
-    fmt = session.formats.find(args.format)
+    formats = session.get[FormatsComponent]()
+    fmt = formats.find(args.format)
     if fmt is None:
-        names = ", ".join(f["id"] for f in session.formats.formats())
+        names = ", ".join(f["id"] for f in formats.formats())
         fail(Exit.NOT_FOUND, f"未知格式: {args.format}",
              detail=f"可用: {names}")
 
-    fmt_names = [str(f.get("id") or "") for f in session.formats.formats()]
-    pipe = session.pipeline
+    fmt_names = [str(f.get("id") or "") for f in formats.formats()]
+    pipe = session.get[PipelineComponent]()
     try:
         file_rules = pipe.rules()
     except ConfigError as e:
@@ -209,7 +214,7 @@ def _submit_and_wait(*, session: Session, args: argparse.Namespace,
                      fmt: FormatItem, overridden: bool,
                      token: TokenLike) -> tuple[Task, TaskSnapshot]:
     """建任务、派生子 token、提交并等结束；返回 ``(任务, 快照)``。"""
-    mgr = session.tasks
+    mgr = session.get[TaskComponent]()
     mgr.cleanup(force_sweep=True)
     task = mgr.create(
         "export", f"cli-{os.getpid()}-{time.time_ns()}",
@@ -310,7 +315,7 @@ class ExportCommandNode(CommandNodeBase):
     def run(self, args: argparse.Namespace) -> None:
         session = self.session
         token = self._token
-        config = session.config
+        config = session.get[ConfigComponent]()
         log = get_logger("cli.export")
         log.debug("export format=%r spec=%s output=%r name=%r override=%s",
                   args.format, args.spec, args.output, args.name,
@@ -330,7 +335,8 @@ class ExportCommandNode(CommandNodeBase):
         log.debug("export warm_images=%s", opts["warm_images"])
 
         task, snap = _submit_and_wait(
-            session=session, args=args, lib=session.library, targets=targets,
+            session=session, args=args,
+            lib=session.get[LibraryComponent](), targets=targets,
             opts=opts, fmt=fmt, overridden=overridden, token=token)
 
         product = task.product_dir()

@@ -82,7 +82,7 @@
 
 ### content
 
-`<rel>`（无 `sources/` 前缀）：origin 调 `env.library.get_md(rel)`，产出 **Chapter**（dict）。
+`<rel>`（无 `sources/` 前缀）：origin 调 `session.get[LibraryComponent]().get_md(rel)`，产出 **Chapter**（dict）。
 目录与章节**同类型**（用 `is_dir` 区分），空 rel → 根。
 
 `?raw=1`：不渲染 HTML / 纯文本，也**不触发占位符展开**（`vfs.read(rel, load=False)`），
@@ -511,4 +511,4 @@ builtin`）执行时经 `run_steps` 收到 **`PluginContext` 收窄门面**，�
 | SecurityManager / TokenInfo | `src/lectora/components/security.py` |
 | 归一化策略 | `plugins/lgqm.halu.lu/modules/pick_content.py` |
 | Web 代理端点 | `src/lectora/webview/routes.py::/api/internal` |
-| CLI 身份（`session.cli`） | `src/lectora/components/cli/component.py::CliComponent` |
+| CLI 身份（`CliComponent`） | `src/lectora/components/cli/component.py::CliComponent` |

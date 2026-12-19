@@ -11,6 +11,7 @@ import argparse
 import json
 from typing import TYPE_CHECKING
 
+from lectora.components.paths.component import PathsComponent
 from lectora.components.plugin.contribution import ContributionView
 from lectora.components.plugin.overlay import FILENAME, overlay_path
 from lectora.components.plugin.settings import plugins_root
@@ -206,7 +207,7 @@ class ContributionsPathCommandNode(CommandNodeBase):
     def run(self, args: argparse.Namespace) -> None:
         session = self.session
         ns = str(getattr(args, "ns", "") or "")
-        data_dir = session.paths.data_dir
+        data_dir = session.get[PathsComponent]().data_dir
         if ns:
             try:
                 path = overlay_path(data_dir, ns)

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Callable, TypeVar, cast
 
-from lectora.components.resource.uri import Response
+from lectora.components.resource.uri import Response, UriRegistryComponent
 from .base import Domain
 
 if TYPE_CHECKING:  # 仅类型：子域在属性里惰性 import（避免循环）
@@ -43,7 +43,7 @@ class Facade:
         chapter = facade.content.read("Halu/1001/0001")
         facade.assets.json("assets/sources/ns:book/constants.json")
 
-    ``registry`` 通常省略：惰性取 ``Session.current().uri_registry``；
+    ``registry`` 通常省略：惰性取 ``Session.current().get[UriRegistryComponent]()``；
     显式传入只用于脱离 Session 的测试与工具。
     """
 
@@ -73,7 +73,7 @@ class Facade:
         """内部 URI 注册表（惰性取环境）。"""
         if self._registry is None:
             from lectora.core.session import Session
-            self._registry = Session.current().uri_registry
+            self._registry = Session.current().get[UriRegistryComponent]()
         return self._registry
 
     # ------------------------------------------------------------------ #

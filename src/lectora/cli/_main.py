@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""CLI 入口：剥离保留参数 → Boot → Session → 交给 ``session.cli`` 执行。
+"""CLI 入口：剥离保留参数 → Boot → Session → 交给 ``CliComponent`` 执行。
 
 执行面（解析、命令、帮助、退出码）全在 :mod:`lectora.components.cli`；
 本模块只负责进程级引导与异常到退出码的兜底。
@@ -10,11 +10,13 @@ import sys
 from pathlib import Path
 from typing import Optional
 
+from lectora.components.cli.component import CliComponent
 from lectora.components.config import ConfigError, render_problems
-from lectora.components.config.component import ConfigParams
-from lectora.components.plugin.view import PluginViewParams
+from lectora.components.config.component import ConfigComponent
+from lectora.components.paths.component import PathsComponent
+from lectora.components.plugin.view import PluginViewComponent
 from lectora.components.resource.types import ResourceError
-from lectora.core.bootstrap import Boot, ComponentParams, load_boot
+from lectora.core.bootstrap import Boot, load_boot
 from lectora.core.session import Session, session_scope
 from lectora.utils.console import err_console, get_logger
 
@@ -84,37 +86,40 @@ def main(argv: Optional[list[str]] = None) -> None:
             "更新数据源：main.py sources update[/dim]")
         sys.exit(int(Exit.USAGE))
 
-    # 入口负责把组件注册进 _REGISTRY（Session 本体不导入任何组件）。
-    from . import _components  # noqa: F401
-
-    # Session 拥有进程环境：配置在构造期加载，失败时帮助仍要能报错。
-    params = ComponentParams()
-    params.config = ConfigParams(overrides=reserved.overrides,
-                                 enable_logging=True)
-    if reserved.plugin_settings:
-        params.plugin_view = PluginViewParams(
-            overrides=reserved.plugin_settings)
-
     config_error: Optional[BaseException] = None
     session: Optional[Session] = None
     try:
-        session = Session(build_boot(reserved), params)
+        session = Session(build_boot(reserved))
+        session.register[ConfigComponent](
+            ConfigComponent.Params(overrides=reserved.overrides,
+                                   enable_logging=True))
+        if reserved.plugin_settings:
+            session.register[PluginViewComponent](
+                PluginViewComponent.Params(
+                    overrides=reserved.plugin_settings))
+        # 依赖由组件声明的 @marks.dependencies 自动拉起。
+        session.register[CliComponent]()
     except (ValueError, OSError) as e:
+        if session is not None:
+            session.close()
+        session = None
         config_error = e
 
     if session is None:
         _fallback_for_config_error(argv, reserved.tail, config_error)
         return
 
+    paths = session.get[PathsComponent]()
+    config = session.get[ConfigComponent]()
     _log.debug("config: root=%s data=%s content=%s log_level=%r log_file=%r",
-               session.paths.project_root, session.paths.data_dir,
-               session.config.snapshot.content,
-               session.config.snapshot.log.level,
-               session.config.snapshot.log.file)
+               paths.project_root, paths.data_dir,
+               config.snapshot.content,
+               config.snapshot.log.level,
+               config.snapshot.log.file)
 
     try:
         with session_scope(session, global_fallback=True):
-            session.cli.run(argv)
+            session.get[CliComponent]().run(argv)
     except KeyboardInterrupt:
         err_console.print("\n[yellow]已中断。[/yellow]")
         sys.exit(int(Exit.INTERRUPT))

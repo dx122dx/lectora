@@ -13,6 +13,9 @@ from pathlib import Path
 
 from lectora.components.resource.runners import DeleteRunner
 from lectora.core.session import Session
+from lectora.components.paths.component import PathsComponent
+from lectora.components.security import SecurityComponent
+from lectora.components.resource.uri import UriRegistryComponent
 
 
 def _runner() -> DeleteRunner:
@@ -51,7 +54,7 @@ class TestRunnerGuards:
 
     def test_missing_file(self, app_env):
         env = app_env()
-        resp = _runner().run(env.paths.assets_dir / "cache" / "nope.png", {})
+        resp = _runner().run(env.get[PathsComponent]().assets_dir / "cache" / "nope.png", {})
         assert not resp.ok
         assert resp.data["code"] == "not_found"
 
@@ -63,7 +66,7 @@ class TestRunnerGuards:
 class TestDelete:
     def test_file(self, app_env):
         env = app_env()
-        target = env.paths.assets_dir / "cache" / "a.png"
+        target = env.get[PathsComponent]().assets_dir / "cache" / "a.png"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"x")
         resp = _runner().run(target, {})
@@ -74,7 +77,7 @@ class TestDelete:
     def test_directory_requires_recursive(self, app_env):
         """手滑写错一层就删掉整个 assets —— 默认必须拒绝目录。"""
         env = app_env()
-        d = env.paths.assets_dir / "cache" / "sub"
+        d = env.get[PathsComponent]().assets_dir / "cache" / "sub"
         d.mkdir(parents=True, exist_ok=True)
         resp = _runner().run(d, {})
         assert not resp.ok
@@ -84,7 +87,7 @@ class TestDelete:
 
     def test_directory_recursive(self, app_env):
         env = app_env()
-        d = env.paths.assets_dir / "cache" / "sub"
+        d = env.get[PathsComponent]().assets_dir / "cache" / "sub"
         (d / "deep").mkdir(parents=True, exist_ok=True)
         (d / "a.txt").write_bytes(b"x")
         (d / "deep" / "b.txt").write_bytes(b"x")
@@ -95,7 +98,7 @@ class TestDelete:
 
     def test_empty_directory_recursive(self, app_env):
         env = app_env()
-        d = env.paths.assets_dir / "cache" / "empty"
+        d = env.get[PathsComponent]().assets_dir / "cache" / "empty"
         d.mkdir(parents=True, exist_ok=True)
         resp = _runner().run(d, {"recursive": "true"})
         assert resp.ok
@@ -105,7 +108,7 @@ class TestDelete:
     def test_recursive_flag_accepts_truthy_forms(self, app_env):
         for raw in ("1", "true", "yes", "on", "TRUE"):
             env = app_env()
-            d = env.paths.assets_dir / f"cache/{raw.lower()}"
+            d = env.get[PathsComponent]().assets_dir / f"cache/{raw.lower()}"
             d.mkdir(parents=True, exist_ok=True)
             assert _runner().run(d, {"recursive": raw}).ok, raw
 
@@ -116,14 +119,14 @@ class TestDelete:
 
 class TestThroughRegistry:
     def test_registered(self):
-        assert Session.current().uri_registry.has("delete", "assets") is True
+        assert Session.current().get[UriRegistryComponent]().has("delete", "assets") is True
 
     def test_end_to_end_file(self, app_env, root_token):
         env = app_env()
-        target = env.paths.assets_dir / "cache" / "a.png"
+        target = env.get[PathsComponent]().assets_dir / "cache" / "a.png"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"x")
-        resp = Session.current().uri_registry.resolve("delete://assets/cache/a.png",
+        resp = Session.current().get[UriRegistryComponent]().resolve("delete://assets/cache/a.png",
                                               token=root_token)
         assert resp.ok
         assert resp.data == {"removed": 1, "recursive": False}
@@ -132,13 +135,13 @@ class TestThroughRegistry:
     def test_end_to_end_recursive_cache_dir(self, app_env, root_token):
         """脚本清中转缓存的真实形态：``modules/<ns>:<name>/cache/<id>``。"""
         env = app_env()
-        d = (env.paths.assets_dir / "local" / "modules" / "sudugu"
+        d = (env.get[PathsComponent]().assets_dir / "local" / "modules" / "sudugu"
              / "get-txt" / "cache" / "51")
         (d / "sub").mkdir(parents=True)
         (d / "part-1.txt").write_bytes(b"x")
         (d / "sub" / "part-2.txt").write_bytes(b"x")
         uri = "delete://assets/modules/sudugu:get-txt/cache/51"
-        reg = Session.current().uri_registry
+        reg = Session.current().get[UriRegistryComponent]()
 
         resp = reg.resolve(uri, token=root_token)          # 缺 recursive
         assert not resp.ok
@@ -152,7 +155,7 @@ class TestThroughRegistry:
 
     def test_end_to_end_missing_is_not_found(self, app_env, root_token):
         app_env()
-        resp = Session.current().uri_registry.resolve(
+        resp = Session.current().get[UriRegistryComponent]().resolve(
             "delete://assets/cache/nope.png", token=root_token)
         assert not resp.ok
         assert resp.data["code"] == "not_found"
@@ -160,12 +163,12 @@ class TestThroughRegistry:
     def test_requires_explicit_permission(self, app_env, root_token):
         """``delete://`` 不在默认权限集里：只给读权限的 token 删不掉东西。"""
         env = app_env()
-        target = env.paths.assets_dir / "cache" / "a.png"
+        target = env.get[PathsComponent]().assets_dir / "cache" / "a.png"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"x")
-        limited = Session.current().security.derive(
+        limited = Session.current().get[SecurityComponent]().derive(
             root_token, ["get://assets/**"], name="limited")
-        resp = Session.current().uri_registry.resolve("delete://assets/cache/a.png",
+        resp = Session.current().get[UriRegistryComponent]().resolve("delete://assets/cache/a.png",
                                               token=limited)
         assert not resp.ok
         assert resp.data["code"] == "unauthorized"
@@ -173,10 +176,10 @@ class TestThroughRegistry:
 
     def test_without_token_is_rejected(self, app_env):
         env = app_env()
-        target = env.paths.assets_dir / "cache" / "a.png"
+        target = env.get[PathsComponent]().assets_dir / "cache" / "a.png"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"x")
-        resp = Session.current().uri_registry.resolve("delete://assets/cache/a.png")
+        resp = Session.current().get[UriRegistryComponent]().resolve("delete://assets/cache/a.png")
         assert not resp.ok
         assert resp.data["code"] == "unauthenticated"
         assert target.exists()

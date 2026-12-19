@@ -28,6 +28,7 @@ from tests.webview._webview_support import (  # noqa: F401
     _get, _head, _json_any, _json_dict, _ndjson, _patch_ask, _patch_confirm,
     _post, _post_headers, env,
 )
+from lectora.components.task.manager import TaskComponent
 
 pytestmark = pytest.mark.e2e
 
@@ -71,7 +72,7 @@ class TestExports:
         srv, lib, _ = env
         blob = b"PK\x03\x04" + bytes(range(256)) * 400      # ~100KB，跨多块
         tid = "task-dl"
-        mgr = Session.current().tasks
+        mgr = Session.current().get[TaskComponent]()
         task = mgr.create("export", tid)
         p = task.product_dir() / "out.epub"
         p.write_bytes(blob)
@@ -92,15 +93,17 @@ class TestExports:
         srv, lib, _ = env
         tid = "task-restart"
         sess = Session.current()
-        mgr = sess.tasks
+        mgr = sess.get[TaskComponent]()
         task = mgr.create("export", tid, web=True)
         p = task.product_dir() / "out.txt"
         p.write_bytes(b"hello")
         task.add_file("out.txt", p)
         mgr.finish(task)
 
-        sess._resources.pop("tasks")      # 模拟进程重启：丢掉内存表，从索引重建
-        restored = sess.tasks.get("export", tid)
+        # 模拟进程重启：丢掉内存表，从索引重建
+        sess._resources.pop(TaskComponent, None)
+        sess._components.pop(TaskComponent, None)
+        restored = sess.get[TaskComponent]().get("export", tid)
         assert restored is not None
         assert restored.snapshot["state"] == "done"
 

@@ -16,7 +16,7 @@ formats = facade.config.formats()
 
 | 成员 | 说明 |
 |---|---|
-| `Facade(token, *, registry=None)` | `token` 是调用者身份（`TokenLike` / `None`）；`registry` 省略时惰性取 `Session.current().uri_registry` |
+| `Facade(token, *, registry=None)` | `token` 是调用者身份（`TokenLike` / `None`）；`registry` 省略时惰性取 `Session.current().get[UriRegistryComponent]()` |
 | `.token` | 构造期绑定的身份（`None` = 未携带，所有调用都会被拒） |
 | `.bind(token)` | 换身份、共用 registry 的新 facade |
 | `.invoke(uri, **params)` | 原样调用内部 URI，返回 `Response`（**Native API**，不抛异常） |

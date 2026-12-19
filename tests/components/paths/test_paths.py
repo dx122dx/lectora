@@ -11,6 +11,7 @@ from lectora.core.session import Session, install_session
 from lectora.components.paths import (PLUGIN_TRUST_FILENAME, SOURCES_LOCK_FILENAME,
                        TOKENS_FILENAME, Paths, lock_dir)
 from lectora.components.task import TaskManager
+from lectora.components.paths.component import PathsComponent
 
 
 def test_layout_from_config(tmp_path: Path):
@@ -58,14 +59,14 @@ def test_overrides_flow_into_paths(tmp_path: Path):
 def test_task_manager_root_comes_from_assembler(tmp_path: Path,
                                                 session: Session):
     """根目录由装配方给定：会话把 ``paths.tasks_dir`` 交给它。"""
-    mgr = TaskManager(session.paths.tasks_dir, make_task_policy())
-    assert mgr.root == session.paths.tasks_dir
+    mgr = TaskManager(session.get[PathsComponent]().tasks_dir, make_task_policy())
+    assert mgr.root == session.get[PathsComponent]().tasks_dir
 
 
 def test_task_manager_root_does_not_follow_session_swap(tmp_path: Path,
                                                         session: Session):
     """构造期固化：换一个 Session 不影响已建 manager 的根目录。"""
-    mgr = TaskManager(session.paths.tasks_dir, make_task_policy())
+    mgr = TaskManager(session.get[PathsComponent]().tasks_dir, make_task_policy())
     root = mgr.root
 
     other = tmp_path / "other-tasks"

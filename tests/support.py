@@ -9,9 +9,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from lectora.components.cli.component import CliComponent
 from lectora.components.config import AppConfig, load_app_config
-from lectora.components.config.component import ConfigParams
-from lectora.core.bootstrap import BOOT_KEYS, Boot, ComponentParams, load_boot
+from lectora.components.config.component import ConfigComponent
+from lectora.components.resource.uri import UriRegistryComponent
+from lectora.core.bootstrap import BOOT_KEYS, Boot, load_boot
 from lectora.core.session import Session
 
 
@@ -52,10 +54,12 @@ def make_session_from(config: AppConfig, *, enable_logging: bool = False,
     """按 ``make_config`` 的测试元数据重建 Session。"""
     boot = getattr(config, "boot")
     overrides = getattr(config, "overrides", {})
-    params = ComponentParams()
-    params.config = ConfigParams(overrides=dict(overrides),
-                                 enable_logging=enable_logging)
-    return Session(boot, params)
+    sess = Session(boot)
+    sess.register[ConfigComponent](
+        ConfigComponent.Params(overrides=dict(overrides),
+                               enable_logging=enable_logging))
+    sess.register[CliComponent]()
+    return sess
 
 
 def make_task_policy(root: str | Path | None = None, **overrides: Any) -> Any:
@@ -98,18 +102,22 @@ def make_library(config: AppConfig, **kwargs: Any) -> Any:
     """
     from lectora.components.content.library import Library
 
-    return Library(config, uri_registry=Session.current().uri_registry, **kwargs)
+    return Library(config,
+                   uri_registry=Session.current().get[UriRegistryComponent](),
+                   **kwargs)
 
 
 def make_session(root: str | Path, overrides: dict[str, str] | None = None, *,
                  config_file: str | None = None,
                  enable_logging: bool = False) -> Session:
-    """组装 Boot + ComponentParams 并建 Session。"""
+    """组装 Boot 并建 Session（显式注册入口组件，依赖自动拉起）。"""
     boot, remaining = _split(root, overrides, config_file=config_file)
-    params = ComponentParams()
-    params.config = ConfigParams(overrides=remaining,
-                                 enable_logging=enable_logging)
-    return Session(boot, params)
+    sess = Session(boot)
+    sess.register[ConfigComponent](
+        ConfigComponent.Params(overrides=remaining,
+                               enable_logging=enable_logging))
+    sess.register[CliComponent]()
+    return sess
 
 
 def find_node(cli: Any, *names: str) -> Any:

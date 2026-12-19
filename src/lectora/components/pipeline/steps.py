@@ -467,7 +467,8 @@ def _pipeline(data_dir: Path) -> Pipeline:
     """覆盖表缓存：有会话用会话那份，否则按 ``data_dir`` 现造一个（不缓存）。"""
     env = Session.maybe_current()
     if env is not None:
-        return env.pipeline
+        from lectora.components.pipeline.state import PipelineComponent
+        return env.get[PipelineComponent]()
     overrides = Path(data_dir) / DEFAULT_DIRNAME
     warn_once(_log, "steps.no-session.overrides",
               "环境缺失：覆盖目录退回 %s", overrides)
@@ -587,8 +588,8 @@ def derive_pipeline_token(parent: Optional[TokenLike],
     if parent is None or not wanted:
         return None
 
-    from lectora.components.security import TokenKind
-    sec = Session.current().security
+    from lectora.components.security import SecurityComponent, TokenKind
+    sec = Session.current().get[SecurityComponent]()
     grants = sec.granted_subset(parent, wanted)
     skipped = [p for p in wanted if p not in grants]
     if skipped:

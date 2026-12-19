@@ -6,6 +6,7 @@ import argparse
 from typing import TYPE_CHECKING, Optional
 
 from lectora.components.task import TaskSnapshot
+from lectora.components.task.manager import TaskComponent
 from lectora.utils.console import console, get_logger
 
 from ..api import Cli
@@ -65,7 +66,7 @@ class TasksListCommandNode(CommandNodeBase):
 
     def run(self, args: argparse.Namespace) -> None:
         get_logger("cli.tasks").debug("tasks list")
-        mgr = self.session.tasks
+        mgr = self.session.get[TaskComponent]()
         snaps = mgr.list(kind=str(getattr(args, "kind", "") or ""),
                          state=str(getattr(args, "state", "") or ""))
         if not snaps:
@@ -97,7 +98,7 @@ class TasksInfoCommandNode(CommandNodeBase):
 
     def run(self, args: argparse.Namespace) -> None:
         get_logger("cli.tasks").debug("tasks info")
-        mgr = self.session.tasks
+        mgr = self.session.get[TaskComponent]()
         target = str(getattr(args, "target", "") or "")
         snap = _find(mgr.list(), target)
         if snap is None:
@@ -127,7 +128,7 @@ class TasksInfoCommandNode(CommandNodeBase):
 class TasksPruneCommandNode(CommandNodeBase):
     def run(self, args: argparse.Namespace) -> None:
         get_logger("cli.tasks").debug("tasks prune")
-        n = self.session.tasks.cleanup(force_sweep=True)
+        n = self.session.get[TaskComponent]().cleanup(force_sweep=True)
         console.print(f"[green]已清理任务：{n} 个[/green]")
 
 

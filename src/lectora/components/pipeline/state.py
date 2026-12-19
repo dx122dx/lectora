@@ -11,9 +11,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
 from lectora.components.config import ConfigError
+from lectora.components.content.library import LibraryComponent
 from lectora.components.resource.types import CollectedItem, ExportTarget
 from lectora.typecheck import FreeDict
-from lectora.core.session import SessionBound, marks, register
+from lectora.components.paths.component import PathsComponent
+from lectora.core.session import SessionBound, marks
 from lectora.utils.json import read_text_smart
 from . import naming
 from .overrides import CATEGORIES, OverrideError, Rule, log_warning, parse_rule
@@ -71,7 +73,7 @@ def _load_file(path: Path) -> list[Rule]:
 
 
 class Pipeline(SessionBound):
-    """覆盖表与占位符 pipeline 名的缓存宿主（``session.pipeline`` 的值）。
+    """覆盖表与占位符 pipeline 名的缓存宿主（``session.get[PipelineComponent]()`` 的值）。
 
     缓存键是目录内容签名（文件名 + mtime + size）：文件变了签名就变，
     读盘自动重做，不用显式失效。``reload()`` 供会话重载时整体丢弃。
@@ -137,7 +139,7 @@ class Pipeline(SessionBound):
 
         目录链来自本会话的内容库，因此归属这里而不是散在命名工具里。
         """
-        lib = self.session.library
+        lib = self.session.get[LibraryComponent]()
         dir_t = [t for t in targets if t.get("kind") == "dir"]
         md_t = [t for t in targets if t.get("kind") == "md"]
 
@@ -174,15 +176,14 @@ class Pipeline(SessionBound):
         self._warned.clear()
 
 
-@register
-@marks.component("pipeline", "Pipeline")
-@marks.stub_import(["from lectora.components.pipeline.state import Pipeline"])
-class PipelineComponent:
-    """``session.pipeline``：覆盖表与占位符 pipeline 名的缓存宿主。"""
+@marks.component("pipeline")
+@marks.dependencies(PathsComponent)
+class PipelineComponent(marks.Component[Pipeline]):
+    """``session.get[PipelineComponent]()``：覆盖表与占位符 pipeline 名的缓存宿主。"""
 
     def __init__(self, session: "Session", params: FreeDict,
                  *, token: object = None) -> None:
-        paths = session.paths
+        paths = session.get[PathsComponent]()
         self.value: Pipeline = Pipeline(paths.overrides_dir, paths.lock_dir)
 
 

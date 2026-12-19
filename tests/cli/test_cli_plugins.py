@@ -25,6 +25,7 @@ from lectora.components.plugin.settings import PluginSettingsStore
 from lectora.components.plugin.trust import load_trusted
 from lectora.components.plugin.view import PluginView
 from lectora.core.session import Session, session_scope
+from lectora.components.cli.component import CliComponent
 
 
 # --------------------------------------------------------------------------- #
@@ -71,7 +72,7 @@ def _run(config: AppConfig, cmd: str, *, names=(), **extra) -> None:
     if cmd == "config":
         path.append(str(extra.get("config_cmd") or "list"))
     with session_scope(sess, global_fallback=True):
-        find_node(sess.cli, *path).run(args)      # 纯诊断，不需要身份
+        find_node(sess.get[CliComponent](), *path).run(args)      # 纯诊断，不需要身份
 
 
 def _run_code(config: AppConfig, cmd: str, *, names=(), **extra) -> int:

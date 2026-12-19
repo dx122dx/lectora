@@ -33,6 +33,9 @@ from lectora.components.plugin.settings import PluginSettingsStore
 from lectora.facade import Facade
 from lectora.components.security import TokenKind
 from tests._paths import ROOT
+from lectora.components.cli.component import CliComponent
+from lectora.components.plugin.registry import PluginRegistryComponent
+from lectora.components.task.manager import TaskComponent
 
 
 
@@ -131,7 +134,7 @@ def _run_code(config: AppConfig, action: str, **fields) -> int:
     """跑一次 scripts 子命令并取退出码（``reserved_tail`` 由 Cli 注入）。"""
     with _open(config, **fields) as (sess, args):
         with pytest.raises(SystemExit) as e:
-            find_node(sess.cli, "scripts", action).run(args)
+            find_node(sess.get[CliComponent](), "scripts", action).run(args)
         return int(e.value.code or 0)
 
 
@@ -203,8 +206,8 @@ class TestCmdScriptsRun:
         with _open(config, name="plug:echo", argv=[],
                    reserved_tail=None) as (sess, args):
             with pytest.raises(SystemExit):
-                find_node(sess.cli, "scripts", "run").run(args)
-            task = sess.tasks.get("script", "plug:echo")
+                find_node(sess.get[CliComponent](), "scripts", "run").run(args)
+            task = sess.get[TaskComponent]().get("script", "plug:echo")
             assert task is not None
             assert task.snapshot.get("state") == "done"
 
@@ -219,7 +222,7 @@ class TestCmdScriptsRun:
         sess = make_session_from(config)
         with session_scope(sess, global_fallback=True):
             with pytest.raises(SystemExit) as e:
-                find_node(sess.cli, "scripts", "run").run(args)
+                find_node(sess.get[CliComponent](), "scripts", "run").run(args)
             assert int(e.value.code or 0) == 7
         assert "ARGV=-cx=y" in capsys.readouterr().out
 
@@ -268,7 +271,7 @@ class TestCmdScriptsRun:
         trusted = _load(make_config(root=tmp_path,
                                   overrides={"plugin.trusted": "true"}))
         with _open(trusted) as (sess, _args):
-            reg = sess.plugin_registry
+            reg = sess.get[PluginRegistryComponent]()
             assert reg is not None
             names = [c.qualified_name for c in reg.sources]
             assert names == ["plug:book-1"]

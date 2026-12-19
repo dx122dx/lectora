@@ -27,6 +27,7 @@ from lectora.components.config import AppConfig
 from lectora.components.content.model import Chapter
 from lectora.components.pipeline.steps import load_pipeline_file
 from lectora.core.session import Session, session_scope
+from lectora.components.cli.component import CliComponent
 
 
 # --------------------------------------------------------------------------- #
@@ -60,7 +61,7 @@ def _run_sources(config: AppConfig, *, names=(), cmd="info", jobs=None,
         names=list(names), jobs=jobs, override=list(override))
     sess = make_session_from(config)
     with session_scope(sess, global_fallback=True):
-        find_node(sess.cli, "sources", cmd).run(args)
+        find_node(sess.get[CliComponent](), "sources", cmd).run(args)
 
 
 def _code_sources(config: AppConfig, **kw) -> int:
@@ -180,7 +181,7 @@ def _run_export(config: AppConfig, **kw) -> None:
     args = _export_args(**kw)
     sess = make_session_from(config)
     with session_scope(sess, global_fallback=True):
-        find_node(sess.cli, "export").run(args)
+        find_node(sess.get[CliComponent](), "export").run(args)
 
 
 def test_export_file_override(project: Path, monkeypatch):

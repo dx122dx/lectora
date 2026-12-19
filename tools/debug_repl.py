@@ -332,13 +332,16 @@ class _ReplConsole(code.InteractiveConsole):
 def _namespace() -> dict[str, Any]:
     """构造求值命名空间：活对象直接取，未就绪就抛 ``SessionError``。"""
     from lectora.core.session import Session        # 延迟导入：顶层不碰 lectora
+    from lectora.components.config.component import ConfigComponent
+    from lectora.components.content.library import LibraryComponent
+    from lectora.components.task.manager import TaskComponent
 
     session = Session.current()
     return {
         "session": session,
-        "lib": session.library,
-        "tasks": session.tasks,
-        "config": session.config,
+        "lib": session.get[LibraryComponent](),
+        "tasks": session.get[TaskComponent](),
+        "config": session.get[ConfigComponent](),
     }
 
 

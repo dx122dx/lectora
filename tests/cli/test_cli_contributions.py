@@ -11,6 +11,7 @@ import pytest
 from tests.support import find_node, make_config, make_session
 from lectora.components.config import AppConfig
 from lectora.core.session import Session, session_scope
+from lectora.components.cli.component import CliComponent
 
 
 def _write(tmp_path: Path) -> Path:
@@ -31,7 +32,7 @@ def _run(tmp_path, action: str, **kw):
     sess = make_session(tmp_path)
     args = argparse.Namespace(**kw)
     with session_scope(sess, global_fallback=True):
-        find_node(sess.cli, "contributions", action).run(args)
+        find_node(sess.get[CliComponent](), "contributions", action).run(args)
 
 
 def test_list_info_remove_path(tmp_path, capsys):

@@ -11,6 +11,7 @@ from lectora.core.session import Session
 from lectora.components.pipeline.naming import (DEFAULT_CONFIG, _trim_to_volume,
                                  chain_label, safe_name, total_items)
 from lectora.components.resource.types import CollectedItem
+from lectora.components.pipeline.state import PipelineComponent
 
 
 def _node(*, name: str = "", title: str = "",
@@ -174,14 +175,14 @@ def lib(tmp_path, content_root, app_env):
 
 class TestAutoName:
     def test_single_dir(self, lib):
-        n = Session.current().pipeline.auto_name(
+        n = Session.current().get[PipelineComponent]().auto_name(
             [{"kind": "dir", "path": "Halu/0001"}], [])
         assert n == "Halu 第一卷"
 
     def test_single_md(self, lib):
         mds: list[CollectedItem] = [
             {"path": "Halu/0001/0001", "src_target": None}]
-        n = Session.current().pipeline.auto_name(
+        n = Session.current().get[PipelineComponent]().auto_name(
             [{"kind": "md", "path": "Halu/0001/0001"}], mds)
         assert n == "Halu 第一卷_第一章"
 
@@ -189,7 +190,7 @@ class TestAutoName:
         mds: list[CollectedItem] = [
             {"path": "Halu/0001/0001", "src_target": None},
             {"path": "Halu/0001/0002", "src_target": None}]
-        n = Session.current().pipeline.auto_name([], mds)
+        n = Session.current().get[PipelineComponent]().auto_name([], mds)
         assert n == "Halu 第一卷_第1-2章"
 
 

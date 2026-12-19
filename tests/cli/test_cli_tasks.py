@@ -9,6 +9,7 @@ from tests.support import find_node, make_config, make_session_from
 from lectora.components.config import AppConfig
 from lectora.core.session import Session, session_scope
 from lectora.components.task import TaskManager, TaskState, task_policy_from_config
+from lectora.components.cli.component import CliComponent
 
 
 def _config(tmp_path) -> AppConfig:
@@ -35,7 +36,7 @@ def _run(config, action, **kw):
     sess = make_session_from(config)
     args = argparse.Namespace(**kw)
     with session_scope(sess, global_fallback=True):
-        find_node(sess.cli, "tasks", action).run(args)
+        find_node(sess.get[CliComponent](), "tasks", action).run(args)
 
 
 def test_list_is_readonly_and_marks_expired(tmp_path, capsys):

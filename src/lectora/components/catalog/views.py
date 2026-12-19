@@ -6,18 +6,20 @@
 加载路径 —— 缓存与错误口径只有一份，命令层不再自己调 ``collect_sources``。
 
 :class:`SourceCatalog` / :class:`FormatCatalog` 是实际对象，
-``session.sources`` / ``session.formats`` 分别持有它们的实例。
+``session.get[SourcesComponent]()`` / ``session.get[FormatsComponent]()`` 分别持有它们的实例。
 """
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
 from lectora.components.config.app import AppConfig
+from lectora.components.config.component import ConfigComponent
 from lectora.typecheck import FreeDict
 from lectora.components.config.errors import ConfigError
 from .sources import (FormatItem, SourceInfo, collect_formats, collect_sources,
                     find_format)
 from lectora.core import session as _session
+from lectora.core.session import Component
 from lectora.utils.identifier import Identifier
 from lectora.utils.registry_domain import RegistryDomain
 
@@ -132,40 +134,42 @@ class FormatCatalog:
 # --------------------------------------------------------------------------- #
 
 
-@_session.register
-@_session.marks.component("sources", "SourceCatalog")
-@_session.marks.stub_import(
-    ["from lectora.components.catalog import SourceCatalog"])
-class SourcesComponent:
-    """数据源视图（``session.sources``）：本地配置 + 插件贡献。
+@_session.marks.component("sources")
+@_session.marks.dependencies(ConfigComponent)
+class SourcesComponent(Component[SourceCatalog]):
+    """数据源视图（``session.get[SourcesComponent]()``）：本地配置 + 插件贡献。
 
-    ``maybe("plugin_registry")`` 不判 ``plugin.enabled``：那是 ``plugin`` 域的
-    知识，本层只关心「拿不拿得到」。
+    ``maybe_component[PluginRegistryComponent]()`` 不判 ``plugin.enabled``：
+    那是 ``plugin`` 域的知识，本层只关心「拿不拿得到」。
     """
 
     def __init__(self, session: "Session", params: FreeDict,
                  *, token: object = None) -> None:
+        from lectora.components.plugin.registry import PluginRegistryComponent
+
         self.session: "Session" = session
         self.value: SourceCatalog = SourceCatalog(
-            session.config, session.maybe("plugin_registry"))
+            session.get[ConfigComponent](),
+            session.maybe[PluginRegistryComponent]())
 
     def reload(self) -> None:
         """丢弃缓存（下次访问重新读文件）。"""
         self.value.reset()
 
 
-@_session.register
-@_session.marks.component("formats", "FormatCatalog")
-@_session.marks.stub_import(
-    ["from lectora.components.catalog import FormatCatalog"])
-class FormatsComponent:
-    """导出格式视图（``session.formats``）：文件 + 插件贡献。"""
+@_session.marks.component("formats")
+@_session.marks.dependencies(ConfigComponent)
+class FormatsComponent(Component[FormatCatalog]):
+    """导出格式视图（``session.get[FormatsComponent]()``）：文件 + 插件贡献。"""
 
     def __init__(self, session: "Session", params: FreeDict,
                  *, token: object = None) -> None:
+        from lectora.components.plugin.registry import PluginRegistryComponent
+
         self.session: "Session" = session
         self.value: FormatCatalog = FormatCatalog(
-            session.config, session.maybe("plugin_registry"))
+            session.get[ConfigComponent](),
+            session.maybe[PluginRegistryComponent]())
 
     def reload(self) -> None:
         """丢弃缓存（下次访问重新读文件）。"""

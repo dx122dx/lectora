@@ -11,6 +11,7 @@ import importlib
 from typing import TYPE_CHECKING, Optional
 
 from lectora.core import session
+from lectora.core.session import Component
 from lectora.typecheck import FreeDict
 from lectora.utils.identifier import (BUILTIN_NAMESPACE, Identifier, IdentifierError,
                                resolve)
@@ -109,11 +110,9 @@ class ModuleRegistry:
 # --------------------------------------------------------------------------- #
 
 
-@session.register
-@session.marks.component("modules", "ModuleRegistry")
-@session.marks.stub_import(["from lectora.components.module.registry import ModuleRegistry"])
-class ModulesComponent:
-    """Session 的模块注册表（``session.modules``）。
+@session.marks.component("modules")
+class ModulesComponent(Component[ModuleRegistry]):
+    """Session 的模块注册表（``session.get[ModulesComponent]()``）。
 
     插件贡献为空时仍可解析内置模块：``plugin_registry`` 在插件关闭时
     不存在，这里按「插件表可为空」处理而不是让它成为硬依赖。
@@ -121,10 +120,12 @@ class ModulesComponent:
 
     def __init__(self, session: "Session", params: FreeDict,
                  *, token: object = None) -> None:
+        from lectora.components.plugin.registry import PluginRegistryComponent
+
         self.session: "Session" = session
         # 插件未启用时只解析内置模块
         self.value: ModuleRegistry = ModuleRegistry(
-            session.maybe("plugin_registry"))
+            session.maybe[PluginRegistryComponent]())
 
 
 __all__ = ["ModuleRegistry", "ModulesComponent"]

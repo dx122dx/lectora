@@ -18,6 +18,7 @@ from lectora.components.resource.uri import (ORIGIN_RESOLVERS, AssetRef, ParsedU
 from lectora.components.security import TokenStr
 from lectora.core.session import Session
 from tests.support import make_registry
+from lectora.components.resource.uri import UriRegistryComponent
 
 # =========================================================================== #
 # Parser（纯语法：不碰资源）
@@ -379,10 +380,10 @@ class TestParseResource:
 class TestDefaultRegistry:
 
     def test_singleton(self):
-        assert Session.current().uri_registry is Session.current().uri_registry
+        assert Session.current().get[UriRegistryComponent]() is Session.current().get[UriRegistryComponent]()
 
     def test_builtins(self):
-        reg = Session.current().uri_registry
+        reg = Session.current().get[UriRegistryComponent]()
         for key in (
             ("get",       "assets"),
             ("get",       "content"),

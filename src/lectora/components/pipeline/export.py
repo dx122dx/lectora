@@ -23,7 +23,12 @@ from typing import (TYPE_CHECKING, Any, Callable, NotRequired, Optional,
 from lectora.components.content.library import ChainNode, Library
 from lectora.components.config import ConfigError
 from lectora.components.catalog import FormatItem
+from lectora.components.catalog.views import FormatsComponent
 from lectora.components.config.contracts import PipelineStepRaw
+from lectora.components.module.registry import ModulesComponent
+from lectora.components.paths.component import PathsComponent
+from lectora.components.pipeline.state import PipelineComponent
+from lectora.components.resource.uri import UriRegistryComponent
 from lectora.utils.console import (NullSink, Progress, ProgressSink, get_logger,
                             stage)
 from lectora.utils.identifier import same_identifier
@@ -163,7 +168,7 @@ def export(lib: Library, targets: list[ExportTarget], fmt_name: str,
     if fmt_override is not None:
         fmt = fmt_override
     else:
-        fmt = env.formats.find(fmt_name)
+        fmt = env.get[FormatsComponent]().find(fmt_name)
         if fmt is None:
             raise ConfigError(
                 f"未知导出格式: {fmt_name}（请检查 data/exports.json）")
@@ -172,7 +177,7 @@ def export(lib: Library, targets: list[ExportTarget], fmt_name: str,
     if not pipeline_def:
         raise ConfigError(f"格式 {fmt_name} 未定义 pipeline")
 
-    modules = env.modules
+    modules = env.get[ModulesComponent]()
     pipeline_def = ensure_export_files(pipeline_def)
 
     # 装配只做一次并复用同一份结果：每次 build_steps 都会解析模块（可能
@@ -193,15 +198,15 @@ def export(lib: Library, targets: list[ExportTarget], fmt_name: str,
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     fname = safe_name(name) if name else safe_name(
-        env.pipeline.auto_name(targets, items))
+        env.get[PipelineComponent]().auto_name(targets, items))
 
     ctx = ModuleContext(
         vfs=lib.vfs, http=default_http(),
-        registry=env.uri_registry,
+        registry=env.get[UriRegistryComponent](),
         progress=sink, retry=RetryPolicy(),
         log=get_logger("pipeline.export"),
         params={}, work_dir="",
-        lock_dir=env.paths.lock_dir,
+        lock_dir=env.get[PathsComponent]().lock_dir,
         out_dir=out_dir, out_name=fname,
         source_ns="builtin",
         source_name="export",

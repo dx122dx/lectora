@@ -29,29 +29,24 @@ os.environ["PYTHONPATH"] = os.pathsep.join(
 
 import pytest  # noqa: E402
 
+from lectora.components.catalog.views import (FormatsComponent,  # noqa: E402
+                                              SourcesComponent)
 from lectora.components.config import AppConfig  # noqa: E402
-from lectora.components.cli import CliComponent  # noqa: E402,F401
-from lectora.components.config.component import ConfigComponent  # noqa: E402,F401
-from lectora.components.content.library import LibraryComponent  # noqa: E402,F401
+from lectora.components.config.component import ConfigComponent  # noqa: E402
+from lectora.components.content.library import LibraryComponent  # noqa: E402
 from lectora.components.content.vfs import VFS  # noqa: E402
-from lectora.utils.console import NullSink  # noqa: E402
-from lectora.utils.http import default_http  # noqa: E402
+from lectora.components.module.context import ModuleContext  # noqa: E402
+from lectora.components.module.policy import RetryPolicy  # noqa: E402
+from lectora.components.paths.component import PathsComponent  # noqa: E402
+from lectora.components.plugin.registry import PluginRegistryComponent  # noqa: E402
+from lectora.components.plugin.view import PluginViewComponent  # noqa: E402
+from lectora.components.security import (  # noqa: E402,PLC2701
+    _ROOT_TOKEN_ATTR, SecurityComponent)
 from lectora.core.session import (Session, install_session,  # noqa: E402
                               reset_session)
-from lectora.components.module.policy import RetryPolicy  # noqa: E402
-from lectora.components.module.registry import ModulesComponent  # noqa: E402,F401
-from lectora.components.paths.component import PathsComponent  # noqa: E402,F401
-from lectora.components.pipeline.state import PipelineComponent  # noqa: E402,F401
-from lectora.components.plugin.registry import PluginRegistryComponent  # noqa: E402,F401
-from lectora.components.plugin.view import PluginViewComponent  # noqa: E402,F401
-from lectora.components.resource.uri import UriRegistryComponent  # noqa: E402,F401
-from lectora.components.catalog import FormatsComponent, SourcesComponent  # noqa: E402,F401
-from lectora.components.security import (  # noqa: E402,F401,PLC2701
-    _ROOT_TOKEN_ATTR, SecurityComponent)
-from lectora.components.task.manager import TaskComponent  # noqa: E402,F401
+from lectora.utils.console import NullSink  # noqa: E402
+from lectora.utils.http import default_http  # noqa: E402
 from tests.support import make_config, make_registry, make_session  # noqa: E402
-
-from lectora.components.module.context import ModuleContext  # noqa: E402
 
 if TYPE_CHECKING:  # 仅类型：这些模块在运行期懒 import（避免循环）
     from lectora.components.content.library import Library
@@ -107,19 +102,19 @@ def patch_env(session: Session):
     ``patch_env(lib=..., config=...)``；要求之前已装好环境（``app_env``）。
     """
     #: 换了配置就得重建的配置派生资源（否则读到的是旧目录 / 旧插件表）
-    config_bound = ("sources", "formats", "plugin_view", "plugin_registry",
-                    "library", "paths")
+    config_bound = (SourcesComponent, FormatsComponent, PluginViewComponent,
+                    PluginRegistryComponent, LibraryComponent, PathsComponent)
 
     def patch(**fields: Any) -> Session:
         if "config" in fields:
-            session._resources["config"] = fields.pop("config")
-            for name in config_bound:
-                session._resources.pop(name, None)
-                session._components.pop(name, None)
+            session._resources[ConfigComponent] = fields.pop("config")
+            for cls in config_bound:
+                session._resources.pop(cls, None)
+                session._components.pop(cls, None)
         if "registry" in fields:
-            session._resources["plugin_registry"] = fields.pop("registry")
+            session._resources[PluginRegistryComponent] = fields.pop("registry")
         if "lib" in fields:
-            session._resources["library"] = fields.pop("lib")
+            session._resources[LibraryComponent] = fields.pop("lib")
         if fields:
             raise TypeError(f"patch_env 不支持的字段：{sorted(fields)}")
         return session
@@ -130,7 +125,7 @@ def patch_env(session: Session):
 @pytest.fixture
 def root_token(session: Session):
     """ROOT：装配 ``security`` 时取走，测试从 Session 私有入口读。"""
-    session.security
+    session.get[SecurityComponent]()
     token = getattr(session, _ROOT_TOKEN_ATTR)
     assert token is not None
     return token
@@ -144,7 +139,8 @@ def make_token(root_token, session: Session):
     """
 
     def make(permissions, **kw):
-        return session.security.derive(root_token, permissions, **kw)
+        return session.get[SecurityComponent]().derive(root_token, permissions,
+                                                       **kw)
 
     return make
 
@@ -202,12 +198,13 @@ def app_env(tmp_path: Path, session: Session):
             if tasks is not None:
                 ov["tasks.dir"] = str(tasks_dir)
             cfg = make_config(tmp_path, ov)
-        session._resources["config"] = cfg
-        for name in ("sources", "formats", "plugin_view", "paths"):
-            session._resources.pop(name, None)
-            session._components.pop(name, None)
-        session._resources["plugin_registry"] = plugin_registry
-        session._resources["library"] = lib or stub_lib
+        session._resources[ConfigComponent] = cfg
+        for cls in (SourcesComponent, FormatsComponent, PluginViewComponent,
+                    PathsComponent):
+            session._resources.pop(cls, None)
+            session._components.pop(cls, None)
+        session._resources[PluginRegistryComponent] = plugin_registry
+        session._resources[LibraryComponent] = lib or stub_lib
         return session
 
     return build
