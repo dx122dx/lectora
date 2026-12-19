@@ -24,6 +24,7 @@ def _load_agent():
                                                   ROOT / "agent.py")
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module    # dataclass 要求模块先登记，与 agent._load 同口径
     spec.loader.exec_module(module)
     return module
 

@@ -174,10 +174,12 @@ class TestExpiredCleanup:
     def test_purge_counts_and_keeps_valid(self, tmp_path):
         path = tmp_path / "tokens.json"
         sec = SecurityManager(persist_path=path)
-        dead = sec.derive(_root(sec), ["get://content/**"],
-                          kind=TokenKind.PERSISTENT, name="dead", ttl=0.01)
+        # 先签发长命 token：derive 会顺手摘掉已过期条目，dead 先签发可能在
+        # purge 前就被摘走，令计数为 0。
         alive = sec.derive(_root(sec), ["get://content/**"],
                            kind=TokenKind.PERSISTENT, name="live", ttl=600)
+        dead = sec.derive(_root(sec), ["get://content/**"],
+                          kind=TokenKind.PERSISTENT, name="dead", ttl=0.01)
         time.sleep(0.05)
 
         assert sec.purge_expired() == 1
