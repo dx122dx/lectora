@@ -45,16 +45,28 @@ DEFAULT_AUTH_GROUPS: dict[str, AuthGroupSpec] = {
                        "get://fonts/**"],
         "type": "default",
     },
-    "load": {
-        "label": "查询占位符章节的加载状态",
-        "permission": ["get://task/item/placeholder/**"],
+    "task-view": {
+        "label": "查看任务列表、详情与产物",
+        "permission": ["get://task/list**", "get://task/types**",
+                       "get://task/item/**"],
         "type": "default",
     },
-    "export": {
-        "label": "创建并查询导出任务（产物写 tasks/product/）",
-        "permission": ["get://task/new/export/**",
-                       "get://task/item/export/**"],
+    "task-manage": {
+        "label": "取消与删除任务",
+        "permission": ["get://task/cancel/**", "get://task/delete/**"],
         "type": "default",
+    },
+    "task-new-export": {
+        "label": "创建导出任务",
+        "permission": ["get://task/type/export/schema**",
+                       "get://task/create/export**"],
+        "type": "default",
+    },
+    "task-new-update": {
+        "label": "创建数据源更新任务（会触网 / 写盘）",
+        "permission": ["get://task/type/update/schema**",
+                       "get://task/create/update**"],
+        "type": "optional",
     },
 }
 

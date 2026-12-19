@@ -125,7 +125,7 @@ _STREAM_SYMBOLS = (
     "pumpStream", "notifyStream", "feedObserver", "renderFeed", "makeFeed",
     "revealInTree", "ensureChildNode",
     "makeCountWatcher", "scheduleCounts", "flushCounts",
-    "updateCount", "paintCount", "renderDirPage",
+    "renderDirPage",
 )
 
 
@@ -188,18 +188,30 @@ def test_tree_reveal_renders_rows_before_target():
     assert "renderUpTo(f,st," in js              # 滚动续载也复用同一入口
 
 
-def test_export_status_label_follows_state():
-    """跑起来以后结果行要换成「正在导出…」。
-
-    创建文案若一直挂到任务结束（进度条在动、文案却停在「创建」），看起来
-    像卡在创建阶段。
-    """
-    js = _js_all()
-    start = js.index("function pollExport(taskId)")
-    body = js[start:js.index("\n}\n", start)]
-    assert "正在创建导出任务…" not in body      # 创建文案只出现在发起处
-    assert "正在导出…" in body                  # 轮询到 running 就换掉它
-    assert "export-result" in body
+def test_task_page_wiring():
+    """任务页元素、模块与动态表单链路必须两侧对得上。"""
+    js, html = _js_all(), _read("index.html")
+    ids = (
+        "tasks-page", "btn-tasks", "btn-back-reader", "tasks-summary",
+        "task-type-select", "task-form", "task-form-msg",
+        "task-search", "task-kind-filter", "task-state-filter",
+        "btn-task-refresh", "task-list", "task-list-empty",
+        "task-list-msg", "content-picker", "picker-list",
+        "picker-selected", "picker-ok", "picker-cancel", "picker-clear",
+    )
+    for el in ids:
+        assert f'id="{el}"' in html, f"index.html 缺少任务页元素 {el}"
+    assert "createTasksPage" in js and "createTaskForm" in js
+    assert "createContentPicker" in js
+    assert "'/api/task-types/schema'" in js
+    assert "'/api/tasks'" in js and "'/api/tasks/cancel'" in js
+    assert "'/api/tasks/delete'" in js
+    # 旧导出浮层与提交链路已移除
+    assert "/api/export" not in js
+    assert "#btn-export" not in html and "btn-export" not in js
+    assert "selbox" not in js and "selbox" not in html
+    assert "task-type-select" in js and "data-field" in js
+    assert '<form id="task-form"' in html
 
 
 def test_expiry_chip_follows_max_ttl():

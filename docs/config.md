@@ -50,10 +50,27 @@
           "permission": ["get://assets/**", "url-bases://assets/**"],
           "type": "default"
         },
-        "export": {
-          "label": "创建并查询导出任务",
-          "permission": ["get://task/new/export/**",
-                         "get://task/item/export/**"],
+        "task-view": {
+          "label": "查看任务列表、详情与产物",
+          "permission": ["get://task/list**", "get://task/types**",
+                         "get://task/item/**"],
+          "type": "default"
+        },
+        "task-manage": {
+          "label": "取消与删除任务",
+          "permission": ["get://task/cancel/**", "get://task/delete/**"],
+          "type": "default"
+        },
+        "task-new-export": {
+          "label": "创建导出任务",
+          "permission": ["get://task/type/export/schema**",
+                         "get://task/create/export**"],
+          "type": "default"
+        },
+        "task-new-update": {
+          "label": "创建数据源更新任务",
+          "permission": ["get://task/type/update/schema**",
+                         "get://task/create/update**"],
           "type": "optional"
         }
       }
@@ -137,7 +154,7 @@
 | `server.auth.cookie-days` | int | `30` | 网页授权 cookie 有效天数（`0` = 会话级）；`token-max-ttl` 生效时改由它决定 cookie 存活 |
 | `server.auth.token-ttl` | int | `3600` | browse token **单次**有效期（秒）：页面会自动续期；`0` = 不过期 |
 | `server.auth.token-max-ttl` | int | `2592000` | token 续期的**绝对上限**（自签发起算的秒数）；`0` = 不限制 |
-| `server.auth.groups` | json | 内置 5 组 | 网页可申请的权限组（配置后**整体覆盖**内置默认） |
+| `server.auth.groups` | json | 内置 8 组 | 网页可申请的权限组（配置后**整体覆盖**内置默认） |
 | `server.auth.asking-code.length` | int | `6` | 授权人工核对码位数：`0` = 不使用（退回 y/N），正数 = N 位数字；**负数非法**，上限 `64`（超出即拒绝：位数要人工手敲，且前端会按位数分配内存） |
 | `server.auth.asking-code.shown-in-console` | bool | `true` | 是否把核对码打印到服务端控制台（浏览器窗口**始终**显示） |
 | `export.warm-images` | bool | `true` | 导出时预热图片 |
@@ -563,16 +580,28 @@ CLI 的贡献 / token / 任务管理见 [`cli.md`](cli.md)。
         "permission": ["get://content/**", "library://content/**"],
         "type": "required"
       },
-      "export": {
-        "label": "创建并查询导出任务",
-        "permission": ["get://task/new/export/**",
-                       "get://task/item/export/**"],
-        "type": "optional"
-      },
-      "load": {
-        "label": "查询占位符章节的加载状态",
-        "permission": ["get://task/item/placeholder/**"],
+      "task-view": {
+        "label": "查看任务列表、详情与产物",
+        "permission": ["get://task/list**", "get://task/types**",
+                       "get://task/item/**"],
         "type": "default"
+      },
+      "task-manage": {
+        "label": "取消与删除任务",
+        "permission": ["get://task/cancel/**", "get://task/delete/**"],
+        "type": "default"
+      },
+      "task-new-export": {
+        "label": "创建导出任务",
+        "permission": ["get://task/type/export/schema**",
+                       "get://task/create/export**"],
+        "type": "default"
+      },
+      "task-new-update": {
+        "label": "创建数据源更新任务（会触网 / 写盘）",
+        "permission": ["get://task/type/update/schema**",
+                       "get://task/create/update**"],
+        "type": "optional"
       }
     }
   }

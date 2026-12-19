@@ -87,10 +87,6 @@ def _patch_update(monkeypatch, calls: dict) -> None:
         return {s["id"]: (1, 2, None) for s in src_dicts}
 
     monkeypatch.setattr(mod, "update_sources", fake_update)
-    monkeypatch.setattr(mod, "ensure_root_index",
-                        lambda vfs: calls.setdefault("root_index", True))
-    monkeypatch.setattr(mod, "write_index_if_missing",
-                        lambda s, vfs: calls.setdefault("index", []).append(s["id"]))
 
 
 # --------------------------------------------------------------------------- #
@@ -101,8 +97,9 @@ class TestInfo:
     def test_info_is_readonly(self, project, monkeypatch, capsys):
         """info 只读配置：连更新 / 建根索引的入口都不许被碰到。"""
         import lectora.components.cli.commands.sources as mod
+        import lectora.components.pipeline.source_update as su
         monkeypatch.setattr(mod, "update_sources", _boom)
-        monkeypatch.setattr(mod, "ensure_root_index", _boom)
+        monkeypatch.setattr(su, "ensure_root_index", _boom)
 
         _run(make_config(root=project), cmd="info")
         out = capsys.readouterr().out
@@ -200,7 +197,6 @@ class TestUpdate:
 
         config = make_config(root=project)
         _run(config, cmd="update")
-        assert calls["root_index"] is True
         assert [s["id"] for s in calls["src_dicts"]] == ["builtin:demo-on"]
         assert calls["jobs"] == 2                      # 未显式传 → 回落默认
         assert calls["lock_dir"] == (project / "data") / "lock"
@@ -217,12 +213,11 @@ class TestUpdate:
              jobs=4)
         (d,) = calls["src_dicts"]
         assert set(d) == {"id", "_bare_name", "description", "path",
-                          "pipeline", "parallel", "_timeout"}
+                          "pipeline", "parallel", "_timeout", "_version"}
         assert d["id"] == "builtin:demo-off" and d["_bare_name"] == "demo-off"
         assert d["description"] == "非默认源" and d["path"] == "sub"
         assert d["parallel"] is False
         assert calls["jobs"] == 4
-        assert calls["index"] == ["builtin:demo-off"]  # 成功后补目录索引
 
     def test_override_is_applied(self, project, monkeypatch):
         """`--override` 只改 pipeline 的 params（源级字段不再可覆盖）。"""

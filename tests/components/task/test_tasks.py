@@ -200,6 +200,85 @@ class TestCancel:
         assert t.cancel() is False
 
 
+class TestDelete:
+    def test_delete_finished_removes_record_and_files(self, mgr):
+        def work(t):
+            p = t.product_dir() / "a.txt"
+            p.write_text("x", encoding="utf-8")
+            t.add_file("a.txt", p)
+            (t.temp_dir("w") / "part").write_text("y", encoding="utf-8")
+
+        t = _run(mgr, fn=work)
+        t.wait(2)
+        assert mgr.delete("demo", "k") is True
+        assert mgr.get("demo", "k") is None
+        assert mgr.list(kind="demo") == []
+        assert not (mgr.root / "product" / "demo" / t.id).exists()
+        assert not (mgr.root / "temp" / "demo" / t.id).exists()
+        assert mgr.delete("demo", "k") is False
+
+    def test_delete_pending_task_is_cancelled_and_cleaned(self, mgr):
+        t = mgr.create("demo", "k")
+        (t.temp_dir("w") / "a").write_text("x", encoding="utf-8")
+        assert mgr.delete("demo", "k") is True
+        assert mgr.get("demo", "k") is None
+        assert not (mgr.root / "temp" / "demo" / t.id).exists()
+
+    def test_delete_running_hides_now_and_cleans_after_exit(self, mgr):
+        started = threading.Event()
+        release = threading.Event()
+
+        def work(t):
+            (t.product_dir() / "a.txt").write_text("x", encoding="utf-8")
+            started.set()
+            release.wait(2)
+
+        t = _run(mgr, fn=work)
+        assert started.wait(2)
+        assert mgr.delete("demo", "k") is True
+        assert mgr.get("demo", "k") is None
+        assert mgr.find("k") is None
+        assert mgr.list(kind="demo") == []
+        assert (mgr.root / "product" / "demo" / t.id).exists()
+        release.set()
+        t.wait(2)
+        assert not (mgr.root / "product" / "demo" / t.id).exists()
+        assert not (mgr.root / "temp" / "demo" / t.id).exists()
+
+    def test_delete_running_cancels_cooperatively(self, mgr):
+        started = threading.Event()
+
+        def loop(t):
+            started.set()
+            while True:
+                t.check_cancel()
+                time.sleep(0.01)
+
+        t = _run(mgr, fn=loop)
+        assert started.wait(2)
+        assert mgr.delete("demo", "k") is True
+        t.wait(2)
+        assert mgr.get("demo", "k") is None
+        assert not (mgr.root / "product" / "demo" / t.id).exists()
+
+    def test_delete_does_not_break_new_task_same_key(self, mgr):
+        gate = threading.Event()
+
+        def work(_t):
+            gate.wait(2)
+
+        old = _run(mgr, fn=work)
+        assert mgr.delete("demo", "k") is True
+        new = mgr.create("demo", "k")
+        assert new is not old
+        mgr.finish(new)
+        assert mgr.get("demo", "k") is new
+        gate.set()
+        old.wait(2)
+        assert mgr.get("demo", "k") is new
+        assert not (mgr.root / "temp" / "demo" / old.id).exists()
+
+
 class TestReuse:
     def test_running_task_reused(self, mgr):
         gate = threading.Event()

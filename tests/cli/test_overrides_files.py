@@ -81,8 +81,6 @@ def _patch_update(monkeypatch, calls: dict) -> None:
         return {s["id"]: (1, 2, None) for s in src_dicts}
 
     monkeypatch.setattr(mod, "update_sources", fake_update)
-    monkeypatch.setattr(mod, "ensure_root_index", lambda vfs: None)
-    monkeypatch.setattr(mod, "write_index_if_missing", lambda s, vfs: None)
 
 
 def _pipeline_strategy(config: AppConfig, monkeypatch) -> object:
@@ -155,13 +153,14 @@ def test_broken_json_in_override_dir_exits_1(project: Path, capsys):
 
 def _patch_export(monkeypatch, calls: dict) -> None:
     import lectora.components.cli.commands.export as mod
+    import lectora.components.pipeline.export as pipeline_export
 
     def fake_export(task, _lib, _targets, _fmt, _opts, *, name="",
                     token=None, fmt_override=None):
         calls["fmt_override"] = fmt_override
         return []
 
-    monkeypatch.setattr(mod, "export_task", fake_export)
+    monkeypatch.setattr(pipeline_export, "export_task", fake_export)
     monkeypatch.setattr(mod, "_expand_targets",
                         lambda lib, specs: [{"path": "", "kind": "dir"}])
 

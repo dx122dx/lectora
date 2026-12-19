@@ -78,6 +78,7 @@ class Task:
         self.persistent: bool = bool(persistent)
         self.web: bool = bool(web)
         self.owner: Any = owner             # 创建者身份（派生 token 用）
+        self._deleted: bool = False         # 已请求删除（列表/查询隐藏，收尾清理）
         self.state: TaskState = TaskState.PENDING
         self.phase: str = ""
         self.done: int = 0
@@ -237,7 +238,11 @@ class Task:
         """等任务结束（超时返回当前快照）。"""
         t = self._thread
         if t is not None and t is not threading.current_thread():
-            t.join(timeout)
+            try:
+                t.join(timeout)
+            except RuntimeError:
+                # 另一个线程正在 submit：线程对象已挂上但尚未 start。
+                pass
         return self.snapshot
 
     def cancel(self) -> bool:

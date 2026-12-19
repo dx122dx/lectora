@@ -17,14 +17,13 @@ function nodeMeta(n){
   return '';
 }
 
-export function createTree({ dataStream, counts, selection }){
+export function createTree({ dataStream, counts }){
   const TREE_FEEDS=new Map();     // 节点 path → 子层 feed
   let curSel={path:null,kind:null};
 
   function renderRow(n){
     const selCls=(curSel.path===n.path)?'sel':'';
-    const inner=`<input type="checkbox" class="selbox" data-path="${esc(n.path)}" data-kind="${n.kind}" ${selection.has(n.path)?'checked':''}>
-  ${nodeIcon(n)}${nodeBadge(n)}<span class="tlabel" title="${esc(n.title||'')}">${esc(n.title||'')}</span>${tagBadges(n.meta)}${nodeMeta(n)}`;
+    const inner=`${nodeIcon(n)}${nodeBadge(n)}<span class="tlabel" title="${esc(n.title||'')}">${esc(n.title||'')}</span>${tagBadges(n.meta)}${nodeMeta(n)}`;
     if(n.kind==='md'){
       return `<div class="tnode ${selCls}" data-path="${esc(n.path)}" data-kind="md">
       <div class="tnode-row">${inner}</div></div>`;
@@ -51,7 +50,6 @@ export function createTree({ dataStream, counts, selection }){
       label.textContent=root.title||'根目录';
       label.title=root.title||'';
     });
-    selection.updateCount();
     return nodeEl;
   }
 
@@ -99,14 +97,6 @@ export function createTree({ dataStream, counts, selection }){
     const path=node.dataset.path, kind=node.dataset.kind;
     selectNode(node,path,kind);
     if(kind==='dir') handlers.openDir(path); else handlers.openChapter(path);
-  }
-
-  /* 勾选不再递归 DOM：勾父目录 = 代表其全部篇章（服务端 collect 展开） */
-  function onCheck(cb){
-    const path=cb.dataset.path, kind=cb.dataset.kind;
-    if(cb.checked) selection.set(path,{path,kind});
-    else selection.remove(path);
-    selection.updateCount();
   }
 
   /* 左右联动：左侧逐级展开到 path 并高亮（内容变更时刷新父层） */
@@ -172,6 +162,6 @@ export function createTree({ dataStream, counts, selection }){
   }
 
   return { loadTree, ensureChildren, toggleNode, findTreeNode, selectNode,
-           onRowClick, onCheck, revealInTree, expandAll, collapseAll,
+           onRowClick, revealInTree, expandAll, collapseAll,
            current, releaseFeeds };
 }

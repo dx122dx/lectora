@@ -31,7 +31,6 @@
     <div id="toolbar" title="向左拖窄可自动隐藏">
       <button id="btn-expand-all" title="展开第一层">全部展开</button>
       <button id="btn-collapse-all">全部折叠</button>
-      <span id="sel-count">已选 <b id="sel-num">0</b> 篇</span>
     </div>
     <div id="tree"></div>
   </div>
@@ -40,10 +39,84 @@
 </div>
 <div id="side-mask"></div>
 
+<section id="tasks-page" aria-label="任务">
+  <div class="tp-shell">
+    <header class="tp-header">
+      <div class="tp-title-wrap">
+        <button id="btn-back-reader" class="tp-btn" type="button">返回阅读</button>
+        <div>
+          <h1>任务</h1>
+          <p class="tp-sub">新建任务，查看进度、日志与产物</p>
+        </div>
+      </div>
+      <div id="tasks-summary" class="tp-summary"></div>
+    </header>
+
+    <div class="tp-layout">
+      <aside class="tp-card" id="task-new-card">
+        <div class="tp-card-head">
+          <h2>新建任务</h2>
+          <span class="tp-hint">选择类型后填写对应表单</span>
+        </div>
+        <div class="tp-type-row">
+          <label for="task-type-select">任务类型</label>
+          <select id="task-type-select" disabled>
+            <option value="">加载中…</option>
+          </select>
+        </div>
+        <form id="task-form" class="tp-form" novalidate>
+          <div class="tp-form-empty">请选择任务类型</div>
+        </form>
+        <div id="task-form-msg" class="tp-msg" role="status"></div>
+      </aside>
+
+      <main class="tp-main">
+        <div class="tp-toolbar">
+          <input id="task-search" type="search" placeholder="搜索标题、类型或标识" autocomplete="off">
+          <select id="task-kind-filter" aria-label="按类型筛选">
+            <option value="">全部类型</option>
+          </select>
+          <select id="task-state-filter" aria-label="按状态筛选">
+            <option value="">全部状态</option>
+            <option value="pending">等待中</option>
+            <option value="running">进行中</option>
+            <option value="done">已完成</option>
+            <option value="error">失败</option>
+            <option value="cancelled">已取消</option>
+          </select>
+          <button id="btn-task-refresh" class="tp-btn" type="button">刷新</button>
+        </div>
+        <div id="task-list-msg" class="tp-msg" role="status"></div>
+        <div id="task-list" class="tp-list" aria-live="polite"></div>
+        <div id="task-list-empty" class="tp-empty">暂无任务</div>
+      </main>
+    </div>
+  </div>
+
+  <div id="content-picker" class="tp-picker-mask" hidden>
+    <div class="tp-picker" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+      <div class="tp-picker-head">
+        <h3 id="picker-title">选择导出目标</h3>
+        <button id="picker-close" class="tp-icon-btn" type="button" title="关闭">×</button>
+      </div>
+      <div id="picker-selected" class="tp-picker-selected"></div>
+      <div id="picker-list" class="tp-picker-list"></div>
+      <div class="tp-picker-foot">
+        <span class="tp-hint">勾选目录（导出整目录）或章节</span>
+        <div class="tp-picker-actions">
+          <button id="picker-clear" class="tp-btn" type="button">清空</button>
+          <button id="picker-cancel" class="tp-btn" type="button">取消</button>
+          <button id="picker-ok" class="tp-btn primary" type="button">确定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <button id="btn-side-show">▶ 目录</button>
 
 <div id="action-bar">
-  <button id="btn-export">导出</button>
+  <button id="btn-tasks" title="任务列表与新建任务">任务</button>
   <button id="btn-auth" title="授权管理">授权</button>
   <button id="btn-appear" title="阅读设置">Aa</button>
 </div>
@@ -77,68 +150,6 @@
   </div>
 
   <div class="ap-tip">设置仅保存在本机浏览器</div>
-</div>
-
-<div id="mask">
-  <div id="export-panel">
-    <h2>导出</h2>
-    <div class="sub" id="exp-desc"></div>
-    <div class="target-info" id="exp-target">已选 <b id="exp-n">0</b> 篇</div>
-    <div class="row">
-      <label>格式</label>
-      <select id="exp-format"></select>
-    </div>
-    <div class="row" id="row-font">
-      <label>字体</label>
-      <select id="exp-font-select"></select>
-      <input type="text" id="exp-font-custom" placeholder="输入 .ttf/.ttc 文件路径" style="display:none">
-    </div>
-    <div class="row" id="row-typography">
-      <label>字号</label>
-      <input type="number" id="exp-size" min="8" max="28" step="0.5">
-      <label style="width:auto">行距</label>
-      <input type="number" id="exp-line" min="1" max="3" step="0.1" style="flex:.5">
-    </div>
-    <div class="row" id="row-name">
-      <label>册名</label>
-      <input type="text" id="exp-name" placeholder="可选，默认卷名">
-    </div>
-    <div class="row" id="row-page">
-      <label>页面</label>
-      <select id="exp-page"><option>A4</option><option>A5</option><option>B5</option><option>16K</option></select>
-    </div>
-    <div class="row" id="row-margin">
-      <label>页边距(cm)</label>
-      <span class="hint" style="flex:none">上</span><input type="number" id="exp-mt" min="0" max="5" step="0.1" style="width:52px">
-      <span class="hint" style="flex:none">下</span><input type="number" id="exp-mb" min="0" max="5" step="0.1" style="width:52px">
-      <span class="hint" style="flex:none">左</span><input type="number" id="exp-ml" min="0" max="5" step="0.1" style="width:52px">
-      <span class="hint" style="flex:none">右</span><input type="number" id="exp-mr" min="0" max="5" step="0.1" style="width:52px">
-    </div>
-    <div class="row opt" id="row-opt">
-      <label><input type="checkbox" id="exp-header" checked> 页眉</label>
-      <label><input type="checkbox" id="exp-pageno" checked> 页码</label>
-    </div>
-    <div class="row opt" id="row-warm">
-      <label title="导出前先缓存图片">
-        <input type="checkbox" id="exp-warm" checked> 预加载图片
-      </label>
-    </div>
-    <div class="row" id="row-enc" style="display:none">
-      <label>编码</label>
-      <input type="text" id="exp-enc" list="exp-enc-list" placeholder="utf-8" style="flex:.5">
-      <datalist id="exp-enc-list"></datalist>
-      <span class="hint" style="flex:1">任意编码名</span>
-    </div>
-    <div id="exp-progress">
-      <div class="bar"><i id="exp-progress-fill"></i></div>
-      <div class="pt" id="exp-progress-text"></div>
-    </div>
-    <div class="btns">
-      <button id="btn-cancel">取消</button>
-      <button id="btn-do">开始导出</button>
-    </div>
-    <div id="export-result"></div>
-  </div>
 </div>
 
 <div id="auth-panel">

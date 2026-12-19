@@ -2,7 +2,6 @@
 """源更新：单源执行、多源并发、索引维护。"""
 from __future__ import annotations
 
-import threading
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NotRequired, Optional, TypedDict
@@ -22,8 +21,6 @@ from lectora.components.module.policy import RetryPolicy
 from lectora.components.plugin.view import PluginViewComponent
 from lectora.components.resource.uri import UriRegistryComponent
 from lectora.components.security import SecurityComponent, TokenLike
-from lectora.components.task.manager import TaskComponent
-from .executor import pmap
 from .steps import build_steps, run_steps
 
 if TYPE_CHECKING:
@@ -49,6 +46,8 @@ class SourceSpec(TypedDict):
     parallel: NotRequired[Optional[bool]]
     #: 单源更新的协作式取消时限（秒；0 = 不限）；运行期附加键。
     _timeout: NotRequired[float]
+    #: 源定义版本（锁表记录用）；运行期附加键。
+    _version: NotRequired[int]
 
 # 每源 token 的 TTL（秒）：源更新的常规时长 + 余量；过期只是兜底，
 # 正常路径由 finally 主动 revoke。
@@ -213,7 +212,7 @@ def download_source(source: SourceSpec,
 
 
 # --------------------------------------------------------------------------- #
-# 多源并发
+# 多源并行判定与索引维护
 # --------------------------------------------------------------------------- #
 
 def _can_parallel(source: SourceSpec, *,
@@ -225,101 +224,6 @@ def _can_parallel(source: SourceSpec, *,
     except Exception:
         return False
     return all(not m.manifest.parallel.exclusive for m, _ in steps)
-
-
-def update_sources(sources: list[SourceSpec],
-                   content_dir_or_vfs: VFS | str | Path, *,
-                   jobs: int = 2,
-                   lock_dir: Optional[Path] = None,
-                   modules: "ModuleRegistry | None" = None,
-                   parent_token: "TokenLike | None" = None,
-                   ) -> dict[str, tuple[int, int, Optional[Exception | str]]]:
-    """逐源更新（可并行的并发跑），返回 ``{源名: (目录数, 章节数, 原因)}``。
-
-    每源一个 Task（key = 源 qualified name）：进度、子 token、取消点都归
-    任务；``jobs`` 限制同时跑多少个源，同时作为组内并发的上限透传下去。
-    逐源失败不抛异常、不影响其它源；收尾汇总里点名失败源。
-    """
-    vfs = (content_dir_or_vfs if isinstance(content_dir_or_vfs, VFS)
-           else VFS(content_dir_or_vfs))
-    if parent_token is None:
-        raise RuntimeError("update_sources 缺少调用方 token（parent_token）")
-    mgr = Session.current().get[TaskComponent]()
-    tasks: list[Any] = []
-    tasks_lock = threading.Lock()
-
-    parallel: list[SourceSpec] = []
-    serial: list[SourceSpec] = []
-    for s in sources:
-        (parallel if _can_parallel(s, modules=modules) else serial).append(s)
-
-    _log.info("批量更新开始：共 %d 个源（并行 %d / 串行 %d），并行度 %d",
-              len(sources), len(parallel), len(serial), jobs)
-    t0 = time.monotonic()
-
-    results: dict[str, tuple[int, int, Optional[Exception | str]]] = {}
-    lock = threading.Lock()
-
-    def _run_one(
-            s: SourceSpec,
-    ) -> tuple[int, int, Optional[Exception | str]]:
-        sid = _source_key(s)
-        task = mgr.create("source", sid, title=f"更新 {sid}",
-                          token=parent_token, render=True)
-        box: dict[str, tuple[int, int]] = {}
-
-        def _fn(t: Any) -> None:
-            box["n"] = download_source(
-                s, vfs, task=t, lock_dir=lock_dir, modules=modules,
-                parent_token=parent_token, jobs=jobs)
-
-        with tasks_lock:
-            tasks.append(task)
-        mgr.submit(task, _fn)
-
-        # timeout 只能尽力而为：到点置取消标志，任务在检查点退出；
-        # 卡在单次请求里的源要等该请求返回（线程无法安全强杀）。
-        timeout = float(s.get("_timeout") or 0)
-        snap = task.wait(timeout if timeout else None)
-        if timeout and snap.get("state") == "running":
-            task.cancel()
-            snap = task.wait()
-            err = f"超时（{timeout:g}s）"
-            _log.warning("源 %s %s", sid, err)
-            return (0, 0, err)
-
-        if snap.get("state") == "done" and "n" in box:
-            return (*box["n"], None)
-        err = RuntimeError(snap.get("error") or snap.get("state") or "更新失败")
-        _log.warning("源 %s 更新失败：%s", sid, err)
-        _log.debug("source %s 失败详情", sid, exc_info=True)
-        return (0, 0, err)
-
-    try:
-        if parallel:
-            n = max(1, min(int(jobs), len(parallel)))
-            outcomes = pmap(parallel, _run_one, n, name="lgqm-src")
-            with lock:
-                for s, res in zip(parallel, outcomes):
-                    # _run_one 自己已把业务失败折成 (0, 0, err)；这里只剩
-                    # 「任务都建不起来」之类的意外，同样按失败源记账。
-                    results[_source_key(s)] = (
-                        (0, 0, str(res)) if isinstance(res, BaseException)
-                        else res)
-
-        for s in serial:
-            results[_source_key(s)] = _run_one(s)
-    except KeyboardInterrupt:
-        with tasks_lock:
-            for t in list(tasks):
-                t.cancel()
-        raise
-
-    failed = sorted(n for n, (_d, _m, e) in results.items() if e is not None)
-    _log.info("批量更新结束：成功 %d 失败 %d，用时 %.1fs%s",
-              len(results) - len(failed), len(failed), time.monotonic() - t0,
-              f"；失败源：{'、'.join(failed)}" if failed else "")
-    return results
 
 
 # --------------------------------------------------------------------------- #
@@ -358,7 +262,7 @@ def ensure_root_index(content_dir_or_vfs: VFS | str | Path) -> None:
 
 
 __all__ = [
-    "SourceSpec", "download_source", "update_sources",
+    "SourceSpec", "download_source",
     "write_index_if_missing", "ensure_root_index",
     "source_permissions",
 ]

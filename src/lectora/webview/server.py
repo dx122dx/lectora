@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import IO, Any, Callable, Optional
@@ -152,11 +153,12 @@ class ExportHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.close_connection = True
 
-    def _stream_line(self, obj: Any) -> None:
-        """写一行 NDJSON 并 flush（断开由调用方按 ``_CLIENT_GONE`` 兜底）。"""
+    def _stream_line(self, obj: Any, *, flush: bool = True) -> None:
+        """写一行 NDJSON；``flush=False`` 交给批处理统一刷出。"""
         line = json.dumps(obj, ensure_ascii=False, default=str) + "\n"
         self.wfile.write(line.encode("utf-8"))
-        self.wfile.flush()
+        if flush:
+            self.wfile.flush()
 
     def _stream_end(self) -> None:
         """流收尾：置关闭标记（无 Content-Length，由关闭界定消息体）。"""
@@ -173,6 +175,8 @@ class ExportHandler(BaseHTTPRequestHandler):
         - typecheck 模式逐条校验 ``item_type``（热路径免检，保护首屏）；
         - ``tail`` 在条目走后求值：给「首行还报不出总数」的流（搜索边扫边出）
           补一条收尾数据，它仍排在 ``done`` 之前；
+        - 大列表按行数 / 时间批量 flush：逐条 flush 在 Windows 上会被系统调用
+          拖慢到数秒；首条仍立刻刷出，保证流式可见；
         - 中途异常只能追加 ``{"error": …}`` 行（状态码已发出）；
         - 客户端断开按 ``_CLIENT_GONE`` 吞掉并记 DEBUG，不刷屏。
         """
@@ -180,13 +184,30 @@ class ExportHandler(BaseHTTPRequestHandler):
             self._stream_start()
             if head is not None:
                 self._stream_line(head)
+            pending = 0
+            last_flush = time.monotonic()
+            first_item = True
+
+            def _emit(obj: Any) -> None:
+                nonlocal pending, last_flush, first_item
+                self._stream_line(obj, flush=False)
+                pending += 1
+                now = time.monotonic()
+                if first_item or pending >= 64 or now - last_flush >= 0.05:
+                    self.wfile.flush()
+                    pending = 0
+                    last_flush = now
+                    first_item = False
+
             for item in stream.items:
                 if item_type is not None:
                     check_out(item, item_type, where="stream/item")
-                self._stream_line(item)
+                _emit(item)
             if tail is not None:
-                self._stream_line(tail())
-            self._stream_line({"done": True})
+                _emit(tail())
+            _emit({"done": True})
+            if pending:
+                self.wfile.flush()
             self._stream_end()
         except _CLIENT_GONE as e:
             _log.debug("客户端断开流式响应 path=%s: %s", self.path, e)

@@ -94,8 +94,11 @@ token 的权限声明里显式给出。
 | `get(kind, key)` | `TaskSnapshot` | 单个任务快照 |
 | `field(kind, key, dot)` | 任意值 | 快照字段 |
 | `open_file(kind, key, name)` | 二进制句柄 | 任务产物（限 product 目录内） |
-| `new_export(fmt, *, targets, options=None, name="", output="")` | `str` | 创建并提交导出任务，返回任务 URI |
+| `types()` | `list[TaskTypeView]` | 可用的任务创建类型 |
+| `schema(type_id, *, params=None)` | `TaskTypeSchema` | 某类型的表单描述（随表单值动态计算） |
+| `create(type_id, *, params=None, copy_to="")` | `TaskCreated` | 按类型校验并提交任务；`copy_to` 仅供服务端宿主传输出目录 |
 | `cancel(kind, key)` | `TaskSnapshot` | 协作式取消 |
+| `delete(kind, key)` | `bool` | 删除任务（运行中先取消，收尾后清理） |
 
 **任务句柄**（`wait` / 进度 / `product_dir`）不在 Facade 里 —— 那是宿主内部调度，
 只对 CLI 导出链开放。

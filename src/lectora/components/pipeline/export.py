@@ -16,11 +16,13 @@ from __future__ import annotations
 from lectora.core.session import Session
 
 import shutil
+import uuid
 from pathlib import Path
 from typing import (TYPE_CHECKING, Any, Callable, NotRequired, Optional,
                     TypedDict)
 
-from lectora.components.content.library import ChainNode, Library
+from lectora.components.content.library import (ChainNode, Library,
+                                                LibraryComponent)
 from lectora.components.config import ConfigError
 from lectora.components.catalog import FormatItem
 from lectora.components.catalog.views import FormatsComponent
@@ -56,6 +58,8 @@ EXPORT_PERMISSIONS = (
     "get://config/**",
 )
 EXPORT_TOKEN_TTL = 30 * 60.0
+
+_log = get_logger("pipeline.export")
 
 
 class PlanGroup(TypedDict):
@@ -253,8 +257,42 @@ def export_task(task: "Task", lib: Library, targets: list[ExportTarget],
     return moved
 
 
+def submit_export_task(*, token: Optional["TokenLike"],
+                       targets: list[ExportTarget], fmt_name: str,
+                       options: Optional[FreeDict] = None, name: str = "",
+                       key: Optional[str] = None, web: bool = False,
+                       title: str = "", copy_to: str = "",
+                       fmt_override: Optional[FormatItem] = None) -> "Task":
+    """创建并提交导出任务（CLI 与网页统一入口）。
+
+    ``key`` 缺省自动生成；``copy_to`` 仅由服务端宿主传入（完成后从 product
+    复制一份到该位置，失败只记警告不影响产物）。
+    """
+    from lectora.components.task.manager import TaskComponent
+
+    env = Session.current()
+    mgr = env.get[TaskComponent]()
+    task = mgr.create("export", key or uuid.uuid4().hex[:12],
+                      title=title or f"导出 {fmt_name}",
+                      token=token, render=True, web=web)
+    child = task.derive_token(list(EXPORT_PERMISSIONS),
+                              ttl=EXPORT_TOKEN_TTL)
+
+    def _run(t: "Task") -> None:
+        export_task(t, env.get[LibraryComponent](), targets, fmt_name,
+                    options, name=name, token=child, fmt_override=fmt_override)
+        if copy_to:
+            try:
+                t.copy_out(copy_to)
+            except Exception as e:  # noqa: BLE001 —— 复制失败不影响产物
+                _log.warning("导出产物复制失败 %s: %s", copy_to, e)
+
+    mgr.submit(task, _run)
+    return task
+
+
 __all__ = [
-    "export", "export_task", "plan_groups", "ensure_export_files",
-    "safe_name", "chain_label", "total_items",
+    "export", "export_task", "submit_export_task", "plan_groups",
+    "ensure_export_files", "safe_name", "chain_label", "total_items",
     "EXPORT_PERMISSIONS", "EXPORT_TOKEN_TTL",
 ]

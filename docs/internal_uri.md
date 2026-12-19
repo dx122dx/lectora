@@ -109,12 +109,15 @@ URL 整体（已 unquote）：origin 产出 `Url`（`str` 子类），`get` 返�
 | `contribution/all/info/…/<id>/<字段>` | value（逐段下钻**载荷**；`$<点路径>` 同义） |
 | `contribution/static/list` `info/…` | 同上，只读声明层（内置 + 插件自带） |
 | `contribution/dynamic/list` `info` `new` `remove/…` | 同上；`new` / `remove` 可写（须显式授权） |
-| `task/item/<kind>/<key>` | `JsonFile`（`TaskSnapshot`；kind ∈ export / placeholder / source / script / image-cache） |
+| `task/item/<kind>/<key>` | `JsonFile`（`TaskSnapshot`；kind ∈ export / source / placeholder / script / image-cache） |
 | `task/item/<kind>/<key>$<dot>` | value |
 | `task/item/<kind>/<key>/<fname>` | `Path`（来自快照 `files`，限该任务 product 目录内） |
-| `task/list?kind=&state=` | `list[TaskSnapshot]` |
+| `task/list?kind=&state=` | `list[TaskSnapshot]`（按启动时间倒序；已请求删除的任务隐藏） |
+| `task/types` | `list[TaskTypeView]`（可用的任务创建类型：当前 `export` / `update`） |
+| `task/type/<type>/schema?params=` | `TaskTypeSchema`（按当前表单值计算动态字段；`params` 为表单值对象） |
+| `task/create/<type>?params=` | `TaskCreated`（按类型校验并提交任务，返回创建的 `TaskRef` 列表；更新类型可为空并带说明） |
 | `task/cancel/<kind>/<key>` | `TaskSnapshot`（请求取消，协作式） |
-| `task/new/export/<fmt>` | `Url`（origin 创建任务，返回其 URI） |
+| `task/delete/<kind>/<key>` | `bool`（删除任务：结束态立刻清理记录与产物；运行态先取消、收尾后清理） |
 
 任务 key 段一律 `quote(safe="")`（章节 rel 含 `/`）；快照字段见
 `src/lectora/components/task/model.py::TaskSnapshot`（state / phase / done / total / current /

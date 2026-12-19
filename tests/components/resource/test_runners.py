@@ -527,15 +527,27 @@ class TestTaskOrigin:
         import threading
 
         P = importlib.import_module("lectora.components.pipeline.export")
+        TT = importlib.import_module("lectora.components.pipeline.task_types")
 
         gate = threading.Event()
         monkeypatch.setattr(P, "export_task", lambda *a, **k: gate.wait(2))
+        monkeypatch.setattr(
+            TT.ExportTaskType, "_load_formats",
+            staticmethod(lambda token: ([{"id": "EPUB"}], {"id": "EPUB"})))
+        monkeypatch.setattr(
+            TT, "_formats_view",
+            lambda fmts, tok: [{"name": "EPUB", "description": "",
+                                "fields": [], "defaults": {}}
+                               for _ in fmts])
         patch_env(lib=object())
 
-        r = reg.resolve("get://task/new/export/EPUB", token=ctx.access_token,
-                        targets=[{"path": "a", "kind": "md"}])
-        assert r.ok and r.kind == "url"
-        key = str(r.data).rsplit("/", 1)[-1]
+        r = reg.resolve(
+            "get://task/create/export", token=ctx.access_token,
+            params={"targets": [{"path": "a", "kind": "md"}],
+                    "format": "EPUB"})
+        assert r.ok and isinstance(r.data, dict)
+        assert r.data["type"] == "export"
+        key = r.data["tasks"][0]["key"]
         task = self._manager().get("export", key)
         assert task is not None
 

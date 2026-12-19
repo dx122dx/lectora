@@ -264,7 +264,7 @@ class TestHandlerFallback:
 
         class _H(S.ExportHandler):
             def __init__(self):
-                self.path = "/api/export"
+                self.path = "/api/tasks"
 
             def _err(self, msg, code=400):
                 replies.append(({"error": msg}, code))

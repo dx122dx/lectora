@@ -214,7 +214,7 @@ class TaskManager(SessionBound):
         with self._index_lock:
             with self._lock:
                 metas = [self._meta(t) for t in self._tasks.values()
-                         if should_persist(t)]
+                         if not t._deleted and should_persist(t)]
             write_records(self._index_path, metas)
 
     # ---- 创建 / 查询 ----
@@ -240,14 +240,18 @@ class TaskManager(SessionBound):
         self.cleanup()
         with self._lock:
             old = self._tasks.get((kind, key))
-            if old is not None and old.state in (TaskState.PENDING,
-                                                 TaskState.RUNNING):
+            if (old is not None and not old._deleted
+                    and old.state in (TaskState.PENDING, TaskState.RUNNING)):
                 return old
             old_dirs: list[Path] = []
             if old is not None:
-                root = self._root_path()
-                old_dirs = [root / "temp" / old.kind / old.id,
-                            root / "product" / old.kind / old.id]
+                if old._deleted:
+                    # 旧任务已请求删除：它自己的收尾会清理目录，这里只换映射
+                    pass
+                else:
+                    root = self._root_path()
+                    old_dirs = [root / "temp" / old.kind / old.id,
+                                root / "product" / old.kind / old.id]
                 self._tasks.pop((kind, key), None)
                 self._finished_at.pop((kind, key), None)
             task = Task(self, uuid.uuid4().hex[:12], kind, key,
@@ -267,12 +271,16 @@ class TaskManager(SessionBound):
 
     def get(self, kind: str, key: str) -> Optional[Task]:
         with self._lock:
-            return self._tasks.get((kind, key))
+            task = self._tasks.get((kind, key))
+            if task is None or task._deleted:
+                return None
+            return task
 
     def find(self, key: str) -> Optional[Task]:
         """按 key 跨类型查（WebView 只给章节 rel 时用）；运行中优先。"""
         with self._lock:
-            matched = [t for (_, k), t in self._tasks.items() if k == key]
+            matched = [t for (_, k), t in self._tasks.items()
+                       if k == key and not t._deleted]
         if not matched:
             return None
         running = [t for t in matched
@@ -283,7 +291,7 @@ class TaskManager(SessionBound):
     def list(self, *, kind: str = "", state: str = ""
              ) -> list[TaskSnapshot]:
         with self._lock:
-            items = list(self._tasks.values())
+            items = [t for t in self._tasks.values() if not t._deleted]
         out = []
         for t in items:
             if kind and t.kind != kind:
@@ -299,6 +307,8 @@ class TaskManager(SessionBound):
     def submit(self, task: Task, fn: Callable[[Task], object]) -> Task:
         """后台执行 ``fn(task)``；返回 / 异常 / 取消都会自动收尾。"""
         with self._lock:
+            if task._deleted:
+                raise RuntimeError(f"任务已删除：{task.kind}:{task.key}")
             if task.state is not TaskState.PENDING:
                 raise RuntimeError(
                     f"任务已提交：{task.kind}:{task.key}")
@@ -351,13 +361,46 @@ class TaskManager(SessionBound):
         self._finalize(task, TaskState.CANCELLED)
         return True
 
+    def delete(self, kind: str, key: str) -> bool:
+        """删除任务：结束态立即清记录与目录；运行态先协作式取消，收尾时清理。
+
+        请求后任务立即从 ``get/find/list`` 隐藏；运行中的线程可能还在写目录，
+        因此实际删目录与移除映射统一留到 :meth:`_finalize`。
+        """
+        pair = (kind, key)
+        with self._lock:
+            task = self._tasks.get(pair)
+            if task is None or task._deleted:
+                return False
+            task._deleted = True
+            active = task.state in (TaskState.PENDING, TaskState.RUNNING)
+            unstarted = (task.state is TaskState.PENDING
+                         and task._thread is None)
+        if active:
+            if unstarted:
+                self._finalize(task, TaskState.CANCELLED)
+            else:
+                task._cancel.set()
+            return True
+        with self._lock:
+            if self._tasks.get(pair) is task:
+                self._tasks.pop(pair, None)
+            self._finished_at.pop(pair, None)
+        root = self._root_path()
+        _rmtree(root / "temp" / kind / task.id)
+        _rmtree(root / "product" / kind / task.id)
+        self._write_index()
+        return True
+
     def _finalize(self, task: Task, state: TaskState, *,
                   files: Optional[dict[str, Path]] = None,
                   error: str = "") -> None:
         root = self._root_path()
         temp_dir = root / "temp" / task.kind / task.id
         product_dir = task.product_path()
-        size = _dir_size(product_dir) if state is TaskState.DONE else 0
+        deleted = task._deleted
+        size = (_dir_size(product_dir)
+                if state is TaskState.DONE and not deleted else 0)
 
         with self._lock:
             if task.state in (TaskState.DONE, TaskState.ERROR,
@@ -370,7 +413,7 @@ class TaskManager(SessionBound):
             task.finished_wall = time.time()
             task.error = error or task.error
             task.product_size = size if state is TaskState.DONE else 0
-            if files:
+            if files and not deleted:
                 base = product_dir.resolve()
                 kept = dict(task.files)
                 for name, path in files.items():
@@ -381,9 +424,15 @@ class TaskManager(SessionBound):
                         _log.warning("任务产物不在 product 内：%s", p)
                     kept[str(name)] = str(p)
                 task.files = kept
-            if state is not TaskState.DONE:
+            if state is not TaskState.DONE or deleted:
                 task.files = {}
-            self._finished_at[(task.kind, task.key)] = task.finished_at
+            pair = (task.kind, task.key)
+            if deleted:
+                if self._tasks.get(pair) is task:
+                    self._tasks.pop(pair, None)
+                    self._finished_at.pop(pair, None)
+            else:
+                self._finished_at[pair] = task.finished_at
             tokens = list(task._owned_tokens)
             task._owned_tokens.clear()
             render = task._render
@@ -405,9 +454,9 @@ class TaskManager(SessionBound):
             except Exception:
                 pass
         _rmtree(temp_dir)
-        if state is not TaskState.DONE:
+        if state is not TaskState.DONE or deleted:
             _rmtree(product_dir)
-        task._has_disk = product_dir.is_dir()
+        task._has_disk = product_dir.is_dir() and not deleted
         self._write_index()
 
     # ---- 产物活跃时间 ----
@@ -455,6 +504,8 @@ class TaskManager(SessionBound):
         drop: list[Task] = []
         stale: list[Task] = []
         for key, task in self._tasks.items():
+            if task._deleted:
+                continue
             if task.state in (TaskState.PENDING, TaskState.RUNNING):
                 if (not task.persistent
                         and policy.stale_after > 0
@@ -484,7 +535,8 @@ class TaskManager(SessionBound):
             return []
         ended = sorted(
             (t for t in self._tasks.values()
-             if t.state not in (TaskState.PENDING, TaskState.RUNNING)
+             if not t._deleted
+             and t.state not in (TaskState.PENDING, TaskState.RUNNING)
              and not t.persistent and not _has_product(t)),
             key=lambda t: t.finished_at)
         return ended[:overflow]
@@ -494,7 +546,8 @@ class TaskManager(SessionBound):
         limit = self.policy.product_max_size
         if limit <= 0:
             return []
-        products = [t for t in self._tasks.values() if _has_product(t)]
+        products = [t for t in self._tasks.values()
+                    if not t._deleted and _has_product(t)]
         total = sum(max(0, t.product_size) for t in products)
         if total <= limit:
             return []

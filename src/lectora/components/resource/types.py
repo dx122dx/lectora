@@ -86,9 +86,9 @@ class Url(str):
 
 
 class ExportTarget(TypedDict, total=False):
-    """导出目标（来自目录树勾选 / pipeline 产出）。
+    """导出目标（来自内容选择器 / pipeline 产出）。
 
-    ``task/new/export`` 的入参契约：已知键在这里，未知键保留（调用方
+    ``task/create/export`` 的入参契约：已知键在这里，未知键保留（调用方
     ``check_meta`` 做宽容校验）。``path`` / ``kind`` 是每个目标的必备键，
     其余键按来源可选。
     """

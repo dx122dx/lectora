@@ -379,7 +379,7 @@ class TestApiAuth:
             "reader": {"label": "阅读", "permission": ["get://content/**"],
                        "type": "required"},
             "export": {"label": "导出",
-                       "permission": ["get://task/new/export"],
+                       "permission": ["get://task/create/export**"],
                        "type": "optional"},
         })
         patch_env(config=cfg)

@@ -1,18 +1,51 @@
 # -*- coding: utf-8 -*-
-"""导出格式的能力视图：可设置选项与默认值（选项知识只来自模块 manifest）。"""
+"""导出格式的能力视图：可设置选项与默认值（选项知识只来自模块 manifest）。
+
+供 ``/api/formats`` 与任务类型表单共用；动态候选值仍按调用者 token 经 URI 解析。
+"""
 from __future__ import annotations
 
-from typing import Any, Optional, cast
+from typing import Any, Optional, TypedDict, cast
 
 from lectora.utils.console import get_logger
 from lectora.facade import Facade, FacadeError
 from lectora.components.module.module import ModuleView, ParamProperty
 from lectora.components.security import TokenLike
 from lectora.typecheck import FreeDict, check_meta
-from .contracts import FormatField, FormatView
-from .http_util import _as_dict, _as_dicts
 
-_log = get_logger("webview")
+_log = get_logger("catalog.format_view")
+
+
+class FormatField(TypedDict, total=False):
+    """格式的一个可设置选项（键来自模块 manifest ``user_params``）。"""
+
+    key: str
+    type: str
+    enum: list[Any]
+    examples: list[Any]
+    default: Any
+    description: str
+
+
+class FormatView(TypedDict):
+    """单个导出格式的能力视图。"""
+
+    name: str
+    description: str
+    fields: list[FormatField]
+    defaults: FreeDict
+
+
+def _as_dict(value: Any) -> FreeDict:
+    """外部 JSON 对象侧收窄：非对象 → 空对象。"""
+    return cast(FreeDict, value) if isinstance(value, dict) else {}
+
+
+def _as_dicts(value: Any) -> list[FreeDict]:
+    """外部 JSON 数组里的对象项（非对象项丢弃）。"""
+    if not isinstance(value, list):
+        return []
+    return [cast(FreeDict, x) for x in value if isinstance(x, dict)]
 
 
 def _module_view(name: str, tok: Optional[TokenLike]) -> Optional[ModuleView]:
@@ -21,7 +54,6 @@ def _module_view(name: str, tok: Optional[TokenLike]) -> Optional[ModuleView]:
     失败（无权限 / 未知模块）返回 ``None`` 并记 WARNING：调用方跳过该模块，
     不让整张格式表失败。
     """
-    # 身份拆两段 <ns>/<id>（裸名按 builtin）
     ns, sep, bare = name.partition(":")
     if not sep:
         ns, bare = "builtin", name
@@ -31,7 +63,6 @@ def _module_view(name: str, tok: Optional[TokenLike]) -> Optional[ModuleView]:
         _log.warning("模块能力不可用 name=%r code=%s: %s",
                      name, e.code, e.message)
         return None
-    # 登记项视图的三件套在外层，能力信息在 data 里（模块载荷 = ModuleView）
     payload = view["data"]
     return cast(ModuleView, payload) if isinstance(payload, dict) else None
 
@@ -39,8 +70,7 @@ def _module_view(name: str, tok: Optional[TokenLike]) -> Optional[ModuleView]:
 def _examples_from(uri: str, tok: Optional[TokenLike]) -> list[str]:
     """按 schema 声明的来源 URI 取建议值（如 ``get://fonts/local`` 的族名）。
 
-    ``examples_from`` 本身是 manifest 里的**内部 URI**，这里走 ``invoke``
-    逃生门读它（URI 语法不稳定，但这一份由宿主模块声明自带）。
+    ``examples_from`` 是 manifest 里的内部 URI，这里走 ``invoke`` 逃生门；
     取不到（无权限 / 未知资源）→ ``[]`` 并记 WARNING：建议值缺失不该让整张
     格式表失败（选项本身仍然可用）。
     """
@@ -60,11 +90,7 @@ def _examples_from(uri: str, tok: Optional[TokenLike]) -> list[str]:
 
 def _field_view(key: str, prop: ParamProperty, tok: Optional[TokenLike],
                 sources: dict[str, list[str]]) -> FormatField:
-    """``params_schema.properties.<key>`` → :class:`FormatField`（只带已知键）。
-
-    ``examples_from`` 声明的动态清单按调用者身份解析（``sources`` 按 URI 缓存，
-    同一请求内 docx / pdf 只扫一次本机字体）。
-    """
+    """``params_schema.properties.<key>`` → :class:`FormatField`（只带已知键）。"""
     field: FormatField = {"key": key}
     if "type" in prop:
         field["type"] = prop["type"]
@@ -76,7 +102,7 @@ def _field_view(key: str, prop: ParamProperty, tok: Optional[TokenLike],
         uri = str(prop["examples_from"])
         if uri not in sources:
             sources[uri] = _examples_from(uri, tok)
-        field["examples"] = sources[uri]      # 动态清单盖过 manifest 里的静态声明
+        field["examples"] = sources[uri]      # 动态清单盖过静态声明
     if "default" in prop:
         field["default"] = prop["default"]
     if "description" in prop:
@@ -85,17 +111,7 @@ def _field_view(key: str, prop: ParamProperty, tok: Optional[TokenLike],
 
 
 def _formats_view(formats: Any, tok: Optional[TokenLike]) -> list[FormatView]:
-    """格式定义 + **能力视图**（``/api/formats`` 的响应体，出口契约）。
-
-    - ``fields``：该格式实际可设置的选项 = pipeline 各步模块 ``user_params``
-      的并集（声明顺序、去重），每项带模块声明的 ``type`` / ``enum`` /
-      ``examples`` / ``default``；UI 只显示、只提交这些键；
-    - ``defaults``：pipeline 各步 ``params`` 的合并值（格式自带默认）。
-
-    先读 pipeline，再依次读各模块的能力（内部 URI）——选项知识只来自模块
-    manifest，这里不做任何硬编码：导出引擎 ``_merge_options`` 用同一份
-    ``user_params`` 分发，二者天然一致。
-    """
+    """格式定义 + 能力视图（``/api/formats`` 与导出任务类型表单的共用视图）。"""
     cache: dict[str, Optional[ModuleView]] = {}
     sources: dict[str, list[str]] = {}
     out: list[FormatView] = []
@@ -129,3 +145,6 @@ def _formats_view(formats: Any, tok: Optional[TokenLike]) -> list[FormatView]:
             defaults=defaults,
         ))
     return out
+
+
+__all__ = ["FormatField", "FormatView", "_formats_view"]

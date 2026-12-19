@@ -6,14 +6,12 @@ import { createOverlay } from 'app/domain/overlay.js';
 import { createAuth, AUTH_RENEW_MS, AUTH_WATCH_MS } from 'app/domain/auth.js';
 import { createAuthPanel } from 'app/domain/auth-panel.js';
 import { createAppearance } from 'app/domain/appearance.js';
-import { createSelection } from 'app/domain/selection.js';
 import { createCounts } from 'app/domain/counts.js';
 import { createDataStream } from 'app/domain/data-stream.js';
 import { createTree } from 'app/domain/tree.js';
 import { createChapter } from 'app/domain/chapter.js';
-import { createFormats } from 'app/domain/formats.js';
-import { createExport } from 'app/domain/export.js';
 import { createReaderPage } from 'app/pages/reader.js';
+import { createTasksPage } from 'app/pages/tasks.js';
 import { createRouter } from 'app/router.js';
 
 const overlay=createOverlay();
@@ -35,22 +33,17 @@ overlay.register('appear', {
   trigger:$('btn-appear'),
 });
 
-const selection=createSelection({ transport });
 const counts=createCounts({ transport });
 const dataStream=createDataStream({ transport });
-const tree=createTree({ dataStream, counts, selection });
+const tree=createTree({ dataStream, counts });
 const chapter=createChapter({
   transport, dataStream, counts, tree,
   closeSideIfNarrow:()=>appearance.closeSideIfNarrow(),
 });
-const formats=createFormats({ transport });
-const exporter=createExport({
-  transport, selection, formats,
-  getCurrentSelection:()=>tree.current(),
-});
 
 const readerPage=createReaderPage({ tree, chapter, dataStream });
-const router=createRouter({ pages:[readerPage], ctx:{} });
+const tasksPage=createTasksPage({ transport });
+const router=createRouter({ pages:[readerPage, tasksPage], ctx:{} });
 
 /* 构建标识（F12 控制台可见）：入口实际加载的脚本地址带 ?v= 版本号；
    没有版本号 = 浏览器给的是旧缓存副本 → 直接提示硬刷新。 */
@@ -62,10 +55,12 @@ if(UI_SRCS.some(s=>!/\?v=\d+/.test(s)))
 appearance.buildPanel();
 appearance.initEvents();
 appearance.initSideResizer();
-exporter.initEvents();
+
+$('btn-tasks').addEventListener('click', ()=>{
+  window.location.hash='#/tasks';
+});
 
 router.start('reader');
-formats.load().catch(e=>console.warn('[reader] 格式列表加载失败：',e));
 auth.ensureAuth().catch(e=>console.warn('[reader] 授权检查失败：',e));
 auth.loadInfo();                    // 授权按钮的状态/高亮
 auth.renew();                       // 打开页面先续一次 token

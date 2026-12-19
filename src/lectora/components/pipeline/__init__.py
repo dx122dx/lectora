@@ -12,8 +12,9 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from .export import export, plan_groups
     from .naming import (DEFAULT_CONFIG, chain_label, safe_name, total_items)
-    from .source import (download_source, ensure_root_index, update_sources,
+    from .source import (download_source, ensure_root_index,
                          write_index_if_missing)
+    from .source_update import update_sources
     from .steps import (PipelineFile, build_steps, derive_pipeline_token,
                         load_pipeline_def, load_pipeline_file,
                         required_uri_permissions, run_steps, run_subpipeline,
@@ -47,15 +48,16 @@ _ATTRS: dict[str, str] = {
     "write_pipeline_file": "steps",
     # source
     "download_source": "source", "ensure_root_index": "source",
-    "update_sources": "source", "write_index_if_missing": "source",
+    "update_sources": "source_update", "write_index_if_missing": "source",
     # export
     "export": "export", "plan_groups": "export",
     # naming
     "DEFAULT_CONFIG": "naming",
     "chain_label": "naming", "safe_name": "naming", "total_items": "naming",
     # 子模块
-    "steps": "steps", "source": "source", "export": "export",
-    "naming": "naming", "guards": "guards", "overrides": "overrides",
+    "steps": "steps", "source": "source", "source_update": "source_update",
+    "export": "export", "naming": "naming", "guards": "guards",
+    "overrides": "overrides",
 }
 
 

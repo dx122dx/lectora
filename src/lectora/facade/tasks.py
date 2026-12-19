@@ -1,22 +1,22 @@
 # -*- coding: utf-8 -*-
-"""任务域：快照查询、产物读取、导出任务创建与取消。
+"""任务域：类型列表 / 表单 / 创建、快照查询、产物读取、取消与删除。
 
 **任务句柄**（``wait`` / 进度 / ``product_dir``）不在 Facade 里 —— 那是宿主
-内部调度，属于 CLI 导出链的实现细节。
+内部调度，属于 CLI 与后台编排的实现细节。
 """
 from __future__ import annotations
 
-from typing import IO, Any, Optional, cast
+from typing import IO, Optional, cast
 
-from lectora.components.resource.types import ExportTarget
-from lectora.utils.json_file import JsonFile
-from lectora.components.task import TaskSnapshot
+from lectora.components.task import (TaskCreated, TaskSnapshot, TaskTypeSchema,
+                                     TaskTypeView)
 from lectora.typecheck import FreeDict
+from lectora.utils.json_file import JsonFile
 from .base import Domain, path_segment
 
 
 class TasksDomain(Domain):
-    """任务的只读面 + 导出任务的创建 / 取消。"""
+    """任务的公开 API：创建类型驱动的建任务 + 只读查询 + 取消 / 删除。"""
 
     def list(self, *, kind: str = "",
              state: str = "") -> list[TaskSnapshot]:
@@ -30,7 +30,7 @@ class TasksDomain(Domain):
         return cast(TaskSnapshot,
                     data.data if isinstance(data, JsonFile) else data)
 
-    def field(self, kind: str, key: str, dot: str) -> Any:
+    def field(self, kind: str, key: str, dot: str) -> object:
         """快照字段值（``item/<kind>/<key>$<dot>``）。"""
         return self._call(
             f"get://task/item/{path_segment(kind)}/{path_segment(key)}${dot}")
@@ -41,24 +41,36 @@ class TasksDomain(Domain):
             f"get://task/item/{path_segment(kind)}/{path_segment(key)}"
             f"/{path_segment(name)}")
 
-    def new_export(self, fmt: str, *, targets: list[ExportTarget],
-                   options: Optional[FreeDict] = None, name: str = "",
-                   output: str = "") -> str:
-        """创建并提交导出任务，返回任务 URI（``get://task/item/export/<key>``）。"""
-        params: dict[str, object] = {"targets": list(targets)}
-        if options:
-            params["options"] = dict(options)
-        if name:
-            params["name"] = name
-        if output:
-            params["output"] = output
-        return str(self._call(
-            f"get://task/new/export/{path_segment(fmt)}", **params))
+    def types(self) -> list[TaskTypeView]:
+        """可用的任务创建类型列表。"""
+        return cast(list[TaskTypeView], self._call("get://task/types"))
+
+    def schema(self, type_id: str, *,
+               params: Optional[FreeDict] = None) -> TaskTypeSchema:
+        """某类型的表单描述（按当前表单值计算动态字段）。"""
+        return cast(TaskTypeSchema, self._call(
+            f"get://task/type/{path_segment(type_id)}/schema",
+            params=dict(params or {})))
+
+    def create(self, type_id: str, *,
+               params: Optional[FreeDict] = None,
+               copy_to: str = "") -> TaskCreated:
+        """按类型创建并提交任务，返回创建出的任务引用。"""
+        call_params: dict[str, object] = {"params": dict(params or {})}
+        if copy_to:
+            call_params["copy_to"] = copy_to
+        return cast(TaskCreated, self._call(
+            f"get://task/create/{path_segment(type_id)}", **call_params))
 
     def cancel(self, kind: str, key: str) -> TaskSnapshot:
         """请求取消（协作式），返回取消后的快照。"""
         return cast(TaskSnapshot, self._call(
             f"get://task/cancel/{path_segment(kind)}/{path_segment(key)}"))
+
+    def delete(self, kind: str, key: str) -> bool:
+        """删除任务（运行中先协作式取消，收尾后清理记录与产物）。"""
+        return bool(self._call(
+            f"get://task/delete/{path_segment(kind)}/{path_segment(key)}"))
 
 
 __all__ = ["TasksDomain"]

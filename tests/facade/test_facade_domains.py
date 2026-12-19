@@ -90,27 +90,43 @@ class TestTasks:
         facade.tasks.open_file("export", "k1", "a.docx")
         assert rec.last[0] == "get://task/item/export/k1/a.docx"
 
-    def test_new_export(self, facade, rec):
-        rec.response = Response(kind="url",
-                                data="get://task/item/export/abc")
-        uri = facade.tasks.new_export(
-            "pdf", targets=[{"path": "Halu", "kind": "dir"}],
-            options={"margin": 0}, name="书", output="out")
-        assert uri == "get://task/item/export/abc"
-        assert rec.last[0] == "get://task/new/export/pdf"
-        assert rec.last[2] == {
-            "targets": [{"path": "Halu", "kind": "dir"}],
-            "options": {"margin": 0}, "name": "书", "output": "out"}
+    def test_types(self, facade, rec):
+        rec.response = Response(kind="value",
+                                data=[{"id": "export", "label": "导出",
+                                       "description": ""}])
+        assert facade.tasks.types()[0]["id"] == "export"
+        assert rec.last[0] == "get://task/types"
 
-    def test_new_export_minimal(self, facade, rec):
-        rec.response = Response(kind="url", data="get://task/item/export/x")
-        facade.tasks.new_export("docx", targets=[{"path": "a", "kind": "md"}])
-        assert rec.last[2] == {"targets": [{"path": "a", "kind": "md"}]}
+    def test_schema(self, facade, rec):
+        rec.response = Response(kind="value", data={"id": "export"})
+        facade.tasks.schema("export", params={"format": "docx"})
+        assert rec.last[0] == "get://task/type/export/schema"
+        assert rec.last[2] == {"params": {"format": "docx"}}
+
+    def test_create(self, facade, rec):
+        rec.response = Response(kind="value", data={"type": "update",
+                                                    "tasks": []})
+        out = facade.tasks.create("update", params={"jobs": 2},
+                                  copy_to="/out")
+        assert out["type"] == "update"
+        assert rec.last[0] == "get://task/create/update"
+        assert rec.last[2] == {"params": {"jobs": 2}, "copy_to": "/out"}
+
+    def test_create_minimal(self, facade, rec):
+        rec.response = Response(kind="value", data={"type": "export"})
+        facade.tasks.create("export")
+        assert rec.last[0] == "get://task/create/export"
+        assert rec.last[2] == {"params": {}}
 
     def test_cancel(self, facade, rec):
         rec.response = Response(kind="value", data={"state": "cancelled"})
         assert facade.tasks.cancel("export", "k1")["state"] == "cancelled"
         assert rec.last[0] == "get://task/cancel/export/k1"
+
+    def test_delete(self, facade, rec):
+        rec.response = Response(kind="value", data=True)
+        assert facade.tasks.delete("export", "k1") is True
+        assert rec.last[0] == "get://task/delete/export/k1"
 
 
 class TestTokens:

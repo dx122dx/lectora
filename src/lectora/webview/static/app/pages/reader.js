@@ -6,7 +6,6 @@ import { definePage } from 'app/kernel/view.js';
 export function createReaderPage({ tree, chapter, dataStream }){
   function bindTree(signal){
     $('tree').addEventListener('click', e=>{
-      if(e.target.closest('.selbox')) return;
       const twist=e.target.closest('.twist');
       if(twist && !twist.classList.contains('leaf')){
         tree.toggleNode(twist.closest('.tnode'));
@@ -14,10 +13,6 @@ export function createReaderPage({ tree, chapter, dataStream }){
       }
       const row=e.target.closest('.tnode-row');
       if(row){ tree.onRowClick(row, chapter); }
-    },{signal});
-    $('tree').addEventListener('change', e=>{
-      const cb=e.target.closest('.selbox');
-      if(cb) tree.onCheck(cb);
     },{signal});
   }
 
@@ -55,6 +50,7 @@ export function createReaderPage({ tree, chapter, dataStream }){
   return definePage({
     id:'reader',
     mount(ctx, params, signal){
+      document.body.dataset.page='reader';
       bindTree(signal);
       bindMain(signal);
       bindTools(signal);

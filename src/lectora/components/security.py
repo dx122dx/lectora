@@ -110,10 +110,15 @@ DEFAULT_PERMISSIONS = (
     # 与候选值。只读面 all —— 不含 dynamic/new|remove，写动作仍须显式声明。
     "get://contribution/all/**",
     "get://fonts/**",
-    # 任务按需收窄：只放行导出任务的创建与查询，不放行整个 task origin
-    "get://task/new/export/**",
-    "get://task/item/export/**",
-    "get://task/item/placeholder/**",
+    # 任务默认可见面：查看 / 管理（取消、删除）与默认开放的创建类型。
+    # 更新任务（触网 / 写盘）属可选授权组，不在默认权限里。
+    "get://task/list**",
+    "get://task/types**",
+    "get://task/item/**",
+    "get://task/cancel/**",
+    "get://task/delete/**",
+    "get://task/type/export/schema**",
+    "get://task/create/export**",
 )
 
 # ROOT token 的授权：gitignore 风格通配符（**无 kind 特判** —— root 只是

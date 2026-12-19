@@ -9,13 +9,13 @@ from __future__ import annotations
 import json
 import re
 import time
-from typing import TYPE_CHECKING, Any, Callable, overload
+from typing import TYPE_CHECKING, Any, Callable, Optional, overload, cast
 from urllib.parse import parse_qs, unquote, urlparse
 
+from lectora.components.catalog.format_view import _formats_view
 from lectora.components.content.library import SearchHit, TreeNode
 from lectora.utils.console import get_logger
 from lectora.utils.paths import is_valid_filename
-from lectora.components.resource.types import ExportTarget
 from lectora.facade import (Facade, FacadeError, FacadeUnauthenticated,
                       FacadeUnauthorized)
 from lectora.components.resource.types import Chapter
@@ -27,8 +27,8 @@ from .auth import (_AUTH_CLIENT_RE, _AUTH_GATE, _auth_code_len,
                    _auth_code_shown, _auth_cookie_max_age, _auth_groups,
                    _auth_menu, _auth_token_max_ttl, _auth_token_ttl,
                    _permission_lines, _resolve_permissions)
-from .contracts import AuthRequest, ExportRequest
-from .formats import _formats_view
+from .contracts import (AuthRequest, TaskActionRequest, TaskCreateRequest,
+                        TaskSchemaRequest)
 from .http_util import _err_info, _http_status, _qint, _set_cookie_header
 from .static_assets import _index_page
 
@@ -294,6 +294,103 @@ def _get_formats(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     return
 
 
+def _get_task_types(h: ExportHandler, qs: dict[str, list[str]]) -> None:
+    h._json(Facade(h._token()).tasks.types())
+    return
+
+
+def _get_tasks_list(h: ExportHandler, qs: dict[str, list[str]]) -> None:
+    kind = (qs.get("kind") or [""])[0]
+    state = (qs.get("state") or [""])[0]
+    h._json(Facade(h._token()).tasks.list(kind=kind, state=state))
+    return
+
+
+def _read_json_object(h: ExportHandler, *, limit: int = 4 * 1024 * 1024
+                      ) -> Optional[FreeDict]:
+    """读 JSON 对象请求体；失败时直接回错误并返回 ``None``。"""
+    try:
+        length = int(h.headers.get("Content-Length") or 0)
+        if length > limit:
+            h._err("请求过大")
+            return None
+        raw = h.rfile.read(length) if length > 0 else b""
+        payload = json.loads(raw.decode("utf-8"))
+    except Exception as e:  # noqa: BLE001 —— 请求体解析失败
+        h._err(f"请求解析失败: {e}")
+        return None
+    if not isinstance(payload, dict):
+        h._err("请求体必须是 JSON 对象", 400)
+        return None
+    return cast(FreeDict, payload)
+
+
+def _payload_params(raw: object) -> Optional[FreeDict]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        return None
+    return cast(FreeDict, raw)
+
+
+def _post_task_schema(h: ExportHandler) -> None:
+    payload = _read_json_object(h)
+    if payload is None:
+        return
+    payload = check_meta(payload, TaskSchemaRequest,
+                         where="api/task-types/schema")
+    type_id = str(payload.get("type") or "").strip()
+    if not type_id:
+        return h._err("缺少任务类型", 400)
+    params = _payload_params(payload.get("params"))
+    if params is None:
+        return h._err("params 必须是对象", 400)
+    h._json(Facade(h._token()).tasks.schema(type_id, params=params))
+
+
+def _post_tasks(h: ExportHandler) -> None:
+    payload = _read_json_object(h)
+    if payload is None:
+        return
+    payload = check_meta(payload, TaskCreateRequest, where="api/tasks")
+    type_id = str(payload.get("type") or "").strip()
+    if not type_id:
+        return h._err("缺少任务类型", 400)
+    params = _payload_params(payload.get("params"))
+    if params is None:
+        return h._err("params 必须是对象", 400)
+    copy_to = str(h.server.output_dir or "")
+    h._json(Facade(h._token()).tasks.create(
+        type_id, params=params, copy_to=copy_to))
+
+
+def _post_task_cancel(h: ExportHandler) -> None:
+    payload = _read_json_object(h)
+    if payload is None:
+        return
+    payload = check_meta(payload, TaskActionRequest,
+                         where="api/tasks/cancel")
+    kind = str(payload.get("kind") or "").strip()
+    key = str(payload.get("key") or "").strip()
+    if not kind or not key:
+        return h._err("缺少 kind / key", 400)
+    h._json(Facade(h._token()).tasks.cancel(kind, key))
+
+
+def _post_task_delete(h: ExportHandler) -> None:
+    payload = _read_json_object(h)
+    if payload is None:
+        return
+    payload = check_meta(payload, TaskActionRequest,
+                         where="api/tasks/delete")
+    kind = str(payload.get("kind") or "").strip()
+    key = str(payload.get("key") or "").strip()
+    if not kind or not key:
+        return h._err("缺少 kind / key", 400)
+    Facade(h._token()).tasks.delete(kind, key)
+    h._json({"deleted": True, "kind": kind, "key": key})
+
+
 
 def _get_task(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     kind = (qs.get("kind") or [""])[0]
@@ -319,75 +416,6 @@ def _get_tasks(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     with Facade(h._token()).tasks.open_file(kind, tid, fname) as f:
         h._serve_io(f, download_name=fname)
     return
-
-
-def _post_export(h: ExportHandler) -> None:
-    try:
-        length = int(h.headers.get("Content-Length") or 0)
-        if length > 4 * 1024 * 1024:
-            return h._err("请求过大")
-        payload = json.loads(h.rfile.read(length).decode("utf-8"))
-    except Exception as e:
-        return h._err(f"请求解析失败: {e}")
-
-    # 入参边界校验（已知键宽容，未知键放行；失败只记录、不改流程）
-    if not isinstance(payload, dict):
-        # check_meta 只记录不抛错；非对象请求体必须在这里挡掉，
-        # 否则下面的 payload.get(...) 会 AttributeError → 500。
-        return h._err("请求体必须是 JSON 对象", 400)
-    payload = check_meta(payload, ExportRequest, where="api/export")
-
-    targets = payload.get("targets")
-    if not isinstance(targets, list) or not targets:
-        return h._err("请先勾选要导出的内容")
-
-    clean: list[ExportTarget] = []
-    for t in targets:
-        if not isinstance(t, dict):
-            continue
-        p = str(t.get("path", "")).strip("/")
-        k = "dir" if t.get("kind") == "dir" else "md"
-        # 空 path = 根目录：只接受「整目录」（勾选根目录 = 导出整库）
-        if p and not h._safe_rel(p):
-            continue
-        if not p and k != "dir":
-            continue
-        clean.append({"path": p, "kind": k})
-    if not clean:
-        return h._err("目标不合法")
-
-    fmt = str(payload.get("format") or "")
-    if not fmt:
-        return h._err("未指定导出格式")
-
-    options = {
-        "font": payload.get("font"),
-        "size_pt": payload.get("size_pt"),
-        "line_height": payload.get("line_height"),
-        "page_size": payload.get("page_size"),
-        "margin_top_cm": payload.get("margin_top"),
-        "margin_bottom_cm": payload.get("margin_bottom"),
-        "margin_left_cm": payload.get("margin_left"),
-        "margin_right_cm": payload.get("margin_right"),
-        "encoding": payload.get("encoding"),
-        "header": payload.get("header"),
-        "page_numbers": payload.get("page_numbers"),
-        "warm_images": payload.get("warm_images"),
-    }
-
-    # 创建导出任务是一次公开 API 调用：origin 创建任务并返回其 URI，
-    # 鉴权同样只发生在那一次调用里（未授权 → 401）。
-    # 导出线程更长命：这里传的是**调用者 token**，由 origin 在必要处
-    # 派生子 token 给后台任务使用（身份仍是「谁调用就用谁的」的延伸）。
-    try:
-        uri = Facade(h._token()).tasks.new_export(
-            fmt, targets=clean, options=options,
-            name=str(payload.get("name") or ""),
-            output=str(h.server.output_dir or ""))
-    except FacadeError as e:
-        return h._err(e.message or "导出失败",
-                      _http_status(e.code, default=400))
-    h._json({"task_id": uri.rsplit("/", 1)[-1]})
 
 
 def _auth_request(h: ExportHandler) -> None:
@@ -534,6 +562,8 @@ _GET_ROUTES: dict[str, _GetHandler] = {
     "/api/chapter": _get_chapter,
     "/api/formats": _get_formats,
     "/api/task": _get_task,
+    "/api/tasks": _get_tasks_list,
+    "/api/task-types": _get_task_types,
 }
 
 _GET_PREFIX_ROUTES: tuple[tuple[str, _GetHandler], ...] = (
@@ -545,7 +575,10 @@ _POST_ROUTES: dict[str, _PostHandler] = {
     "/api/auth/request": _auth_request,
     "/api/auth/renew": _auth_renew,
     "/api/auth/revoke": _auth_revoke,
-    "/api/export": _post_export,
+    "/api/task-types/schema": _post_task_schema,
+    "/api/tasks": _post_tasks,
+    "/api/tasks/cancel": _post_task_cancel,
+    "/api/tasks/delete": _post_task_delete,
 }
 
 

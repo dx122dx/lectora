@@ -14,8 +14,7 @@ from lectora.components.catalog.views import FormatsComponent
 from lectora.components.config import AppConfig, ConfigError
 from lectora.components.config.component import ConfigComponent
 from lectora.components.content.library import Library, LibraryComponent
-from lectora.components.pipeline.export import (EXPORT_PERMISSIONS,
-                                                EXPORT_TOKEN_TTL, export_task)
+from lectora.components.pipeline.export import submit_export_task
 from lectora.components.pipeline.overrides import apply_format_rules
 from lectora.components.pipeline.state import PipelineComponent
 from lectora.components.resource.types import ExportTarget
@@ -210,22 +209,16 @@ def _build_opts(args: argparse.Namespace,
 
 
 def _submit_and_wait(*, session: Session, args: argparse.Namespace,
-                     lib: Library, targets: list[ExportTarget], opts: FreeDict,
+                     targets: list[ExportTarget], opts: FreeDict,
                      fmt: FormatItem, overridden: bool,
                      token: TokenLike) -> tuple[Task, TaskSnapshot]:
-    """建任务、派生子 token、提交并等结束；返回 ``(任务, 快照)``。"""
+    """提交导出任务并等待结束；返回 ``(任务, 快照)``。"""
     mgr = session.get[TaskComponent]()
     mgr.cleanup(force_sweep=True)
-    task = mgr.create(
-        "export", f"cli-{os.getpid()}-{time.time_ns()}",
-        title=f"导出 {args.format}", token=token, render=True)
-    child = task.derive_token(list(EXPORT_PERMISSIONS),
-                              ttl=EXPORT_TOKEN_TTL)
-
-    mgr.submit(task, lambda t: export_task(
-        t, lib, targets, args.format, opts, name=args.name or "",
-        token=child,
-        fmt_override=fmt if overridden else None))
+    task = submit_export_task(
+        token=token, targets=targets, fmt_name=args.format, options=opts,
+        name=args.name or "", key=f"cli-{os.getpid()}-{time.time_ns()}",
+        fmt_override=fmt if overridden else None)
 
     try:
         snap = task.wait()
@@ -336,7 +329,7 @@ class ExportCommandNode(CommandNodeBase):
 
         task, snap = _submit_and_wait(
             session=session, args=args,
-            lib=session.get[LibraryComponent](), targets=targets,
+            targets=targets,
             opts=opts, fmt=fmt, overridden=overridden, token=token)
 
         product = task.product_dir()

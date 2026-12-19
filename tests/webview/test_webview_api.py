@@ -434,17 +434,6 @@ class TestApiInternal:
 
 
 class TestApiExportBody:
-    def test_non_dict_body_400(self, env):
-        """JSON 合法但不是对象 → 400，而不是 AttributeError → 500。"""
-        srv, _, _ = env
-        code, _ = _post(srv, "/api/export", body=b'["a"]')
-        assert code == 400
-
-    def test_empty_targets_400(self, env):
-        srv, _, _ = env
-        code, _ = _post(srv, "/api/export", body=b'{"targets": []}')
-        assert code == 400
-
     def test_cached_file(self, env):
         srv, lib, _ = env
         p = lib.asset_store.cache_dir / "test.png"

@@ -9,10 +9,14 @@
     external/<url>             -> str
     config/exports[$formats]   -> JsonFile | value
     fonts/local                -> list[FontFace]（本机字体清单；只读本机目录）
-    task/item/export/<tid>     -> JsonFile | value
-    task/item/export/<tid>/<f> -> Path      （来自 task data 的 files）
     task/item/<kind>/<key>     -> JsonFile | value
-    task/new/export/<fmt>      -> str       （origin 创建任务，返回其 URI）
+    task/item/<kind>/<key>/<f> -> Path      （来自 task data 的 files）
+    task/list                  -> list[TaskSnapshot]
+    task/types                 -> list[TaskTypeView]
+    task/type/<type>/schema    -> TaskTypeSchema（按 params 动态计算字段）
+    task/create/<type>         -> TaskCreated（按类型校验并创建提交任务）
+    task/cancel/<kind>/<key>   -> TaskSnapshot（请求协作式取消）
+    task/delete/<kind>/<key>   -> True（删除任务；运行中先取消、收尾后清理）
     security/tokens/<op>/...   -> TokenStr | dict | bool （token 管理；
                                   derive / query / test / covers / revoke / @self）
     contribution/<layer>/<verb>/...  -> dict | list[dict]（登记项管理；
@@ -30,7 +34,6 @@ import json
 import threading
 import time
 import urllib.parse
-import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import (TYPE_CHECKING, Any, Callable, NotRequired, Optional,
@@ -46,7 +49,7 @@ from lectora.utils.json_file import JsonFile
 from .types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL, ERROR_CODE_MALFORMED,
                     ERROR_CODE_NOT_FOUND, ERROR_CODE_UNAUTHENTICATED,
                     ERROR_CODE_UNAUTHORIZED, ERROR_CODE_UNSUPPORTED, Chapter,
-                    ExportTarget, ResourceError, Url)
+                    ResourceError, Url)
 
 if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
     from lectora.components.plugin.contribution import (
@@ -510,57 +513,61 @@ def _task_item(segs: list[str], dot_path: tuple[str, ...],
     return JsonFile(_task_file(f"task-{ttype}-{tid}"), data)
 
 
-def _task_new(segs: list[str], params: FreeDict,
-              token: "TokenLike | None" = None) -> str:
-    """new/export/<fmt>：创建导出任务并提交，返回任务 URI。
+_TASK_TYPE_CODES: dict[str, str] = {
+    "malformed": ERROR_CODE_MALFORMED,
+    "not_found": ERROR_CODE_NOT_FOUND,
+    "unsupported": ERROR_CODE_UNSUPPORTED,
+    "internal": ERROR_CODE_INTERNAL,
+    "unauthorized": ERROR_CODE_UNAUTHORIZED,
+    "unauthenticated": ERROR_CODE_UNAUTHENTICATED,
+}
 
-    ``token`` = 创建者身份；任务门面按它派生最小权限子 token，任务收尾
-    时统一回收。缺省为空 → 导出会以未授权失败，不越权。
-    """
-    if not segs or segs[0] != "export":
-        raise ResourceError(f"不支持创建任务：{segs[0] if segs else '(空)'}",
-                            code=ERROR_CODE_UNSUPPORTED)
-    fmt = (urllib.parse.unquote(segs[1]) if len(segs) > 1
-           else str(params.get("format") or ""))
-    if not fmt:
-        raise ResourceError("缺少导出格式", code=ERROR_CODE_MALFORMED)
 
-    targets = params.get("targets") or []
-    if not isinstance(targets, list) or not targets:
-        raise ResourceError("缺少导出目标", code=ERROR_CODE_MALFORMED)
+def _task_type_error(exc: Any) -> ResourceError:
+    """任务类型错误 → 携带语义码的 ``ResourceError``。"""
+    code = _TASK_TYPE_CODES.get(str(getattr(exc, "code", "") or ""),
+                                ERROR_CODE_MALFORMED)
+    return ResourceError(str(exc), code=code)
 
-    # 入参 targets 已知键宽容校验（ExportTarget：path / kind）；失败只记录
-    from lectora.typecheck import check_meta
-    for t in targets:
-        if isinstance(t, dict):
-            check_meta(t, ExportTarget, where=f"task/new/export/target")
 
-    from lectora.components.pipeline.export import (EXPORT_PERMISSIONS, EXPORT_TOKEN_TTL,
-                                   export_task)
+def _task_params(params: FreeDict) -> FreeDict:
+    """``params`` 查询体规整：缺省 → ``{}``；非对象 → malformed。"""
+    raw = params.get("params")
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ResourceError("params 必须是对象", code=ERROR_CODE_MALFORMED)
+    return cast(FreeDict, raw)
 
-    env = _env()
-    mgr = _task_manager()
-    key = uuid.uuid4().hex[:12]
-    task = mgr.create("export", key, title=f"导出 {fmt}", token=token,
-                      render=True, web=True)
-    child = task.derive_token(list(EXPORT_PERMISSIONS),
-                              ttl=EXPORT_TOKEN_TTL)
-    output = str(params.get("output") or "")
 
-    def _run(t: Any) -> None:
-        from lectora.components.content.library import LibraryComponent
+def _task_type_schema(segs: list[str], params: FreeDict,
+                      token: "TokenLike | None") -> Any:
+    from lectora.components.task.types import (TaskTypeError, get_task_type)
 
-        export_task(t, env.get[LibraryComponent](), targets, fmt,
-                    params.get("options") or {},
-                    name=str(params.get("name") or ""), token=child)
-        if output:
-            try:
-                t.copy_out(output)
-            except Exception as e:  # noqa: BLE001 —— 复制失败不影响产物
-                _log.warning("导出产物复制失败 %s: %s", output, e)
+    if not segs:
+        raise ResourceError("task/type 缺少类型", code=ERROR_CODE_MALFORMED)
+    type_id = urllib.parse.unquote(segs[0])
+    try:
+        task_type = get_task_type(type_id)
+        return task_type.schema(_task_params(params), token=token)
+    except TaskTypeError as e:
+        raise _task_type_error(e) from e
 
-    mgr.submit(task, _run)
-    return Url(f"get://task/item/export/{key}")
+
+def _task_create(segs: list[str], params: FreeDict,
+                 token: "TokenLike | None") -> Any:
+    from lectora.components.task.types import TaskTypeError, get_task_type
+
+    if not segs:
+        raise ResourceError("task/create 缺少类型", code=ERROR_CODE_MALFORMED)
+    type_id = urllib.parse.unquote(segs[0])
+    copy_to = str(params.get("copy_to") or "")
+    try:
+        task_type = get_task_type(type_id)
+        return task_type.create(_task_params(params), token=token,
+                                copy_to=copy_to)
+    except TaskTypeError as e:
+        raise _task_type_error(e) from e
 
 
 def _task_list(params: FreeDict) -> list[TaskSnapshot]:
@@ -585,6 +592,18 @@ def _task_cancel(segs: list[str]) -> FreeDict:
     return dict(task.snapshot)
 
 
+def _task_delete(segs: list[str]) -> bool:
+    """delete/<kind>/<key>：删除任务（结束态立刻清；运行态先取消再清理）。"""
+    if len(segs) < 2:
+        raise ResourceError("task/delete 缺少 kind 或 key",
+                            code=ERROR_CODE_MALFORMED)
+    kind = urllib.parse.unquote(segs[0])
+    key = urllib.parse.unquote(segs[1])
+    if not _task_manager().delete(kind, key):
+        raise ResourceError(f"任务不存在：{key}", code=ERROR_CODE_NOT_FOUND)
+    return True
+
+
 def _resolve_task(path: str, params: FreeDict,
                   token: "TokenLike | None" = None) -> Any:
     raw = (path or "").strip().lstrip("/")
@@ -595,14 +614,21 @@ def _resolve_task(path: str, params: FreeDict,
     segs = [s for s in main.split("/") if s]
 
     head = segs[0]
-    if head == "new":
-        return _task_new(segs[1:], params, token)
+    if head == "types":
+        from lectora.components.task.types import list_task_types
+        return list_task_types()
+    if head == "type":
+        return _task_type_schema(segs[1:], params, token)
+    if head == "create":
+        return _task_create(segs[1:], params, token)
     if head == "item":
         return _task_item(segs[1:], dot_path, params)
     if head == "list":
         return _task_list(params)
     if head == "cancel":
         return _task_cancel(segs[1:])
+    if head == "delete":
+        return _task_delete(segs[1:])
     raise ResourceError(f"未知 task 路径：{path}",
                         code=ERROR_CODE_UNSUPPORTED)
 

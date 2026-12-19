@@ -21,7 +21,8 @@ import pytest
 
 from lectora.utils.log_scope import install
 from lectora.components.module.policy import ParallelPolicy
-from lectora.components.pipeline.source import SourceSpec, download_source, update_sources
+from lectora.components.pipeline.source import SourceSpec, download_source
+from lectora.components.pipeline.source_update import update_sources
 from lectora.components.content.library import LibraryComponent
 from lectora.components.task.manager import TaskComponent
 
