@@ -1,13 +1,13 @@
 ﻿// 前端冒烟检查（纯 node 内置能力，无 npm 依赖）：
-//   1) 按 index.html 中 <script src> 的出现顺序，逐个做语法校验；
-//   2) 用最小 DOM 桩把全部脚本按同样顺序整体载入 —— 顶层 const/let 重名
-//      会直接抛 SyntaxError，跨文件引用缺失会在载入时暴露；
-//   3) 核对 index.html 的引用与 static/ 目录里的 js 文件双向一致。
+//   1) 核对 index.html 的模块入口与 import map 占位，且没有 classic 脚本标签；
+//   2) 从 app/main.js 沿逻辑说明符遍历模块图：引用必须存在、全部模块可达；
+//   3) 逐个模块做 ESM 语法校验（复制到临时 .mjs 后 `node --check`，不执行）。
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
-const vm = require('vm');
+const { spawnSync } = require('child_process');
 
 if (!process.argv[2]) {
   console.error('用法: node frontend_smoke.js <repo-root>');
@@ -15,146 +15,92 @@ if (!process.argv[2]) {
 }
 const ROOT = path.resolve(process.argv[2]);
 const STATIC = path.join(ROOT, 'src', 'lectora', 'webview', 'static');
+const APP = path.join(STATIC, 'app');
 const INDEX = path.join(STATIC, 'index.html');
 
 const problems = [];
 function fail(msg) { problems.push(msg); }
 
-function scriptSrcs() {
-  const html = fs.readFileSync(INDEX, 'utf8');
-  const out = [];
-  const re = /<script\s+src="\/static\/([^"]+)"><\/script>/g;
-  let m;
-  while ((m = re.exec(html)) !== null) out.push(m[1]);
+function walk(dir, out) {
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, ent.name);
+    if (ent.isDirectory()) walk(full, out);
+    else if (ent.name.endsWith('.js')) out.push(full);
+  }
   return out;
 }
 
-function makeEl(id) {
-  return {
-    id: id || '',
-    dataset: {},
-    style: { setProperty() {}, removeProperty() {}, getPropertyValue() { return ''; } },
-    classList: {
-      add() {}, remove() {}, toggle() {}, contains() { return false; }
-    },
-    addEventListener() {},
-    removeEventListener() {},
-    setAttribute() {},
-    removeAttribute() {},
-    getAttribute() { return null; },
-    querySelectorAll() { return []; },
-    querySelector() { return makeEl('q'); },
-    closest() { return null; },
-    get firstElementChild() { return makeEl('first'); },
-    get lastElementChild() { return makeEl('last'); },
-    children: [],
-    appendChild() {}, remove() {}, focus() {}, blur() {},
-    scrollIntoView() {},
-    getBoundingClientRect() { return { top: 0, left: 0, width: 0, height: 0 }; },
-    getClientRects() { return []; },
-    get offsetWidth() { return 340; },
-    get offsetHeight() { return 0; },
-    get offsetParent() { return null; },
-    get clientWidth() { return 0; },
-    get clientHeight() { return 0; },
-    textContent: '',
-    innerHTML: '',
-    value: '',
-    disabled: false,
-    checked: false,
-  };
+const moduleFiles = fs.existsSync(APP) ? walk(APP, []) : [];
+const modules = new Map();
+for (const f of moduleFiles) {
+  const rel = path.relative(STATIC, f).split(path.sep).join('/');
+  modules.set(rel, fs.readFileSync(f, 'utf8'));
+}
+if (!modules.size) fail('static/app 下没有模块文件');
+
+// 1) 首页入口与 import map
+const html = fs.readFileSync(INDEX, 'utf8');
+if (!html.includes('<script type="importmap">')) fail('index.html 缺少 importmap');
+if (!/__LECTORA_IMPORT_MAP__|\"imports\"/.test(html)) fail('index.html 缺少 import map 内容');
+const classic = /<script\s+src="\/static\/[^"]+"><\/script>/.test(html);
+if (classic) fail('index.html 仍有 classic 脚本标签');
+if (!/<script\s+type="module"\s+src="\/static\/app\/main\.js"><\/script>/.test(html))
+  fail('index.html 缺少唯一模块入口 /static/app/main.js');
+
+// 2) 模块图遍历
+const importRe = /^\s*import\s+(?:[^'"\n]*?\s+from\s+)?['"]([^'"]+)['"]/gm;
+function importsOf(code) {
+  const out = [];
+  let m;
+  importRe.lastIndex = 0;
+  while ((m = importRe.exec(code)) !== null) out.push(m[1]);
+  return out;
+}
+const graph = new Map();
+for (const [rel, code] of modules) {
+  const deps = importsOf(code);
+  graph.set(rel, deps);
+  for (const dep of deps) {
+    if (!dep.startsWith('app/')) fail(rel + ' 用了非逻辑说明符 import：' + dep);
+    if (!modules.has(dep)) fail(rel + ' 引用了不存在的模块：' + dep);
+  }
+}
+if (modules.has('app/main.js')) {
+  const seen = new Set();
+  const stack = ['app/main.js'];
+  while (stack.length) {
+    const cur = stack.pop();
+    if (seen.has(cur)) continue;
+    seen.add(cur);
+    for (const dep of graph.get(cur) || []) {
+      if (modules.has(dep)) stack.push(dep);
+    }
+  }
+  for (const rel of modules.keys()) {
+    if (!seen.has(rel)) fail('模块未被入口可达：' + rel);
+  }
+} else {
+  fail('缺少入口模块 app/main.js');
 }
 
-function makeContext() {
-  const document = {
-    currentScript: null,
-    body: makeEl('body'),
-    documentElement: makeEl('html'),
-    hidden: false,
-    getElementById(id) { return makeEl(id); },
-    querySelectorAll() { return []; },
-    querySelector() { return null; },
-    addEventListener() {},
-    removeEventListener() {},
-    createElement(tag) { return makeEl(tag); },
-  };
-  const window = {
-    document,
-    matchMedia() {
-      return { matches: false, addEventListener() {}, addListener() {} };
-    },
-    addEventListener() {},
-    crypto: { getRandomValues(a) { return a; } },
-    requestAnimationFrame() { return 0; },
-    setTimeout() { return 0; },
-    clearTimeout() {},
-    setInterval() { return 0; },
-    clearInterval() {},
-  };
-  window.window = window;
-  const sandbox = {
-    window,
-    document,
-    self: window,
-    console: { log() {}, info() {}, warn() {}, error() {}, debug() {} },
-    localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
-    crypto: window.crypto,
-    fetch() { return new Promise(function () {}); },
-    setTimeout: window.setTimeout,
-    clearTimeout: window.clearTimeout,
-    setInterval: window.setInterval,
-    clearInterval: window.clearInterval,
-    requestAnimationFrame: window.requestAnimationFrame,
-    IntersectionObserver: class {
-      observe() {} unobserve() {} disconnect() {}
-    },
-    URLSearchParams,
-    Uint8Array,
-    ArrayBuffer,
-    Date,
-    Math,
-    JSON,
-    Promise,
-  };
-  sandbox.globalThis = sandbox;
-  return vm.createContext(sandbox);
+// 3) 语法检查（临时 .mjs，不执行）
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'reader-smoke-'));
+try {
+  for (const [rel, code] of modules) {
+    const file = path.join(tmp, rel.replace(/\//g, '_') + '.mjs');
+    fs.writeFileSync(file, code, 'utf8');
+    const proc = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
+    if (proc.status !== 0) {
+      fail('语法错误 ' + rel + '：' + (proc.stderr || proc.stdout || '').trim());
+    }
+  }
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
 }
-
-const srcs = scriptSrcs();
-if (!srcs.length) fail('index.html 里没有找到 /static/*.js 引用');
-
-const onDisk = fs.readdirSync(STATIC).filter(function (f) {
-  return f.endsWith('.js');
-}).sort();
-
-srcs.forEach(function (f) {
-  if (!onDisk.includes(f)) fail('index.html 引用了不存在的文件：' + f);
-});
-onDisk.forEach(function (f) {
-  if (!srcs.includes(f)) fail('static/ 里的 ' + f + ' 没有被 index.html 引用');
-});
-
-const ctx = makeContext();
-srcs.forEach(function (f) {
-  const file = path.join(STATIC, f);
-  if (!fs.existsSync(file)) return;
-  const code = fs.readFileSync(file, 'utf8');
-  try {
-    new vm.Script(code, { filename: f });
-  } catch (e) {
-    fail('语法错误 ' + f + '：' + e.message);
-    return;
-  }
-  try {
-    vm.runInContext(code, ctx, { filename: f });
-  } catch (e) {
-    fail('载入失败 ' + f + '：' + e.message + ' | ' + String(e.stack || '').split('\n').slice(0, 4).join(' / '));
-  }
-});
 
 if (problems.length) {
   console.error('前端冒烟检查未通过：');
   problems.forEach(function (p) { console.error('  - ' + p); });
   process.exit(1);
 }
-console.log('前端冒烟检查通过：' + srcs.length + ' 个脚本，语法与按序载入均正常');
+console.log('前端冒烟检查通过：' + modules.size + ' 个模块，入口可达且语法正常');

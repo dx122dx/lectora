@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""导出面板（static + /api/formats）：行 ↔ 选项键 的静态口径。
+"""导出面板（static/app/domain/formats.js + /api/export）：行 ↔ 字段 ↔ 请求体键的口径。
 
 不需要 Node：只查两件容易错位的事——
-    1. `app.js` 的 `ROW_KEYS` 里每个行 id 都真的存在于 `index.html`；
-    2. 前端请求体里的每个选项键，服务端 `_do_post` 都真的读（写错名 = 静默丢参数）。
+    1. 字段控件描述表里的行 id 都真的存在于 ``index.html``；
+    2. 面板提交的每个请求体键，服务端 ``_do_post`` 都真的读
+       （写错名 = 静默丢参数）。
 """
 from __future__ import annotations
 
@@ -11,15 +12,11 @@ import re
 
 from lectora.webview.static_assets import _STATIC_DIR
 
+_FORMATS = _STATIC_DIR / "app" / "domain" / "formats.js"
+
 
 def _read(name: str) -> str:
     return (_STATIC_DIR / name).read_text(encoding="utf-8")
-
-
-def _js_all() -> str:
-    """static/ 下全部前端脚本的文本（已拆成多个按序加载的 script）。"""
-    return "\n".join(p.read_text(encoding="utf-8")
-                     for p in sorted(_STATIC_DIR.glob("*.js")))
 
 
 def _server_src() -> str:
@@ -29,24 +26,41 @@ def _server_src() -> str:
                      for p in sorted(pkg.glob("*.py")))
 
 
-def test_row_keys_have_rows():
-    js = _js_all()
+def _controls() -> list[tuple[str, str, str]]:
+    """返回 (字段键, 所在行, 请求体键)。"""
+    src = _FORMATS.read_text(encoding="utf-8")
+    block = re.search(r"export const FIELD_CONTROLS=\{(.*?)\n\};", src, re.S)
+    assert block, "formats.js 里找不到 FIELD_CONTROLS"
+    out: list[tuple[str, str, str]] = []
+    for m in re.finditer(r"^\s+(\w+):\s*\{([^}]*)\}", block.group(1), re.M):
+        key, body = m.group(1), m.group(2)
+        row_m = re.search(r"row:'([a-z-]+)'", body)
+        assert row_m, f"{key} 缺少 row"
+        param_m = re.search(r"param:'([a-z_]+)'", body)
+        out.append((key, row_m.group(1), param_m.group(1) if param_m else key))
+    return out
+
+
+def test_rows_have_elements():
     html = _read("index.html")
-    block = re.search(r"const ROW_KEYS=\{(.*?)\n\};", js, re.S)
-    assert block, "app.js 里找不到 ROW_KEYS"
-    rows = re.findall(r"'(row-[a-z-]+)':", block.group(1))
-    assert rows, "ROW_KEYS 为空"
-    for row in rows:
+    rows = {row for _, row, _ in _controls()}
+    assert rows, "FIELD_CONTROLS 为空"
+    for row in sorted(rows):
         assert f'id="{row}"' in html, f"index.html 缺少行 {row}"
 
 
 def test_payload_keys_are_read_by_server():
-    js = _js_all()
     server = _server_src()
-    block = re.search(r"const OPT=\{(.*?)\n  \};", js, re.S)
-    assert block, "app.js 里找不到 OPT 表"
-    keys = re.findall(r"^\s+(\w+):\(\)=>", block.group(1), re.M)
-    assert keys, "OPT 为空"
-    for key in keys:
-        assert f'payload.get("{key}")' in server, \
-            f"服务端不读请求体的 {key!r}"
+    controls = _controls()
+    assert controls, "FIELD_CONTROLS 为空"
+    for key, _row, payload_key in controls:
+        assert f'payload.get("{payload_key}")' in server, \
+            f"服务端不读请求体的 {payload_key!r}（来自字段 {key}）"
+
+
+def test_control_kinds_are_all_handled():
+    src = _FORMATS.read_text(encoding="utf-8")
+    kinds = set(re.findall(r"kind:'(\w+)'", src))
+    assert kinds, "FIELD_CONTROLS 里没有 kind"
+    for kind in sorted(kinds):
+        assert f"case '{kind}':" in src, f"fieldValue 未处理控件类型 {kind}"

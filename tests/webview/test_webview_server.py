@@ -79,25 +79,31 @@ class TestIndex:
         assert len(body) > 0
 
     def test_static_refs_are_versioned(self, env):
-        """静态引用带 ?v=<mtime>：改文件即换 URL，
+        """静态引用带 ?v=<mtime>（含嵌套模块与 import map）：改文件即换 URL，
         避免「旧脚本配新 index.html」这类错配（面板空白的老坑）。"""
         import re as _re
         srv, _, _ = env
         code, body = _get(srv, "/")
         assert code == 200
         html = body.decode("utf-8")
-        refs = _re.findall(r"/static/([\w.\-]+)\?v=\d+", html)
-        expected = sorted(p.name for p in _STATIC_DIR.iterdir()
-                          if p.suffix in (".js", ".css"))
+        assert "__LECTORA_IMPORT_MAP__" not in html
+        refs = set(_re.findall(r"/static/([\w./\-]+)\?v=\d+", html))
+        expected = {"style.css"} | {
+            p.relative_to(_STATIC_DIR).as_posix()
+            for p in _STATIC_DIR.rglob("*.js")
+        }
         assert expected, "static 目录里没有 js/css"
-        assert sorted(refs) == expected
+        assert refs == expected
+        for rel in expected:
+            v = (_STATIC_DIR / rel).stat().st_mtime_ns
+            assert f"/static/{rel}?v={v}" in html
 
     def test_versioned_static_serves(self, env):
         """带 ?v= 的静态资源照常可取（query 不进路径解析）。"""
         srv, _, _ = env
-        code, body = _get(srv, "/static/00-core.js?v=123")
+        code, body = _get(srv, "/static/app/main.js?v=123")
         assert code == 200
-        assert b"function" in body
+        assert b"import" in body
 
 
 # --------------------------------------------------------------------------- #
@@ -118,7 +124,7 @@ class TestNotFound:
 class TestHead:
     def test_static_head_headers_without_body(self, env):
         srv, _, _ = env
-        code, headers, body = _head(srv, "/static/00-core.js")
+        code, headers, body = _head(srv, "/static/app/main.js")
         assert code == 200
         assert int(headers["Content-Length"]) > 0
         assert headers["Content-Type"].startswith("application/javascript")

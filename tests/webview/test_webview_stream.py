@@ -219,7 +219,7 @@ class TestTreeStreamUrl:
 
     def test_app_js_uses_question_mark(self):
         text = "\n".join(p.read_text(encoding="utf-8")
-                         for p in sorted(_STATIC.glob("*.js")))
+                         for p in sorted((_STATIC / "app").rglob("*.js")))
         assert "/api/tree?offset=" in text
         assert "/api/tree&offset=" not in text
 

@@ -3,9 +3,9 @@
 
 只查两类"容易静默错位"的事：
 
-    1. ``app.js`` 里 ``$('auth-…')`` 取的授权面板元素 id，必须真的在
+    1. 前端模块里 ``$('auth-…')`` 取的授权面板元素 id，必须真的在
        ``index.html`` 里（写错 id = 面板里少一块 / 按钮点了没反应）；
-    2. ``app.js`` 里写死的 ``/api/…`` 端点，必须真的在 ``server.py`` 里有
+    2. 前端模块里写死的 ``/api/…`` 端点，必须真的在 webview 包里有
        路由（写错端点 = 静默 404，页面上只表现为"功能没反应"）。
 """
 from __future__ import annotations
@@ -22,9 +22,9 @@ def _read(name: str) -> str:
 
 
 def _js_all() -> str:
-    """static/ 下全部前端脚本的文本（已拆成多个按序加载的 script）。"""
+    """static/app 下全部前端模块的文本（按目录排序拼接）。"""
     return "\n".join(p.read_text(encoding="utf-8")
-                     for p in sorted(_STATIC.glob("*.js")))
+                     for p in sorted((_STATIC / "app").rglob("*.js")))
 
 
 def test_auth_element_ids_exist():
@@ -38,7 +38,7 @@ def test_auth_element_ids_exist():
 def test_api_endpoints_have_routes():
     js = _js_all()
     server = _server_src()
-    endpoints = sorted({m.strip("'") for m in re.findall(r"'/api/[a-z/]+'", js)})
+    endpoints = sorted({m for m in re.findall(r"(?<=')/api/[a-z/]+", js)})
     assert endpoints, "app.js 里找不到 /api 端点"
     for ep in endpoints:
         assert f'"{ep}"' in server, f"server.py 里没有路由 {ep}"
@@ -48,10 +48,10 @@ def test_renew_wiring():
     """续期链路的四处接线：按钮元素 / 事件绑定 / 端点 / 两个定时器。"""
     js, html = _js_all(), _read("index.html")
     assert 'id="auth-renew"' in html
-    assert "$('auth-renew').addEventListener" in js
+    assert "addEventListener('click', renewAuthManual)" in js
     assert "'/api/auth/renew'" in js
-    assert "setInterval(renewAuth" in js
-    assert "setInterval(watchAuthState" in js
+    assert "setInterval(()=>{ auth.renew(); }, AUTH_RENEW_MS)" in js
+    assert "setInterval(()=>{ auth.watch(); }, AUTH_WATCH_MS)" in js
     assert "visibilitychange" in js
 
 
@@ -120,12 +120,12 @@ def _server_src() -> str:
 
 #: 流式链路的骨架符号：少一个就是整块功能失效（缓存 / 续拉 / 视口 / 定位 / 计数）。
 _STREAM_SYMBOLS = (
-    "streamRows", "NODE_CACHE", "FEEDS", "FEED_IO", "TREE_FEEDS",
-    "FEED_BATCH", "nodeFeedKey", "nodeUrl", "ensureNodeStream",
+    "readNdjson", "NODE_CACHE", "FEEDS", "FEED_IO", "FEED_BATCH",
+    "nodeFeedKey", "nodeUrl", "ensureNodeStream",
     "pumpStream", "notifyStream", "feedObserver", "renderFeed", "makeFeed",
     "revealInTree", "ensureChildNode",
     "makeCountWatcher", "scheduleCounts", "flushCounts",
-    "updateSelCount", "paintSelCount", "renderDirPage",
+    "updateCount", "paintCount", "renderDirPage",
 )
 
 
