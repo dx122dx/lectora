@@ -5,7 +5,8 @@
 
     python agent.py --agent:tools/debug_component.py browse
 
-通过 ``session.get[DebugComponent]()`` 获取视图；命令后的参数不再用于字段别名。
+通过 ``session.get[shared.DebugComponent]()`` 获取视图（``shared`` 是调试共享私有子空间
+``agentsShared._debugging_shared_namespace``）；命令后的参数不再用于字段别名。
 
 视图里的方法都走真实调用链（同样的 URI 语义、同样的鉴权），不复制业务逻辑：
 ``resolve`` 是原始分派，其余是 facade 的薄包装。持有的 token 是 ``*://**``，
@@ -18,6 +19,7 @@ import sys
 import sys as _sys
 import time
 from pathlib import Path as _Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Optional
 
 _SRC = _Path(__file__).resolve().parent.parent / "src"
@@ -35,6 +37,7 @@ if TYPE_CHECKING:
     from lectora.components.resource.types import Chapter
     from lectora.components.resource.uri import Response
     from lectora.components.task.manager import TaskSnapshot
+    from lectora.core.session import Session
 
 #: 调试视图持有的权限：能摸到任何 URI。调试专用，不要用在非受信环境。
 DEBUG_PERMISSIONS = ("*://**",)
@@ -53,7 +56,7 @@ class HelpText(str):
 
 
 class DebugView:
-    """``session.get[DebugComponent]()`` 的产出：常用调试动作的薄包装。"""
+    """``session.get[shared.DebugComponent]()`` 的产出：常用调试动作的薄包装。"""
 
     __slots__ = ("session", "token")
 
@@ -176,23 +179,48 @@ def premain(args: str) -> None:
     """校验启动；实际注册在 ``agentmain`` 等待 Session 就绪后进行。"""
     if (args or "").strip():
         print("[debug_component] 参数已忽略：通过 "
-              "session.get[DebugComponent]() 获取调试视图", file=sys.stderr)
+              "session.get[shared.DebugComponent]() 获取调试视图", file=sys.stderr)
+
+
+def _wait_session(timeout: float = 10.0) -> Optional["Session"]:
+    """等主程序装好 Session；超时返回 ``None``，不在后台无限挂着。"""
+    from lectora.core.session import Session
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        sess = Session.maybe_current()
+        if sess is not None:
+            return sess
+        time.sleep(0.05)
+    return None
+
+
+def _debugging_shared() -> Optional[SimpleNamespace]:
+    """取调试共享私有子空间（首次创建）；未经 ``agent.py`` 加载时无共享对象。"""
+    shared = globals().get("agentsShared")
+    if shared is None:
+        return None
+    subs = shared.__dict__.setdefault(
+        "_debugging_shared_namespace", SimpleNamespace())
+    return subs
 
 
 def agentmain(args: str) -> None:
-    """等待主程序建好 Session 后显式注册 DebugComponent。"""
-    from lectora.core.session import Session
-
-    while True:
-        sess = Session.maybe_current()
-        if sess is not None:
-            break
-        time.sleep(0.05)
-    sess.register(DebugComponent)
-    print(f"[debug_component] 已注册 DebugComponent（DebugView，"
+    """等待主程序建好 Session 后显式注册 DebugComponent，并挂进调试共享空间。"""
+    sess = _wait_session()
+    if sess is None:
+        print("[debug_component] 等待 Session 超时（主程序可能已退出），未注册",
+              file=sys.stderr)
+        return
+    added = sess.register[DebugComponent]()
+    subs = _debugging_shared()
+    if subs is not None:
+        setattr(subs, "DebugComponent", DebugComponent)
+    state = "已注册" if added else "已在当前 Session 注册，跳过"
+    print(f"[debug_component] {state} DebugComponent（DebugView，"
           f"权限 {' '.join(DEBUG_PERMISSIONS)}）；"
-          "通过 session.get[DebugComponent]() 获取", file=sys.stderr)
+          "通过 session.get[shared.DebugComponent]() 获取", file=sys.stderr)
 
 
 __all__ = ["DEBUG_PERMISSIONS", "HelpText", "DebugView", "DebugComponent",
-           "premain"]
+           "premain", "agentmain"]

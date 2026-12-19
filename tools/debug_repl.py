@@ -37,6 +37,7 @@ import time
 import traceback
 from multiprocessing.connection import Listener
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Iterator, Optional
 
 #: 未指定管道名时的缺省值；客户端不传参时用同一个名字。
@@ -330,19 +331,29 @@ class _ReplConsole(code.InteractiveConsole):
 
 
 def _namespace() -> dict[str, Any]:
-    """构造求值命名空间：活对象直接取，未就绪就抛 ``SessionError``。"""
+    """构造求值命名空间：活对象直接取，未就绪就抛 ``SessionError``。
+
+    ``agentsShared`` 是 ``agent.py`` 注入的跨 agent 共享命名空间，其调试私有
+    子空间同时以 ``shared`` 预置（与 exec 通道一致）。
+    """
     from lectora.core.session import Session        # 延迟导入：顶层不碰 lectora
     from lectora.components.config.component import ConfigComponent
     from lectora.components.content.library import LibraryComponent
     from lectora.components.task.manager import TaskComponent
 
     session = Session.current()
-    return {
+    ns: dict[str, Any] = {
         "session": session,
         "lib": session.get[LibraryComponent](),
         "tasks": session.get[TaskComponent](),
         "config": session.get[ConfigComponent](),
     }
+    agents_shared = globals().get("agentsShared")
+    if agents_shared is not None:
+        ns["agentsShared"] = agents_shared
+        ns["shared"] = agents_shared.__dict__.setdefault(
+            "_debugging_shared_namespace", SimpleNamespace())
+    return ns
 
 
 _console_lock = threading.Lock()

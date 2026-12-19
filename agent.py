@@ -18,6 +18,10 @@ agent 模块可提供两个可选函数，缺失视为 no-op::
 ``premain`` 抛异常 → 打印堆栈、跳过该 agent（其 ``agentmain`` 也不再执行），
 其余 agent 与主程序照常启动。首个裸 ``--`` 之后的 token 不扫描，与
 ``lectora/cli/_reserved.py`` 的终止符语义一致。
+
+每个加载的 agent 模块在顶层代码执行前注入全局 ``agentsShared``（进程内唯一的
+``SimpleNamespace``），供不同 agent 交换对象；工具私有条目放进各自的子命名空间，
+公共层只放通用约定。
 """
 from __future__ import annotations
 
@@ -27,13 +31,16 @@ import threading
 import traceback
 from dataclasses import dataclass
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Optional, Sequence
 
 ROOT = Path(__file__).resolve().parent      # 本文件就放在仓库根
 
 _PREFIX = "--agent:"
 _TERMINATOR = "--"
+
+#: 进程内所有 agent 共用的交换空间；各 agent 的私有条目放进各自的子命名空间。
+agentsShared: SimpleNamespace = SimpleNamespace()
 
 
 @dataclass(frozen=True)
@@ -104,6 +111,7 @@ def _load(spec: _Spec, index: int) -> Optional[ModuleType]:
             return None
         module = importlib.util.module_from_spec(loader)
         sys.modules[name] = module        # dataclass / 自引用要求先登记
+        setattr(module, "agentsShared", agentsShared)  # 顶层代码与钩子都按全局名访问
         loader.loader.exec_module(module)
         return module
     except KeyboardInterrupt:

@@ -42,6 +42,18 @@ def agentmain(args: str) -> None:
     """在后台线程里干活，不要阻塞主线程。"""
 ```
 
+## 共享命名空间
+
+`agent.py` 在模块级创建进程内唯一的 `agentsShared`（`types.SimpleNamespace`），并在每个
+agent 模块执行前注入为模块全局 `agentsShared`，供不同 agent 交换对象：
+
+- 模块顶层代码、`premain`、`agentmain` 都可直接引用全局名 `agentsShared`；
+- 不经 `agent.py` 加载时（如客户端脚本复用模块函数）没有注入，用
+  `globals().get("agentsShared")` 取，别硬假设存在；
+- 公共层只放通用约定；工具 / 组件把私有条目放进各自的子命名空间
+  （调试工具用 `agentsShared._debugging_shared_namespace`）；
+- agent 是 daemon 线程，进程退出不通知；写入条目自行约定键名、必要时加锁。
+
 ## 调试控制台
 
 ### 启动
@@ -86,6 +98,8 @@ lib              # session.get[LibraryComponent]()，章节库
 tasks            # 任务管理器
 config           # 运行配置
 args             # 命令行参数
+agentsShared     # agent.py 注入的跨 agent 共享 SimpleNamespace
+shared           # 调试共享私有子空间：agentsShared._debugging_shared_namespace
 ```
 
 示例：
