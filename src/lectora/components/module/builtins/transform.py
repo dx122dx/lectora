@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """内置 source：transform 类（process-html / create-placeholder）。
 
 统一输出 ``builtin:chapter`` 组（每项一个 Chapter）。

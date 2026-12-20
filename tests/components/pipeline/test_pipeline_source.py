@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """源执行期凭证（``pipeline/source.py::source_permissions``）的权限语义。
 
 锁定的关键点：模块 assets 的 URI 里 ``<ns>:<name>`` 是**一整段** —— 模式

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """pipeline 装配、执行、延迟加载。
 
 - ``build_steps``：pipeline 定义 → [(Module, params), ...]；校验类型链

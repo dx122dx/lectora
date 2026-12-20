@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """argparse 的帮助渲染：用 Rich 直接渲染，而不是预渲染成字符串再塞回 epilog。
 
 ``RichArgumentParser`` 重写 ``print_help``：usage / description / 选项组 /

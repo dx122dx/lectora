@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 /* 任务页：独立页面装配（内容目标选择器、任务列表与新建任务表单）。 */
 
 import { $ } from 'app/kernel/dom.js';

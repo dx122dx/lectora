@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """源更新：单源执行、多源并发、索引维护。"""
 from __future__ import annotations
 

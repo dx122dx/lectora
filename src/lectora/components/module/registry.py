@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """模块注册表：内置模块 + 插件提供的模块（命名空间由 Identifier 处理）。
 
 实例化而非模块级全局：内置模块的绑定状态（``manifest.bind_namespace``）属于

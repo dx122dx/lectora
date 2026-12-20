@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """令牌域：token 的查询 / 签发 / 校验 / 续期 / 吊销 / 清理。
 
 所有操作都由**当前 facade 身份**发起：``derive`` 只能签发子集，``@self``

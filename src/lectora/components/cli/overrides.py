@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``--override`` 的解析 / 类别收敛（覆盖引擎的命令行入口）。
 
 保留参数（``-c`` / ``-D``）的启动期剥离

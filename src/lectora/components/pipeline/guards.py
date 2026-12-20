@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """pipeline 步骤入参守卫：形状 / kind / 载荷的声明、校验与静态收窄。
 
 ``Module.run`` 的入参是 ``Bundle | BundleGroup | None``：上一步可能给出单值、

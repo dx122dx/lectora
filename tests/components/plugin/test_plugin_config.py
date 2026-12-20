@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """插件配置：``data/plugins/<ns>/config.json`` 读写 + ``ctx.settings`` 注入。"""
 from __future__ import annotations
 from lectora.core.session import Session

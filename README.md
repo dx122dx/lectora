@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com> -->
 # 临高启明本地阅读器
 
 基于公开数据源的本地阅读器：**目录树浏览**（多选、懒加载、目录页、wiki 延迟抓取）与 **txt / docx / pdf / epub 导出**。

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """生成配置 schema 的类型存根：``schema.pyi``。
 
 运行时快照是 ``types.SimpleNamespace``（不需要生成 .py）；存根只提供静态

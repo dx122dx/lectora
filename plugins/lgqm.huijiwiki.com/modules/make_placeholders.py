@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """make-placeholders：把列表页条目渲染成占位符章节。
 
 表头文案、标签来源、文件名规则都是本插件的内容约定：换站点只改这里，

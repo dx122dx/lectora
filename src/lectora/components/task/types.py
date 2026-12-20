@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """任务创建类型：表单描述与创建入口的抽象 + 注册表。
 
 类型只描述自己的字段并负责参数校验 / 创建 / 提交；生命周期仍归

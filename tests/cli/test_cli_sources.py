@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``sources`` 子命令：list / info / update（直调命令节点，不跑子进程）。
 
 关注点：只读动作不触网也不写盘；组合冲突（名字 / 选项放错子命令）由

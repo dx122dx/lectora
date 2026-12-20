@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """本地贡献覆盖层：读取合并 / 类别白名单 / 唯一写入口。
 
 - **读合并**：覆盖层贡献进登记表，且同名**覆盖**插件自带的声明；

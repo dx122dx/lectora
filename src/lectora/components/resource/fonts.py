@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """本机字体清单：``get://fonts/local`` 的产出，也给 pdf-render 反查字体文件。
 
 三件事：

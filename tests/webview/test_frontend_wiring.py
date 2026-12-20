@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """前端接线静态核对（本机无 node，只能核对两侧的字符串口径）。
 
 只查两类"容易静默错位"的事：

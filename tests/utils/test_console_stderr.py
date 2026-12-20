@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``capture_foreign_stderr``：接管 C 层直接写进 fd 2 的输出。
 
 GTK/GIO 用 C 层的 ``fprintf(stderr, …)`` 打 ``GLib-GIO-WARNING``，绕过

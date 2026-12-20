@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """contributions CLI：dynamic list/info/remove/path，不加载插件代码。"""
 from __future__ import annotations
 

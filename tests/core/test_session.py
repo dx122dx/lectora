@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """Session：进程级唯一入口的作用域、显式注册、惰性加载与收尾。
 
 - ``Session.current()`` 未安装 → ``SessionError``（不给隐式默认）；

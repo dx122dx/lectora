@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """内置任务创建类型：导出与数据源更新。
 
 表单字段只描述能力（后端 schema），前端按通用控件渲染；创建入口复用既有导出

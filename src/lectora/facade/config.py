@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """配置域：目前对外暴露的是导出格式定义（``get://config/exports``）。
 
 其它配置域（server / tasks / log …）没有 URI 入口，属宿主内部装配，不经 Facade。

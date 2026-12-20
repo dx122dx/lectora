@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """路径包含性回归。
 
 - assets 五 category 的 ``..`` 越界：读与写（open:// mode=w）都必须被拒，

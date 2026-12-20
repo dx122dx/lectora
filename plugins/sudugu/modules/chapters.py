@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``fill-chapters``：对缺正文的章节回退到单页 HTML。
 
 触发条件只有一种 —— 某个 TXT 分包没能下载下来（网络 / 风控 / 分包缺失）。

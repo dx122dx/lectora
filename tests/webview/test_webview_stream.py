@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """NDJSON 流式通道：首行 total、逐条条目、末行 done、鉴权优先。
 
 流式协议（本仓默认 HTTP/1.0）：

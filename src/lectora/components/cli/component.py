@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """CLI 组件：``session.get[CliComponent]()`` 的装配点（身份注入）。
 
 命令树本身在 :mod:`.api` 与 ``commands/``；本模块只把 ``acquire_token`` 派生的

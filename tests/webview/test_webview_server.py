@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """WebView 服务器基础：helpers / 首页 / 404 / HEAD。"""
 from __future__ import annotations
 

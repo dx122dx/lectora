@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """CLI 入口：剥离保留参数 → Boot → Session → 交给 ``CliComponent`` 执行。
 
 执行面（解析、命令、帮助、退出码）全在 :mod:`lectora.components.cli`；

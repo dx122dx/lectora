@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """边界校验：外部数据进入 / 离开内部时按契约校验形态（trycast 封装）。
 
 只做**外部边界**（HTTP 请求体、JSON / YAML 解析、写出文件前的响应）。内部

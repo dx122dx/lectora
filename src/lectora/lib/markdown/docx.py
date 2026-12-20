@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """DOCX 渲染器：节点树 → python-docx 文档（真正的 Word 结构）。
 
 职责边界（与统一 md 层一致）：

@@ -1,6 +1,7 @@
 [project]
 name = "reader"
 version = "0.1.0"
+license = "AGPL-3.0-only"
 description = "临高启明本地阅读器：目录树浏览与 txt / docx / pdf / epub 导出"
 readme = "README.md"
 requires-python = ">=3.10"

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """源更新状态：``data/lock/sources-lock.json`` 的读写与到期判定。
 
 按源标识记录最近一次成功 / 尝试的时间、当时版本与连续失败次数。读取一律宽容

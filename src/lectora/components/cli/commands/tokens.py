@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """tokens 命令节点：审计 / 签发 / 吊销 / 清理持久化 token。
 
 只改 ``data/lock/tokens.json``；运行中的 browse 不感知，需重启（不做 IPC）。

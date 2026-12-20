@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """HTML 渲染器：节点树 → HTML5 片段（网页 / PDF / EPUB 共用）。
 
 契约（**只加不删**，调用方与 CSS 不必改）：

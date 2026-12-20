@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """速读谷脚本的共享实现：书名清洗 / 源条目模板 / 抓书名 / 缓存寻址 / 配置旋钮。
 
 两个脚本（``add_book`` / ``clear_cache``）与测试都从这里取，同一件事只写一遍。

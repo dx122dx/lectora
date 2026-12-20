@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """外部域：把外部 URL 标注成 ``get://external/...``。
 
 origin 只解码、**不下载** —— 下载是 ``AssetStore`` 的职责，且后端代理端点有

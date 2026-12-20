@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """覆盖表：用户手写的规则，按类别作用于 pipeline-like 目标。
 
 覆盖目录（config 的 ``overrides`` 字段，默认 ``data/overrides/``）下的全部

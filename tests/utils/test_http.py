@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``lectora.utils.http`` 流式入口：open_stream / StreamResponse / transport_errors。
 
 用本机慢速 HTTP server 验证：

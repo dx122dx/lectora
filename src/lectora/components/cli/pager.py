@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """长输出分页：pypager（可选）→ less.exe → 直接打印。
 
 pypager 是纯 Python 分页器，支持搜索与 less 键位；但不因内容短于一屏而

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """源更新共享编排：选择、覆盖应用、任务创建与后台并发执行。
 
 CLI 与网页的「数据源更新」都经这里：规则 / 默认筛选 / 任务粒度 / 锁表记录 /

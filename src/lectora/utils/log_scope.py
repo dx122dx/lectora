@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """日志作用域标签：把「这条日志属于谁、属于哪一层」写进**消息文本**。
 
 同一时刻有多个执行域在跑（多源并行更新、源里的延迟抓取、导出……），仅凭

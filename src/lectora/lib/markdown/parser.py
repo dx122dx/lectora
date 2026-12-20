@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """解析层：markdown 文本 → 节点树（``nodes.Block`` 列表）。
 
 用 ``markdown-it-py``（commonmark 预设 + 表格 / 删除线）产出 token 流，

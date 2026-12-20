@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """启动期身份：cli 由 ``CliComponent`` 从 ROOT 派生，占位符身份按需派生。
 
 不变式：ROOT 由 ``SecurityComponent`` 装配时一次性取走并交 Session 私有持有；

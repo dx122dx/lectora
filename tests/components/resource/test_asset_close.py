@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """AssetStore 收尾：常驻下载线程必须能被停掉（幂等）。"""
 from __future__ import annotations
 

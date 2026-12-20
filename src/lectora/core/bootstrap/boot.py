@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """引导期事实：启动参数解析成**合法值**后交给 Session 的纯数据。
 
 键名解析（``-D`` 的取值与校验）属于 CLI；本模块只负责「文本 → 值」的装配：

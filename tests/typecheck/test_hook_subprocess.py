@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """tools/typeguard_hook.py 的加载与生效验证。
 
 hook 对已导入模块无效，且会改写进程级的 typeguard 配置，所以行为验证放在

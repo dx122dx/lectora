@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """子域基类与路径拼装工具。
 
 子域只做两件事：**拼内部 URI**、**把结果解包或转成 FacadeError**。鉴权、

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 /* 阅读页：侧栏目录树 + 主区（章节/目录/搜索）与页面级事件绑定。 */
 
 import { $ } from 'app/kernel/dom.js';

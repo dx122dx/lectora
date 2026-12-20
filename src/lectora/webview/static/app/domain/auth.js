@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 /* 授权状态、申请/续期/撤销、摘要、覆盖判定与状态看门狗（不含面板 DOM）。 */
 
 export const AUTH_RENEW_MS=10*60*1000;      // 定期续期间隔

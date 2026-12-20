@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """运行期对象持有会话环境的弱引用绑定。
 
 ``SessionError`` 与 :class:`SessionBound` 同处定义：``session`` 模块需要

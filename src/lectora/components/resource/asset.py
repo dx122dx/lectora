@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """资源仓库：URI 解析 + 常驻下载队列 + 缓存 + data URI 解码。
 
 对外主入口：``AssetStore.local(src, token=None, ...) -> Asset | None``。

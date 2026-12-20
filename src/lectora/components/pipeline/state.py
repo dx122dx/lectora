@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """pipeline 的会话级状态：覆盖表、占位符 pipeline 名与告警去重的宿主。
 
 缓存与去重集合随会话走：失效入口是 ``session.reload()``，换一份覆盖表

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """content / assets 子域：URI 映射（录音 registry）+ 真环境语义。
 
 映射用假 registry 精确断言「方法 → URI + 参数」；语义（raw / nav / exists /

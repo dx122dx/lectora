@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """Markdown 链接的解析 / 判断 / 拼接。
 
 只做**文本机械处理**，不含任何 URI / base / 归一化语义：

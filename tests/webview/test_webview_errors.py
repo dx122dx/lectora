@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """webview 层的错误与安全回归。
 
 - 远程 SVG 不得内联回显（nosniff + sandbox + 附件下载）

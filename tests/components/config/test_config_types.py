@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """ConfigType 适配器：JSON 形态（严格）与 CLI 形态（宽容）。"""
 from __future__ import annotations
 

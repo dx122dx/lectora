@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """声明式配置：一张表 → 适配 / 校验 / 快照 / 问题清单。
 
 用法（域侧只写表与一个 schema 实例）::

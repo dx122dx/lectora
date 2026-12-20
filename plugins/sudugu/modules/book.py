@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``get-book``：抓书籍页 + TXT 分包索引。
 
 产出 ``sudugu:book`` bundle（data 是一个 dict）：

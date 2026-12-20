@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """CLI 退出码：唯一词表（文档、帮助、命令实现都引用这里）。"""
 from __future__ import annotations
 

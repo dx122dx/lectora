@@ -1,4 +1,6 @@
 ﻿# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """前端模块冒烟：入口与 import map 核对、模块图遍历、ESM 语法检查。
 
 无 node 的环境自动跳过：前端此时只能靠静态护栏，但不该让整条流水线变红。

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """AppConfig：配置值快照（+ 诊断）与装载入口。
 
 ``root`` / ``data/`` / 配置文件位置属于引导期，由

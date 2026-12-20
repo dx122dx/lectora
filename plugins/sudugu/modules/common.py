@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """速读谷（www.suduguu.com）插件：请求层 + 站点域名候选。
 
 **为什么不用 core 的 ``HttpHelper``**：它基于 curl_cffi，其 ``timeout`` 是

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """资源「内容」的类型标注与错误码契约（类型零开销；错误码常量运行时可用）。"""
 from __future__ import annotations
 

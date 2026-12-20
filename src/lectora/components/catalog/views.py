@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """配置层数据源与导出格式：加载、惰性缓存、单一错误语义。
 
 只依赖 ``AppConfig`` 与插件注册表；不建 VFS / Library、不取身份。只读命令

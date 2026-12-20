@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """sources-lock：宽容读取、原子写回、到期判定各分支、成功/失败记录。
 
 关注点：状态表自身出问题只降级为「无记录」，不抛给调用方；``interval`` /

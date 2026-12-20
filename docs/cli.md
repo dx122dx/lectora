@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com> -->
 # 命令行参考
 
 `python main.py <命令> [选项]`。保留参数 `-c/-D` 在 argparse 之前剥离，

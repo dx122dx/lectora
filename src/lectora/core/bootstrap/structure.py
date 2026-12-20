@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """启动参数的声明表（唯一来源）。
 
 键即 ``-D`` 的键（含 ``.``）：它不属于配置文件，写进 ``config.json`` 只会被

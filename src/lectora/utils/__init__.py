@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """通用工具：与生命周期、资源管理无关的实现。
 
 只依赖标准库与第三方；**不得** import ``core`` / ``components`` / ``lib``，

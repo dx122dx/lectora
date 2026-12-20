@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``ask_code``：人工核对码（终端打印号码 + 要求手敲同一个号码）。
 
 - 非交互 stdin → 拒绝（fail-closed，与 ``ask_confirm`` 一致）；

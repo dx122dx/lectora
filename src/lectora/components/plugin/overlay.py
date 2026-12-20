@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """本地贡献覆盖层：用户 / 脚本追加的**数据型**贡献。
 
 落点 ``data/plugins/<ns>/contributions.json``（与插件配置同目录，见

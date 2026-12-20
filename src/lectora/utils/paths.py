@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """路径规则：包含性、归一、文件名与 rel 合法性（零内部依赖）。
 
 这些都是**与配置无关**的纯判定；目录布局由配置派生，不在此层。

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """SourceCatalog：惰性加载、缓存、错误语义、reset。
 
 关注点：缓存只读一次文件、坏配置不抛而是记在 ``error()``、``reset()`` 后重新

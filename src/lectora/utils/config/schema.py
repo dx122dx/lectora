@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """ConfigSchema：一张声明表 → 适配 / 校验 / 快照 / 诊断。
 
 统一入口是 :meth:`ConfigSchema.load`：给定原始数据与命令行覆盖，返回

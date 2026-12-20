@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """Front Matter：解析、渲染与目录排序工具。
 
 解析与渲染同处一模块：两侧的 YAML 口径必须一致（``---`` 包裹、末尾换行、

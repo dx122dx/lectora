@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """统一 md 层：HTML 渲染器（图片策略 / 链接策略 / 新旧结构并存 / 白名单）。"""
 from __future__ import annotations
 

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """Token 管理：四类凭证 + gitignore 风格通配符匹配（permissions）+ fail-closed。
 
 契约（见 docs/internal_uri.md）：

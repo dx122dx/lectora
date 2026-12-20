@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """前端 ES Module 区（static/app）的模块图护栏。
 
 不依赖 node：直接解析源码里的 import 说明符，核对

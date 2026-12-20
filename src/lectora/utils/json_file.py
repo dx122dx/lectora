@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``JsonFile``：绑定单个 JSON 文件的 dot-accessor。
 
 一个 ``JsonFile`` 只服务一个文件路径，把两件事绑在一个对象上：

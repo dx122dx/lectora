@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """插件加载：把视图里已信任的插件代码导入并登记贡献。
 
 发现 / 指纹 / 信任判定都在 ``plugin.view`` —— 这里只做「代码加载 + 登记」，

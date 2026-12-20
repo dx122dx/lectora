@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """pipeline 入参守卫：八档装饰器的准入矩阵、kind / data 校验与可见性。"""
 from __future__ import annotations
 

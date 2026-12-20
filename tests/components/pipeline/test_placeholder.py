@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """placeholder runner：VFS.read 触发 → 落盘 → 二次 read 不再触发。"""
 from __future__ import annotations
 

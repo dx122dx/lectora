@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """占位符 pipeline 的凭证：派生最小权限 persistent token、存进概念文件、
 延迟执行时装回 ModuleContext。
 """

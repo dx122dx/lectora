@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """任务本体：状态、快照 schema 与 ``Task`` 句柄。
 
 生命周期由 :class:`lectora.components.task.manager.TaskManager` 持有并加锁；本模块不反向

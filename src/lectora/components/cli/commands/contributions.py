@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """contributions 命令节点：只读登记项 + 删除动态层条目。
 
 写入口只有「用户直接改 ``data/plugins/<ns>/contributions.json``」；

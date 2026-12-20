@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """CLI 冒烟测试：以子进程方式跑 ``main.py``，检查退出码与关键输出。
 
 每个子进程显式走 ``coverage run --parallel-mode``，让 pytest-cov 在

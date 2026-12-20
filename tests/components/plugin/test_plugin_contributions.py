@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """统一贡献登记表：``Contribution`` / ``ContributionRegistry`` / 只读投影。
 
 - 登记与解析（显式 ``ns:bare``、裸名「内置优先 + 插件唯一匹配」、同名歧义报错）；

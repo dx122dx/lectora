@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """路由层：路径 → 端点处理。
 
 端点函数只负责「取什么、回什么」；HTTP 原语（发响应 / 写流 / 取 token）都在

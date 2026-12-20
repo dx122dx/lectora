@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """统一 md 层：纯文本渲染器（TXT 导出与 ``Library.get_md()["text"]`` 共用）。"""
 from __future__ import annotations
 

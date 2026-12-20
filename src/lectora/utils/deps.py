@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """依赖检查：``requirements.txt`` → ``packaging`` + ``importlib.metadata``。
 
 只要求传入对象能列出 / 读出文本文件，因此文件夹插件与 zip 插件共用同一条路径，

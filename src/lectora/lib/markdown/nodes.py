@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """统一 Markdown 层的**节点契约**。
 
 解析层（``parser.py``）把 markdown 文本归一化成 ``list[Block]``；三个渲染器

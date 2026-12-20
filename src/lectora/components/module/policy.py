@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """模块执行策略：重试与并行分派。
 
 策略只描述「应该怎么执行」，执行器在 :mod:`lectora.components.pipeline.executor`。策略归

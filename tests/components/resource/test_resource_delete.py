@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``delete://assets/<...>`` 运行器：包含性兜底 + 目录 recursive 开关。
 
 删除不可逆，因此这里守三件事：

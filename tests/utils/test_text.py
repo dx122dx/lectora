@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``utils.text``：相对链接解析、短摘要、XML 控制字符清洗
 （``strip_tags`` 见 test_builtins_scan）。"""
 from __future__ import annotations

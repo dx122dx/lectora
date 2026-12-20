@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``tasks/index.json`` 的读写与元数据投影。
 
 索引只记录仍持有目录的任务，让进程重启后产物仍有归属；它不含 token、

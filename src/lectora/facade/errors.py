@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """Facade 的失败契约：唯一异常族 + 按语义码分类。
 
 稳定契约只有两条：**失败一律抛 ``FacadeError`` 子类**、**异常携带原始

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """解析器工厂与根帮助块。
 
 子命令参数由各命令节点声明（见 :mod:`.node` 与 ``commands/``）；本模块只保留

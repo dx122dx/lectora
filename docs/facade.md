@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com> -->
 # 公开 API（Facade）
 
 `Facade` 是**对外稳定契约**：按资源域分组的成员方法、明确的返回类型、统一的

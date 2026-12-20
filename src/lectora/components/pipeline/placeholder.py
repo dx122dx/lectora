@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """占位符章节的执行入口：VFS 首次读取占位章节时回调。
 
 VFS 的 ``read`` 是同步契约：任务提交后必须等到结束再返回章节，因此这里

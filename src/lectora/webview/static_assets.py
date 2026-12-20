@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """静态首页与资源指纹：``?v=`` 版本化与首页缓存失效判定。"""
 from __future__ import annotations
 

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``pipeline.naming`` 单元测试：文件名清洗 / 分组标题 / 自动命名。"""
 from __future__ import annotations
 

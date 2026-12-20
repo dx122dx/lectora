@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """WebView 任务 API：类型 / 表单 / 创建、列表、取消与删除。"""
 from __future__ import annotations
 

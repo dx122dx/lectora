@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """章节渲染产物里的内部资源：抽出 URI 列表，并按调用者身份预热下载队列。"""
 from __future__ import annotations
 

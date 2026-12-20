@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """插件根：文件夹 / zip 的统一抽象。
 
 - 文件夹：``pathlib.Path`` 直接读写；

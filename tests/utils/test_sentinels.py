@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """全局哨兵：唯一性、共享性、pickle 与重载行为。
 
 哨兵的 bug 都是"身份"上的 bug：两处各造一个 ``Sentinel("UNSET")``，

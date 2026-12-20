@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """点分键（``a.b.c``）在嵌套 dict 上的读写——配置读写的**唯一实现**。
 
 命令行临时覆盖与配置文件读写共用同一套语义（``a.b=1`` 落到嵌套 dict），

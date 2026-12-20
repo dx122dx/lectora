@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """应用配置的声明表（唯一来源）。
 
 表用嵌套字典表达层级（结构即层级，键即 JSON 原始名称）：每个叶子是一个

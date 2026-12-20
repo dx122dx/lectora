@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com> -->
 # 速读谷（sudugu）数据源插件
 
 插件**不自带数据源**：一条 source = 一本书，全部落在本地动态层

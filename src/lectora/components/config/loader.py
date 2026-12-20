@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """配置文件来源：只读盘与合并，不解释键。
 
 键的合法性、值的适配与诊断归 :class:`~lectora.utils.config.ConfigSchema`；

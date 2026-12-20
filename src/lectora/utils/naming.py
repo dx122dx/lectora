@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """程序内标识符的 URL-safe 字符表：**唯一实现**。
 
 限定名（token 名、``Identifier`` 的 ns / name、插件 id……）由若干「段」组成，

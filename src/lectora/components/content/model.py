@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """内容模型：章节、目录节点、占位符执行器协议。
 
 ``Chapter`` 是正文的统一表示（VFS / source / export 都产出它）；``Node`` 只

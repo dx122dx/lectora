@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """插件注册表：统一登记表的**只读投影** + 诊断信息。
 
 **唯一真值**是 :attr:`PluginRegistry.contributions`

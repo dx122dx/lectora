@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """插件系统：视图（发现 / 信任）+ 加载（导入代码 / 登记贡献）。
 
 两段式：``PluginView`` 只读盘（不 import 插件代码），``load_plugins`` 基于同一

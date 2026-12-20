@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """统一 HTTP 客户端：curl_cffi（每线程 Session 复用连接）+ urllib 兜底。
 
 设计要点：

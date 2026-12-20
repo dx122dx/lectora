@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """模块参数的 TypedDict 声明与 JSON Schema 编译。
 
 模块不再手写 ``{"properties": {...}}``：声明一个 TypedDict，字段用

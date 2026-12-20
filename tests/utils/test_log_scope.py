@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """日志作用域标签（lectora/utils/log_scope.py）：作用域栈、消息前缀、跨线程继承。"""
 from __future__ import annotations
 

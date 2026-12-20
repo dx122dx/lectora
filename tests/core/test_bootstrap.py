@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """Boot：启动参数 → 合法值（绝对路径 / 枚举模式 / 布尔）+ 诊断。"""
 from __future__ import annotations
 

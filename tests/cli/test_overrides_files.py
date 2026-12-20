@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """覆盖表端到端：``config.snapshot.overrides``（默认 ``data/overrides/``）→ 命令。
 
 - **source**：``--info`` 可见覆盖后的最终值；``--update`` 把覆盖带进 src_dicts；

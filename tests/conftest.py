@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """pytest 全局 fixtures。
 
 - 把项目根加入 ``sys.path``，使 ``import lectora.*`` 可用；

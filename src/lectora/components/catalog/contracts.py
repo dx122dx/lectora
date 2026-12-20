@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """外部 JSON 文档契约（TypedDict）：sources.json / exports.json。
 
 这些文档来自 data/ 下的配置文件，可能携带未知键（plugin 扩展、未来字段），

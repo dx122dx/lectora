@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """速读谷加书（``scripts run sudugu:add-book``）—— **只加书**。
 
 用法（项目根目录）::

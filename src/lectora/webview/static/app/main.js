@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 /* 唯一入口：装配服务、注册页面与全局事件，启动路由。 */
 
 import { $ } from 'app/kernel/dom.js';

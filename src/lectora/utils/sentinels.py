@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """全局哨兵值。
 
 - ``UNSET``：还没设置（没给 / 惰性缓存没建）——该去算一个值出来。

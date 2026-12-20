@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """facade.tokens → security origin 的端到端往返。
 
 这里刻意走真 ``UriRegistry``：facade 只拼 URI，origin 只解析 URI，两边的

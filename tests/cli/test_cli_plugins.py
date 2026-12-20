@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``plugins`` 子命令：只读诊断 + 信任管理 + 配置（直调命令节点，不跑子进程）。
 
 形态是子命令式（``plugins list / info / check / trust / untrust / config``）；

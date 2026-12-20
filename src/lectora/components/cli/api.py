@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``session.get[CliComponent]()``：命令树根节点。
 
 对外只有一个入口 :meth:`Cli.run`：建 parser（由节点树生成）、解析 argv、注入

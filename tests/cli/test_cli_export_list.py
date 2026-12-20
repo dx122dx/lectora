@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``export --list``：列出可用格式（本地配置 + 插件贡献）。
 
 关注点：帮助文本不再带格式清单；``--list`` 走 Session 的目录缓存；缺 ``-f``

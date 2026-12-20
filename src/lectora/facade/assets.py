@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """资源域：``assets/`` 下的读写。
 
 路径首段决定物理区（``sources/<ns>:<name>/``、``plugins/<ns>/``、

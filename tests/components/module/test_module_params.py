@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``module.params``：TypedDict → ``params_schema`` 的编译形状与元数据解包。"""
 from __future__ import annotations
 

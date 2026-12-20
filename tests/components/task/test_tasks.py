@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """统一任务门面：生命周期 / 进度 / 工作目录 / 取消 / 淘汰 / 身份。"""
 from __future__ import annotations
 

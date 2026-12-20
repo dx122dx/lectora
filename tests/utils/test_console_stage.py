@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``Stage`` / ``ScopedSink``：contextmanager 进度轨的生命周期、节流与嵌套。
 
 不依赖 rich：用一个录制 sink 收集 ``Progress`` 事件，断言 phase/depth/done。

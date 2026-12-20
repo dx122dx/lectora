@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``sudugu`` 插件的脚本包（``scripts run`` 的入口都在这里）。
 
 两个脚本各管一件事：``add-book`` 只加书、``clear-cache`` 只清中转缓存；

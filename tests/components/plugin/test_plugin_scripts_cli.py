@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """插件脚本命令层：``scripts list / info / run`` 与 ``-cplugin`` 端到端。"""
 from __future__ import annotations
 

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """JSON 数组文档的通用解析：顶层数组 + 逐项对象 + 必填 ``id``。
 
 数据源 / 导出格式 / 插件贡献声明都是这个形态，各写一份就会在「缺 id 报什么」

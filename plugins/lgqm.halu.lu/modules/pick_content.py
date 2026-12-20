@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """pick-content：从目录里挑出 halu 格式文章，规范化。
 
 - 从 ``ctx.params[_PARAM_KEY]`` 读 base 列表，写入当前源的

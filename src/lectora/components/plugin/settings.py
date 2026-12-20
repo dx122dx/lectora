@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """插件数据目录：``data/plugins/<ns>/`` 下的配置与贡献声明。
 
 布局（``data`` = 由**主体**管理的、明确的、重要的文件；``assets`` 才是多方管理的

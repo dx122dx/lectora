@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """贡献类别表：``plugin.json`` 的 ``provides`` → 贡献的**唯一**解析与展开路径。
 
 每个类别一行 :class:`KindSpec`，新增一类只需加一行 —— 这是「统一注册模型」

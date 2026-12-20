@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """测试树的仓库根定位：全树唯一来源。
 
 测试文件不再各自计算 ``__file__`` 的父级 —— 它们会随域目录下沉，散落的

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 /* 本地存储封装：读写失败或内容非法时静默回退。 */
 
 export function readJson(key, fallback){

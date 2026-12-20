@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """统一 Markdown 层的**自写扩展**：脚注、任务列表（零新依赖）。
 
 为什么自写而不是引 ``mdit-py-plugins``：

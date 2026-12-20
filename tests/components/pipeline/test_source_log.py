@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """源更新的 INFO / WARNING 摘要（lectora/pipeline/source.py）。
 
 验证默认日志级别（INFO）下就能看出「谁在跑、跑完了没、哪些源失败」：

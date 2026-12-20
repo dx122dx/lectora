@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """sources 命令节点：``list`` / ``info`` / ``update``。
 
 三个子命令共用同一套前置（读配置、应用覆盖表、按 NAME / 标签 / 到期 / 失败上限

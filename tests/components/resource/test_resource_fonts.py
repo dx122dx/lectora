@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """本机字体清单（``resource.fonts``）：目录表 / 扫描 / 族名 / 反查文件。
 
 不依赖本机真有字体：目录指到 tmp，用「垃圾字节 .ttf」验证降级路径

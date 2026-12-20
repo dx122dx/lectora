@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """tasks 命令节点：只读查看 + 按策略 prune（不提供 cancel / dry-run / all）。"""
 from __future__ import annotations
 

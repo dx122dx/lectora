@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """SecurityManager token 契约：形态 / fail-closed / ROOT / 权限匹配。"""
 from __future__ import annotations
 

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """命令树节点：注册、parser 声明、执行下钻、身份声明。
 
 一个节点 = 命令树的一层（``cli`` → ``sources`` → ``sources update``）。节点自己

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``Library`` 单元测试：目录视图 / 搜索 / 导航 / collect。
 
 不依赖网络、不依赖 webview——用 tmp content/ 直接构造。

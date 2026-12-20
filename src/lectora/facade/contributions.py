@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """登记项域：模块 / 源 / 格式 / 脚本 / bundle 的读与动态层写。
 
 三层视图：``all``（静态 + 动态合并） / ``static``（内置 + 插件声明，只读） /

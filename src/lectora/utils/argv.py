@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """argv 的通用切分：首个裸 ``--`` 之前 / 之后。
 
 引导层据此把尾段原样留给命令（``-c`` / ``-D`` 不再解析），命令层据此取出

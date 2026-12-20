@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 /* 页面注册表与 hash 路由：激活时创建 AbortController，离开时卸载并中止。 */
 
 import { isAbortError } from 'app/kernel/view.js';

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 /* 条目标签展示：归一化多种输入形态并渲染徽标。 */
 
 import { esc } from 'app/kernel/dom.js';

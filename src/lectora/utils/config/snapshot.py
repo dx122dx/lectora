@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """快照构建：表结构 + 「路径 → 已适配值」→ 命名空间。
 
 结构只由表决定：嵌套表产出嵌套命名空间，扁平点分键表产出扁平命名空间；

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """调试 REPL 的 agent 实现：在 browse 进程内对活对象求值。
 
 作为仓库根 ``agent.py`` 的 agent 挂载::

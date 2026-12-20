@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """内置 Runner 单元测试（URI 语义：<runner>://<origin_type>/<path>）。"""
 
 from __future__ import annotations

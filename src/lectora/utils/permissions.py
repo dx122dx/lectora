@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """URI 权限声明的公共语义：占位符替换 + 通配符编译 + 写侧范围判定。
 
 模块（``ModuleManifest.uri_permissions``）与插件脚本（``ScriptManifest``）共用

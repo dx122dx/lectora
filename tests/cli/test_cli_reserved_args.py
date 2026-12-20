@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """保留参数统一解析（``cli/_reserved.py``）与 ``--`` 终止符的行为契约。
 
 分两层：

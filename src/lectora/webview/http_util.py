@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """与领域无关的 HTTP 工具：状态码翻译、query 取值、cookie 读写、JSON 兜底。"""
 from __future__ import annotations
 

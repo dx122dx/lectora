@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """统一 Markdown 层（``lectora/markdown``）：**一次解析、多路渲染**。
 
 网页 / 纯文本 / DOCX 共用同一条链，避免各写一套正则导致语义分叉：

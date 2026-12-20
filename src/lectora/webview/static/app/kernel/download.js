@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 /* 任务产物下载：按 kind/key/文件名取流式 Blob 并触发浏览器保存。 */
 
 export async function downloadTaskFile(transport, kind, key, name){

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """schema.pyi 守护：两份存根必须与各自的声明表同步。
 
 测试不调用生成器（tools/ 是开发期脚本），只按结构比对生成物。

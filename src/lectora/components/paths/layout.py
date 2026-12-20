@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """目录布局：由引导期与配置快照派生的进程级路径。
 
 ``data/lock`` 下的每个文件、VFS 根、资源根、任务根、覆盖表目录都从这里取。

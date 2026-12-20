@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 /* 目录树：渲染、展开、行交互与定位联动。 */
 
 import { $, esc, nextFrame } from 'app/kernel/dom.js';

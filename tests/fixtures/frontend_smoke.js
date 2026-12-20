@@ -1,4 +1,6 @@
-﻿// 前端冒烟检查（纯 node 内置能力，无 npm 依赖）：
+﻿// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
+// 前端冒烟检查（纯 node 内置能力，无 npm 依赖）：
 //   1) 核对 index.html 的模块入口与 import map 占位，且没有 classic 脚本标签；
 //   2) 从 app/main.js 沿逻辑说明符遍历模块图：引用必须存在、全部模块可达；
 //   3) 逐个模块做 ESM 语法校验（复制到临时 .mjs 后 `node --check`，不执行）。

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """Session 组件声明：泛型 Component、spec、装饰器与 hooks。
 
 组件类继承 :class:`Component` 声明产出类型；装饰器把声明写进类属性

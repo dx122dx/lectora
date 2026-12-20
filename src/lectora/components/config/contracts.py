@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """应用配置相关的外部 JSON 文档契约（TypedDict）。
 
 数据源与导出格式的文档契约在 :mod:`lectora.components.catalog.contracts`。

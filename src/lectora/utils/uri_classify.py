@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """链接分类（唯一真相）：锚点 / 浏览器特殊协议 / 可外开 URL。
 
 渲染期（链接改写、图片预热）与抓取期都要判同一件事，判定分叉会让同一条

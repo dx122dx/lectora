@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """视图层：在 VFS 之上做渲染、缓存、搜索、导航、展开。
 
 本模块不做任何文件 IO；所有章节访问都经 ``self.vfs``。

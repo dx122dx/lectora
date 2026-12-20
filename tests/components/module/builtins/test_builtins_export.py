@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """导出 render 模块：`params_schema` 声明（UI 选项表的唯一来源）+ PDF 字体解析。
 
 口径：

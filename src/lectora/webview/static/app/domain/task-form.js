@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 /* 新建任务：类型选择 + 后端 schema 驱动的通用表单。 */
 
 import { $, esc } from 'app/kernel/dom.js';

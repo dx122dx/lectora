@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``get://contribution/...``：统一登记项的 URI 管理面。
 
 - **静态层**（内置 + 插件声明）只读：``list`` / ``info``，含 ``module/builtin/*``；

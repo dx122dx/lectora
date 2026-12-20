@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """CLI 视图层：HelpSection、目录、分页输出、表格。
 
 - 文本示例走宽 console（避免示例被终端折行）；

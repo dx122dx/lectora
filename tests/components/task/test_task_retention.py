@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """任务回收选择：TTL / 心跳 / 容量 / 体积的边界。
 
 回收选择是 ``TaskManager`` 的方法：任务表与策略都是宿主状态，调用方不再手工

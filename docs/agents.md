@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com> -->
 # Agent 挂载与进程内调试
 
 `agent.py` 是主程序的替代入口：先把 `--agent:` 指定的组件挂进进程，再把其余参数

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 # 由 tools/gen_schema_stub.py 生成，勿手改。
 from __future__ import annotations
 

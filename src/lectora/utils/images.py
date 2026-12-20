@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """图片字节原语：magic 判型、缓存命名、落盘与 ``data:`` 解码。
 
 这些规则被下载队列、插件（``save_image``）与 webview 共用，各写一份就会在

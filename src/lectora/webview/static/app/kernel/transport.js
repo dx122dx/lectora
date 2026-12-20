@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 /* 唯一 HTTP 出口：401 触发授权并单飞重试、豁免端点、错误归一、JSON 与流两种形态。 */
 
 import { readNdjson } from 'app/kernel/stream.js';

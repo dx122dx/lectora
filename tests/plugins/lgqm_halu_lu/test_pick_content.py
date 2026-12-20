@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``pick-content`` 插件归一化策略测试。
 
 插件目录名 ``lgqm.halu.lu`` 含 ``.`` / ``-``，不是合法 Python 包名——

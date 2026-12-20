@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """进程级任务表：创建 / 执行 / 进度 / 收尾 / 淘汰 / 元数据持久化。
 
 **分层约束**：只能依赖标准库、``lectora.utils.console`` 与同包模块。

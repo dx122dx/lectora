@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """插件脚本：声明、入口与**受限身份**。
 
 脚本是插件提供的「一次性动作」（加书 / 清缓存这类运维动作），与模块的区别是它

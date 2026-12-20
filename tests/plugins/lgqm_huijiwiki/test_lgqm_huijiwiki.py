@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``lgqm.huijiwiki.com:make-placeholders`` 的渲染策略测试。
 
 插件目录名含 ``.``，不是合法 Python 包名 —— 用 ``importlib`` 从文件路径加载

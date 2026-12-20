@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """Session：进程级唯一入口（组件注册表 + 懒加载 + LIFO 收尾）。
 
 ``boot`` 在构造时确定；组件由 :mod:`.marks` 声明、经

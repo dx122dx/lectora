@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """origin 解析：``<path> + ctx → 内容``。
 
 这里是**唯一**知道「URI 语义如何映射到真实资源」的地方：

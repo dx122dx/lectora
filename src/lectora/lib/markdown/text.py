@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """纯文本渲染器：节点树 → 可读纯文本（TXT 导出、``Library.get_md()["text"]``）。
 
 走**同一份节点树**，因此表格、脚注、任务列表都能给出结构化的纯文本，而不是

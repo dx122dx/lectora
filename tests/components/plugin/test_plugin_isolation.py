@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """插件模块加载隔离与单例。
 
 - **同名顶层包隔离**：不同插件都用 ``modules/`` 时互不污染；

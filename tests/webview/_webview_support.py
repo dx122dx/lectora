@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """WebView 测试的共享装置：HTTP 请求 helpers 与 ``env`` fixture。"""
 from __future__ import annotations
 

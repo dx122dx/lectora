@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """策略层：图片与链接「原文 → 可用目标」的解析。
 
 md 层不认识 ``AssetStore`` / URI / 鉴权 —— 这些都通过注入的策略回调完成

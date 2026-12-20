@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """内容域：章节、目录、搜索、计数、导航。
 
 对应 ``get://content/...`` 与 ``library://content/...``。视图与章节同类型

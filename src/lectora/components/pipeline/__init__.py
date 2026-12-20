@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """pipeline：装配、执行、源更新、导出。
 
 对外名字按需导入（PEP 562）：``import lectora.components.pipeline.guards`` 只拉起

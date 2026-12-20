@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """调试组件：把常用调试动作挂成 ``DebugComponent``。
 
 作为 ``agent.py`` 的 agent 挂载::

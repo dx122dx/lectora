@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """跨模块文本工具：HTML 纯文本抽取、相对链接解析、XML 非法控制字符清洗。
 
 这些规则被多条抓取 / 渲染路径共用，各写一份就会在边界字符上分叉。

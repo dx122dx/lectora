@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """速读谷清中转缓存（``scripts run sudugu:clear-cache``）—— **只清缓存**。
 
 整本 TXT 服务端限速明显，想重下整本前先把它清掉::

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """导出格式的能力视图：可设置选项与默认值（选项知识只来自模块 manifest）。
 
 供 ``/api/formats`` 与任务类型表单共用；动态候选值仍按调用者 token 经 URI 解析。

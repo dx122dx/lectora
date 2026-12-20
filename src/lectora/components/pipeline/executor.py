@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """pipeline 执行器：重试与并行分派。
 
 策略在 :mod:`lectora.components.module.policy`，执行器只此一份：各调用点的重试 / 并行语义

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """ModuleContext：所有模块共享的执行上下文。
 
 **只有执行现场 + 身份**：vfs / http / 进度 / 重试 / 参数 / 输出目录 /

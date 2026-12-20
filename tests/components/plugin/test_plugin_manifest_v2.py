@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """plugin.json v2：类别表驱动的声明解析 + 旧字段明确报错。
 
 口径（``api_version`` 2 起）：

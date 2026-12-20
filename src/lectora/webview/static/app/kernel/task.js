@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 /* 任务轮询工具：placeholder 延迟加载与导出任务共用节拍与取消信号。 */
 
 import { abortError } from 'app/kernel/view.js';

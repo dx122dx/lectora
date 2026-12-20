@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """Pipeline 数据契约与 bundle kind 注册表。
 
 - ``Bundle`` / ``BundleGroup``：pipeline 数据载体（单个 / 成组）

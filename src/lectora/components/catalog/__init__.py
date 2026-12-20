@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """数据源与导出格式：模型、加载与运行期视图。
 
 ``session.get[SourcesComponent]()`` / ``session.get[FormatsComponent]()`` 由本域的两个组件提供；

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """插件视图：发现 / manifest / 依赖 / 信任（**不 import 插件代码**）。
 
 两段式加载的下一段是 :func:`..plugin.loader.load_plugins`：它拿同一份视图去

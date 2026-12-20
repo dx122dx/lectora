@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """静态资源版本化与模块 import map 生成（纯函数单测，不需要起服务）。"""
 from __future__ import annotations
 

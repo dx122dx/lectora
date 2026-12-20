@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """HTTP 边界契约：入参宽松校验与出参严格校验的形状声明。"""
 from __future__ import annotations
 

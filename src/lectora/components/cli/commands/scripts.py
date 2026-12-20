@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """scripts 命令节点：``list``（列表）/ ``info``（详情）/ ``run``（执行）。
 
 形态对齐 ``sources``：``list`` / ``info`` 只读声明就能展示，``run`` 才是会执行

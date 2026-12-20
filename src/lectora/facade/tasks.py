@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """任务域：类型列表 / 表单 / 创建、快照查询、产物读取、取消与删除。
 
 **任务句柄**（``wait`` / 进度 / ``product_dir``）不在 Facade 里 —— 那是宿主

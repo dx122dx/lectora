@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """通用注册域：``ns:bare`` 键 → 值，单值 / 多值两种形态。
 
 域只负责「键的规范化、存取、快照、通配匹配」，载荷类型由 ``T`` 决定：模块、

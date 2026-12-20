@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """Facade：基于调用者 token 的公开 API 入口。
 
 对外稳定契约 = **本类与各子域的方法签名 / 返回类型 / 抛出的 FacadeError**；

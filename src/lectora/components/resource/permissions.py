@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """启动期身份的能力集合。
 
 权限串是 URI 通配符（与 ``SecurityManager.check`` 同一套语义）；签发在

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """plugins 命令节点：只读诊断 + 信任管理 + 插件配置。
 
 形态：``plugins list | info NAME… | check [NAME…] | trust NAME… |

@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """字段元数据与表遍历。
 
 表用**嵌套字典**表达层级，也可以在扁平表里用点分键直接写层级

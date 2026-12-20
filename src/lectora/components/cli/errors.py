@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """CLI 的统一错误出口：打印 + 退出码映射。
 
 命令层不再各自 ``err_console.print`` + ``sys.exit``；这样退出码与文案只有

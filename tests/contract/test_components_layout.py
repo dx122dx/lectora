@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """组件域布局契约：Component 类统一在 ``<域>/component.py``，包入口不导入组件模块。"""
 from __future__ import annotations
 

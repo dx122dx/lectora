@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """CLI 启动期的**保留参数**统一解析（``-c`` / ``-D``）。
 
 为什么要统一：这两个开关都必须在 argparse **之前**剥离 —— ``-D`` 决定项目根

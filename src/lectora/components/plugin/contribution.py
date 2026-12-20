@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """统一贡献登记模型：``Contribution`` + ``ContributionRegistry``。
 
 「插件能提供什么」各由一套容器与解析分支处理会增加通道数；这里把每一件

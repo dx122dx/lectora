@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """覆盖引擎：规则解析 / 匹配 / 应用（overrides.py）与目录加载（state.py）。
 
 要点：两种规则形态（点赋值 / replace）、category 解析与上下文补齐、

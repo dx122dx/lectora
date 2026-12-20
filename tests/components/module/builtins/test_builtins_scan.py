@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``builtins.scan`` 单元测试：HTML 解析纯函数部分（不联网）。"""
 from __future__ import annotations
 

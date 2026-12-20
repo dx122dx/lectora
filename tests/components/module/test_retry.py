@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``module.policy`` 的重试策略 + ``pipeline.executor`` 的唯一执行器 ``retry_call``。"""
 from __future__ import annotations
 

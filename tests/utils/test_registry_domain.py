@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """RegistryDomain：单值 / 多值、冲突策略、裸名补齐、快照与五形态匹配。
 
 关注点：域只做存取与匹配，不解释载荷；多值读取返回副本，改它不影响域内状态。

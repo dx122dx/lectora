@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """Paths：目录布局的唯一拼写处，以及 TaskManager 的根目录固化。"""
 from __future__ import annotations
 

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """临高启明本地阅读器 · 主入口（数据驱动：数据源 sources.json / 导出格式 exportConfig.json）
 
 用法：

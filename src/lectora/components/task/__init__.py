@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """统一任务门面：状态 / 进度 / 工作目录 / 身份 / 取消 / 淘汰。
 
 这里是**任务状态的唯一真源**。渲染仍归 :mod:`lectora.utils.console`（``RichHub``），

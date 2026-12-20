@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """``get-txt`` / ``split-txt``：整本 TXT 分包的下载与切章。
 
 切章策略：**书籍页目录是唯一权威**，TXT 只提供正文。

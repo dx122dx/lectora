@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """统一控制台：日志 + 进度 + rich Live 状态。
 
 日志与进度共享同一个 ``err_console``（rich Console）：日志要暂停 Live、

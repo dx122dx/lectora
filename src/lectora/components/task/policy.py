@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """任务生命周期策略：TTL / 容量 / 心跳 / 日志上限 / 体积 / 宽限 / 清理周期。
 
 默认值只存在于 ``lectora.components.config.FIELDS``：本模块不写死任何生命周期
