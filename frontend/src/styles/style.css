@@ -2,6 +2,7 @@
 /* SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com> */
 /* ============ 主题变量 ============ */
 :root{
+  --rail-w:56px;
   --reader-fs:16px;
   --reader-lh:1.9;
   --bg:#f5f2ea; --panel:#fffdf7; --ink:#2b2620; --sub:#8a8274;
@@ -40,7 +41,7 @@
 html,body{margin:0;height:100%}
 body{background:var(--bg);color:var(--ink);font:14px/1.7 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;
   transition:background-color .18s,color .18s}
-#app{display:flex;height:100vh}
+#app{display:flex;height:100vh;margin-right:var(--rail-w)}
 
 #side{width:340px;min-width:0;max-width:640px;flex-shrink:0;background:var(--tree-bg);
   border-right:1px solid var(--line);display:flex;flex-direction:column;
@@ -212,22 +213,19 @@ body.wide #reader{max-width:none}
 .tnode-row .tag-badge{font-size:9px;line-height:13px;padding:0 4px}
 .dir-item .tag-list{margin-left:6px}
 
-/* 右上角操作条：任务 + 授权 + 阅读设置（合并为一组，避免浮动件分散） */
-#action-bar{position:fixed;top:16px;right:22px;z-index:45;
-  display:flex;align-items:center;gap:10px}
-#btn-tasks{border:none;background:var(--accent);
-  color:var(--accent-fg);border-radius:7px;padding:8px 20px;font-size:14px;cursor:pointer;
-  box-shadow:0 2px 10px rgba(59,110,165,.35)}
-#btn-tasks:hover{filter:brightness(1.08)}
-body[data-page="tasks"] #btn-tasks{display:none}
-
-#btn-appear{width:38px;height:38px;border-radius:50%;border:none;cursor:pointer;
-  background:var(--accent);color:var(--accent-fg);
-  font-size:15px;font-weight:700;line-height:1;
-  box-shadow:0 3px 14px rgba(0,0,0,.22);transition:filter .12s,transform .12s}
-#btn-appear:hover{filter:brightness(1.08)}
-#btn-appear:active{transform:scale(.94)}
-#appear-panel{position:fixed;right:22px;top:66px;z-index:46;
+/* 右侧快捷栏：上方切页、下方设置，均带图标 */
+#rail{position:fixed;top:0;right:0;bottom:0;width:var(--rail-w);z-index:70;
+  display:flex;flex-direction:column;justify-content:space-between;align-items:center;
+  padding:14px 0;background:var(--panel);border-left:1px solid var(--line);
+  box-shadow:-1px 0 6px var(--shadow)}
+.rail-group{display:flex;flex-direction:column;gap:10px}
+#rail button{width:40px;height:40px;display:flex;align-items:center;justify-content:center;
+  border:1px solid transparent;background:transparent;color:var(--sub);
+  border-radius:9px;cursor:pointer;transition:background .12s,color .12s,border-color .12s}
+#rail button:hover{background:var(--hover);color:var(--accent)}
+#rail button.on{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+#rail button.need{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+#appear-panel{position:fixed;right:calc(var(--rail-w) + 8px);bottom:76px;z-index:46;
   width:268px;background:var(--panel);border:1px solid var(--line);border-radius:12px;
   padding:14px 16px 16px;box-shadow:0 12px 36px rgba(0,0,0,.18);
   display:none;color:var(--ink)}
@@ -260,17 +258,12 @@ body[data-page="tasks"] #btn-tasks{display:none}
 .btns button{flex:1;border:none;border-radius:7px;padding:9px;font-size:14px;cursor:pointer}
 .btns button:disabled{opacity:.55;cursor:default}
 
-/* 授权管理：右上按钮 + 悬浮面板（与 Aa 面板同款定位，不再用遮罩弹窗） */
-#auth-panel{position:fixed;right:22px;top:66px;z-index:56;width:344px;
+/* 授权管理：右侧栏按钮 + 悬浮面板（锚定在对应按钮左侧） */
+#auth-panel{position:fixed;right:calc(var(--rail-w) + 8px);bottom:20px;z-index:56;width:344px;
   max-height:82vh;overflow:auto;background:var(--panel);border:1px solid var(--line);
   border-radius:12px;padding:14px 16px 16px;box-shadow:0 12px 36px rgba(0,0,0,.18);
   display:none;color:var(--ink)}
 #auth-panel.show{display:block;animation:apIn .14s ease-out}
-#btn-auth{border:1px solid var(--line);background:var(--card);color:var(--ink);
-  border-radius:7px;padding:8px 16px;font-size:14px;cursor:pointer}
-#btn-auth:hover{border-color:var(--accent);color:var(--accent)}
-#btn-auth.need{border-color:var(--accent);color:var(--accent);
-  background:var(--accent-soft)}
 /* 状态徽标：已授权 = 绿底绿字，未授权 = 主题色（明显但不刺眼） */
 #auth-state{margin-left:auto;font-size:12px;font-weight:700;padding:2px 10px;
   border-radius:999px;background:var(--hover);color:var(--sub);border:1px solid var(--line)}
@@ -351,17 +344,17 @@ body[data-page="tasks"] #btn-tasks{display:none}
   #side-resizer{display:none}
   body:not(.side-hidden) #side-mask{display:block;position:fixed;inset:0;z-index:56;
     background:rgba(20,16,10,.38)}
-  #btn-side-show{top:12px;left:12px}
+  #btn-side-show{top:16px;left:12px}
 }
 
 /* ---------------- 响应式：≤640px 手机阅读 ---------------- */
 @media (max-width:640px){
+  :root{--rail-w:48px}
   #reader{--pad-x:16px;--pad-y:18px;padding-bottom:56px}
-  #action-bar{top:12px;right:12px;gap:8px}
-  #btn-tasks{padding:7px 14px;font-size:13px}
-  #btn-appear{width:34px;height:34px;font-size:14px}
-  #appear-panel{right:12px;top:58px;width:min(92vw,268px)}
-  #auth-panel{right:12px;top:58px;width:min(92vw,344px)}
+  #rail button{width:36px;height:36px}
+  .rail-group{gap:8px}
+  #appear-panel{right:calc(var(--rail-w) + 6px);bottom:70px;width:min(92vw,268px)}
+  #auth-panel{right:calc(var(--rail-w) + 6px);bottom:16px;width:min(92vw,344px)}
   #search-dock:hover,#search-dock:focus-within{padding-bottom:8px}
 }
 
@@ -370,16 +363,13 @@ body[data-page="tasks"] #app,
 body[data-page="tasks"] #search-dock,
 body[data-page="tasks"] #btn-side-show,
 body[data-page="tasks"] #side-mask{display:none!important}
-#tasks-page{display:none;height:100vh;overflow:auto;background:var(--bg);color:var(--ink)}
+#tasks-page{display:none;height:100vh;margin-right:var(--rail-w);
+  overflow:auto;background:var(--bg);color:var(--ink)}
 body[data-page="tasks"] #tasks-page{display:block}
-.tp-shell{max-width:1320px;margin:0 auto;padding:66px 28px 64px}
-.tp-header{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;
-  margin-bottom:18px;flex-wrap:wrap}
-.tp-title-wrap{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-.tp-header h1{margin:0;font-size:22px;line-height:1.35;letter-spacing:.2px}
-.tp-sub{margin:2px 0 0;color:var(--sub);font-size:12px}
-.tp-summary{font-size:12px;color:var(--sub);border:1px solid var(--line);
-  background:var(--panel);border-radius:999px;padding:5px 13px;white-space:nowrap}
+.tp-shell{max-width:1320px;margin:0 auto;padding:28px 28px 64px}
+.tp-summary{display:inline-block;font-size:12px;color:var(--sub);border:1px solid var(--line);
+  background:var(--panel);border-radius:999px;padding:5px 13px;
+  margin-bottom:18px;white-space:nowrap}
 .tp-layout{display:grid;grid-template-columns:minmax(330px,390px) minmax(0,1fr);
   gap:20px;align-items:start}
 .tp-card,.tp-main{background:var(--panel);border:1px solid var(--line);

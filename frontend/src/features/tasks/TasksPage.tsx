@@ -3,7 +3,6 @@
 /* 任务页：任务列表、动态新建表单与内容选择器。 */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import type { ContentTarget, TaskInfo } from '../../api/types';
 import { downloadTaskFile } from '../../kernel/download';
 import { useServices } from '../../services/ServicesContext';
@@ -27,7 +26,6 @@ interface PickerOpenState extends PickerSession {
 
 export function TasksPage() {
   const { api, transport } = useServices();
-  const navigate = useNavigate();
   const tasks = useTasks(api);
 
   const pickerRef = useRef<PickerOpenState | null>(null);
@@ -89,25 +87,9 @@ export function TasksPage() {
   return (
     <section id="tasks-page" aria-label="任务">
       <div className="tp-shell">
-        <header className="tp-header">
-          <div className="tp-title-wrap">
-            <button
-              id="btn-back-reader"
-              className="tp-btn"
-              type="button"
-              onClick={() => navigate('/reader')}
-            >
-              返回阅读
-            </button>
-            <div>
-              <h1>任务</h1>
-              <p className="tp-sub">新建任务，查看进度、日志与产物</p>
-            </div>
-          </div>
-          <div id="tasks-summary" className="tp-summary">
-            {summary}
-          </div>
-        </header>
+        <div id="tasks-summary" className="tp-summary">
+          {summary}
+        </div>
 
         <div className="tp-layout">
           <aside className="tp-card" id="task-new-card">
