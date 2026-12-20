@@ -254,13 +254,15 @@ def setup_logging(level: str | None = "INFO",
     if stream is not None:
         set_output_stream(stream)
 
-    if not root.handlers:
+    if not any(getattr(h, "_lectora_console_handler", False)
+               for h in root.handlers):
         console_h = _RichLoggingHandler()
         console_h.setFormatter(_Formatter(
             use_color=_console_supports_color(get_output_console()),
             with_date=False,
         ))
         console_h.setLevel(logging.DEBUG)
+        setattr(console_h, "_lectora_console_handler", True)
         root.addHandler(console_h)
         root.propagate = False
 

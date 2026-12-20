@@ -365,9 +365,11 @@ class AssetStore(SessionBound):
             return self._sink
         try:
             from lectora.components.task.component import TaskComponent
-            task = self.session.get[TaskComponent]().get_or_create(
+            tasks = self.session.get[TaskComponent]()
+            task = tasks.get_or_create(
                 "image-cache", "image-cache", title="图片预热",
                 persistent=True)
+            tasks.start(task)
             self._task = task
             self._sink = task.sink
         except Exception:

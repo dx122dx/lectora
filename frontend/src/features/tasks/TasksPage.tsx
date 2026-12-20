@@ -246,6 +246,7 @@ function TaskRow({
   const pct = total > 0 ? Math.min(100, Math.max(0, (done * 100) / total)) : 0;
   const files = Object.keys(view.files ?? {});
   const logs = Array.isArray(view.logs) ? view.logs : [];
+  const stages = Array.isArray(view.stages) ? view.stages : [];
   const kind = view.kind ?? '';
   const key = view.key ?? '';
 
@@ -309,6 +310,9 @@ function TaskRow({
       </div>
       {total > 0 || running ? (
         <div className="task-progress-row">
+          <span className="task-progress-label" title={view.phase || ''}>
+            {view.phase || '—'}
+          </span>
           <div className="task-bar">
             <i style={{ width: `${pct.toFixed(1)}%` }} />
           </div>
@@ -316,6 +320,35 @@ function TaskRow({
             {done}/{total}
             {view.current ? ` · ${view.current}` : ''}
           </span>
+        </div>
+      ) : null}
+      {stages.length ? (
+        <div className="task-stages">
+          {stages.map((stage, idx) => {
+            const sDone = Number(stage.done) || 0;
+            const sTotal = Number(stage.total) || 0;
+            const sPct =
+              sTotal > 0 ? Math.min(100, Math.max(0, (sDone * 100) / sTotal)) : 0;
+            const depth = Math.max(0, Number(stage.depth) || 0);
+            return (
+              <div
+                key={`${depth}:${stage.title ?? stage.phase ?? ''}:${idx}`}
+                className="task-stage-row"
+                style={{ paddingLeft: `${Math.max(0, depth - 1) * 12}px` }}
+              >
+                <span className="task-stage-title" title={stage.title || stage.phase || '阶段'}>
+                  {stage.title || stage.phase || '阶段'}
+                </span>
+                <div className="task-bar task-stage-bar">
+                  <i style={{ width: `${sPct.toFixed(1)}%` }} />
+                </div>
+                <span className="task-stage-text">
+                  {sDone}/{sTotal}
+                  {stage.current ? ` · ${stage.current}` : ''}
+                </span>
+              </div>
+            );
+          })}
         </div>
       ) : null}
       {expanded ? (
@@ -334,10 +367,6 @@ function TaskRow({
             <div>
               <span>状态</span>
               <b>{stateLabel(view.state)}</b>
-            </div>
-            <div>
-              <span>阶段</span>
-              <b>{view.phase || '—'}</b>
             </div>
             <div>
               <span>进度</span>
@@ -374,9 +403,7 @@ function TaskRow({
               </div>
             </div>
           ) : null}
-          <div className="task-section-title">
-            日志{logs.length ? `（最近 ${logs.length} 行）` : ''}
-          </div>
+          <div className="task-section-title">日志</div>
           <pre className="task-logs">{logs.length ? logs.join('\n') : '（暂无日志）'}</pre>
         </div>
       ) : null}

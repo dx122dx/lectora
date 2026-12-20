@@ -266,13 +266,22 @@ class _FakeNoopHttp:
 
 class TestImageCacheTask:
     def test_sink_is_persistent_task(self, env):
-        """图片预热走 persistent 任务：运行期不被容量淘汰。"""
+        """图片预热走 persistent 任务：运行期不被容量淘汰，且阶段为 warm。"""
+
+        from lectora.utils.console import Progress
 
         store = _make_store(env)
-        assert store._get_sink() is not None
+        sink = store._get_sink()
+        assert sink is not None
         task = Session.current().get[TaskComponent]().get("image-cache", "image-cache")
         assert task is not None
         assert task.persistent is True
+        assert task.snapshot["state"] == "running"
+        sink(Progress(phase="warm", done=1, total=5))
+        snap = task.snapshot
+        assert snap["phase"] == "warm"
+        assert snap["state"] == "running"
+        assert (snap["done"], snap["total"]) == (1, 5)
 
 
 # =========================================================================== #

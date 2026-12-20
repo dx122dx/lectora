@@ -502,12 +502,20 @@ body[data-page="tasks"] #tasks-page{display:block}
 .task-files-count{flex:none;font-size:11px;color:var(--sub);white-space:nowrap}
 .task-caret{flex:none;font-size:10px;color:var(--sub);width:12px;text-align:center}
 .task-row-actions{display:flex;align-items:center;gap:5px;flex:none}
-.task-progress-row{display:flex;align-items:center;gap:10px;padding:0 12px 8px}
+.task-progress-row{display:flex;align-items:center;gap:8px;padding:0 12px 8px}
+.task-progress-label,.task-stage-title{flex:0 1 auto;max-width:84px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--ink)}
 .task-bar{flex:1;height:5px;background:var(--line);border-radius:4px;overflow:hidden}
 .task-bar i{display:block;height:100%;background:var(--accent);border-radius:4px;
   transition:width .3s ease}
-.task-progress-text{flex:0 1 auto;max-width:65%;overflow:hidden;text-overflow:ellipsis;
+.task-progress-text{flex:0 1 auto;max-width:55%;overflow:hidden;text-overflow:ellipsis;
   white-space:nowrap;font-size:11px;color:var(--sub)}
+.task-stages{display:flex;flex-direction:column;gap:4px;padding:0 12px 8px}
+.task-stage-row{display:flex;align-items:center;gap:8px;font-size:11px;
+  color:var(--sub);min-width:0}
+.task-stage-bar{flex:1;height:4px}
+.task-stage-text{flex:0 1 auto;max-width:55%;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;font-variant-numeric:tabular-nums}
 .task-detail{border-top:1px solid var(--line);padding:10px 12px 12px;
   background:var(--off-bg);display:flex;flex-direction:column;gap:8px}
 .task-detail-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));

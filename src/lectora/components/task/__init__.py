@@ -25,7 +25,8 @@
 """
 from .index import TaskMeta
 from .manager import TaskManager
-from .model import Task, TaskCancelled, TaskSnapshot, TaskState
+from .model import (Task, TaskCancelled, TaskSnapshot, TaskStage,
+                    TaskState)
 from .policy import TaskPolicy, task_policy_from_config
 from .types import (TaskCreated, TaskFieldOption, TaskFieldView, TaskRef,
                     TaskType, TaskTypeError, TaskTypeSchema, TaskTypeView,
@@ -34,6 +35,7 @@ from .types import (TaskCreated, TaskFieldOption, TaskFieldView, TaskRef,
 
 __all__ = [
     "Task", "TaskManager", "TaskPolicy", "TaskMeta", "TaskSnapshot",
+    "TaskStage",
     "TaskState", "TaskCancelled", "task_policy_from_config",
     "TaskType", "TaskTypeError", "TaskFieldOption", "TaskFieldView",
     "TaskTypeView", "TaskTypeSchema", "TaskRef", "TaskCreated",

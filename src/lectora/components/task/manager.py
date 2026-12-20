@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+import contextvars
+import logging
 import threading
 import time
 import uuid
@@ -19,11 +21,89 @@ from lectora.core.session import SessionBound
 from lectora.utils.console import Progress, ProgressSink, get_logger, get_rich_hub
 from .index import (_INDEX_FILE, TaskMeta, meta_from_task, read_records,
                     should_persist, wall_to_mono, write_records)
-from .model import Task, TaskCancelled, TaskSnapshot, TaskState, _has_product
+from .model import (Task, TaskCancelled, TaskSnapshot, TaskStage, TaskState,
+                    _has_product)
 from .paths import _ZONES, _dir_size, _rmtree, _safe_segment
 from .policy import TaskPolicy
 
 _log = get_logger("tasks")
+
+_CURRENT_TASK: contextvars.ContextVar[Optional[Task]] = \
+    contextvars.ContextVar("reader_task", default=None)
+
+_TASK_LOG_HANDLER_MARK = "_reader_task_log_handler"
+
+
+class _TaskLogHandler(logging.Handler):
+    """把任务执行线程（及其继承上下文的子线程）的日志收进任务日志。"""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        task = _CURRENT_TASK.get()
+        if task is None:
+            return
+        try:
+            msg = record.getMessage()
+            if not msg:
+                return
+            name = record.name
+            if name.startswith("reader."):
+                name = name[len("reader."):]
+            elif name == "reader":
+                name = ""
+            prefix = f"{record.levelname} [{name}] " if name \
+                else f"{record.levelname} "
+            mgr = task._manager
+            with mgr._lock:
+                if task._deleted or task.state in (
+                        TaskState.DONE, TaskState.ERROR,
+                        TaskState.CANCELLED):
+                    return
+                _append_log(task, prefix + msg, mgr.policy.log_limit)
+        except Exception:
+            pass
+
+
+def _ensure_task_log_handler() -> None:
+    logger = logging.getLogger("reader")
+    if any(getattr(h, _TASK_LOG_HANDLER_MARK, False)
+           for h in logger.handlers):
+        return
+    handler = _TaskLogHandler()
+    handler.setLevel(logging.DEBUG)
+    setattr(handler, _TASK_LOG_HANDLER_MARK, True)
+    logger.addHandler(handler)
+    try:
+        from lectora.utils.log_scope import install
+        install()
+    except Exception:
+        pass
+
+
+def _stage_entry(p: Progress, depth: int) -> TaskStage:
+    return TaskStage(
+        depth=depth, phase=p.phase or "", title=p.title or "",
+        done=int(p.done or p.bytes_done or 0),
+        total=int(p.total or p.bytes_total or 0),
+        current=p.current or "",
+    )
+
+
+def _copy_stage(stage: TaskStage) -> TaskStage:
+    return TaskStage(
+        depth=stage["depth"], phase=stage["phase"], title=stage["title"],
+        done=stage["done"], total=stage["total"],
+        current=stage["current"],
+    )
+
+
+def _sync_phase(task: Task) -> None:
+    nested = [d for d in task._lanes if d > 0]
+    if nested:
+        lane = task._lanes[max(nested)]
+    else:
+        lane = task._lanes.get(0)
+    if lane is not None:
+        task.phase = lane["title"] or lane["phase"] or task.phase
 
 
 class TaskManager(SessionBound):
@@ -298,6 +378,19 @@ class TaskManager(SessionBound):
 
     # ---- 执行 ----
 
+    def start(self, task: Task) -> Task:
+        """把仅靠 ``Task.sink`` 上报进度的常驻任务标为运行中。"""
+        with self._lock:
+            if task._deleted:
+                raise RuntimeError(f"任务已删除：{task.kind}:{task.key}")
+            if task.state is TaskState.PENDING:
+                now = time.monotonic()
+                task.state = TaskState.RUNNING
+                task.started_at = now
+                task.started_wall = time.time()
+                task.last_progress_at = now
+        return task
+
     def submit(self, task: Task, fn: Callable[[Task], object]) -> Task:
         """后台执行 ``fn(task)``；返回 / 异常 / 取消都会自动收尾。"""
         with self._lock:
@@ -319,18 +412,23 @@ class TaskManager(SessionBound):
         return task
 
     def _run(self, task: Task, fn: Callable[[Task], object]) -> None:
+        _ensure_task_log_handler()
         state, error = TaskState.DONE, ""
+        token = _CURRENT_TASK.set(task)
         try:
-            fn(task)
-            if task._cancel.is_set():
+            try:
+                fn(task)
+                if task._cancel.is_set():
+                    state = TaskState.CANCELLED
+            except TaskCancelled:
                 state = TaskState.CANCELLED
-        except TaskCancelled:
-            state = TaskState.CANCELLED
-        except BaseException as e:          # noqa: BLE001 —— 任务线程兜底
-            state = TaskState.ERROR
-            error = f"{type(e).__name__}: {e}"
-            _log.debug("task failed %s:%s: %s", task.kind, task.key, e)
-        self._finalize(task, state, error=error)
+            except BaseException as e:      # noqa: BLE001 —— 任务线程兜底
+                state = TaskState.ERROR
+                error = f"{type(e).__name__}: {e}"
+                _log.debug("task failed %s:%s: %s", task.kind, task.key, e)
+            self._finalize(task, state, error=error)
+        finally:
+            _CURRENT_TASK.reset(token)
 
     # ---- 收尾 ----
 
@@ -403,6 +501,7 @@ class TaskManager(SessionBound):
             if task.state is TaskState.CANCELLED and state is TaskState.DONE:
                 state = TaskState.CANCELLED   # 取消后正常返回 → 仍是取消
             task.state = state
+            task._lanes.clear()
             task.finished_at = time.monotonic()
             task.finished_wall = time.time()
             task.error = error or task.error
@@ -671,11 +770,15 @@ class TaskManager(SessionBound):
         with self._lock:
             end = task.finished_at or time.monotonic()
             elapsed = max(0.0, end - task.started_at) if task.started_at else 0.0
+            stages = [
+                _copy_stage(task._lanes[d])
+                for d in sorted(task._lanes) if d > 0
+            ]
             return TaskSnapshot(
                 id=task.id, kind=task.kind, key=task.key, title=task.title,
                 state=task.state.value, phase=task.phase,
                 done=task.done, total=task.total, current=task.current,
-                message=task.message, logs=list(task.logs),
+                stages=stages, message=task.message, logs=list(task.logs),
                 error=task.error, files=dict(task.files),
                 started_at=task.started_at, finished_at=task.finished_at,
                 elapsed=round(elapsed, 3), persistent=task.persistent)
@@ -685,22 +788,29 @@ class TaskManager(SessionBound):
     def _record(self, task: Task, p: Progress) -> None:
         with self._lock:
             task.last_progress_at = time.monotonic()
+            depth = int(getattr(p, "depth", 0) or 0)
             if p.phase == "info":
                 if p.message:
                     task.message = p.message
                     _append_log(task, p.message, self.policy.log_limit)
-            elif p.phase != "done" and int(getattr(p, "depth", 0) or 0) == 0:
-                if p.phase:
-                    task.phase = p.phase
-                if p.done or p.bytes_done:
+            elif p.phase == "done":
+                if depth > 0:
+                    for d in [k for k in task._lanes if k >= depth]:
+                        task._lanes.pop(d, None)
+                    _sync_phase(task)
+            else:
+                task._lanes[depth] = _stage_entry(p, depth)
+                if depth == 0:
+                    if p.phase:
+                        task.phase = p.title or p.phase
                     task.done = int(p.done or p.bytes_done)
-                if p.total or p.bytes_total:
                     task.total = int(p.total or p.bytes_total)
-                if p.current:
-                    task.current = p.current
-                if p.message:
-                    task.message = p.message
-                    _append_log(task, p.message, self.policy.log_limit)
+                    task.current = p.current or ""
+                    if p.message:
+                        task.message = p.message
+                        _append_log(task, p.message, self.policy.log_limit)
+                else:
+                    task.phase = p.title or p.phase or task.phase
             render = task._render
 
         if render is not None:

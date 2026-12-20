@@ -108,6 +108,72 @@ class TestProgress:
         assert t.snapshot["total"] == 3
         assert t.snapshot["state"] == "pending"
 
+    def test_nested_stage_tracks_active_phase_and_progress(self, mgr):
+        t = mgr.create("demo", "k")
+        with t.stage("总进度", total=3) as master:
+            assert t.snapshot["phase"] == "总进度"
+            with master.child("分包下载", total=4, tick=0) as sub:
+                sub.advance(1, current="part1.txt")
+                snap = t.snapshot
+                assert snap["phase"] == "分包下载"
+                assert (snap["done"], snap["total"]) == (0, 3)
+                assert snap["stages"] == [{
+                    "depth": 1, "phase": "progress", "title": "分包下载",
+                    "done": 1, "total": 4, "current": "part1.txt",
+                }]
+            assert t.snapshot["phase"] == "总进度"
+            assert t.snapshot["stages"] == []
+            master.update(done=1, force=True)
+        assert t.snapshot["done"] == 1
+
+    def test_new_stage_resets_main_progress(self, mgr):
+        t = mgr.create("export", "k")
+        with t.stage("载入章节", total=10, tick=0) as st:
+            st.update(done=10, current="章节")
+        t.sink(Progress(phase="progress", title="总进度", total=4,
+                        done=0, current=""))
+        s = t.snapshot
+        assert (s["phase"], s["done"], s["total"], s["current"]) == \
+            ("总进度", 0, 4, "")
+
+    def test_warm_progress_keeps_warm_phase_and_runs(self, mgr):
+        t = mgr.create("image-cache", "image-cache", title="图片预热",
+                       persistent=True)
+        assert t.snapshot["state"] == "pending"
+        mgr.start(t)
+        t.sink(Progress(phase="warm", done=2, total=5))
+        s = t.snapshot
+        assert s["state"] == "running"
+        assert s["phase"] == "warm"
+        assert (s["done"], s["total"]) == (2, 5)
+        mgr.finish(t)
+        s = t.snapshot
+        assert s["state"] == "done"
+        assert s["phase"] == "warm"
+
+    def test_task_logs_capture_task_scoped_logger_records(self, mgr):
+        logger = logging.getLogger("reader.pipeline.source")
+        prev = logger.level
+        logger.setLevel(logging.INFO)
+        try:
+            def work(_t):
+                logger.info("来源日志")
+                from lectora.utils.log_scope import tag_scope
+                with tag_scope("ns:src"):
+                    logger.info("带标签日志")
+
+            t = _run(mgr, fn=work)
+            t.wait(2)
+            logs = t.snapshot["logs"]
+            assert any("来源日志" in line for line in logs), logs
+            assert any("[ns:src]" in line and "带标签日志" in line
+                       for line in logs), logs
+            logger.info("任务外日志")
+            assert not any("任务外日志" in line
+                           for line in t.snapshot["logs"])
+        finally:
+            logger.setLevel(prev)
+
 
 class TestWorkDirs:
     def test_layout(self, mgr):

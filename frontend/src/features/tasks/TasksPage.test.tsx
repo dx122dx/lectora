@@ -33,6 +33,9 @@ function makeApi(overrides: Partial<Api> = {}): Api {
       elapsed: 12,
       phase: '渲染',
       current: '第 1 章',
+      stages: [
+        { depth: 1, phase: 'progress', title: '分包下载', done: 1, total: 4, current: 'part1.txt' },
+      ],
       logs: ['line1', 'line2'],
       files: { 'a.txt': 'x' },
     })),
@@ -92,7 +95,12 @@ describe('TasksPage', () => {
     await waitFor(() =>
       expect(container.querySelector('.task-logs')?.textContent).toContain('line1'),
     );
+    expect(container.querySelector('.task-logs')?.textContent).toContain('line2');
     expect(container.querySelector('.task-detail')?.textContent).toContain('当前：第 1 章');
+    expect(container.querySelector('.task-detail-grid')?.textContent).not.toContain('阶段');
+    expect(container.querySelector('.task-progress-label')?.textContent).toBe('渲染');
+    expect(container.querySelector('.task-stage-row')?.textContent).toContain('分包下载');
+    expect(container.querySelector('.task-stage-row')?.textContent).toContain('1/4');
   });
 
   it('取消与删除任务调用对应接口并刷新列表', async () => {

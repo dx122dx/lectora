@@ -122,8 +122,8 @@ URL 整体（已 unquote）：origin 产出 `Url`（`str` 子类），`get` 返�
 | `task/delete/<kind>/<key>` | `bool`（删除任务：结束态立刻清理记录与产物；运行态先取消、收尾后清理） |
 
 任务 key 段一律 `quote(safe="")`（章节 rel 含 `/`）；快照字段见
-`src/lectora/components/task/model.py::TaskSnapshot`（state / phase / done / total / current /
-message / logs / error / files / elapsed / persistent）。
+`src/lectora/components/task/model.py::TaskSnapshot`（state / phase / stages / done / total /
+current / message / logs / error / files / elapsed / persistent）。
 
 任务元数据写入 `tasks/index.json`：进程重启后已结束任务仍可查询与下载；
 重启时的 running / pending 半成品会被清理。网页导出产物使用较短的

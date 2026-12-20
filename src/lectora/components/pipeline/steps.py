@@ -385,7 +385,8 @@ def _run_steps(steps: list[tuple[Module, FreeDict]], ctx: ModuleContext,
             _log.debug("step %d/%d → %s params=%s",
                        i, n, module.manifest.qualified_name, params)
 
-            run.update(done=i - 1, current=module.manifest.name)
+            run.update(done=i - 1, current=module.manifest.name,
+                       force=True)
 
             # 本步骤的进度落到 depth+1：模块仍按老方式上报 Progress，由
             # ScopedSink 抬层；步骤结束收掉这一层，不影响主轨。

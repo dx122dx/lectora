@@ -23,6 +23,7 @@ from typing import Any, Required, TypedDict, Unpack
 from lectora.utils.text import resolve_url, strip_tags
 from lectora.utils.console import get_logger, stage
 from lectora.utils.http import transport_errors
+from lectora.utils.log_scope import spawn
 from .. import bundle as B
 from ..bundle import Bundle, BundleGroup
 from ..context import ModuleContext
@@ -105,8 +106,6 @@ def _run_workers(*, ctx: ModuleContext[Any], label: str, total: int,
                 return
             run_one(job)
 
-    threads = [threading.Thread(target=worker, daemon=True)
-               for _ in range(workers)]
     stop_tick = threading.Event()
 
     def tick() -> None:
@@ -117,11 +116,10 @@ def _run_workers(*, ctx: ModuleContext[Any], label: str, total: int,
             st.update(done=d)
 
     with stage(ctx.progress, label, total=total) as st:
-        pt = threading.Thread(target=tick, daemon=True)
-        pt.start()
+        pt = spawn(tick, name="fetch-tick")
+        threads = [spawn(worker, name=f"fetch-{i}")
+                   for i in range(workers)]
         try:
-            for t in threads:
-                t.start()
             for t in threads:
                 while t.is_alive():
                     t.join(timeout=0.2)
@@ -251,8 +249,6 @@ def _multipart(url: str, dest: Path, size: int, workers: int,
             with lock:
                 errors.append(f"Part {i}: {ex}")
 
-    threads = [threading.Thread(target=worker, args=(i, s, e), daemon=True)
-               for i, (s, e) in enumerate(ranges)]
     stop_tick = threading.Event()
 
     def tick() -> None:
@@ -264,10 +260,9 @@ def _multipart(url: str, dest: Path, size: int, workers: int,
 
     # size 由 probe_range 拿到，Stage 首帧直接进入 bytes 模式
     with stage(ctx.progress, "分块下载", bytes_total=size) as st:
-        for t in threads:
-            t.start()
-        pt = threading.Thread(target=tick, daemon=True)
-        pt.start()
+        threads = [spawn(worker, i, s, e, name=f"part-{i}")
+                   for i, (s, e) in enumerate(ranges)]
+        pt = spawn(tick, name="fetch-tick")
         try:
             for t in threads:
                 while t.is_alive():

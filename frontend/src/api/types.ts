@@ -111,6 +111,15 @@ export interface TaskFileMap {
   [name: string]: unknown;
 }
 
+export interface TaskStage {
+  depth?: number;
+  phase?: string;
+  title?: string;
+  done?: number;
+  total?: number;
+  current?: string;
+}
+
 export interface TaskInfo {
   id?: string;
   kind?: string;
@@ -123,6 +132,7 @@ export interface TaskInfo {
   elapsed?: number;
   message?: string;
   current?: string;
+  stages?: TaskStage[];
   error?: string;
   files?: TaskFileMap;
   logs?: string[];

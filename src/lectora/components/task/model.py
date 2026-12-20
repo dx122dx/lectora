@@ -35,6 +35,16 @@ class TaskState(StrEnum):
     CANCELLED = "cancelled"
 
 
+class TaskStage(TypedDict):
+    """活动子阶段进度（主阶段仍写 ``done/total/current/phase`` 顶层字段）。"""
+    depth: int
+    phase: str
+    title: str
+    done: int
+    total: int
+    current: str
+
+
 class TaskSnapshot(TypedDict):
     """任务快照（URI / WebView / CLI 共用的唯一 schema）。
 
@@ -51,6 +61,7 @@ class TaskSnapshot(TypedDict):
     done: int
     total: int
     current: str
+    stages: list[TaskStage]
     message: str
     logs: list[str]
     error: str
@@ -86,6 +97,7 @@ class Task:
         self.done: int = 0
         self.total: int = 0
         self.current: str = ""
+        self._lanes: dict[int, TaskStage] = {}
         self.message: str = ""
         self.logs: list[str] = []
         self.error: str = ""
