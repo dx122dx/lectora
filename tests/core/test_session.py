@@ -16,20 +16,20 @@ from typing import Any, TypedDict
 
 import pytest
 
-from lectora.components.catalog.views import (FormatsComponent,
+from lectora.components.catalog.component import (FormatsComponent,
                                               SourcesComponent)
 from lectora.components.cli.component import CliComponent
 from lectora.components.config.component import ConfigComponent
-from lectora.components.content.library import LibraryComponent
-from lectora.components.module.registry import ModulesComponent
+from lectora.components.content.component import LibraryComponent
+from lectora.components.module.component import ModulesComponent
 from lectora.components.paths.component import PathsComponent
-from lectora.components.pipeline.state import PipelineComponent
-from lectora.components.plugin.registry import PluginRegistryComponent
-from lectora.components.plugin.view import PluginViewComponent
-from lectora.components.resource.uri import UriRegistryComponent
-from lectora.components.security import (SecurityComponent,
+from lectora.components.pipeline.component import PipelineComponent
+from lectora.components.plugin.component import PluginRegistryComponent
+from lectora.components.plugin.component import PluginViewComponent
+from lectora.components.resource.component import UriRegistryComponent
+from lectora.components.security.component import (SecurityComponent,
                                          _ROOT_TOKEN_ATTR)  # noqa: PLC2701
-from lectora.components.task.manager import TaskComponent
+from lectora.components.task.component import TaskComponent
 from lectora.core.session import (Component, Session, SessionError,
                                   install_session, marks, reset_session,
                                   session_scope)

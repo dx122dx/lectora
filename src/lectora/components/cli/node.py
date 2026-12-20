@@ -14,7 +14,8 @@ import argparse
 from typing import (TYPE_CHECKING, Any, Callable, ClassVar, Iterable, Optional,
                     TypeVar, cast)
 
-from lectora.components.security import SecurityComponent, TokenKind
+from lectora.components.security.component import SecurityComponent
+from lectora.components.security import TokenKind
 from lectora.core.session import SessionError
 
 from .render import HelpSection

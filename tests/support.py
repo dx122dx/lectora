@@ -12,7 +12,7 @@ from typing import Any
 from lectora.components.cli.component import CliComponent
 from lectora.components.config import AppConfig, load_app_config
 from lectora.components.config.component import ConfigComponent
-from lectora.components.resource.uri import UriRegistryComponent
+from lectora.components.resource.component import UriRegistryComponent
 from lectora.core.bootstrap import BOOT_KEYS, Boot, load_boot
 from lectora.core.session import Session
 

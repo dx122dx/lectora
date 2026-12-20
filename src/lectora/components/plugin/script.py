@@ -229,7 +229,8 @@ def derive_script_token(root: Optional["TokenLike"], plugin_ns: str,
     if ttl <= 0:
         raise ValueError(f"脚本 token 的 TTL 必须为正数：{ttl!r}")
 
-    from lectora.components.security import SecurityComponent, TokenKind
+    from lectora.components.security.component import SecurityComponent
+    from lectora.components.security import TokenKind
 
     sec = Session.current().get[SecurityComponent]()
     info = sec.lookup(root)

@@ -24,10 +24,10 @@ from lectora.components.module.module import Module, ModuleManifest
 from lectora.components.pipeline.steps import (derive_pipeline_token, load_pipeline_def,
                                 load_pipeline_file, required_uri_permissions,
                                 run_subpipeline, write_pipeline_file)
-from lectora.components.security import (_ROOT_TOKEN_ATTR, TokenKind,  # noqa: PLC2701
-                                         TokenLike, TokenStr)
+from lectora.components.security import TokenKind, TokenLike, TokenStr
+from lectora.components.security.component import _ROOT_TOKEN_ATTR  # noqa: PLC2701
 from lectora.core.session import Session
-from lectora.components.security import SecurityComponent
+from lectora.components.security.component import SecurityComponent
 
 _SUB = ["get-web",
         {"module": "process-html", "params": {"split_on": "h2"}},

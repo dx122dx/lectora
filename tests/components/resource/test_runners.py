@@ -16,9 +16,9 @@ from lectora.utils.json_file import JsonFile
 from lectora.components.resource.uri import AssetRef, UriRegistry
 from lectora.core.session import Session
 from tests.support import make_registry, make_task_policy
-from lectora.components.security import SecurityComponent
-from lectora.components.task.manager import TaskComponent
-from lectora.components.resource.uri import UriRegistryComponent
+from lectora.components.security.component import SecurityComponent
+from lectora.components.task.component import TaskComponent
+from lectora.components.resource.component import UriRegistryComponent
 
 
 @pytest.fixture

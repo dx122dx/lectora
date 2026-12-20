@@ -26,7 +26,8 @@ _SRC = _Path(__file__).resolve().parent.parent / "src"
 if str(_SRC) not in _sys.path:
     _sys.path.insert(0, str(_SRC))
 
-from lectora.components.security import TokenLike, TokenStr, acquire_token
+from lectora.components.security.component import acquire_token
+from lectora.components.security import TokenLike, TokenStr
 from lectora.core import session  # noqa: E402
 from lectora.core.session import Component  # noqa: E402
 from lectora.facade import Facade
@@ -69,7 +70,7 @@ class DebugView:
 
     def resolve(self, uri: str, **params: Any) -> "Response":
         """按 URI 走完整链路：解析 → 鉴权 → origin 产出 → runner 分派。"""
-        from lectora.components.resource.uri import UriRegistryComponent
+        from lectora.components.resource.component import UriRegistryComponent
 
         return self.session.get[UriRegistryComponent]().resolve(
             uri, token=self.token, **params)
@@ -101,7 +102,7 @@ class DebugView:
 
     def task(self, kind: str, key: str) -> Optional["TaskSnapshot"]:
         """单个任务快照；不存在 → ``None``。"""
-        from lectora.components.task.manager import TaskComponent
+        from lectora.components.task.component import TaskComponent
 
         tasks = self.session.get[TaskComponent]()
         found = tasks.get(kind, key)
@@ -110,7 +111,7 @@ class DebugView:
     def tasks(self, *, kind: str = "",
               state: str = "") -> list["TaskSnapshot"]:
         """任务快照列表（``kind`` / ``state`` 过滤）。"""
-        from lectora.components.task.manager import TaskComponent
+        from lectora.components.task.component import TaskComponent
 
         return self.session.get[TaskComponent]().list(kind=kind, state=state)
 
@@ -123,7 +124,7 @@ class DebugView:
         全库扫描，慢）。缓存是 Library / VFS 的私有状态，调试工具直接读它们的
         字段比在 lectora 上开一个「清缓存」API 更合适——后者只为调试而存在。
         """
-        from lectora.components.content.library import LibraryComponent
+        from lectora.components.content.component import LibraryComponent
 
         lib = self.session.get[LibraryComponent]()
         rel = rel.strip("/")

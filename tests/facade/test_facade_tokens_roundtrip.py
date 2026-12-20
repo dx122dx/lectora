@@ -11,7 +11,7 @@ import pytest
 from lectora.components.security import RenewPolicy, TokenKind
 from lectora.facade import Facade
 from tests.support import make_registry
-from lectora.components.security import SecurityComponent
+from lectora.components.security.component import SecurityComponent
 
 
 @pytest.fixture

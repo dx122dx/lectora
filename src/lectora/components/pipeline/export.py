@@ -21,16 +21,16 @@ from pathlib import Path
 from typing import (TYPE_CHECKING, Any, Callable, NotRequired, Optional,
                     TypedDict)
 
-from lectora.components.content.library import (ChainNode, Library,
-                                                LibraryComponent)
+from lectora.components.content.component import LibraryComponent
+from lectora.components.content.library import ChainNode, Library
 from lectora.components.config import ConfigError
 from lectora.components.catalog import FormatItem
-from lectora.components.catalog.views import FormatsComponent
+from lectora.components.catalog.component import FormatsComponent
 from lectora.components.config.contracts import PipelineStepRaw
-from lectora.components.module.registry import ModulesComponent
+from lectora.components.module.component import ModulesComponent
 from lectora.components.paths.component import PathsComponent
-from lectora.components.pipeline.state import PipelineComponent
-from lectora.components.resource.uri import UriRegistryComponent
+from lectora.components.pipeline.component import PipelineComponent
+from lectora.components.resource.component import UriRegistryComponent
 from lectora.utils.console import (NullSink, Progress, ProgressSink, get_logger,
                             stage)
 from lectora.utils.identifier import same_identifier
@@ -268,7 +268,7 @@ def submit_export_task(*, token: Optional["TokenLike"],
     ``key`` 缺省自动生成；``copy_to`` 仅由服务端宿主传入（完成后从 product
     复制一份到该位置，失败只记警告不影响产物）。
     """
-    from lectora.components.task.manager import TaskComponent
+    from lectora.components.task.component import TaskComponent
 
     env = Session.current()
     mgr = env.get[TaskComponent]()

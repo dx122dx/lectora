@@ -11,10 +11,10 @@ from typing import TYPE_CHECKING, Any, Iterable, Optional
 
 from lectora.components.catalog import find_format
 from lectora.components.catalog.format_view import FormatField, FormatView, _formats_view
-from lectora.components.catalog.views import FormatsComponent, SourcesComponent
+from lectora.components.catalog.component import FormatsComponent, SourcesComponent
 from lectora.components.config import ConfigError
-from lectora.components.content.library import LibraryComponent
-from lectora.components.module.registry import ModulesComponent
+from lectora.components.content.component import LibraryComponent
+from lectora.components.module.component import ModulesComponent
 from lectora.components.paths.component import PathsComponent
 from lectora.components.pipeline.export import submit_export_task
 from lectora.components.pipeline.source_update import (SourceSetupError,
@@ -23,7 +23,7 @@ from lectora.components.pipeline.source_update import (SourceSetupError,
                                                         select_sources,
                                                         source_specs,
                                                         start_update)
-from lectora.components.pipeline.state import PipelineComponent
+from lectora.components.pipeline.component import PipelineComponent
 from lectora.components.task.types import (TaskCreated, TaskFieldOption,
                                            TaskFieldView, TaskType,
                                            TaskTypeError, TaskTypeSchema,

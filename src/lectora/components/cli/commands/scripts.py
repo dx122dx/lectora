@@ -17,15 +17,15 @@ from typing import TYPE_CHECKING, Optional
 
 from lectora.components.plugin.contribution import (KIND_SCRIPT, Contribution,
                                                     ContributionRegistry)
-from lectora.components.plugin.registry import (PluginRegistry,
-                                                PluginRegistryComponent)
+from lectora.components.plugin.component import PluginRegistryComponent
+from lectora.components.plugin.registry import PluginRegistry
 from lectora.components.plugin.script import (PluginScript, ScriptContext,
                                               derive_script_token)
-from lectora.components.plugin.view import PluginViewComponent
-from lectora.components.resource.uri import UriRegistryComponent
+from lectora.components.plugin.component import PluginViewComponent
+from lectora.components.resource.component import UriRegistryComponent
 from lectora.components.security import TokenLike
 from lectora.components.task import Task
-from lectora.components.task.manager import TaskComponent
+from lectora.components.task.component import TaskComponent
 from lectora.core.session import Session
 from lectora.utils.console import console, err_console, get_logger
 from lectora.utils.identifier import IdentifierError

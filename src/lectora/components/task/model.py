@@ -208,7 +208,8 @@ class Task:
         """
         if self.owner is None:
             return None
-        from lectora.components.security import SecurityComponent, TokenKind
+        from lectora.components.security.component import SecurityComponent
+        from lectora.components.security import TokenKind
         sec = self._manager.session.get[SecurityComponent]()
         grants = sec.granted_subset(self.owner, permissions)
         if not grants:

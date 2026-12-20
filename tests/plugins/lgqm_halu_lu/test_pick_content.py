@@ -26,7 +26,7 @@ from lectora.utils.console import NullSink
 from lectora.utils.http import default_http
 from tests._paths import PLUGINS
 from tests.support import make_registry
-from lectora.components.security import SecurityComponent
+from lectora.components.security.component import SecurityComponent
 
 # --------------------------------------------------------------------------- #
 # 动态加载插件模块

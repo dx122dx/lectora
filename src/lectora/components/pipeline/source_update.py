@@ -14,11 +14,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable, Optional, cast
 
 from lectora.components.catalog import SourceInfo
-from lectora.components.catalog.views import SourcesComponent
+from lectora.components.catalog.component import SourcesComponent
 from lectora.components.config import ConfigError
 from lectora.components.config.component import ConfigComponent
 from lectora.components.content.vfs import VFS
-from lectora.components.module.registry import ModulesComponent
+from lectora.components.module.component import ModulesComponent
 from lectora.components.paths.component import PathsComponent
 from lectora.components.pipeline.executor import pmap
 from lectora.components.pipeline.overrides import Rule, apply_source_rules
@@ -28,9 +28,10 @@ from lectora.components.pipeline.source import (SourceSpec, _can_parallel,
                                                 write_index_if_missing)
 from lectora.components.pipeline.sources_lock import (failures_blocked, is_due,
                                                       load, record, save)
-from lectora.components.pipeline.state import PipelineComponent
+from lectora.components.pipeline.component import PipelineComponent
 from lectora.components.security import TokenLike
-from lectora.components.task.manager import TaskComponent, TaskManager
+from lectora.components.task.component import TaskComponent
+from lectora.components.task.manager import TaskManager
 from lectora.core.session import Session
 from lectora.utils.console import get_logger
 from lectora.utils.identifier import (Identifier, IdentifierError, match_names,

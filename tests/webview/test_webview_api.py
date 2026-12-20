@@ -28,8 +28,8 @@ from tests.webview._webview_support import (  # noqa: F401
     _get, _head, _json_any, _json_dict, _ndjson, _patch_ask, _patch_confirm,
     _post, _post_headers, env,
 )
-from lectora.components.security import SecurityComponent
-from lectora.components.task.manager import TaskComponent
+from lectora.components.security.component import SecurityComponent
+from lectora.components.task.component import TaskComponent
 
 pytestmark = pytest.mark.e2e
 

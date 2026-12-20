@@ -19,19 +19,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Optional
 
-from lectora.core import session
-from lectora.core.session import Component
-from lectora.typecheck import FreeDict
 from lectora.components.catalog import FormatItem, SourceInfo
-from lectora.components.config.component import ConfigComponent
-from lectora.components.plugin.view import PluginViewComponent
 from lectora.components.module import Module
 from .contribution import (KIND_FORMAT, KIND_MODULE, KIND_SOURCE,
                            ContributionRegistry)
 from .manifest import PluginManifest
 
 if TYPE_CHECKING:  # 仅类型：view 与 registry 互相引用的是同一个装配方
-    from lectora.core.session import Session
     from .view import PluginView
 
 
@@ -70,29 +64,4 @@ class PluginRegistry:
         return [c.data for c in self.contributions.list(KIND_FORMAT)]
 
 
-# --------------------------------------------------------------------------- #
-# Session 组件
-# --------------------------------------------------------------------------- #
-
-
-@session.marks.component("plugin_registry")
-@session.marks.dependencies(ConfigComponent, PluginViewComponent)
-@session.marks.enable_if(
-    lambda s: s.get[ConfigComponent]().snapshot.plugin.enabled)
-class PluginRegistryComponent(Component[PluginRegistry]):
-    """Session 的插件加载结果（``session.get[PluginRegistryComponent]()``）。
-
-    ``plugin.enabled=false`` 时不创建：访问直接报 ``SessionError``，不再
-    返回 ``None`` —— 插件关闭是「没有这个资源」，不是「资源为空」。
-    """
-
-    def __init__(self, session: "Session", params: FreeDict,
-                 *, token: object = None) -> None:
-        from .loader import load_plugins
-
-        self.session: "Session" = session
-        self.value: PluginRegistry = load_plugins(
-            session.get[PluginViewComponent]())
-
-
-__all__ = ["PluginRegistry", "PluginRegistryComponent"]
+__all__ = ["PluginRegistry"]

@@ -14,8 +14,8 @@ from lectora.components.content.library import TreeNode
 from lectora.components.config import AppConfig
 from lectora.typecheck import is_shape
 from lectora.core.session import Session
-from lectora.components.security import SecurityComponent
-from lectora.components.resource.uri import UriRegistryComponent
+from lectora.components.security.component import SecurityComponent
+from lectora.components.resource.component import UriRegistryComponent
 
 
 @pytest.fixture

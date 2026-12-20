@@ -20,8 +20,8 @@ from lectora.components.content.model import Chapter
 from lectora.components.resource.origins import AssetRef, _parse_assets_path, is_contained
 from lectora.components.resource.uri import UriRegistry
 from lectora.core.session import Session
-from lectora.components.security import SecurityComponent
-from lectora.components.task.manager import TaskComponent
+from lectora.components.security.component import SecurityComponent
+from lectora.components.task.component import TaskComponent
 
 _SECRET_TEXT = "不应该被读到的内容"
 

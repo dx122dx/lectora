@@ -22,8 +22,8 @@ from tests.support import find_node
 from lectora.components.config import AppConfig
 from lectora.core.session import Session, session_scope
 from lectora.components.cli.component import CliComponent
-from lectora.components.content.library import LibraryComponent
-from lectora.components.security import SecurityComponent
+from lectora.components.content.component import LibraryComponent
+from lectora.components.security.component import SecurityComponent
 
 
 # --------------------------------------------------------------------------- #

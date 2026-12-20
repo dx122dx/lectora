@@ -12,7 +12,7 @@ from lectora.components.resource.types import (ERROR_CODE_MALFORMED,
 from lectora.components.security import (DEFAULT_PERMISSIONS, RenewPolicy, TokenKind, TokenStr)
 from lectora.core.session import Session
 from tests.support import make_registry
-from lectora.components.security import SecurityComponent
+from lectora.components.security.component import SecurityComponent
 
 
 @pytest.fixture

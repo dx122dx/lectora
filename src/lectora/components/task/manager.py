@@ -11,25 +11,17 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Optional
+from typing import Any, Callable, Optional
 
-from lectora.components.config.component import ConfigComponent
-from lectora.components.paths.component import PathsComponent
-from lectora.components.security import SecurityComponent
-from lectora.core import session
-from lectora.typecheck import FreeDict
-from lectora.core.session import Component, SessionBound
+from lectora.core.session import SessionBound
 from lectora.utils.console import Progress, ProgressSink, get_logger, get_rich_hub
 from .index import (_INDEX_FILE, TaskMeta, meta_from_task, read_records,
                     should_persist, wall_to_mono, write_records)
 from .model import Task, TaskCancelled, TaskSnapshot, TaskState, _has_product
 from .paths import _ZONES, _dir_size, _rmtree, _safe_segment
-from .policy import TaskPolicy, task_policy_from_config
+from .policy import TaskPolicy
 
 _log = get_logger("tasks")
-
-if TYPE_CHECKING:  # 仅类型：core.session 运行期不依赖任务层
-    from lectora.core.session import Session
 
 
 class TaskManager(SessionBound):
@@ -447,6 +439,8 @@ class TaskManager(SessionBound):
         # 撤销只按名字区：先查回 token 的名字，再撤它自己的区（叶子 = 这一枚）
         for tok in tokens:
             try:
+                from lectora.components.security.component import SecurityComponent
+
                 sec = self.session.get[SecurityComponent]()
                 info = sec.lookup(tok)
                 if info is not None:
@@ -738,28 +732,3 @@ def _append_log(task: Task, message: str, limit: int) -> None:
     task.logs.append(f"{stamp} {message}")
     if len(task.logs) > limit:
         del task.logs[:len(task.logs) - limit]
-
-
-# --------------------------------------------------------------------------- #
-# Session 组件
-# --------------------------------------------------------------------------- #
-
-
-@session.marks.component("tasks")
-@session.marks.dependencies(ConfigComponent, PathsComponent)
-class TaskComponent(Component[TaskManager]):
-    """Session 的任务表（``session.get[TaskComponent]()``）。
-
-    生命周期策略来自配置（缺失时回落到默认）；``cleanup`` 停机会等在跑
-    任务结束再停 sweeper —— 收尾栈按创建顺序逆序调用它。
-    """
-
-    def __init__(self, session: "Session", params: FreeDict,
-                 *, token: object = None) -> None:
-        policy = task_policy_from_config(session.get[ConfigComponent]())
-        self.session: "Session" = session
-        self.value: TaskManager = TaskManager(
-            session.get[PathsComponent]().tasks_dir, policy)
-
-    def cleanup(self) -> None:
-        self.value.close()

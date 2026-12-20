@@ -24,10 +24,8 @@ import urllib.parse
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Optional
 
-from lectora.components.security import SecurityComponent
-from lectora.core import session
 from lectora.typecheck import FreeDict
-from lectora.core.session import Component, Session, SessionBound
+from lectora.core.session import SessionBound
 from .origins import (ORIGIN_RESOLVERS, AssetRef, parse_resource,
                       register_origin)
 
@@ -213,6 +211,8 @@ class UriRegistry(SessionBound):
                 origin=ORIGIN_PARSER, uri=parsed)
 
         # ---- 鉴权（显式 token）：唯一鉴权点 ----
+        from lectora.components.security.component import SecurityComponent
+
         caller = token                    # TokenLike | None（边界已归一，无裸 str）
         denial = self.session.get[SecurityComponent]().check(caller, uri)
         if denial is not None:
@@ -271,31 +271,8 @@ class UriRegistry(SessionBound):
         return resp
 
 
-# --------------------------------------------------------------------------- #
-# Session 组件
-# --------------------------------------------------------------------------- #
-
-
-@session.marks.component("uri_registry")
-class UriRegistryComponent(Component[UriRegistry]):
-    """Session 的 URI 注册表（``session.get[UriRegistryComponent]()``）。
-
-    内置 runner × origin 矩阵在构造时注册；runner 实现经函数体内导入，
-    避免 ``uri`` ↔ ``runners`` 的模块级循环。
-    """
-
-    def __init__(self, session: "Session", params: FreeDict,
-                 *, token: object = None) -> None:
-        from .runners import register_builtin_runners
-
-        self.session: "Session" = session
-        registry = UriRegistry()
-        register_builtin_runners(registry)
-        self.value: UriRegistry = registry
-
-
 __all__ = [
     "AssetRef", "ORIGIN_RESOLVERS", "register_origin", "parse_resource",
     "ParsedURI", "Response", "Parser",
-    "UriRegistry", "UriRegistryComponent",
+    "UriRegistry",
 ]

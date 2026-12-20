@@ -13,8 +13,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from lectora.components.resource.origins import TokenInfoView
-from lectora.components.security import (SecurityComponent, TokenKind,
-                                         TokenLike, TokenStr)
+from lectora.components.security.component import SecurityComponent
+from lectora.components.security import TokenKind, TokenLike, TokenStr
 from lectora.facade import Facade, FacadeError
 from lectora.facade.tokens import TokensDomain
 from lectora.utils.console import console, err_console, get_logger

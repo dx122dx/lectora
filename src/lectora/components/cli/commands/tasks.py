@@ -6,7 +6,7 @@ import argparse
 from typing import TYPE_CHECKING, Optional
 
 from lectora.components.task import TaskSnapshot
-from lectora.components.task.manager import TaskComponent
+from lectora.components.task.component import TaskComponent
 from lectora.utils.console import console, get_logger
 
 from ..api import Cli

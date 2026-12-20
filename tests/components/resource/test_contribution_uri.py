@@ -20,9 +20,9 @@ from lectora.components.plugin.registry import PluginRegistry
 from lectora.components.security import (DEFAULT_PERMISSIONS, TokenKind)
 from lectora.core.session import Session
 from lectora.components.paths.component import PathsComponent
-from lectora.components.plugin.registry import PluginRegistryComponent
-from lectora.components.security import SecurityComponent
-from lectora.components.resource.uri import UriRegistryComponent
+from lectora.components.plugin.component import PluginRegistryComponent
+from lectora.components.security.component import SecurityComponent
+from lectora.components.resource.component import UriRegistryComponent
 
 ITEM = {"description": "脚本加的书", "path": "T/b/",
         "pipeline": [{"module": "plug:noop", "params": {}}]}

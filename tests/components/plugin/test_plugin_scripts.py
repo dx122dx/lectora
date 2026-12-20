@@ -40,11 +40,12 @@ from lectora.components.plugin.script import (PluginScript, ScriptContext, Scrip
                                derive_script_token)
 from lectora.components.plugin.settings import PluginSettingsStore
 from lectora.facade import Facade
-from lectora.components.security import _ROOT_TOKEN_ATTR, TokenKind  # noqa: PLC2701
+from lectora.components.security import TokenKind
+from lectora.components.security.component import _ROOT_TOKEN_ATTR  # noqa: PLC2701
 from tests._paths import ROOT
 from lectora.components.paths.component import PathsComponent
-from lectora.components.security import SecurityComponent
-from lectora.components.resource.uri import UriRegistryComponent
+from lectora.components.security.component import SecurityComponent
+from lectora.components.resource.component import UriRegistryComponent
 
 
 def _script(**kw) -> PluginScript:

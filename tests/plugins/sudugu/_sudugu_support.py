@@ -59,7 +59,7 @@ from lectora.components.module.context import ModuleContext, PluginContext  # no
 from lectora.components.module.module import Module  # noqa: E402
 from lectora.components.pipeline.source import source_permissions  # noqa: E402
 from lectora.components.resource.uri import Response
-from lectora.components.security import SecurityComponent
+from lectora.components.security.component import SecurityComponent
 
 # --------------------------------------------------------------------------- #
 # 夹具：结构与真实站点一致，内容是杜撰的

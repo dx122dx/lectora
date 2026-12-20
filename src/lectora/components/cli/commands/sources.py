@@ -12,8 +12,8 @@ import sys
 from typing import TYPE_CHECKING, cast
 
 from lectora.components.catalog import SourceInfo, UpdatePolicy
-from lectora.components.content.library import LibraryComponent
-from lectora.components.module.registry import ModulesComponent
+from lectora.components.content.component import LibraryComponent
+from lectora.components.module.component import ModulesComponent
 from lectora.components.paths.component import PathsComponent
 from lectora.components.pipeline.source import SourceSpec
 from lectora.components.pipeline.source_update import (SourceSetupError,
@@ -22,7 +22,7 @@ from lectora.components.pipeline.source_update import (SourceSetupError,
                                                         source_specs,
                                                         unmatched_rule_targets,
                                                         update_sources)
-from lectora.components.pipeline.state import PipelineComponent
+from lectora.components.pipeline.component import PipelineComponent
 from lectora.components.security import TokenLike
 from lectora.core.session import Session
 from lectora.utils.console import console, err_console, get_logger

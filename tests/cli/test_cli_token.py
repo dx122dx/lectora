@@ -12,12 +12,13 @@ from typing import Any
 
 import pytest
 
-from lectora.components.cli import Cli, CLI_PERMISSIONS
+from lectora.components.cli.component import CLI_PERMISSIONS
+from lectora.components.cli import Cli
 from lectora.components.cli.component import CliComponent
 from lectora.components.resource.permissions import PLACEHOLDER_PERMISSIONS
-from lectora.components.resource.uri import UriRegistryComponent
-from lectora.components.security import (SecurityComponent, TokenKind,
-                                         acquire_token)
+from lectora.components.resource.component import UriRegistryComponent
+from lectora.components.security.component import SecurityComponent, acquire_token
+from lectora.components.security import TokenKind
 from lectora.core.session import Session, marks
 
 

@@ -29,18 +29,18 @@ os.environ["PYTHONPATH"] = os.pathsep.join(
 
 import pytest  # noqa: E402
 
-from lectora.components.catalog.views import (FormatsComponent,  # noqa: E402
+from lectora.components.catalog.component import (FormatsComponent,  # noqa: E402
                                               SourcesComponent)
 from lectora.components.config import AppConfig  # noqa: E402
 from lectora.components.config.component import ConfigComponent  # noqa: E402
-from lectora.components.content.library import LibraryComponent  # noqa: E402
+from lectora.components.content.component import LibraryComponent  # noqa: E402
 from lectora.components.content.vfs import VFS  # noqa: E402
 from lectora.components.module.context import ModuleContext  # noqa: E402
 from lectora.components.module.policy import RetryPolicy  # noqa: E402
 from lectora.components.paths.component import PathsComponent  # noqa: E402
-from lectora.components.plugin.registry import PluginRegistryComponent  # noqa: E402
-from lectora.components.plugin.view import PluginViewComponent  # noqa: E402
-from lectora.components.security import (  # noqa: E402,PLC2701
+from lectora.components.plugin.component import PluginRegistryComponent  # noqa: E402
+from lectora.components.plugin.component import PluginViewComponent  # noqa: E402
+from lectora.components.security.component import (  # noqa: E402,PLC2701
     _ROOT_TOKEN_ATTR, SecurityComponent)
 from lectora.core.session import (Session, install_session,  # noqa: E402
                               reset_session)
@@ -155,7 +155,7 @@ def default_token(make_token) -> "TokenLike":
 @pytest.fixture
 def cli_token(make_token):
     """测试用管理身份（与启动序列同权限集）。"""
-    from lectora.components.cli import CLI_PERMISSIONS
+    from lectora.components.cli.component import CLI_PERMISSIONS
     from lectora.components.security import TokenKind
     return make_token(CLI_PERMISSIONS, kind=TokenKind.RUNTIME,
                       name="cli", note="test-cli")

@@ -18,7 +18,7 @@ from lectora.components.plugin.settings import (PluginSettingsStore,
                                                 settings_path)
 from lectora.utils.dotkeys import dot_get, dot_parts, dot_set, dot_unset
 from lectora.utils.sentinels import MISSING
-from lectora.components.content.library import LibraryComponent
+from lectora.components.content.component import LibraryComponent
 
 
 # --------------------------------------------------------------------------- #

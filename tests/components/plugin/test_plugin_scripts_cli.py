@@ -34,8 +34,8 @@ from lectora.facade import Facade
 from lectora.components.security import TokenKind
 from tests._paths import ROOT
 from lectora.components.cli.component import CliComponent
-from lectora.components.plugin.registry import PluginRegistryComponent
-from lectora.components.task.manager import TaskComponent
+from lectora.components.plugin.component import PluginRegistryComponent
+from lectora.components.task.component import TaskComponent
 
 
 

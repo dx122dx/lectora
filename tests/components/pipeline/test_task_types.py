@@ -10,7 +10,7 @@ import pytest
 
 from lectora.components.pipeline import task_types as TT
 from lectora.components.task import TaskTypeError
-from lectora.components.task.manager import TaskComponent
+from lectora.components.task.component import TaskComponent
 from lectora.core.session import Session
 
 
@@ -176,7 +176,7 @@ class TestUpdateType:
 
     def test_blocking_update_sources_shared(self, source_env, cli_token,
                                              monkeypatch):
-        from lectora.components.content.library import LibraryComponent
+        from lectora.components.content.component import LibraryComponent
         from lectora.components.pipeline.source_update import update_sources
 
         def fake_download(spec, vfs, *, task=None, lock_dir=None,

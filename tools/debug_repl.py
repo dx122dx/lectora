@@ -338,8 +338,8 @@ def _namespace() -> dict[str, Any]:
     """
     from lectora.core.session import Session        # 延迟导入：顶层不碰 lectora
     from lectora.components.config.component import ConfigComponent
-    from lectora.components.content.library import LibraryComponent
-    from lectora.components.task.manager import TaskComponent
+    from lectora.components.content.component import LibraryComponent
+    from lectora.components.task.component import TaskComponent
 
     session = Session.current()
     ns: dict[str, Any] = {

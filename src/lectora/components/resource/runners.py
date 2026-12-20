@@ -123,7 +123,7 @@ class LibraryRunner:
                 f"library 只接受 Chapter：{type(content).__name__}",
                 origin=ORIGIN_RUNNER)
         try:
-            from lectora.components.content.library import LibraryComponent
+            from lectora.components.content.component import LibraryComponent
             lib = Session.current().get[LibraryComponent]()
         except Exception as e:  # noqa: BLE001（环境缺失 → internal）
             return Response.fail(ERROR_CODE_INTERNAL,

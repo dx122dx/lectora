@@ -142,7 +142,7 @@ def _lib() -> "Library":
 
     模块不持有 lib —— 环境由 Session 提供（internal 层不碰 ctx）。
     """
-    from lectora.components.content.library import LibraryComponent
+    from lectora.components.content.component import LibraryComponent
 
     return Session.current().get[LibraryComponent]()
 

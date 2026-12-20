@@ -17,8 +17,8 @@ from lectora.components.config import AppConfig
 from lectora.facade import Facade, FacadeNotFound
 from lectora.components.resource.uri import Response
 from lectora.components.security import Token, TokenKind
-from lectora.components.security import SecurityComponent
-from lectora.components.resource.uri import UriRegistryComponent
+from lectora.components.security.component import SecurityComponent
+from lectora.components.resource.component import UriRegistryComponent
 
 
 class _Recorder:

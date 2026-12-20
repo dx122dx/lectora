@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from lectora.components.catalog.views import (FormatsComponent,
+from lectora.components.catalog.component import (FormatsComponent,
                                               SourcesComponent)
 from lectora.components.config.component import ConfigComponent
 from lectora.facade import Facade, FacadeError, FacadeNotFound

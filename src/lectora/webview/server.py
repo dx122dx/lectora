@@ -13,10 +13,10 @@ from pathlib import Path
 from typing import IO, Any, Callable, Optional
 from urllib.parse import quote, unquote, urlparse
 
-from lectora.components.content.library import (ChildrenStream, Library,
-                                                LibraryComponent, SearchStream)
+from lectora.components.content.component import LibraryComponent
+from lectora.components.content.library import ChildrenStream, Library, SearchStream
 from lectora.components.paths.component import PathsComponent
-from lectora.components.task.manager import TaskComponent
+from lectora.components.task.component import TaskComponent
 from lectora.utils.console import get_logger
 from lectora.utils.paths import is_contained, is_valid_rel_path
 from lectora.components.resource.asset import Asset

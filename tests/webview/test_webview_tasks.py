@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from lectora.components.catalog.views import FormatsComponent
-from lectora.components.task.manager import TaskComponent
+from lectora.components.catalog.component import FormatsComponent
+from lectora.components.task.component import TaskComponent
 from lectora.core.session import Session
 from tests.webview._webview_support import (  # noqa: F401
     _get, _json_any, _json_dict, _post, env,

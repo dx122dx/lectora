@@ -8,17 +8,19 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from lectora.components import security
-from lectora.components.catalog.views import FormatsComponent, SourcesComponent
-from lectora.components.content.library import LibraryComponent
+from lectora.components.catalog.component import (FormatsComponent,
+                                                 SourcesComponent)
 from lectora.components.config.component import ConfigComponent
-from lectora.components.module.registry import ModulesComponent
+from lectora.components.content.component import LibraryComponent
+from lectora.components.module.component import ModulesComponent
 from lectora.components.paths.component import PathsComponent
-from lectora.components.pipeline.state import PipelineComponent
-from lectora.components.plugin.registry import PluginRegistryComponent
-from lectora.components.resource.uri import UriRegistryComponent
-from lectora.components.security import SecurityComponent
-from lectora.components.task.manager import TaskComponent
+from lectora.components.pipeline.component import PipelineComponent
+from lectora.components.plugin.component import (PluginRegistryComponent,
+                                                 PluginViewComponent)
+from lectora.components.resource.component import UriRegistryComponent
+from lectora.components.security.component import (SecurityComponent,
+                                                   acquire_token)
+from lectora.components.task.component import TaskComponent
 from lectora.core.session import SessionError, marks
 from lectora.typecheck import FreeDict
 
@@ -34,7 +36,7 @@ CLI_PERMISSIONS = ("*://**",)
 
 
 @marks.component("cli")
-@security.acquire_token(CLI_PERMISSIONS)
+@acquire_token(CLI_PERMISSIONS)
 @marks.dependencies(
     ConfigComponent, PathsComponent, SecurityComponent, UriRegistryComponent,
     ModulesComponent, PluginRegistryComponent, TaskComponent,
@@ -50,3 +52,14 @@ class CliComponent(marks.Component[Cli]):
 
 
 __all__ = ["CLI_PERMISSIONS", "CliComponent"]
+
+# 导入即注册命令节点（顺序 = 帮助里的命令顺序）。
+from .commands import browse  # noqa: F401,E402
+from .commands import export  # noqa: F401,E402
+from .commands import sources  # noqa: F401,E402
+from .commands import contributions  # noqa: F401,E402
+from .commands import plugins  # noqa: F401,E402
+from .commands import scripts  # noqa: F401,E402
+from .commands import tokens  # noqa: F401,E402
+from .commands import tasks  # noqa: F401,E402
+from .commands import help as _help_command  # noqa: F401,E402

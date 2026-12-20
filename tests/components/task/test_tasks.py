@@ -15,7 +15,7 @@ from lectora.utils.console import Progress
 from lectora.components.task import Task, TaskManager, TaskPolicy
 from lectora.core.session import Session
 from tests.support import make_task_policy
-from lectora.components.security import SecurityComponent
+from lectora.components.security.component import SecurityComponent
 
 
 def _policy(**overrides) -> TaskPolicy:

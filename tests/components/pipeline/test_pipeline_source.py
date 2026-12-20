@@ -11,7 +11,7 @@ from __future__ import annotations
 from lectora.components.pipeline.source import source_permissions
 from lectora.components.security import TokenKind, TokenLike
 from lectora.core.session import Session
-from lectora.components.security import SecurityComponent
+from lectora.components.security.component import SecurityComponent
 
 _NS = "sudugu"
 _NAME = "sudugu-51"

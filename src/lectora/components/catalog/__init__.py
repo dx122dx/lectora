@@ -14,13 +14,11 @@ from .sources import (SourceInfo, UpdatePolicy, collect_formats, collect_sources
                       find_format, format_identifier, load_formats,
                       load_sources, normalize_formats, parse_tags,
                       parse_update_policy, source_from_item)
-from .views import (FormatCatalog, FormatsComponent, SourceCatalog,
-                    SourcesComponent)
+from .views import FormatCatalog, SourceCatalog
 
 __all__ = [
-    # 运行期视图与组件
+    # 运行期视图
     "SourceCatalog", "FormatCatalog",
-    "SourcesComponent", "FormatsComponent",
     # 模型
     "SourceInfo", "UpdatePolicy",
     # 加载

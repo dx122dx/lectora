@@ -10,17 +10,18 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
 from lectora.components.catalog.contracts import FormatItem
-from lectora.components.catalog.views import FormatsComponent
+from lectora.components.catalog.component import FormatsComponent
 from lectora.components.config import AppConfig, ConfigError
 from lectora.components.config.component import ConfigComponent
-from lectora.components.content.library import Library, LibraryComponent
+from lectora.components.content.component import LibraryComponent
+from lectora.components.content.library import Library
 from lectora.components.pipeline.export import submit_export_task
 from lectora.components.pipeline.overrides import apply_format_rules
-from lectora.components.pipeline.state import PipelineComponent
+from lectora.components.pipeline.component import PipelineComponent
 from lectora.components.resource.types import ExportTarget
 from lectora.components.security import TokenLike
 from lectora.components.task import Task, TaskSnapshot
-from lectora.components.task.manager import TaskComponent
+from lectora.components.task.component import TaskComponent
 from lectora.core.session import Session
 from lectora.facade import Facade, FacadeNotFound
 from lectora.facade.content import ContentDomain

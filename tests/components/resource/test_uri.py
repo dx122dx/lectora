@@ -18,7 +18,7 @@ from lectora.components.resource.uri import (ORIGIN_RESOLVERS, AssetRef, ParsedU
 from lectora.components.security import TokenStr
 from lectora.core.session import Session
 from tests.support import make_registry
-from lectora.components.resource.uri import UriRegistryComponent
+from lectora.components.resource.component import UriRegistryComponent
 
 # =========================================================================== #
 # Parser（纯语法：不碰资源）

@@ -329,7 +329,7 @@ def _resolve_content(path: str, params: FreeDict,
     展开**），供 CLI 读与导出目标枚举这类"要原文、不要副作用"的调用方。
     ``library://`` 的统计 / 导航 query 同理：只要 rel。
     """
-    from lectora.components.content.library import LibraryComponent
+    from lectora.components.content.component import LibraryComponent
 
     rel = (path or "").strip("/")
     lib = _env().get[LibraryComponent]()
@@ -375,7 +375,7 @@ def _resolve_external(path: str, params: FreeDict,
 # =========================================================================== #
 
 def _config_data(name: str) -> tuple[FreeDict, Path]:
-    from lectora.components.catalog.views import FormatsComponent
+    from lectora.components.catalog.component import FormatsComponent
     from lectora.components.config.component import ConfigComponent
 
     env = _env()
@@ -447,7 +447,7 @@ def _task_file(label: str) -> Path:
 
 def _task_manager() -> Any:
     """任务门面单例（延迟 import，避免 resource → tasks 的模块级依赖）。"""
-    from lectora.components.task.manager import TaskComponent
+    from lectora.components.task.component import TaskComponent
 
     return Session.current().get[TaskComponent]()
 
@@ -639,7 +639,7 @@ def _resolve_task(path: str, params: FreeDict,
 
 def _security_manager() -> Any:
     """当前 SecurityManager 单例（延迟 import 避免循环）。"""
-    from lectora.components.security import SecurityComponent
+    from lectora.components.security.component import SecurityComponent
 
     return Session.current().get[SecurityComponent]()
 
@@ -964,7 +964,7 @@ def _contrib_write_view(c: Any, *, replaced: bool) -> ContributionWriteView:
 
 def _contrib_registry() -> Any:
     """插件登记表；没环境 / 插件未启用 → ``None``（静态层退化为「只有内置」）。"""
-    from lectora.components.plugin.registry import PluginRegistryComponent
+    from lectora.components.plugin.component import PluginRegistryComponent
 
     env = Session.maybe_current()
     if env is None:

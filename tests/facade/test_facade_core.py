@@ -20,7 +20,7 @@ from lectora.components.resource.types import (ERROR_CODE_BUSY, ERROR_CODE_INTER
                                 ERROR_CODE_UNAUTHORIZED, ERROR_CODE_UNSUPPORTED)
 from lectora.components.resource.uri import ParsedURI, Response
 from lectora.components.security import Token, TokenKind
-from lectora.components.resource.uri import UriRegistryComponent
+from lectora.components.resource.component import UriRegistryComponent
 
 
 class _Recorder:

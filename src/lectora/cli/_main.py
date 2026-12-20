@@ -14,7 +14,7 @@ from lectora.components.cli.component import CliComponent
 from lectora.components.config import ConfigError, render_problems
 from lectora.components.config.component import ConfigComponent
 from lectora.components.paths.component import PathsComponent
-from lectora.components.plugin.view import PluginViewComponent
+from lectora.components.plugin.component import PluginViewComponent
 from lectora.components.resource.types import ResourceError
 from lectora.core.bootstrap import Boot, load_boot
 from lectora.core.session import Session, session_scope

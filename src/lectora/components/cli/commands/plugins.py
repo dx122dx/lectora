@@ -27,8 +27,8 @@ from lectora.components.paths.component import PathsComponent
 from lectora.components.pipeline.overrides import parse_scalar
 from lectora.components.plugin.kinds import summarize
 from lectora.components.plugin.settings import PluginSettingsStore
-from lectora.components.plugin.view import (PluginInfo, PluginView,
-                                            PluginViewComponent)
+from lectora.components.plugin.component import PluginViewComponent
+from lectora.components.plugin.view import PluginInfo, PluginView
 from lectora.utils.console import (console, err_console, get_logger,
                                    tree_marker)
 from lectora.utils.dotkeys import dot_get, dot_set, dot_unset

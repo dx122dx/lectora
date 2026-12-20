@@ -8,20 +8,14 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional
+from typing import Optional
 
 from lectora.components.config import ConfigError
-from lectora.components.content.library import LibraryComponent
 from lectora.components.resource.types import CollectedItem, ExportTarget
-from lectora.typecheck import FreeDict
-from lectora.components.paths.component import PathsComponent
-from lectora.core.session import SessionBound, marks
+from lectora.core.session import SessionBound
 from lectora.utils.json import read_text_smart
 from . import naming
 from .overrides import CATEGORIES, OverrideError, Rule, log_warning, parse_rule
-
-if TYPE_CHECKING:
-    from lectora.core.session import Session
 
 _FILE_GLOB = "*.json"
 _PIPELINE_PREFIX = "pipeline-"
@@ -139,6 +133,8 @@ class Pipeline(SessionBound):
 
         目录链来自本会话的内容库，因此归属这里而不是散在命名工具里。
         """
+        from lectora.components.content.component import LibraryComponent
+
         lib = self.session.get[LibraryComponent]()
         dir_t = [t for t in targets if t.get("kind") == "dir"]
         md_t = [t for t in targets if t.get("kind") == "md"]
@@ -176,15 +172,4 @@ class Pipeline(SessionBound):
         self._warned.clear()
 
 
-@marks.component("pipeline")
-@marks.dependencies(PathsComponent)
-class PipelineComponent(marks.Component[Pipeline]):
-    """``session.get[PipelineComponent]()``：覆盖表与占位符 pipeline 名的缓存宿主。"""
-
-    def __init__(self, session: "Session", params: FreeDict,
-                 *, token: object = None) -> None:
-        paths = session.get[PathsComponent]()
-        self.value: Pipeline = Pipeline(paths.overrides_dir, paths.lock_dir)
-
-
-__all__ = ["Pipeline", "PipelineComponent"]
+__all__ = ["Pipeline"]

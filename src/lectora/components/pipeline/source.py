@@ -18,9 +18,10 @@ from lectora.components.module import bundle as B
 from lectora.components.module.bundle import Bundle
 from lectora.components.module.context import ModuleContext
 from lectora.components.module.policy import RetryPolicy
-from lectora.components.plugin.view import PluginViewComponent
-from lectora.components.resource.uri import UriRegistryComponent
-from lectora.components.security import SecurityComponent, TokenLike
+from lectora.components.plugin.component import PluginViewComponent
+from lectora.components.resource.component import UriRegistryComponent
+from lectora.components.security.component import SecurityComponent
+from lectora.components.security import TokenLike
 from .steps import build_steps, run_steps
 
 if TYPE_CHECKING:

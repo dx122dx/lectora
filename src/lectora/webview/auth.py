@@ -11,8 +11,8 @@ from lectora.components.config.component import ConfigComponent
 from lectora.utils.console import (ask_code, ask_confirm, get_logger, markup_escape,
                             tree_marker, warn_once)
 from lectora.core.session import Session
-from lectora.components.security import (RenewPolicy, SecurityComponent,
-                                         TokenKind, TokenLike)
+from lectora.components.security.component import SecurityComponent
+from lectora.components.security import RenewPolicy, TokenKind, TokenLike
 from .contracts import AuthMenuEntry
 
 _log = get_logger("webview")

@@ -15,7 +15,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Callable, TypeVar, cast
 
-from lectora.components.resource.uri import Response, UriRegistryComponent
+from lectora.components.resource.component import UriRegistryComponent
+from lectora.components.resource.uri import Response
 from .base import Domain
 
 if TYPE_CHECKING:  # 仅类型：子域在属性里惰性 import（避免循环）

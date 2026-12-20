@@ -26,7 +26,7 @@ from lectora.components.config import AppConfig
 from lectora.webview.server import ExportServer
 from lectora.core.session import Session
 from tests._paths import SRC
-from lectora.components.security import SecurityComponent
+from lectora.components.security.component import SecurityComponent
 
 pytestmark = pytest.mark.e2e
 

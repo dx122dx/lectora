@@ -81,20 +81,13 @@ import time
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
-from typing import (TYPE_CHECKING, Any, Callable, Iterable, NotRequired,
-                    Optional, Protocol, TypedDict, TypeVar)
+from typing import (Any, Iterable, NotRequired, Optional, Protocol,
+                    TypedDict)
 
-from lectora.components.paths.component import PathsComponent
 from lectora.components.resource.types import (ERROR_CODE_UNAUTHENTICATED,
                                               ERROR_CODE_UNAUTHORIZED)
-from lectora.core import session
-from lectora.core.session import Component
-from lectora.typecheck import FreeDict
 from lectora.utils.naming import check_qualified_name
 from lectora.utils.permissions import glob_regex
-
-if TYPE_CHECKING:  # 仅类型：core.session 运行期不依赖本模块
-    from lectora.core.session import Session
 
 # 默认权限：只读 —— 读 assets / content，展开 base 列表，浏览视图与任务。
 # 一律**显式通配符**（``xxx/**`` = 其后代；没有隐式目录语义）。
@@ -1100,63 +1093,8 @@ class SecurityManager:
         self.purge_expired()
 
 
-# --------------------------------------------------------------------------- #
-# Session 组件
-# --------------------------------------------------------------------------- #
-
-_ROOT_TOKEN_ATTR = '_SecurityComponent_root_token'
-
-_C = TypeVar("_C", bound=type[Any])
-
-
-def acquire_token(permissions: Iterable[str]) -> Callable[[_C], _C]:
-    """声明组件需要一枚从 ROOT 派生的 ``component/<name>`` 令牌。
-
-    令牌在构造前由 preinit 派生并以 ``token=`` 传入 ``__init__``；``name``
-    取组件的声明名（``@marks.component(name)``）。
-    用法与普通装饰器一致，必须写在 ``@component`` 之下。
-    """
-    perms = tuple(permissions)
-
-    def preinit(sess: "Session", kwargs: dict[str, Any],
-                ctx: "session.marks.HookContext") -> None:
-        sec = sess.get[SecurityComponent]()   # 触发组件装配：ROOT 在此取走
-        root = getattr(sess, _ROOT_TOKEN_ATTR)
-        if root is None or not isinstance(root, (Token, TokenStr)):
-            raise session.SessionError("在 Session 内找不到合法 ROOT Token")
-        name = ctx.spec.name or "component"
-        kwargs["token"] = sec.derive(
-            root, perms, kind=TokenKind.RUNTIME,
-            name=f"component/{name}", note=f"internal:component/{name}")
-
-    return session.marks.hook(
-        lambda hooks: replace(
-            hooks, preinit=tuple(hooks.preinit) + (preinit,)))
-
-
-@session.marks.component("security")
-@session.marks.dependencies(PathsComponent)
-class SecurityComponent(Component[SecurityManager]):
-    """Session 的 token 管理器（``session.get[SecurityComponent]()``）。
-
-    首次装配时一次性取走 ROOT 并交给 Session 私有持有；本组件不声明
-    ``acquire_token`` —— 它是所有派生的根，自己不需要令牌。
-    """
-
-    def __init__(self, session: "Session", params: FreeDict,
-                 *, token: object = None) -> None:
-        self.session: "Session" = session
-        self.value: SecurityManager = SecurityManager(
-            persist_path=session.get[PathsComponent]().token_store)
-        setattr(session, _ROOT_TOKEN_ATTR, self.value.take_root())
-
-    def cleanup(self) -> None:
-        delattr(self.session, _ROOT_TOKEN_ATTR)
-
-
 __all__ = [
     "TokenKind", "Token", "TokenStr", "TokenDigest", "TokenLike",
     "TokenInfo", "RenewPolicy", "Denial",
-    "DEFAULT_PERMISSIONS", "ROOT_PERMISSIONS",
-    "SecurityManager", "SecurityComponent", "acquire_token",
+    "DEFAULT_PERMISSIONS", "ROOT_PERMISSIONS", "SecurityManager",
 ]

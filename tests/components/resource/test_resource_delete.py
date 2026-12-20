@@ -14,8 +14,8 @@ from pathlib import Path
 from lectora.components.resource.runners import DeleteRunner
 from lectora.core.session import Session
 from lectora.components.paths.component import PathsComponent
-from lectora.components.security import SecurityComponent
-from lectora.components.resource.uri import UriRegistryComponent
+from lectora.components.security.component import SecurityComponent
+from lectora.components.resource.component import UriRegistryComponent
 
 
 def _runner() -> DeleteRunner:

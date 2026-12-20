@@ -10,15 +10,11 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING, Optional
 
-from lectora.core import session
-from lectora.core.session import Component
-from lectora.typecheck import FreeDict
 from lectora.utils.identifier import (BUILTIN_NAMESPACE, Identifier, IdentifierError,
                                resolve)
 from .module import Module
 
 if TYPE_CHECKING:  # 仅类型：module 层不依赖 plugin 层的实现
-    from lectora.core.session import Session
     from lectora.components.plugin.registry import PluginRegistry
 
 _BUILTIN: dict[str, str] = {
@@ -105,27 +101,4 @@ class ModuleRegistry:
         return m
 
 
-# --------------------------------------------------------------------------- #
-# Session 组件
-# --------------------------------------------------------------------------- #
-
-
-@session.marks.component("modules")
-class ModulesComponent(Component[ModuleRegistry]):
-    """Session 的模块注册表（``session.get[ModulesComponent]()``）。
-
-    插件贡献为空时仍可解析内置模块：``plugin_registry`` 在插件关闭时
-    不存在，这里按「插件表可为空」处理而不是让它成为硬依赖。
-    """
-
-    def __init__(self, session: "Session", params: FreeDict,
-                 *, token: object = None) -> None:
-        from lectora.components.plugin.registry import PluginRegistryComponent
-
-        self.session: "Session" = session
-        # 插件未启用时只解析内置模块
-        self.value: ModuleRegistry = ModuleRegistry(
-            session.maybe[PluginRegistryComponent]())
-
-
-__all__ = ["ModuleRegistry", "ModulesComponent"]
+__all__ = ["ModuleRegistry"]

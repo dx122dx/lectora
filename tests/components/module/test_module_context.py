@@ -13,7 +13,7 @@ from lectora.utils.json_file import JsonFile
 from lectora.facade import Facade
 from lectora.components.module.context import ModuleContext
 from lectora.core.session import Session
-from lectora.components.security import SecurityComponent
+from lectora.components.security.component import SecurityComponent
 
 if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
     from lectora.components.security import TokenLike

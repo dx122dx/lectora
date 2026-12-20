@@ -11,7 +11,7 @@ from lectora.core.session import Session
 from lectora.components.pipeline.naming import (DEFAULT_CONFIG, _trim_to_volume,
                                  chain_label, safe_name, total_items)
 from lectora.components.resource.types import CollectedItem
-from lectora.components.pipeline.state import PipelineComponent
+from lectora.components.pipeline.component import PipelineComponent
 
 
 def _node(*, name: str = "", title: str = "",
