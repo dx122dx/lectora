@@ -134,7 +134,10 @@ describe('ReaderPage', () => {
           path: 'Halu/0001',
           kind: 'md',
           title: '第一章',
-          chain: [{ name: 'Halu', title: '第一卷' }],
+          chain: [
+            { name: 'Halu', title: '第一卷' },
+            { name: '0001', title: '第一章' },
+          ],
         });
       },
     );
@@ -157,6 +160,8 @@ describe('ReaderPage', () => {
       expect(container.querySelector('#search-total')?.textContent).toBe('共 1 条结果'),
     );
     expect(openSearchRows).toHaveBeenCalledWith('赤旗', 0, expect.any(Object), undefined);
+    expect(container.querySelector('.di-crumb')?.textContent).toBe('第一卷');
+    expect(container.querySelector('.di-title')?.textContent).toBe('第一章');
     fireEvent.click(container.querySelector('.dir-item[data-path="Halu/0001"]')!);
     await waitFor(() => expect(container.querySelector('#reader h1')?.textContent).toBe('第一章'));
   });

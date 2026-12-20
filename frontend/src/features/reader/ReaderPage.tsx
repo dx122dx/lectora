@@ -83,6 +83,7 @@ function dirItemRow(c: TreeNode) {
 
 function searchItemRow(c: SearchHit) {
   const crumb = (c.chain ?? [])
+    .slice(0, -1)
     .map((x) => x.title || x.name || '')
     .filter(Boolean)
     .join(' · ');
