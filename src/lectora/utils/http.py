@@ -134,6 +134,20 @@ def _is_cf_challenge(resp: Any) -> bool:
     return _CF_CHALLENGE in hdrs.get(_CF_MITIGATED, "").lower()
 
 
+def _is_cf_challenge_error(exc: BaseException) -> bool:
+    """urllib 分支的 HTTPError 是否 Cloudflare 管理挑战。"""
+    if not isinstance(exc, urllib.error.HTTPError):
+        return False
+    try:
+        status = int(exc.code)
+    except (TypeError, ValueError):
+        return False
+    if status not in (403, 503):
+        return False
+    hdrs = _headers_to_lower_dict(exc.headers or {})
+    return _CF_CHALLENGE in hdrs.get(_CF_MITIGATED, "").lower()
+
+
 def _host_of(url: str) -> str:
     try:
         return urllib.parse.urlsplit(url).netloc.lower()
@@ -141,7 +155,9 @@ def _host_of(url: str) -> str:
         return ""
 
 
-def _headers_to_lower_dict(headers: Mapping[str, object]) -> dict[str, str]:
+def _headers_to_lower_dict(
+    headers: Mapping[str, object] | Message[str, str],
+) -> dict[str, str]:
     out: dict[str, str] = {}
     try:
         items = headers.items()
@@ -444,6 +460,19 @@ class HttpHelper:
             self._urllib_hosts.add(host)
         _log.debug("Cloudflare 挑战（%s）：改用 urllib 后端并记住该 host", host)
 
+    def _unmark_challenge(self, url: str) -> None:
+        """urllib 也吃到挑战时撤销记忆：下次重新尝试 curl 后端。
+
+        挑战是概率性的（同一 host 交替 403/200），永久锁 urllib 反而堵死恢复
+        路径。清 session 同时丢掉累积的 ``__cf_bm`` cookie，避免它把下一次
+        curl 请求继续判成挑战。
+        """
+        host = _host_of(url)
+        if host:
+            self._urllib_hosts.discard(host)
+        self._clear_session()
+        _log.debug("Cloudflare 挑战（%s）：urllib 也被拦，撤销记忆并重置 curl", host)
+
     # ---- 基础请求 ---- #
 
     def get_bytes(self, url: str, timeout: int = 30,
@@ -451,25 +480,35 @@ class HttpHelper:
                   impersonate: str = "chrome") -> bytes:
         h = self._build_headers(url, headers)
 
-        session = self._get_session()
-        if session is not None and not self._urllib_only(url):
-            try:
-                r = _curl_fetch(session, "GET", url, impersonate=impersonate,
-                                timeout=timeout, stream=False,
-                                headers=self._curl_headers(url, headers))
-                if not _is_cf_challenge(r):
-                    r.raise_for_status()
-                    return r.content or b""
-                _quiet_close(r)
-                self._mark_challenge(url)
-            except Exception as e:
-                if _is_tls_stack_error(e):
-                    self._disable_curl(e)
-                else:
-                    raise
+        # 挑战是概率性的：curl 吃到挑战转 urllib；urllib 也吃到就撤销记忆、
+        # 重置 session 再走一轮 curl。最多两轮，避免无限循环。
+        for _round in range(2):
+            session = self._get_session()
+            if session is not None and not self._urllib_only(url):
+                try:
+                    r = _curl_fetch(session, "GET", url, impersonate=impersonate,
+                                    timeout=timeout, stream=False,
+                                    headers=self._curl_headers(url, headers))
+                    if not _is_cf_challenge(r):
+                        r.raise_for_status()
+                        return r.content or b""
+                    _quiet_close(r)
+                    self._mark_challenge(url)
+                except Exception as e:
+                    if _is_tls_stack_error(e):
+                        self._disable_curl(e)
+                    else:
+                        raise
 
-        with _urllib_open(url, timeout=timeout, headers=h) as resp:
-            return resp.read()
+            try:
+                with _urllib_open(url, timeout=timeout, headers=h) as resp:
+                    return resp.read()
+            except urllib.error.HTTPError as e:
+                if _round == 0 and _is_cf_challenge_error(e):
+                    self._unmark_challenge(url)
+                    continue
+                raise
+        raise RuntimeError("CF 挑战重试耗尽")  # pragma: no cover
 
     def get_text(self, url: str, timeout: int = 30,
                  headers: Optional[dict[str, str]] = None) -> str:
@@ -490,28 +529,39 @@ class HttpHelper:
         """
         h = self._build_headers(url, headers)
 
-        session = self._get_session()
-        if session is not None and not self._urllib_only(url):
-            try:
-                r = _curl_fetch(session, "GET", url, impersonate=impersonate,
-                                timeout=timeout, stream=True,
-                                headers=self._curl_headers(url, headers))
-                if not _is_cf_challenge(r):
-                    r.raise_for_status()
-                    return StreamResponse(
-                        int(r.status_code), _headers_to_lower_dict(r.headers),
-                        # 不给 chunk_size：curl 会忽略它并告警，按到达粒度产出即可
-                        lambda _size: r.iter_content(),
-                        lambda: _quiet_close(r))
-                _quiet_close(r)
-                self._mark_challenge(url)
-            except Exception as e:
-                if _is_tls_stack_error(e):
-                    self._disable_curl(e)
-                else:
-                    raise
+        for _round in range(2):
+            session = self._get_session()
+            if session is not None and not self._urllib_only(url):
+                try:
+                    r = _curl_fetch(session, "GET", url, impersonate=impersonate,
+                                    timeout=timeout, stream=True,
+                                    headers=self._curl_headers(url, headers))
+                    if not _is_cf_challenge(r):
+                        r.raise_for_status()
+                        return StreamResponse(
+                            int(r.status_code), _headers_to_lower_dict(r.headers),
+                            # 不给 chunk_size：curl 会忽略它并告警，按到达粒度产出即可
+                            lambda _size: r.iter_content(),
+                            lambda: _quiet_close(r))
+                    _quiet_close(r)
+                    self._mark_challenge(url)
+                except Exception as e:
+                    if _is_tls_stack_error(e):
+                        self._disable_curl(e)
+                    else:
+                        raise
 
-        resp = _urllib_open(url, timeout=timeout, headers=h)
+            try:
+                resp = _urllib_open(url, timeout=timeout, headers=h)
+                break
+            except urllib.error.HTTPError as e:
+                if _round == 0 and _is_cf_challenge_error(e):
+                    self._unmark_challenge(url)
+                    continue
+                raise
+        else:  # pragma: no cover
+            raise RuntimeError("CF 挑战重试耗尽")
+
         read = getattr(resp, "read1", None) or resp.read
 
         def _iter(size: int) -> Iterator[bytes]:

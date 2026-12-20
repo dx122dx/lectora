@@ -270,7 +270,7 @@ class TestCurlBackendHeaders:
 
 
 class _Challenge(BaseHTTPRequestHandler):
-    """``/page``：首个请求回 Cloudflare 挑战，其后回 200；``/plain`` 恒 403。"""
+    """按 URL 决定挑战次数：``/page`` 一次、``/twice`` 两次、``/plain`` 恒 403。"""
 
     protocol_version = "HTTP/1.1"
     hits = 0
@@ -286,7 +286,8 @@ class _Challenge(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if cls.challenged == 0:
+        needed = 2 if self.path == "/twice" else 1
+        if cls.challenged < needed:
             cls.challenged += 1
             body = b"challenge"
             self.send_response(403)
@@ -332,6 +333,20 @@ class TestCloudflareChallenge:
     def test_stream_falls_back(self, challenge_server):
         http = HttpHelper()
         with http.open_stream(f"{challenge_server}/page", timeout=5) as resp:
+            assert resp.status == 200
+            assert b"".join(resp.chunks(64)) == b"ok"
+
+    def test_urllib_also_challenged_recovers(self, challenge_server):
+        """urllib 也吃到挑战时撤销记忆、重置 session 再打 curl，最终拿到 200。"""
+        http = HttpHelper()
+        assert http.get_bytes(f"{challenge_server}/twice", timeout=5) == b"ok"
+        assert _Challenge.challenged == 2
+        # 恢复后 host 记忆已撤销，仍可正常请求
+        assert http.get_bytes(f"{challenge_server}/page", timeout=5) == b"ok"
+
+    def test_stream_recovers_when_urllib_challenged(self, challenge_server):
+        http = HttpHelper()
+        with http.open_stream(f"{challenge_server}/twice", timeout=5) as resp:
             assert resp.status == 200
             assert b"".join(resp.chunks(64)) == b"ok"
 

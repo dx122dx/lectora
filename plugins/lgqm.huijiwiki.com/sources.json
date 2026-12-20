@@ -29,7 +29,7 @@
             ["字数",           "words"],
             ["奖项",           "award"]
           ],
-          "retry": {"max_times": 4, "delay": 2.0}
+          "retry": {"max_times": 12, "delay": 2.0}
         }
       },
       {
@@ -48,7 +48,8 @@
                   "Sec-Fetch-Site": "same-origin",
                   "Sec-Fetch-User": "?1",
                   "Upgrade-Insecure-Requests": "1"
-                }
+                },
+                "retry": {"max_times": 12, "delay": 2.0}
               }
             },
             {"module": "process-html", "params": {"split_on": "h2"}},
