@@ -108,14 +108,15 @@ class TestProgress:
         assert t.snapshot["total"] == 3
         assert t.snapshot["state"] == "pending"
 
-    def test_nested_stage_tracks_active_phase_and_progress(self, mgr):
+    def test_nested_stage_keeps_main_phase(self, mgr):
         t = mgr.create("demo", "k")
         with t.stage("总进度", total=3) as master:
             assert t.snapshot["phase"] == "总进度"
             with master.child("分包下载", total=4, tick=0) as sub:
                 sub.advance(1, current="part1.txt")
                 snap = t.snapshot
-                assert snap["phase"] == "分包下载"
+                assert snap["phase"] == "总进度"
+                assert snap["phase"] != snap["stages"][0]["title"]
                 assert (snap["done"], snap["total"]) == (0, 3)
                 assert snap["stages"] == [{
                     "depth": 1, "phase": "progress", "title": "分包下载",

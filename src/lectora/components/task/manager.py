@@ -97,11 +97,7 @@ def _copy_stage(stage: TaskStage) -> TaskStage:
 
 
 def _sync_phase(task: Task) -> None:
-    nested = [d for d in task._lanes if d > 0]
-    if nested:
-        lane = task._lanes[max(nested)]
-    else:
-        lane = task._lanes.get(0)
+    lane = task._lanes.get(0)
     if lane is not None:
         task.phase = lane["title"] or lane["phase"] or task.phase
 
@@ -809,8 +805,6 @@ class TaskManager(SessionBound):
                     if p.message:
                         task.message = p.message
                         _append_log(task, p.message, self.policy.log_limit)
-                else:
-                    task.phase = p.title or p.phase or task.phase
             render = task._render
 
         if render is not None:
