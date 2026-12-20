@@ -172,7 +172,7 @@ def hook(fn: HookFn) -> Callable[[_Cls], _Cls]:
     """用 ``fn`` 调整组件的 :class:`Hooks`。
 
     ``fn`` 收到当前 hooks 并返回新的 hooks；这是注入 hook 的唯一入口，
-    ``enable_if``、``dependencies`` 与 ``security.acquire_token`` 都走这里。
+    ``enable_if``、``dependencies`` 与 ``security.component.acquire_token`` 都走这里。
     """
 
     def decorator(cls: _Cls) -> _Cls:

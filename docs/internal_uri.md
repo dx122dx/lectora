@@ -225,7 +225,7 @@ manager 手里只剩 digest+元数据，**无法重建**该 token）。`Security
 `x` 的否定。
 
 **类型流转（不得 `TokenStr` 与裸 `str` 混用）**：传送一律 `TokenLike` /
-`TokenLike | None`（`Token` 与 `TokenStr` 的结构类型，`security.py`）；
+`TokenLike | None`（`Token` 与 `TokenStr` 的结构类型，`security/manager.py`）；
 文本 → token 只在边界经 `TokenStr.of()`（cookie / pipeline JSON / URI path）；
 token → 文本只在出界时 `str(token)`；digest 一律 `TokenDigest`
 （`TokenDigest.of` / `.digest()`，`blake2b(完整 token 原始字节)`）。
@@ -511,7 +511,7 @@ builtin`）执行时经 `run_steps` 收到 **`PluginContext` 收窄门面**，�
 | AssetStore（origin 分派 + 下载 + 缓存 + Markdown 渲染） | `src/lectora/components/resource/asset.py` |
 | links | `src/lectora/components/resource/links.py` |
 | JsonFile | `src/lectora/utils/json_file.py` |
-| SecurityManager / TokenInfo | `src/lectora/components/security.py` |
+| SecurityManager / TokenInfo | `src/lectora/components/security/manager.py` |
 | 归一化策略 | `plugins/lgqm.halu.lu/modules/pick_content.py` |
 | Web 代理端点 | `src/lectora/webview/routes.py::/api/internal` |
 | CLI 身份（`CliComponent`） | `src/lectora/components/cli/component.py::CliComponent` |

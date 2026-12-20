@@ -143,11 +143,11 @@ src/lectora/        包（源码根 src/ 只上 sys.path，本身不是包）
   core/             生命周期机制：session/（组件表 / 惰性创建 / 收尾）、bootstrap/
   utils/            通用工具：console、http、identifier、json、paths、config/ 引擎等
   lib/              非组件库：markdown/
-  components/       组件域，一个子项一个 XxxComponent：
-    cli/            命令解析与执行（CliComponent）
+  components/       组件域，每个域包的 Component 声明在 component.py：
+    cli/            命令解析与执行（session.cli / CliComponent）
     config/         配置装载与 ConfigComponent
     paths/          目录布局与 PathsComponent
-    security.py     权限与 token
+    security/       权限与 token（manager.py 实现 / component.py 组件）
     content/        章节库（VFS / Library）
     module/         模块注册与 manifest（builtins/ 里是内置 pipeline 模块）
     plugin/         插件加载与信任
