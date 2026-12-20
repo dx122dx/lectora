@@ -12,3 +12,9 @@ __pycache__/
 /content/
 /tasks/
 /data/
+
+# Node
+node_modules/
+frontend/.vite/
+frontend/coverage/
+frontend/dist/

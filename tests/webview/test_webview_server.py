@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from http.cookies import SimpleCookie
@@ -39,6 +40,16 @@ pytestmark = pytest.mark.e2e
 # --------------------------------------------------------------------------- #
 # 辅助函数
 # --------------------------------------------------------------------------- #
+
+def _index_asset(srv, ext: str) -> str:
+    """从首页提取指定扩展名的带哈希静态资源路径。"""
+    code, body = _get(srv, "/")
+    assert code == 200
+    html = body.decode("utf-8")
+    m = re.search(rf'(?:src|href)="(/static/assets/[^"]+\.{ext})"', html)
+    assert m, f"index 未引用 .{ext} 资源"
+    return m.group(1)
+
 
 class TestHelpers:
     def test_json_safe_primitive(self):
@@ -80,32 +91,39 @@ class TestIndex:
         assert code == 200
         assert len(body) > 0
 
-    def test_static_refs_are_versioned(self, env):
-        """静态引用带 ?v=<mtime>（含嵌套模块与 import map）：改文件即换 URL，
-        避免「旧脚本配新 index.html」这类错配（面板空白的老坑）。"""
-        import re as _re
+    def test_static_refs_are_hashed_build_output(self, env):
+        """首页引用 Vite 带内容哈希的构建产物，不再依赖 import map / ?v=。"""
         srv, _, _ = env
         code, body = _get(srv, "/")
         assert code == 200
         html = body.decode("utf-8")
         assert "__LECTORA_IMPORT_MAP__" not in html
-        refs = set(_re.findall(r"/static/([\w./\-]+)\?v=\d+", html))
-        expected = {"style.css"} | {
-            p.relative_to(_STATIC_DIR).as_posix()
-            for p in _STATIC_DIR.rglob("*.js")
-        }
-        assert expected, "static 目录里没有 js/css"
-        assert refs == expected
-        for rel in expected:
-            v = (_STATIC_DIR / rel).stat().st_mtime_ns
-            assert f"/static/{rel}?v={v}" in html
+        assert "?v=" not in html
+        js = re.findall(r'src="(/static/assets/[^"]+\.js)"', html)
+        css = re.findall(r'href="(/static/assets/[^"]+\.css)"', html)
+        assert len(js) == 1 and len(css) == 1
+        for ref in js + css:
+            rel = ref[len("/static/"):]
+            assert (_STATIC_DIR / rel).is_file()
 
-    def test_versioned_static_serves(self, env):
-        """带 ?v= 的静态资源照常可取（query 不进路径解析）。"""
+    def test_hashed_assets_served_with_immutable_cache(self, env):
+        """assets/ 下哈希资源长期不可变缓存，首页本身 no-cache。"""
         srv, _, _ = env
-        code, body = _get(srv, "/static/app/main.js?v=123")
+        code, body = _get(srv, "/")
         assert code == 200
-        assert b"import" in body
+        js_path = _index_asset(srv, "js")
+
+        code, headers, body = _head(srv, js_path)
+        assert code == 200
+        assert body == b""
+        assert int(headers["Content-Length"]) > 0
+        assert headers["Content-Type"].startswith("application/javascript")
+        assert "immutable" in headers["Cache-Control"]
+
+        code, headers, body = _head(srv, "/")
+        assert code == 200
+        assert body == b""
+        assert headers["Cache-Control"] == "no-cache"
 
 
 # --------------------------------------------------------------------------- #
@@ -126,7 +144,7 @@ class TestNotFound:
 class TestHead:
     def test_static_head_headers_without_body(self, env):
         srv, _, _ = env
-        code, headers, body = _head(srv, "/static/app/main.js")
+        code, headers, body = _head(srv, _index_asset(srv, "js"))
         assert code == 200
         assert int(headers["Content-Length"]) > 0
         assert headers["Content-Type"].startswith("application/javascript")

@@ -219,9 +219,10 @@ class TestTreeStreamUrl:
     → 左树子层与根目录页永远显示「加载失败，点击重试」。
     """
 
-    def test_app_js_uses_question_mark(self):
+    def test_built_js_uses_question_mark(self):
         text = "\n".join(p.read_text(encoding="utf-8")
-                         for p in sorted((_STATIC / "app").rglob("*.js")))
+                         for p in sorted((_STATIC / "assets").rglob("*.js")))
+        assert text, "static/assets 下缺少构建产物"
         assert "/api/tree?offset=" in text
         assert "/api/tree&offset=" not in text
 

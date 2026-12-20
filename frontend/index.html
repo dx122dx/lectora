@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com> -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>临高启明 · 本地阅读器</title>
+<script>
+/* 尽早应用外观设置，避免主题闪烁 */
+(function(){
+  try{
+    var a = JSON.parse(localStorage.getItem('lgqm.appearance') || '{}');
+    var r = document.documentElement;
+    if(a.theme) r.setAttribute('data-theme', a.theme);
+    if(a.fs) r.style.setProperty('--reader-fs', a.fs + 'px');
+    if(a.lh) r.style.setProperty('--reader-lh', String(a.lh));
+  }catch(e){}
+})();
+</script>
+</head>
+<body>
+<div id="root"></div>
+<script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

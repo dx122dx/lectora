@@ -230,7 +230,6 @@ class TestIndexPageFallback:
     def test_missing_index_returns_html_message(self, monkeypatch,
                                                 tmp_path):
         monkeypatch.setattr(SA, "_STATIC_DIR", tmp_path / "nope")
-        monkeypatch.setattr(SA, "_INDEX_CACHE", {"mtime": None, "text": ""})
         page = SA._index_page()
         assert "静态资源" in page and page.startswith("<!DOCTYPE html>")
 
@@ -238,7 +237,6 @@ class TestIndexPageFallback:
                                                     tmp_path):
         monkeypatch.setattr(SA, "_STATIC_DIR", tmp_path)
         (tmp_path / "index.html").write_bytes(b"\xff\xfe\x00bad")
-        monkeypatch.setattr(SA, "_INDEX_CACHE", {"mtime": None, "text": ""})
         page = SA._index_page()
         assert "读取失败" in page
 

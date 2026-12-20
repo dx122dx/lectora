@@ -103,9 +103,10 @@ class ExportHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _send(self, code: int, body: bytes,
-              ctype: str = "application/json; charset=utf-8") -> None:
+              ctype: str = "application/json; charset=utf-8",
+              cache: str = "no-store") -> None:
         # JSON / HTML 文档走这里：加 nosniff，但不沙箱化（SPA 要跑自己的 JS）
-        self._put_body(code, body, ctype, sandbox=False)
+        self._put_body(code, body, ctype, cache=cache, sandbox=False)
 
     def _send_static(self, rel: str) -> None:
         fp = (_STATIC_DIR / rel).resolve()
@@ -116,14 +117,27 @@ class ExportHandler(BaseHTTPRequestHandler):
             ".css": "text/css; charset=utf-8",
             ".js": "application/javascript; charset=utf-8",
             ".svg": "image/svg+xml",
-        }.get(fp.suffix, "application/octet-stream")
+            ".png": "image/png",
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".gif": "image/gif",
+            ".webp": "image/webp",
+            ".ico": "image/x-icon",
+            ".woff": "font/woff",
+            ".woff2": "font/woff2",
+            ".ttf": "font/ttf",
+            ".otf": "font/otf",
+            ".map": "application/json; charset=utf-8",
+        }.get(fp.suffix, mimetypes.guess_type(fp.name)[0] or "application/octet-stream")
         try:
             body = fp.read_bytes()
         except OSError as e:                       # 不裸抛
             _log.error("静态资源读取失败 %s: %s", fp, e)
             self._err("静态资源不可读", 404)
             return
-        self._put_body(200, body, ctype, cache="no-cache",
+        # Vite 产物位于 assets/ 且文件名带内容哈希，可长期不可变缓存。
+        cache = "public, max-age=31536000, immutable" if rel.startswith("assets/") else "no-cache"
+        self._put_body(200, body, ctype, cache=cache,
                        download_name=fp.name if _is_svg(fp.name, ctype)
                        else None)
 

@@ -46,7 +46,7 @@ _PostHandler = Callable[["ExportHandler"], None]
 
 def _get_index(h: ExportHandler, qs: dict[str, list[str]]) -> None:
     h._send(200, _index_page().encode("utf-8"),
-            "text/html; charset=utf-8")
+            "text/html; charset=utf-8", cache="no-cache")
     return
 
 

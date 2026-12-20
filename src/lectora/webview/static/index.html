@@ -6,7 +6,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>临高启明 · 本地阅读器</title>
-<link rel="stylesheet" href="/static/style.css">
 <script>
 /* 尽早应用外观设置，避免主题闪烁 */
 (function(){
@@ -19,161 +18,10 @@
   }catch(e){}
 })();
 </script>
+  <script type="module" crossorigin src="/static/assets/index-UYspf9Kw.js"></script>
+  <link rel="stylesheet" crossorigin href="/static/assets/index-5DXt3fta.css">
 </head>
 <body>
-<div id="search-dock">
-  <div id="search-handle">搜索</div>
-  <div id="search-box">
-    <input id="search-input" type="text" placeholder="按标题搜索，回车">
-  </div>
-</div>
-
-<div id="app">
-  <div id="side">
-    <div id="toolbar" title="向左拖窄可自动隐藏">
-      <button id="btn-expand-all" title="展开第一层">全部展开</button>
-      <button id="btn-collapse-all">全部折叠</button>
-    </div>
-    <div id="tree"></div>
-  </div>
-  <div id="side-resizer" title="拖动调整宽度"></div>
-  <div id="main"><div id="reader"><div class="empty">从左侧选择章节开始阅读</div></div></div>
-</div>
-<div id="side-mask"></div>
-
-<section id="tasks-page" aria-label="任务">
-  <div class="tp-shell">
-    <header class="tp-header">
-      <div class="tp-title-wrap">
-        <button id="btn-back-reader" class="tp-btn" type="button">返回阅读</button>
-        <div>
-          <h1>任务</h1>
-          <p class="tp-sub">新建任务，查看进度、日志与产物</p>
-        </div>
-      </div>
-      <div id="tasks-summary" class="tp-summary"></div>
-    </header>
-
-    <div class="tp-layout">
-      <aside class="tp-card" id="task-new-card">
-        <div class="tp-card-head">
-          <h2>新建任务</h2>
-          <span class="tp-hint">选择类型后填写对应表单</span>
-        </div>
-        <div class="tp-type-row">
-          <label for="task-type-select">任务类型</label>
-          <select id="task-type-select" disabled>
-            <option value="">加载中…</option>
-          </select>
-        </div>
-        <form id="task-form" class="tp-form" novalidate>
-          <div class="tp-form-empty">请选择任务类型</div>
-        </form>
-        <div id="task-form-msg" class="tp-msg" role="status"></div>
-      </aside>
-
-      <main class="tp-main">
-        <div class="tp-toolbar">
-          <input id="task-search" type="search" placeholder="搜索标题、类型或标识" autocomplete="off">
-          <select id="task-kind-filter" aria-label="按类型筛选">
-            <option value="">全部类型</option>
-          </select>
-          <select id="task-state-filter" aria-label="按状态筛选">
-            <option value="">全部状态</option>
-            <option value="pending">等待中</option>
-            <option value="running">进行中</option>
-            <option value="done">已完成</option>
-            <option value="error">失败</option>
-            <option value="cancelled">已取消</option>
-          </select>
-          <button id="btn-task-refresh" class="tp-btn" type="button">刷新</button>
-        </div>
-        <div id="task-list-msg" class="tp-msg" role="status"></div>
-        <div id="task-list" class="tp-list" aria-live="polite"></div>
-        <div id="task-list-empty" class="tp-empty">暂无任务</div>
-      </main>
-    </div>
-  </div>
-
-  <div id="content-picker" class="tp-picker-mask" hidden>
-    <div class="tp-picker" role="dialog" aria-modal="true" aria-labelledby="picker-title">
-      <div class="tp-picker-head">
-        <h3 id="picker-title">选择导出目标</h3>
-        <button id="picker-close" class="tp-icon-btn" type="button" title="关闭">×</button>
-      </div>
-      <div id="picker-selected" class="tp-picker-selected"></div>
-      <div id="picker-list" class="tp-picker-list"></div>
-      <div class="tp-picker-foot">
-        <span class="tp-hint">勾选目录（导出整目录）或章节</span>
-        <div class="tp-picker-actions">
-          <button id="picker-clear" class="tp-btn" type="button">清空</button>
-          <button id="picker-cancel" class="tp-btn" type="button">取消</button>
-          <button id="picker-ok" class="tp-btn primary" type="button">确定</button>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<button id="btn-side-show">▶ 目录</button>
-
-<div id="action-bar">
-  <button id="btn-tasks" title="任务列表与新建任务">任务</button>
-  <button id="btn-auth" title="授权管理">授权</button>
-  <button id="btn-appear" title="阅读设置">Aa</button>
-</div>
-
-<div id="appear-panel">
-  <h3 class="ap-title">阅读设置<span>自动保存</span></h3>
-
-  <div class="ap-row">
-    <span class="ap-label">主题</span>
-    <div id="ap-themes" class="ap-themes"></div>
-  </div>
-
-  <div class="ap-row">
-    <span class="ap-label">字号</span>
-    <button class="ap-btn" id="ap-fs-dec" title="减小字号">A−</button>
-    <span class="ap-val" id="ap-fs-val">16</span>
-    <button class="ap-btn" id="ap-fs-inc" title="增大字号">A+</button>
-    <button class="ap-btn ap-reset" id="ap-fs-reset" title="恢复默认">重置</button>
-  </div>
-
-  <div class="ap-row">
-    <span class="ap-label">行距</span>
-    <input type="range" id="ap-lh" min="1.2" max="2.6" step="0.1" value="1.9">
-    <span class="ap-val" id="ap-lh-val">1.9</span>
-  </div>
-
-  <div class="ap-row">
-    <span class="ap-label">版式</span>
-    <button class="ap-btn ap-wide" id="ap-wide-off" title="正文居中（默认）">居中</button>
-    <button class="ap-btn ap-wide" id="ap-wide-on" title="正文占满宽度">全宽</button>
-  </div>
-
-  <div class="ap-tip">设置仅保存在本机浏览器</div>
-</div>
-
-<div id="auth-panel">
-  <h3 class="ap-title">授权管理<span id="auth-state">…</span></h3>
-  <div id="auth-info"></div>
-  <div id="auth-perms"></div>
-  <div id="auth-code-row">
-    <div class="acr-line">核对码 <b id="auth-code">······</b></div>
-    <div class="acr-tip">点击「申请授权」后显示；终端会要求输入这串数字</div>
-  </div>
-  <div id="auth-msg"></div>
-  <div class="btns">
-    <button id="auth-renew"
-            title="立刻延长当前授权（页面每 10 分钟也会自动续一次）">立即续期</button>
-    <button id="auth-revoke"
-            title="只撤销当前浏览器这一枚 token（历史会话 token 请用前缀撤销）">撤销授权</button>
-    <button id="auth-do">申请授权</button>
-  </div>
-  <div class="ap-tip">授权写入本机 cookie，重启后仍有效；页面打开期间会自动续期</div>
-</div>
-
-<script type="importmap">__LECTORA_IMPORT_MAP__</script>
-<script type="module" src="/static/app/main.js"></script>
+<div id="root"></div>
 </body>
 </html>
