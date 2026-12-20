@@ -146,7 +146,7 @@ src/lectora/        包（源码根 src/ 只上 sys.path，本身不是包）
   utils/            通用工具：console、http、identifier、json、paths、config/ 引擎等
   lib/              非组件库：markdown/
   components/       组件域，每个域包的 Component 声明在 component.py：
-    cli/            命令解析与执行（session.cli / CliComponent）
+    cli/            命令解析与执行（session.get[CliComponent]() / CliComponent）
     config/         配置装载与 ConfigComponent
     paths/          目录布局与 PathsComponent
     security/       权限与 token（manager.py 实现 / component.py 组件）
@@ -184,7 +184,7 @@ pytest -q -n 0                          # 串行跑测试（单文件调试用�
 
 ```bash
 coverage erase
-coverage run -m pytest -q -m 'e2e or not e2e'  # 串行全量；尊重 pyproject.toml 的 [tool.coverage]
+coverage run -m pytest -q -n 0 -m 'e2e or not e2e'  # 串行全量；尊重 pyproject.toml 的 [tool.coverage]
 coverage report
 ```
 
