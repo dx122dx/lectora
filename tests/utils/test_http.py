@@ -353,6 +353,14 @@ class TestCurlCaBundle:
         monkeypatch.setenv("CURL_CA_BUNDLE", str(p))
         assert http_mod._make_curl_ca_bundle() is None
 
+    def test_ssl_cert_file_is_passed_to_curl(self, monkeypatch, tmp_path):
+        from lectora.utils import http as http_mod
+        self._clean_env(monkeypatch)
+        p = tmp_path / "ssl.pem"
+        p.write_text("custom", encoding="ascii")
+        monkeypatch.setenv("SSL_CERT_FILE", str(p))
+        assert http_mod._make_curl_ca_bundle() == str(p)
+
     def test_bundle_merges_certifi_and_os_store(self, monkeypatch, tmp_path):
         from lectora.utils import http as http_mod
 

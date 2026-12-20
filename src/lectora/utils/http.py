@@ -59,7 +59,10 @@ def _is_tls_stack_error(exc: BaseException) -> bool:
 # curl_cffi 在 Windows 上默认读 certifi，urllib 读系统证书库；本机代理重签 TLS
 # 时两者信任集不同，curl 报 (60) 而 urllib 正常。合并两者后交给 curl，保持
 # 两个后端同一信任口径，不放宽校验。
-_CA_ENV_VARS = ("SSL_CERT_FILE", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE")
+# curl_cffi 自身只认 CURL_CA_BUNDLE / REQUESTS_CA_BUNDLE；SSL_CERT_FILE 是 urllib
+# 的约定，留给 curl 会被忽略，需显式把该路径当作 verify 传给它。
+_CURL_CA_ENV_VARS = ("CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE")
+_CA_ENV_VARS = ("SSL_CERT_FILE",) + _CURL_CA_ENV_VARS
 _CA_BUNDLE_LOCK = threading.Lock()
 _ca_bundle: Optional[str] = None
 _ca_bundle_done = False
@@ -73,10 +76,18 @@ def _remove_ca_bundle(path: str) -> None:
 
 
 def _make_curl_ca_bundle() -> Optional[str]:
-    """生成系统根证书 + certifi 的 PEM 包；显式指定 CA 或失败时返回 None。"""
+    """决定 curl 的 verify：返回 CA 路径，或 None 交给 curl 默认。
+
+    显式 CURL_CA_BUNDLE / REQUESTS_CA_BUNDLE 由 curl_cffi 自己读，返回 None；
+    SSL_CERT_FILE 它不读，返回该路径由调用方显式传入。都未设时合并系统根与
+    certifi，失败则 None。
+    """
     if any(os.environ.get(v) and os.path.isfile(os.environ[v])
-           for v in _CA_ENV_VARS):
+           for v in _CURL_CA_ENV_VARS):
         return None
+    ssl_cert = os.environ.get("SSL_CERT_FILE")
+    if ssl_cert and os.path.isfile(ssl_cert):
+        return ssl_cert
     try:
         import certifi
 
