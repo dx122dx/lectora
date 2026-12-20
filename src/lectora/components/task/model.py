@@ -214,6 +214,10 @@ class Task:
         from lectora.components.security import TokenKind
         sec = self._manager.session.get[SecurityComponent]()
         grants = sec.granted_subset(self.owner, permissions)
+        skipped = [p for p in permissions if p not in grants]
+        if skipped:
+            _log.warning("任务 %s:%s 派生 token 跳过未授权权限：%s",
+                         self.kind, self.key, skipped)
         if not grants:
             _log.warning("任务 %s:%s 的创建者不具备所需权限，派生为空",
                          self.kind, self.key)

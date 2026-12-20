@@ -72,7 +72,16 @@
         "task-new-update": {
           "label": "创建数据源更新任务",
           "permission": ["get://task/type/update/schema**",
-                         "get://task/create/update**"],
+                         "get://task/create/update**",
+                         "get://assets/**",
+                         "get://content/**",
+                         "open://assets/cache/**",
+                         "json://assets/sources/**",
+                         "open://assets/sources/**",
+                         "json://assets/plugins/**",
+                         "open://assets/plugins/**",
+                         "json://assets/modules/**",
+                         "open://assets/modules/**"],
           "type": "optional"
         }
       }
@@ -602,7 +611,16 @@ CLI 的贡献 / token / 任务管理见 [`cli.md`](cli.md)。
       "task-new-update": {
         "label": "创建数据源更新任务（会触网 / 写盘）",
         "permission": ["get://task/type/update/schema**",
-                       "get://task/create/update**"],
+                       "get://task/create/update**",
+                       "get://assets/**",
+                       "get://content/**",
+                       "open://assets/cache/**",
+                       "json://assets/sources/**",
+                       "open://assets/sources/**",
+                       "json://assets/plugins/**",
+                       "open://assets/plugins/**",
+                       "json://assets/modules/**",
+                       "open://assets/modules/**"],
         "type": "optional"
       }
     }

@@ -66,8 +66,21 @@ DEFAULT_AUTH_GROUPS: dict[str, AuthGroupSpec] = {
     },
     "task-new-update": {
         "label": "创建数据源更新任务（会触网 / 写盘）",
-        "permission": ["get://task/type/update/schema**",
-                       "get://task/create/update**"],
+        # 源更新子 token 由创建者身份派生，父 token 必须覆盖源运行期写入区
+        # （sources / plugins / modules / cache），否则写入会被裁成未授权。
+        "permission": [
+            "get://task/type/update/schema**",
+            "get://task/create/update**",
+            "get://assets/**",
+            "get://content/**",
+            "open://assets/cache/**",
+            "json://assets/sources/**",
+            "open://assets/sources/**",
+            "json://assets/plugins/**",
+            "open://assets/plugins/**",
+            "json://assets/modules/**",
+            "open://assets/modules/**",
+        ],
         "type": "optional",
     },
 }

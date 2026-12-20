@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
@@ -17,6 +18,7 @@ from lectora.utils.console import Progress
 from lectora.components.task import Task, TaskManager, TaskPolicy
 from lectora.core.session import Session
 from tests.support import make_task_policy
+from lectora.components.security import TokenKind
 from lectora.components.security.component import SecurityComponent
 
 
@@ -473,6 +475,21 @@ class TestToken:
     def test_no_owner_returns_none(self, mgr):
         t = mgr.create("demo", "k")
         assert t.derive_token(["get://assets/**"]) is None
+
+    def test_derive_token_warns_when_permissions_clipped(self, mgr, root_token,
+                                                         caplog):
+        sec = Session.current().get[SecurityComponent]()
+        parent = sec.derive(root_token, ["get://assets/**"],
+                            kind=TokenKind.EPHEMERAL, name=None, ttl=60,
+                            note="test:clip")
+        t = mgr.create("demo", "clip", token=parent)
+        with caplog.at_level(logging.WARNING, logger="reader.tasks"):
+            tok = t.derive_token(
+                ["get://assets/**", "open://assets/cache/**"], ttl=60)
+        assert tok is not None
+        assert any("跳过未授权权限" in r.getMessage()
+                   and "open://assets/cache/**" in r.getMessage()
+                   for r in caplog.records)
 
 
 def test_task_root_layout(tmp_path):
