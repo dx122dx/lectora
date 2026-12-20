@@ -13,7 +13,8 @@ from lectora.components.catalog.component import (FormatsComponent,
 from lectora.components.config.component import ConfigComponent
 from lectora.facade import Facade, FacadeError, FacadeNotFound
 from lectora.typecheck import FreeDict
-from lectora.utils.console import console, err_console, get_logger
+from lectora.utils.console import (console, err_console, get_logger,
+                                   tree_marker)
 
 from ..api import Cli
 from ..component import CLI_PERMISSIONS
@@ -85,7 +86,7 @@ def _print_node(n: "TreeNode", indent: int) -> None:
             extra = f"[dim]（{count} 篇）[/dim]"
     if n["kind"] == "dir":
         console.print(
-            f"{pad}[cyan]▸ {n['name']}[/cyan]  {n['title']}"
+            f"{pad}[cyan]{tree_marker()} {n['name']}[/cyan]  {n['title']}"
             f"{src}{extra}")
     else:
         console.print(f"{pad}· {n['name']}  {n['title']}{src}")
@@ -117,7 +118,7 @@ class ListCommandNode(CommandNodeBase):
             src = f" ［{meta['source']}］" if meta.get("source") else ""
             desc = (f"  - {meta['description']}"
                     if meta.get("description") else "")
-            console.print(f"[bold cyan]▸ {title}[/bold cyan]{src}{desc}")
+            console.print(f"[bold cyan]{tree_marker()} {title}[/bold cyan]{src}{desc}")
             for c in content.children("", limit=250)["children"]:
                 _print_node(c, 1)
             return

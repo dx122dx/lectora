@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional, Sequence
 
 from lectora.typecheck import FreeDict
+from lectora.utils.console import tree_marker
 
 from rich.console import RenderableType
 
@@ -107,7 +108,7 @@ def emit_sections(title: str, sections: Sequence[tuple[str, RenderableType]],
         console.print(f"[bold]{title}[/bold]")
     for i, (name, body) in enumerate(sections, 1):
         console.print()
-        console.print(f"[bold cyan]▸ {name}[/bold cyan]")
+        console.print(f"[bold cyan]{tree_marker()} {name}[/bold cyan]")
         console.print(body)
     if len(sections) > 1:
         console.print()

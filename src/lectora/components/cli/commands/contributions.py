@@ -20,7 +20,7 @@ from lectora.components.plugin.settings import plugins_root
 from lectora.components.security import TokenLike
 from lectora.facade import Facade, FacadeError
 from lectora.facade.contributions import ContributionsDomain
-from lectora.utils.console import console, get_logger
+from lectora.utils.console import console, get_logger, tree_marker
 from lectora.utils.identifier import Identifier
 
 from ..api import Cli
@@ -80,7 +80,7 @@ def _list_views(token: TokenLike, layer: str, kind: str,
 
 
 def _print_detail(view: ContributionView) -> None:
-    console.print(f"[cyan]▸ {view['name'] or view['id']}[/cyan]")
+    console.print(f"[cyan]{tree_marker()} {view['name'] or view['id']}[/cyan]")
     console.print(_detail_text(view))
 
 

@@ -29,7 +29,8 @@ from lectora.components.security import TokenLike
 from lectora.components.task import Task
 from lectora.components.task.component import TaskComponent
 from lectora.core.session import Session
-from lectora.utils.console import console, err_console, get_logger
+from lectora.utils.console import (console, err_console, get_logger,
+                                   tree_marker)
 from lectora.utils.identifier import IdentifierError
 
 from ..api import Cli
@@ -153,7 +154,7 @@ def _info_text(c: Contribution) -> str:
 
 
 def _print_info(c: Contribution) -> None:
-    console.print(f"[cyan]▸ {c.display_name}[/cyan]")
+    console.print(f"[cyan]{tree_marker()} {c.display_name}[/cyan]")
     console.print(_info_text(c))
 
 

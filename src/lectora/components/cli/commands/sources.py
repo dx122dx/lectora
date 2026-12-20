@@ -27,7 +27,8 @@ from lectora.components.pipeline.source_update import (SourceSetupError,
 from lectora.components.pipeline.component import PipelineComponent
 from lectora.components.security import TokenLike
 from lectora.core.session import Session
-from lectora.utils.console import console, err_console, get_logger
+from lectora.utils.console import (console, err_console, get_logger,
+                                   tree_marker)
 
 from ..api import Cli
 from ..component import CLI_PERMISSIONS
@@ -105,7 +106,7 @@ def _show_info(sources: list[SourceInfo]) -> None:
         return
     if len(sources) == 1:
         s = sources[0]
-        console.print(f"[cyan]▸ {s.name or s.id}[/cyan]")
+        console.print(f"[cyan]{tree_marker()} {s.name or s.id}[/cyan]")
         console.print(_info_text(s))
         return
     from ..render import emit_sections

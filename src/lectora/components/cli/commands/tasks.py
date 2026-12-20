@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Optional
 
 from lectora.components.task import TaskSnapshot
 from lectora.components.task.component import TaskComponent
-from lectora.utils.console import console, get_logger
+from lectora.utils.console import console, get_logger, tree_marker
 
 from ..api import Cli
 from ..errors import fail
@@ -105,7 +105,7 @@ class TasksInfoCommandNode(CommandNodeBase):
         snap = _find(mgr.list(), target)
         if snap is None:
             fail(Exit.NOT_FOUND, f"未找到任务：{target}")
-        console.print(f"[cyan]▸ {snap['title'] or snap['key']}[/cyan]")
+        console.print(f"[cyan]{tree_marker()} {snap['title'] or snap['key']}[/cyan]")
         console.print(f"  id      : {snap['id']}")
         console.print(f"  kind/key: {snap['kind']}:{snap['key']}")
         console.print(f"  状态    : {snap['state']} / {snap['phase']}")
