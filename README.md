@@ -86,6 +86,25 @@ python3 main.py -cserver.host=0.0.0.0 -cserver.port=9000 browse   # 局域网访
 权限组定义、核对码、两个时长键见 `docs/config.md` 的「网页权限组」与
 「token 有效期与自动续期」两节。
 
+## 前端开发
+
+前端源码位于 `frontend/`（React + TypeScript + Vite），构建产物写入并提交到
+`src/lectora/webview/static/`（`index.html` 与 `assets/` 下带内容哈希的资源）。
+运行 `browse` 只需已入库的构建产物；改动前端或重新构建时需要 Node.js 与 pnpm。
+
+```bash
+pnpm --dir frontend install                 # 安装前端依赖
+pnpm --dir frontend dev                     # Vite 开发服务；另开终端运行 python3 main.py browse
+pnpm --dir frontend test                    # Vitest + React Testing Library
+pnpm --dir frontend typecheck               # tsc --noEmit
+pnpm --dir frontend lint                    # ESLint
+pnpm --dir frontend build                   # 写入 src/lectora/webview/static/，提交前必须运行
+pytest tests/webview/test_frontend_build_sync.py   # 校验入库产物与源码构建结果一致
+```
+
+`.github/workflows/frontend-sync.yml` 在 CI 中执行同样的类型检查、Lint、单测、构建与
+`git diff` 同步检查。
+
 ## 数据源与插件
 
 | 插件 | 内容 | 自带源 |
@@ -135,13 +154,14 @@ python3 main.py -cserver.host=0.0.0.0 -cserver.port=9000 browse   # 局域网访
 main.py             入口
 agent.py            入口（可挂 --agent: 组件，见 docs/agents.md）
 tools/              调试控制台 agent 与客户端
+frontend/           前端源码（React + TypeScript + Vite，pnpm 管理）
 src/lectora/        包（源码根 src/ 只上 sys.path，本身不是包）
   __init__.py       typeguard hook 唯一安装点
   typecheck.py      类型模式与边界校验（只能依赖标准库 + trycast）
   cli/              命令行引导（-c/-D 剥离、Boot、Session、异常兜底）
   facade/           插件侧对外契约（Facade）
   webview/          Web 阅读器服务端（浏览器请求 → 内部 URI）
-    static/         前端页面
+    static/         前端构建产物（入库，由 frontend/ 生成）
   core/             生命周期机制：session/（组件表 / 惰性创建 / 收尾）、bootstrap/
   utils/            通用工具：console、http、identifier、json、paths、config/ 引擎等
   lib/              非组件库：markdown/
