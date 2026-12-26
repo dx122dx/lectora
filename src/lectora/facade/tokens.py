@@ -93,7 +93,7 @@ class TokensDomain(Domain):
             params["ttl"] = ttl
         if note:
             params["note"] = note
-        if renew is not None:
+        if renew is not None and renew.allowed:
             params["renew"] = "1"
             params["renew_max_duration"] = renew.max_duration
             params["renew_max_expires_at"] = renew.max_expires_at

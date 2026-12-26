@@ -76,6 +76,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import secrets
 import threading
@@ -332,6 +333,12 @@ class RenewPolicy:
     max_expires_at: float = 0.0
 
     def __post_init__(self) -> None:
+        if (not math.isfinite(self.max_duration)
+                or not math.isfinite(self.max_expires_at)):
+            raise ValueError(
+                f"续期策略不接受非有限值："
+                f"max_duration={self.max_duration!r} "
+                f"max_expires_at={self.max_expires_at!r}")
         if self.max_duration < 0 or self.max_expires_at < 0:
             raise ValueError(
                 f"续期策略不接受负值：max_duration={self.max_duration!r} "
@@ -550,6 +557,10 @@ class SecurityManager:
         if kind is TokenKind.ROOT:
             raise ValueError("ROOT 是启动级凭证（take_root 一次性取得），"
                              "不可派生")
+        if ttl is not None:
+            ttl = float(ttl)
+            if not math.isfinite(ttl) or ttl < 0:
+                raise ValueError(f"ttl 非法：{ttl!r}")
         p_digest = _digest(parent)
         with self._lock:
             p_info = self._tokens.get(p_digest) if p_digest else None

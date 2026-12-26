@@ -33,6 +33,7 @@ error Response。裸 ``ValueError`` 会被归类为 ``not_found``。
 from __future__ import annotations
 
 import json
+import math
 import threading
 import time
 import urllib.parse
@@ -686,6 +687,9 @@ def _sec_derive(rest: list[str], params: FreeDict,
         except ValueError:
             raise ResourceError(f"ttl 非法：{ttl_raw!r}",
                                 code=ERROR_CODE_MALFORMED) from None
+        if not math.isfinite(ttl) or ttl < 0:
+            raise ResourceError(f"ttl 非法：{ttl_raw!r}",
+                                code=ERROR_CODE_MALFORMED)
 
     if token is None or sec.lookup(token) is None:
         raise ResourceError("缺少或未识别的调用者 token",

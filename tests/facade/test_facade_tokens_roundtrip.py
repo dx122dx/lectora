@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from lectora.components.security import RenewPolicy, TokenKind
-from lectora.facade import Facade
+from lectora.facade import Facade, FacadeError
 from tests.support import make_registry
 from lectora.components.security.component import SecurityComponent
 
@@ -69,6 +69,46 @@ def test_derive_with_renew_policy_roundtrip(session, reg, root_token):
     assert info is not None
     assert info.renew.allowed is True
     assert info.renew.max_duration == 60
+
+
+def test_derive_explicitly_disabled_renew_stays_disabled(session, reg,
+                                                          root_token):
+    sec = session.get[SecurityComponent]()
+    admin = _admin(sec, root_token, "get://assets/**")
+    issued = Facade(admin, registry=reg).tokens.derive(
+        TokenKind.PERSISTENT, None, ["get://assets/**"], ttl=60,
+        renew=RenewPolicy(allowed=False, max_duration=3600))
+    info = sec.lookup(issued)
+    assert info is not None
+    assert info.renew.allowed is False
+
+
+def test_renew_policy_rejects_non_finite_values():
+    for bad in (float("nan"), float("inf"), float("-inf"), -1):
+        with pytest.raises(ValueError):
+            RenewPolicy(allowed=True, max_duration=bad)
+        with pytest.raises(ValueError):
+            RenewPolicy(allowed=True, max_expires_at=bad)
+
+
+def test_derive_rejects_non_finite_ttl(session, reg, root_token):
+    sec = session.get[SecurityComponent]()
+    admin = _admin(sec, root_token, "get://assets/**")
+    with pytest.raises(FacadeError):
+        Facade(admin, registry=reg).tokens.derive(
+            TokenKind.PERSISTENT, None, ["get://assets/**"],
+            ttl=float("nan"))
+
+
+def test_origin_derive_rejects_nan_renew_bounds(session, reg, root_token):
+    sec = session.get[SecurityComponent]()
+    admin = _admin(sec, root_token, "get://assets/**")
+    resp = Facade(admin, registry=reg).invoke(
+        "get://security/tokens/derive/persistent"
+        "?permissions=get%3A%2F%2Fassets%2F**"
+        "&renew=1&renew_max_expires_at=nan")
+    assert not resp.ok
+    assert resp.data["code"] == "malformed"
 
 
 def test_derive_and_revoke_by_name_roundtrip(session, reg, root_token):
