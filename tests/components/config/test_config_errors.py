@@ -12,7 +12,7 @@ import pytest
 
 from tests.support import make_boot, make_config, make_session
 from lectora.components.cli.overrides import _override_type, cli_rules
-from lectora.components.config import ALL_FIELDS, ASKING_CODE_MAX_LEN, FIELD_BY_PATH, AppConfig, split_key
+from lectora.components.config import ALL_FIELDS, FIELD_BY_PATH, AppConfig, split_key
 from lectora.components.catalog import FormatConfigError, FormatItem, SourceConfigError, find_format, load_formats, normalize_formats, source_from_item
 from lectora.components.pipeline.overrides import apply_format_rules
 
@@ -26,8 +26,7 @@ from tests.components.config._config_support import (  # noqa: F401
 class TestSectionShape:
     """已知顶层段必须是对象；未知段继续放行（已知键宽容）。"""
 
-    @pytest.mark.parametrize("section", ["plugin", "log", "server",
-                                        "export", "tasks"])
+    @pytest.mark.parametrize("section", ["plugin", "log", "export", "tasks"])
     def test_section_not_object_falls_back(self, project: Path, section: str):
         (project / "data" / "config.json").write_text(
             json.dumps({section: "x"}), encoding="utf-8")
@@ -97,13 +96,12 @@ class TestValueFallback:
         assert cfg.snapshot.plugin.enabled is True
         assert "需要布尔值" in _problems(cfg)
 
-    def test_bad_auth_groups_fall_back(self, project: Path):
+    def test_unknown_section_warns(self, project: Path):
         (project / "data" / "config.json").write_text(
-            json.dumps({"server": {"auth": {"groups": {"x": {}}}}}),
-            encoding="utf-8")
+            json.dumps({"unknown-section": "x"}), encoding="utf-8")
         cfg = make_config(root=project)
-        assert "x" not in cfg.snapshot.server.auth.groups
-        assert "server.auth.groups" in _problems(cfg)
+        assert "unknown-section 是未知配置键" in _problems(cfg)
+
 
 class TestBootKeys:
     """引导键不属于配置键：`-c` 的「可用」提示里不列它们。"""

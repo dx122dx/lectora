@@ -1,0 +1,17 @@
+{
+  "id": "lectora.webview",
+  "name": "Web 阅读器宿主",
+  "version": "1.0.0",
+  "api_version": 2,
+  "description": "提供 browse 命令、HTTP 服务、浏览器授权、页面挂载与通用 URI 网关",
+  "provides": {
+    "commands": {
+      "browse": {
+        "ref": "webview.command:BROWSE_COMMAND",
+        "help": "启动本地 Web 阅读器",
+        "description": "启动本地 Web 阅读器；Ctrl+C 停止。"
+      }
+    },
+    "pages": ["ui/pages.json"]
+  }
+}

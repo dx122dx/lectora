@@ -149,9 +149,10 @@ def _build_epilog() -> str:
         "  [cyan]main.py export Halu/0004 -f builtin:docx"
         " --override 'builtin:docx@builtin:docx-render$size_pt=10'[/cyan]",
         "",
-        "[bold cyan]服务[/bold cyan]：",
+        "[bold cyan]服务[/bold cyan]（由 lectora.webview 插件提供）：",
         "  [cyan]main.py browse --open[/cyan]",
-        "  [cyan]main.py -cserver.host=0.0.0.0 -cserver.port=9000 browse[/cyan]",
+        "  [cyan]main.py -cplugin:lectora.webview:host=0.0.0.0"
+        " -cplugin:lectora.webview:port=9000 browse[/cyan]",
         "",
         "[bold cyan]诊断[/bold cyan]：",
         "  [cyan]main.py plugins list[/cyan]"

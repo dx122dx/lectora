@@ -202,10 +202,10 @@ class TestUpdate:
         assert [s["id"] for s in calls["src_dicts"]] == ["builtin:demo-on"]
         assert calls["jobs"] == 2                      # 未显式传 → 回落默认
         assert calls["lock_dir"] == (project / "data") / "lock"
-        # 没有插件目录 → 模块注册表里只有内置（插件开关默认打开）
+        # 没有用户插件目录 → 只有随包内置插件被加载
         assert calls["modules"] is not None
         assert calls["modules"].plugins is not None
-        assert calls["modules"].plugins.manifests == {}
+        assert "lectora.webview" in calls["modules"].plugins.manifests
 
     def test_src_dict_keys_and_values(self, project, monkeypatch):
         calls: dict = {}

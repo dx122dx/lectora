@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # SPDX-License-Identifier: AGPL-3.0-only
 # SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
-"""AppConfig 各域字段：asking-code / token-ttl / source / format / tasks。"""
+"""AppConfig 各域字段：source / format / tasks。"""
 from __future__ import annotations
 
 import json
@@ -12,7 +12,7 @@ import pytest
 
 from tests.support import make_boot, make_config, make_session
 from lectora.components.cli.overrides import _override_type, cli_rules
-from lectora.components.config import ALL_FIELDS, ASKING_CODE_MAX_LEN, FIELD_BY_PATH, AppConfig, split_key
+from lectora.components.config import ALL_FIELDS, FIELD_BY_PATH, AppConfig, split_key
 from lectora.components.catalog import FormatConfigError, FormatItem, SourceConfigError, find_format, load_formats, normalize_formats, source_from_item
 from lectora.components.pipeline.overrides import apply_format_rules
 
@@ -21,127 +21,6 @@ from tests.components.config._config_support import (  # noqa: F401
 )
 
 
-
-
-# --------------------------------------------------------------------------- #
-# server.auth.asking-code（人工核对码）
-# --------------------------------------------------------------------------- #
-
-class TestAskingCode:
-
-    def test_defaults(self, project: Path):
-        cfg = make_config(root=project)
-        assert cfg.snapshot.server.auth.asking_code.length == 6
-        assert cfg.snapshot.server.auth.asking_code.shown_in_console is True
-
-    def test_length_override(self, project: Path):
-        cfg = make_config(root=project, overrides={
-            "server.auth.asking-code.length": "8"})
-        assert cfg.snapshot.server.auth.asking_code.length == 8
-
-    def test_length_zero_disables(self, project: Path):
-        cfg = make_config(root=project, overrides={
-            "server.auth.asking-code.length": "0"})
-        assert cfg.snapshot.server.auth.asking_code.length == 0
-
-    def test_negative_length_falls_back(self, project: Path):
-        """越界值不再让程序起不来：告警 + 回落（钳制值 0）。"""
-        cfg = make_config(root=project, overrides={
-            "server.auth.asking-code.length": "-1"})
-        assert cfg.snapshot.server.auth.asking_code.length == 0
-        assert "server.auth.asking-code.length" in _problems(cfg)
-        assert "不能小于 0" in _problems(cfg)
-
-    def test_max_length_ok(self, project: Path):
-        cfg = make_config(root=project, overrides={
-            "server.auth.asking-code.length": str(ASKING_CODE_MAX_LEN)})
-        assert cfg.snapshot.server.auth.asking_code.length == ASKING_CODE_MAX_LEN
-
-    def test_too_large_length_falls_back(self, project: Path):
-        """离谱位数（如 1145141919810）不致崩：告警 + 回落（上限 64）。"""
-        cfg = make_config(root=project, overrides={
-            "server.auth.asking-code.length": "1145141919810"})
-        assert cfg.snapshot.server.auth.asking_code.length == ASKING_CODE_MAX_LEN
-        assert "不能大于 64" in _problems(cfg)
-
-    def test_shown_in_console(self, project: Path):
-        cfg = make_config(root=project, overrides={
-            "server.auth.asking-code.shown-in-console": "false"})
-        assert cfg.snapshot.server.auth.asking_code.shown_in_console is False
-
-    def test_from_config_file(self, project: Path):
-        (project / "data" / "config.json").write_text(
-            json.dumps({"server": {"auth": {"asking-code": {
-                "length": 4, "shown-in-console": False}}}}),
-            encoding="utf-8")
-        cfg = make_config(root=project)
-        assert cfg.snapshot.server.auth.asking_code.length == 4
-        assert cfg.snapshot.server.auth.asking_code.shown_in_console is False
-
-
-# --------------------------------------------------------------------------- #
-# server.auth.token-ttl / token-max-ttl（token 单次有效期与续期上限）
-# --------------------------------------------------------------------------- #
-
-class TestTokenTtl:
-
-    def test_defaults(self, project: Path):
-        cfg = make_config(root=project)
-        assert cfg.snapshot.server.auth.token_ttl == 86400      # 24 小时
-        assert cfg.snapshot.server.auth.token_max_ttl == 2592000
-
-    def test_overrides(self, project: Path):
-        cfg = make_config(root=project, overrides={
-            "server.auth.token-ttl": "60",
-            "server.auth.token-max-ttl": "600",
-        })
-        assert cfg.snapshot.server.auth.token_ttl == 60
-        assert cfg.snapshot.server.auth.token_max_ttl == 600
-
-    def test_zero_means_no_expiry_and_no_cap(self, project: Path):
-        cfg = make_config(root=project, overrides={
-            "server.auth.token-ttl": "0",
-            "server.auth.token-max-ttl": "0",
-        })
-        assert cfg.snapshot.server.auth.token_ttl == 0
-        assert cfg.snapshot.server.auth.token_max_ttl == 0
-
-    def test_negative_ttl_falls_back(self, project: Path):
-        cfg = make_config(root=project,
-                        overrides={"server.auth.token-ttl": "-1"})
-        assert cfg.snapshot.server.auth.token_ttl == 0
-        assert "server.auth.token-ttl" in _problems(cfg)
-        assert "不能小于 0" in _problems(cfg)
-
-    def test_negative_max_ttl_falls_back(self, project: Path):
-        cfg = make_config(root=project,
-                        overrides={"server.auth.token-max-ttl": "-1"})
-        assert cfg.snapshot.server.auth.token_max_ttl == 0
-        assert "server.auth.token-max-ttl" in _problems(cfg)
-
-    def test_non_integer_falls_back_to_default(self, project: Path):
-        """文本解不出整数 → 没有替代值 → 回落字段默认值。"""
-        cfg = make_config(root=project,
-                        overrides={"server.auth.token-ttl": "soon"})
-        assert cfg.snapshot.server.auth.token_ttl == 86400
-        assert "server.auth.token-ttl" in _problems(cfg)
-
-    def test_from_config_file(self, project: Path):
-        (project / "data" / "config.json").write_text(
-            json.dumps({"server": {"auth": {
-                "token-ttl": 120, "token-max-ttl": 3600}}}),
-            encoding="utf-8")
-        cfg = make_config(root=project)
-        assert cfg.snapshot.server.auth.token_ttl == 120
-        assert cfg.snapshot.server.auth.token_max_ttl == 3600
-
-    def test_cookie_days_still_independent(self, project: Path):
-        cfg = make_config(root=project, overrides={
-            "server.auth.cookie-days": "7",
-            "server.auth.token-ttl": "60",
-        })
-        assert cfg.snapshot.server.auth.cookie_days == 7
-        assert cfg.snapshot.server.auth.token_ttl == 60
 
 
 # --------------------------------------------------------------------------- #

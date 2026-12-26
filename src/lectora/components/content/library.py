@@ -74,7 +74,7 @@ def _cache_row(row: object) -> Optional[tuple[str, int, int, TitleIndexEntry]]:
 #
 # 这些 view 直接序列化给 webview；它们在本仓内是「完全构造」的封闭键，适合作为
 # 契约。除 ``Chapter``（见 :mod:`lectora.components.resource.types`）外，下列 TypedDict 用于
-# 文档 + 边界 ``check_out`` 校验（见 :mod:`lectora.webview.server`）。内部函数返回
+# 文档 + 边界 ``check_out`` 校验（见 webview 插件网关）。内部函数返回
 # 仍标 ``dict``（避免 typeguard 因提前返回的 ``{"error": ...}`` 等分支报错）。
 
 class ChainLink(TypedDict):

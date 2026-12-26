@@ -52,13 +52,11 @@ from __future__ import annotations
 from lectora.utils.config import (ConfigSchema, Field, Problem, render_problems,
                                 split_key)
 from .app import AppConfig, load_app_config
-from .contracts import AuthGroupSpec, PipelineStepDef
+from .contracts import PipelineStepDef
 from .errors import ConfigError
 from .loader import load_config, report_problems
 from .schema import schema as _schema
 from .structure import FIELDS
-from .validation import (ASKING_CODE_MAX_LEN, AUTH_GROUP_TYPES,
-                         DEFAULT_AUTH_GROUPS, normalize_auth_groups)
 
 #: ``((键路径, Field), ...)``：声明顺序。
 ALL_FIELDS: tuple[tuple[tuple[str, ...], Field], ...] = _schema.fields
@@ -72,9 +70,6 @@ __all__ = [
     # 字段 / schema
     "Field", "FIELDS", "ALL_FIELDS", "FIELD_BY_PATH", "split_key",
     "ConfigSchema", "Problem",
-    # Web 权限组
-    "AuthGroupSpec", "AUTH_GROUP_TYPES", "DEFAULT_AUTH_GROUPS",
-    "normalize_auth_groups", "ASKING_CODE_MAX_LEN",
     # 外部 JSON 文档契约
     "PipelineStepDef",
     # 配置装载

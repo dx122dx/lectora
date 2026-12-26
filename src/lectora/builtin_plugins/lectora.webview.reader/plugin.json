@@ -1,0 +1,14 @@
+{
+  "id": "lectora.webview.reader",
+  "name": "阅读界面",
+  "version": "1.0.0",
+  "api_version": 2,
+  "description": "书库目录、正文阅读与阅读外观的整页应用",
+  "requires": {
+    "lectora.webview": ">=1.0.0"
+  },
+  "provides": {
+    "pages": ["ui/pages.json"],
+    "panels": ["ui/panels.json"]
+  }
+}

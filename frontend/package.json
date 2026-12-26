@@ -5,8 +5,11 @@
   "type": "module",
   "packageManager": "pnpm@12.30.1",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "dev": "vite --config vite.config.shell.ts",
+    "build": "tsc --noEmit && vite build --config vite.config.shell.ts && vite build --config vite.config.reader.ts && vite build --config vite.config.tasks.ts",
+    "build:shell": "vite build --config vite.config.shell.ts",
+    "build:reader": "vite build --config vite.config.reader.ts",
+    "build:tasks": "vite build --config vite.config.tasks.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",

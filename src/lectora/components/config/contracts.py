@@ -15,17 +15,6 @@ from typing import Any, NotRequired, TypedDict
 from lectora.typecheck import FreeDict
 
 
-class AuthGroupSpec(TypedDict):
-    """单个权限组（``server.auth.groups.<组名>``）的已知键契约。
-
-    ``permission`` 是 gitignore 风格**通配符**模式列表（不是"前缀"）：
-    ``*`` 不跨 ``/``、``**`` 跨、``?`` 单字符；普通路径按目录语义命中其后代。
-    """
-    label: str
-    permission: list[str]
-    type: str
-
-
 class PipelineStepDef(TypedDict, total=False):
     """pipeline 单步（归一化后的形态：``{"module", "params"}``）。"""
     module: str
@@ -39,5 +28,5 @@ PipelineStepRaw = str | dict[str, Any]
 
 
 __all__ = [
-    "AuthGroupSpec", "PipelineStepDef", "PipelineStepRaw",
+    "PipelineStepDef", "PipelineStepRaw",
 ]

@@ -1,0 +1,11 @@
+[
+  {
+    "id": "shell",
+    "title": "Web 阅读器",
+    "description": "阅读器宿主外壳",
+    "assets": "static",
+    "entry": "index.html",
+    "nav": false,
+    "order": 0
+  }
+]

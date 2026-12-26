@@ -301,8 +301,10 @@ class PluginsListCommandNode(CommandNodeBase):
         if not targets:
             console.print(f"[dim]插件目录：{code_dir}（空）[/dim]")
             return
+        builtin_n = sum(1 for info in targets if info.builtin)
+        suffix = f"，其中内置 {builtin_n} 个" if builtin_n else ""
         console.print(f"[bold]插件目录：{code_dir}"
-                      f"（{len(targets)} 个）[/bold]")
+                      f"（{len(targets)} 个{suffix}）[/bold]")
         emit(_list_table(targets))
 
 

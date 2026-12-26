@@ -1,0 +1,22 @@
+[
+  {
+    "id": "reader",
+    "title": "阅读",
+    "description": "书库目录与正文阅读",
+    "assets": "static",
+    "entry": "index.html",
+    "icon": "book-open",
+    "nav": true,
+    "order": 10,
+    "permissions": [
+      "get://content/**",
+      "library://content/**",
+      "get://assets/**",
+      "url-bases://assets/**",
+      "get://config/**",
+      "get://contribution/all/**",
+      "get://fonts/**",
+      "get://task/item/**"
+    ]
+  }
+]

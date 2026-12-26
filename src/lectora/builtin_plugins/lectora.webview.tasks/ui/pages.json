@@ -1,0 +1,28 @@
+[
+  {
+    "id": "tasks",
+    "title": "任务",
+    "description": "创建与管理导出、数据源更新任务",
+    "assets": "static",
+    "entry": "index.html",
+    "icon": "list-todo",
+    "nav": true,
+    "order": 20,
+    "permissions": [
+      "get://content/**",
+      "library://content/**",
+      "get://assets/**",
+      "url-bases://assets/**",
+      "get://config/**",
+      "get://contribution/all/**",
+      "get://fonts/**",
+      "get://task/list**",
+      "get://task/types**",
+      "get://task/item/**",
+      "get://task/cancel/**",
+      "get://task/delete/**",
+      "get://task/type/export/schema**",
+      "get://task/create/export**"
+    ]
+  }
+]

@@ -13,11 +13,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from lectora.utils.config import (BOOL, JSON, PATH, PATH_LIST, PATH_OPT, STR,
+from lectora.utils.config import (BOOL, PATH, PATH_LIST, PATH_OPT, STR,
                                 Field, FloatType, IntType)
 from lectora.utils.config.fields import ConfigTable
-from .validation import (ASKING_CODE_MAX_LEN, DEFAULT_AUTH_GROUPS,
-                         normalize_auth_groups)
 
 FIELDS: ConfigTable = {
     # -------- 路径 -------- #
@@ -59,48 +57,6 @@ FIELDS: ConfigTable = {
                         description="日志与进度条的输出流："
                                     "stdout（默认，2> 重定向后仍可见）"
                                     " / stderr"),
-    },
-
-    # -------- 网络 / 服务 -------- #
-    "server": {
-        "host": Field(STR, "127.0.0.1",
-                      description="browse 服务默认监听地址"),
-        "port": Field(IntType(min=1, max=65535), 8000,
-                      description="browse 服务默认监听端口（1-65535）"),
-        # 网页授权（权限组 / cookie 有效期）
-        "auth": {
-            "cookie-days": Field(
-                IntType(min=0, strict=False), 30,
-                description="浏览器授权 cookie 的有效天数；"
-                            "0 = 会话级（关浏览器即失效）；"
-                            "token-max-ttl 生效时改由它决定 cookie 存活"),
-            "token-ttl": Field(
-                IntType(min=0), 86400,
-                description="browse token 单次有效期（秒）：页面会自动续期，"
-                            "默认 86400 = 24 小时；"
-                            "0 = 不过期"),
-            "token-max-ttl": Field(
-                IntType(min=0), 2592000,
-                description="token 续期的绝对上限（自签发起算的秒数）："
-                            "默认 2592000 = 30 天；0 = 不限制"),
-            "groups": Field(
-                JSON, DEFAULT_AUTH_GROUPS,
-                description="网页可申请的权限组：组名 → {label, permission[]"
-                            "（通配符）, type: required|default|optional}；"
-                            "配置后整体覆盖内置默认",
-                validator=normalize_auth_groups),
-            "asking-code": {
-                "length": Field(
-                    IntType(min=0, max=ASKING_CODE_MAX_LEN), 6,
-                    description="网页授权的人工核对码位数：0 = 不使用核对码"
-                                "（退回 y/N 确认），正数 = N 位数字；"
-                                f"上限 {ASKING_CODE_MAX_LEN}"),
-                "shown-in-console": Field(
-                    BOOL, True,
-                    description="是否把核对码打印到服务端控制台"
-                                "（浏览器窗口始终显示核对码）"),
-            },
-        }
     },
 
     # -------- 导出 -------- #

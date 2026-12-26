@@ -71,15 +71,17 @@ def test_pages_and_panels_contributed_as_typed_specs(session):
                         files={"web/dist/index.html": "<h1>reader</h1>"})
     reg = session.get[PluginRegistryComponent]()
     assert reg.status[pid] == "ok"
-    assert [c.ident.qualified for c in reg.pages] == ["demo:reader"]
-    page = reg.pages[0].data
+    demo_pages = [c for c in reg.pages if c.ident.namespace == pid]
+    assert [c.ident.qualified for c in demo_pages] == ["demo:reader"]
+    page = demo_pages[0].data
     assert isinstance(page, PageSpec)
     assert (page.assets, page.entry, page.order) == (
         "web/dist", "index.html", 10)
     assert page.permissions == ("library://content/**",)
 
-    assert [c.ident.qualified for c in reg.panels] == ["demo:info"]
-    panel = reg.panels[0].data
+    demo_panels = [c for c in reg.panels if c.ident.namespace == pid]
+    assert [c.ident.qualified for c in demo_panels] == ["demo:info"]
+    panel = demo_panels[0].data
     assert isinstance(panel, PanelSpec)
     assert panel.slot == "host.sidebar"
     assert [b["type"] for b in panel.blocks] == ["text", "fields", "actions"]
@@ -109,7 +111,7 @@ def test_duplicate_page_id_fails_activation(session):
     reg = session.get[PluginRegistryComponent]()
     assert "重复" in reg.status[pid]
     assert pid not in reg.manifests
-    assert reg.pages == []
+    assert not any(c.ident.namespace == pid for c in reg.pages)
 
 
 @pytest.mark.parametrize("page,bad", [

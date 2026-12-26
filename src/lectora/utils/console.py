@@ -540,7 +540,7 @@ def ask_code(title: str, lines: Optional[list[str]] = None,
     - 非交互 stdin → False（fail-closed，与 :func:`ask_confirm` 一致）；
     - 输入 ``n`` / 回车 / 与 ``code`` 不一致 → False（**错即拒绝**）；
     - ``shown=False`` → **不在控制台打印号码**（只看浏览器窗口），
-      由 ``server.auth.asking-code.shown-in-console`` 控制；
+      由 webview 插件的 ``auth.asking_code.shown_in_console`` 控制；
     - ``code`` 只用于**人工比对**，不是密钥、不是鉴权因子 —— 目的是防止
       误批准别的窗口 / 客户端的申请。
     """

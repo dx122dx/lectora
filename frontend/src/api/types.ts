@@ -188,3 +188,56 @@ export interface ContentTarget {
   path: string;
   kind: 'dir' | 'md';
 }
+
+export interface UiPage {
+  id: string;
+  namespace: string;
+  name: string;
+  title?: string;
+  description?: string;
+  icon?: string;
+  nav?: boolean;
+  order?: number;
+  url: string;
+  permissions?: string[];
+}
+
+export interface UiPanelAction {
+  label: string;
+  uri: string;
+  confirm?: string;
+}
+
+export interface UiPanelField {
+  label: string;
+  value: string;
+}
+
+export interface UiPanelBlock {
+  type: 'text' | 'fields' | 'actions';
+  text?: string;
+  fields?: UiPanelField[];
+  actions?: UiPanelAction[];
+}
+
+export interface UiPanel {
+  id: string;
+  namespace: string;
+  name: string;
+  title?: string;
+  description?: string;
+  slot: string;
+  order?: number;
+  source?: string;
+  blocks: UiPanelBlock[];
+  permissions?: string[];
+}
+
+export interface UiResponse {
+  shell?: string;
+  pages: UiPage[];
+  panels: UiPanel[];
+  options?: {
+    output_dir?: string;
+  };
+}

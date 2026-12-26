@@ -35,7 +35,6 @@ class TestSnapshotShape:
             (tmp_path / "data" / "exports.json").resolve()]
         assert cfg.snapshot.tasks.product_ttl == 86400.0
         assert cfg.snapshot.export.warm_images is True
-        assert cfg.snapshot.server.auth.asking_code.shown_in_console is True
 
     def test_top_level_leaves(self, cfg: AppConfig, tmp_path: Path):
         assert cfg.snapshot.content == (tmp_path / "content").resolve()

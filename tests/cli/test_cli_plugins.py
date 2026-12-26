@@ -236,7 +236,9 @@ class TestDiagnostics:
 
     def test_empty_dir(self, project, capsys):
         _run(make_config(root=project), "list")
-        assert "（空）" in capsys.readouterr().out
+        out = capsys.readouterr().out
+        assert "lectora.webview" in out
+        assert "内置" in out
 
 
 # --------------------------------------------------------------------------- #

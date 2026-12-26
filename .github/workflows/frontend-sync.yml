@@ -29,5 +29,5 @@ jobs:
         run: pnpm --dir frontend build
       - name: Verify committed static artifacts are in sync
         run: |
-          git diff --exit-code -- src/lectora/webview/static
-          test -z "$(git status --porcelain -- src/lectora/webview/static)"
+          git diff --exit-code -- src/lectora/builtin_plugins/lectora.webview/static src/lectora/builtin_plugins/lectora.webview.reader/static src/lectora/builtin_plugins/lectora.webview.tasks/static
+          test -z "$(git status --porcelain -- src/lectora/builtin_plugins/lectora.webview/static src/lectora/builtin_plugins/lectora.webview.reader/static src/lectora/builtin_plugins/lectora.webview.tasks/static)"

@@ -12,7 +12,7 @@ import pytest
 
 from tests.support import make_boot, make_config, make_session
 from lectora.components.cli.overrides import _override_type, cli_rules
-from lectora.components.config import ALL_FIELDS, ASKING_CODE_MAX_LEN, FIELD_BY_PATH, AppConfig, split_key
+from lectora.components.config import ALL_FIELDS, FIELD_BY_PATH, AppConfig, split_key
 from lectora.components.catalog import FormatConfigError, FormatItem, SourceConfigError, find_format, load_formats, normalize_formats, source_from_item
 from lectora.components.pipeline.overrides import apply_format_rules
 
@@ -185,11 +185,6 @@ class TestFields:
             cfg = make_config(root=project,
                             overrides={"plugin.trusted": v})
             assert cfg.snapshot.plugin.trusted is False, v
-
-    def test_int_server_port(self, project: Path):
-        cfg = make_config(root=project,
-                        overrides={"server.port": "9000"})
-        assert cfg.snapshot.server.port == 9000
 
     def test_path_content(self, project: Path):
         cfg = make_config(root=project)

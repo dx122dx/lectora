@@ -365,7 +365,7 @@ body[data-page="tasks"] #btn-side-show,
 body[data-page="tasks"] #side-mask{display:none!important}
 #tasks-page{display:none;height:100vh;margin-right:var(--rail-w);
   overflow:auto;background:var(--bg);color:var(--ink)}
-body[data-page="tasks"] #tasks-page{display:block}
+body[data-page="tasks"] #tasks-page{display:block;margin-right:0}
 .tp-shell{max-width:1320px;margin:0 auto;padding:28px 28px 64px}
 .tp-summary{display:inline-block;font-size:12px;color:var(--sub);border:1px solid var(--line);
   background:var(--panel);border-radius:999px;padding:5px 13px;

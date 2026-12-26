@@ -1,0 +1,172 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com> */
+/* Web 阅读器外壳布局 */
+html,
+body {
+  overflow: hidden;
+}
+#shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--bg);
+  color: var(--ink);
+}
+#shell-bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 52px;
+  padding: 0 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.shell-brand {
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+  white-space: nowrap;
+}
+#shell-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+}
+#shell-nav button,
+.shell-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--sub);
+  border-radius: 8px;
+  padding: 7px 12px;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#shell-nav button:hover,
+.shell-actions button:hover {
+  background: var(--hover);
+  color: var(--accent);
+}
+#shell-nav button.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.shell-actions button.need {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+#shell-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+#shell-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+}
+#shell-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--bg);
+}
+#shell-panels {
+  width: 280px;
+  flex: none;
+  overflow: auto;
+  padding: 16px;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+}
+.shell-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--sub);
+  padding: 24px;
+  text-align: center;
+}
+.ui-panel {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  margin-bottom: 14px;
+}
+.ui-panel-title {
+  font-size: 14px;
+  margin: 0 0 8px;
+}
+.ui-panel-desc {
+  color: var(--sub);
+  font-size: 12px;
+  margin: 0 0 8px;
+}
+.ui-panel-text {
+  font-size: 13px;
+  line-height: 1.7;
+  margin: 6px 0;
+}
+.ui-panel-fields {
+  margin: 8px 0;
+}
+.ui-panel-field {
+  margin: 8px 0;
+}
+.ui-panel-field dt {
+  font-size: 12px;
+  color: var(--sub);
+}
+.ui-panel-field dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+  word-break: break-word;
+}
+.ui-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.ui-panel-actions button {
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 6px;
+  padding: 5px 10px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+.ui-panel-actions button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.ui-panel-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.ui-panel-msg {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--danger);
+  word-break: break-word;
+}
+#auth-panel {
+  right: 16px;
+  bottom: 20px;
+}

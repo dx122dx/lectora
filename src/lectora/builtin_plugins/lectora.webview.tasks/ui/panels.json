@@ -1,0 +1,15 @@
+[
+  {
+    "id": "tasks-info",
+    "title": "任务",
+    "description": "任务页说明",
+    "slot": "host.sidebar",
+    "order": 20,
+    "blocks": [
+      {
+        "type": "text",
+        "text": "任务页可创建导出、更新数据源任务，并查看进度与产物。"
+      }
+    ]
+  }
+]

@@ -12,13 +12,14 @@ export async function downloadTaskFile(
   notify: (message: string) => void = (message) => alert(message),
 ): Promise<boolean> {
   try {
-    const path =
-      '/tasks/' +
+    const uri =
+      'get://task/item/' +
       encodeURIComponent(kind) +
       '/' +
       encodeURIComponent(key) +
       '/' +
       encodeURIComponent(name);
+    const path = '/api/uri?uri=' + encodeURIComponent(uri);
     const r = await transport.get(path);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const blob = await r.blob();

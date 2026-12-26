@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
-/* 类型化 API 收口：所有接口路径与请求/响应形态集中在这里。 */
+/* 类型化 API 收口：授权端点 + 通用 URI 网关。 */
 
 import type { RequestOptions, Transport } from '../kernel/transport';
 import type { StreamHandlers } from '../kernel/stream';
@@ -12,6 +12,7 @@ import type {
   ChapterFetchResult,
   CountsResponse,
   HttpResult,
+  RootInfo,
   SearchHit,
   StreamHead,
   TaskCreateResult,
@@ -19,12 +20,31 @@ import type {
   TaskSchema,
   TaskType,
   TreeNode,
+  UiResponse,
 } from './types';
 
-function taskQuery(kind: string, key: string): string {
-  return (
-    '/api/task?kind=' + encodeURIComponent(kind) + '&key=' + encodeURIComponent(key)
-  );
+interface Envelope<T> {
+  kind: string;
+  data: T;
+}
+
+function withQuery(uri: string, params?: Record<string, unknown>): string {
+  if (!params) return uri;
+  const usp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null) usp.append(k, String(v));
+  }
+  const q = usp.toString();
+  if (!q) return uri;
+  return uri + (uri.includes('?') ? '&' : '?') + q;
+}
+
+export function uriRequestPath(uri: string, params?: Record<string, unknown>): string {
+  return '/api/uri?uri=' + encodeURIComponent(withQuery(uri, params));
+}
+
+function enc(value: string): string {
+  return encodeURIComponent(value);
 }
 
 async function errorMessage(r: Response): Promise<string | undefined> {
@@ -85,44 +105,121 @@ export interface Api {
   ): Promise<TaskCreateResult>;
   cancelTask(kind: string, key: string, opts?: RequestOptions): Promise<unknown>;
   deleteTask(kind: string, key: string, opts?: RequestOptions): Promise<unknown>;
+
+  getUi(opts?: RequestOptions): Promise<UiResponse>;
+  invokeUri<T = unknown>(uri: string, params?: Record<string, unknown>, opts?: RequestOptions): Promise<T>;
 }
 
 export function createApi(transport: Transport): Api {
   const noRetry: RequestOptions = { authRetry: false };
+  let uiCache: Promise<UiResponse> | null = null;
+
+  async function gatewayGet<T>(uri: string, params?: Record<string, unknown>, opts?: RequestOptions): Promise<T> {
+    const env = await transport.getJson<Envelope<T>>(uriRequestPath(uri, params), opts);
+    return env.data;
+  }
+
+  async function gatewayPost<T>(uri: string, params?: Record<string, unknown>, opts?: RequestOptions): Promise<T> {
+    const env = await transport.postJson<Envelope<T>>('/api/uri', { uri, params: params ?? {} }, opts);
+    return env.data;
+  }
+
+  async function uiOptions(): Promise<UiResponse | null> {
+    if (!uiCache) {
+      uiCache = transport.getJson<UiResponse>('/api/ui', { authRetry: false }).catch(() => ({
+        pages: [],
+        panels: [],
+      }));
+    }
+    try {
+      return await uiCache;
+    } catch {
+      return null;
+    }
+  }
 
   return {
     nodeFeedKey(path) {
       return path ? `node:${path}` : 'tree';
     },
 
-    openChildrenRows(path, offset, handlers, opts) {
-      const url = path
-        ? '/api/node?path=' + encodeURIComponent(path) + '&offset=' + offset
-        : '/api/tree?offset=' + offset;
-      return transport.openRows<TreeNode, StreamHead>(url, handlers, opts);
+    async openChildrenRows(path, offset, handlers, opts) {
+      const uri = 'library://content/' + path;
+      let root: RootInfo | undefined;
+      if (!path) {
+        try {
+          const r = await transport.get(uriRequestPath('get://content/'), opts);
+          if (r.ok) {
+            const env = (await r.json()) as Envelope<ChapterData>;
+            const ch = env.data ?? {};
+            root = {
+              kind: ch.is_dir ? 'dir' : 'md',
+              name: ch.name,
+              path: ch.path,
+              title: ch.title,
+              description: ch.description,
+            };
+          }
+        } catch {
+          root = undefined;
+        }
+      }
+      const request = uriRequestPath(uri, {
+        query: 'children',
+        iter: '1',
+        offset,
+      });
+      return transport.openRows<TreeNode, StreamHead>(
+        request,
+        {
+          onHead: (head) => handlers.onHead?.({ ...head, ...(root ? { root } : {}) }),
+          onItem: handlers.onItem,
+        },
+        opts,
+      );
     },
 
     openSearchRows(q, offset, handlers, opts) {
-      const url = '/api/search?q=' + encodeURIComponent(q) + '&offset=' + offset;
-      return transport.openRows<SearchHit, StreamHead>(url, handlers, opts);
+      const request = uriRequestPath('library://content/', {
+        query: 'search',
+        iter: '1',
+        q,
+        offset,
+      });
+      return transport.openRows<SearchHit, StreamHead>(request, handlers, opts);
     },
 
-    getCounts(paths, opts) {
-      const qs = paths.map((p) => 'paths=' + encodeURIComponent(p)).join('&');
-      return transport.getJson<CountsResponse>('/api/count?' + qs, opts);
+    async getCounts(paths, opts) {
+      const counts: Record<string, number> = {};
+      await Promise.all(
+        paths.map(async (p) => {
+          try {
+            const data = await gatewayGet<{ counts?: Record<string, number> }>(
+              'library://content/' + p,
+              { query: 'count' },
+              opts,
+            );
+            const got = Object.values(data?.counts ?? {})[0];
+            if (got !== undefined) counts[p] = Number(got);
+          } catch {
+            // 单条取不到不拖垮整批。
+          }
+        }),
+      );
+      return { counts };
     },
 
     async getChapter(path, opts) {
-      const r = await transport.get('/api/chapter?path=' + encodeURIComponent(path), opts);
+      const r = await transport.get(uriRequestPath('get://content/' + path), opts);
       if (!r.ok) {
         return { ok: false, status: r.status, error: await errorMessage(r) };
       }
-      const chapter = (await r.json()) as ChapterData;
-      return { ok: true, status: r.status, chapter };
+      const env = (await r.json()) as Envelope<ChapterData>;
+      return { ok: true, status: r.status, chapter: env.data };
     },
 
     getPlaceholder(path, opts) {
-      return transport.getJson<TaskInfo>(taskQuery('placeholder', path), opts);
+      return gatewayGet<TaskInfo>('get://task/item/placeholder/' + enc(path), undefined, opts);
     },
 
     checkAuth(opts) {
@@ -169,39 +266,49 @@ export function createApi(transport: Transport): Api {
     },
 
     listTasks(opts) {
-      return transport.getJson<TaskInfo[]>('/api/tasks', opts);
+      return gatewayGet<TaskInfo[]>('get://task/list', undefined, opts);
     },
 
     getTask(kind, key, opts) {
-      return transport.getJson<TaskInfo>(taskQuery(kind, key), opts);
+      return gatewayGet<TaskInfo>(`get://task/item/${enc(kind)}/${enc(key)}`, undefined, opts);
     },
 
     getTaskTypes(opts) {
-      return transport.getJson<TaskType[]>('/api/task-types', opts);
+      return gatewayGet<TaskType[]>('get://task/types', undefined, opts);
     },
 
     getTaskSchema(typeId, params, opts) {
-      return transport.postJson<TaskSchema>(
-        '/api/task-types/schema',
-        { type: typeId, params },
+      return gatewayPost<TaskSchema>(
+        `get://task/type/${enc(typeId)}/schema`,
+        { params },
         opts,
       );
     },
 
-    createTask(typeId, params, opts) {
-      return transport.postJson<TaskCreateResult>(
-        '/api/tasks',
-        { type: typeId, params },
+    async createTask(typeId, params, opts) {
+      const ui = await uiOptions();
+      const copyTo = String(ui?.options?.output_dir ?? '');
+      return gatewayPost<TaskCreateResult>(
+        `get://task/create/${enc(typeId)}`,
+        copyTo ? { params, copy_to: copyTo } : { params },
         opts,
       );
     },
 
     cancelTask(kind, key, opts) {
-      return transport.postJson<unknown>('/api/tasks/cancel', { kind, key }, opts);
+      return gatewayGet<unknown>(`get://task/cancel/${enc(kind)}/${enc(key)}`, undefined, opts);
     },
 
     deleteTask(kind, key, opts) {
-      return transport.postJson<unknown>('/api/tasks/delete', { kind, key }, opts);
+      return gatewayGet<unknown>(`get://task/delete/${enc(kind)}/${enc(key)}`, undefined, opts);
+    },
+
+    getUi(opts) {
+      return transport.getJson<UiResponse>('/api/ui', opts);
+    },
+
+    invokeUri<T = unknown>(uri: string, params?: Record<string, unknown>, opts?: RequestOptions) {
+      return gatewayPost<T>(uri, params, opts);
     },
   };
 }
