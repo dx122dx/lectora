@@ -43,6 +43,7 @@ function PanelCard({ panel, api }: { panel: UiPanel; api: Api }) {
   const load = useCallback(async () => {
     if (!panel.source) return;
     try {
+      setMsg('');
       const got = await api.invokeUri<unknown>(panel.source);
       setData(got);
     } catch (e) {
@@ -51,8 +52,20 @@ function PanelCard({ panel, api }: { panel: UiPanel; api: Api }) {
   }, [api, panel.source]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!panel.source) return;
+    let alive = true;
+    api
+      .invokeUri<unknown>(panel.source)
+      .then((got) => {
+        if (alive) setData(got);
+      })
+      .catch((e) => {
+        if (alive) setMsg(msgOf(e));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [api, panel.source]);
 
   async function runAction(action: UiPanelAction) {
     if (action.confirm && !window.confirm(action.confirm)) return;
@@ -158,14 +171,6 @@ function ShellLayout({ api }: { api: Api }) {
     () => pages.find((p) => p.id === selectedId) ?? navPages[0] ?? null,
     [pages, navPages, selectedId],
   );
-
-  useEffect(() => {
-    if (!pages.length) return;
-    if (!selectedId || !pages.some((p) => p.id === selectedId)) {
-      const first = navPages[0] ?? pages[0];
-      if (first) selectPage(first.id);
-    }
-  }, [pages, navPages, selectedId, selectPage]);
 
   useEffect(() => {
     const onHash = () => setSelectedId(readHashPage());
