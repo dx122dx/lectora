@@ -22,6 +22,7 @@
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Optional
 
@@ -35,8 +36,9 @@ from lectora.components.module import Module
 from lectora.components.module.bundle import BundleManifest
 from lectora.components.module.bundle import register as register_bundle
 from lectora.typecheck import FreeDict
-from .contribution import (KIND_BUNDLE, KIND_FORMAT, KIND_MODULE, KIND_SCRIPT,
-                           KIND_SOURCE, Contribution, source_plugin)
+from .contribution import (KIND_BUNDLE, KIND_COMMAND, KIND_FORMAT, KIND_MODULE,
+                           KIND_SCRIPT, KIND_SOURCE, Contribution,
+                           source_plugin)
 from .script import PluginScript
 
 if TYPE_CHECKING:  # 仅类型：避免与 root 的运行时耦合
@@ -252,6 +254,30 @@ def _expand_script(decl: ContributionDecl, root: "PluginRoot",
         source=source_plugin(ns))]
 
 
+_COMMAND_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
+
+
+def _expand_command(decl: ContributionDecl, root: "PluginRoot",
+                    ns: str) -> list[Contribution]:
+    """CLI 命令：manifest 负责可发现元数据，载荷是实现 ``add_arguments`` /
+    ``run`` 的 ``CommandNodeBase`` 子类。"""
+    obj = _load_attr(root, decl.ref, decl.id, "命令")
+    if not isinstance(obj, type):
+        raise RuntimeError(
+            f"命令 {decl.id}：{decl.ref} 不是命令类（实际 {type(obj).__name__}）")
+    for method in ("add_arguments", "run"):
+        if not callable(getattr(obj, method, None)):
+            raise RuntimeError(f"命令 {decl.id} 的处理类缺少 {method}()")
+    declared_name = str(getattr(obj, "name", "") or "")
+    if declared_name and declared_name != decl.id:
+        raise RuntimeError(
+            f"命令 {decl.id!r} 与处理类 name {declared_name!r} 不一致")
+    return [Contribution(
+        kind=decl.kind, ident=Identifier(ns, decl.id), data=obj,
+        name=decl.name, description=decl.description,
+        source=source_plugin(ns))]
+
+
 #: 类别表：新增类别只需加一行（解析、展开、白名单、显示名一并就位）。
 _SPECS: tuple[KindSpec, ...] = (
     KindSpec(key="modules", kind=KIND_MODULE, provider="ref",
@@ -266,6 +292,8 @@ _SPECS: tuple[KindSpec, ...] = (
              item_schema=FormatItem),
     KindSpec(key="scripts", kind=KIND_SCRIPT, provider="ref",
              singular="脚本", expand=_expand_script),
+    KindSpec(key="commands", kind=KIND_COMMAND, provider="ref",
+             singular="命令", expand=_expand_command),
 )
 
 #: 贡献类别（单数）→ spec：登记 / 展开侧用。
@@ -309,8 +337,17 @@ def _parse_kind(spec: KindSpec, value: Any, *,
     if spec.provider == "ref":
         if not isinstance(value, dict):
             raise ConfigError(f"{where} 必须是对象（标识 → 引用）：{value!r}")
-        return [_ref_decl(spec, str(name), raw, where=f"{where}.{name}")
-                for name, raw in value.items()]
+        decls = [_ref_decl(spec, str(name), raw, where=f"{where}.{name}")
+                 for name, raw in value.items()]
+        if spec.kind == KIND_COMMAND:
+            for d in decls:
+                if not _COMMAND_NAME_RE.fullmatch(d.id):
+                    raise ConfigError(
+                        f"{where} 的命令名非法：{d.id!r}（小写字母开头，仅字母、"
+                        f"数字、_、-）")
+                if not str(d.extra.get("help") or "").strip():
+                    raise ConfigError(f"{where}.{d.id} 缺少 help")
+        return decls
     if not isinstance(value, list):
         raise ConfigError(f"{where} 必须是数组（文件相对路径）：{value!r}")
     out: list[ContributionDecl] = []

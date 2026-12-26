@@ -34,6 +34,32 @@ class Cli(SessionBound, CommandNodeBase):
         super().__init__(parent=None)
         self._own_token = token
         self._parser: Optional["RichArgumentParser"] = None
+        self._plugin_commands_installed = False
+        self._plugin_command_nodes: dict[str, CommandNodeBase] = {}
+
+    def _install_plugin_commands(self) -> None:
+        """把插件命令以占位节点挂到根树；只读 manifest，不 import 插件代码。"""
+        if self._plugin_commands_installed:
+            return
+        self._plugin_commands_installed = True
+        from lectora.utils.console import get_logger
+
+        from lectora.components.plugin.component import PluginViewComponent
+
+        from .plugin_commands import PluginCommandNode, discover_plugin_commands
+
+        log = get_logger("cli.plugin_commands")
+        config = self.session.get[ConfigComponent]()
+        if config.snapshot.plugin.enabled:
+            view = self.session.get[PluginViewComponent]()
+            reserved = {node.name for node in self.children}
+            specs, issues = discover_plugin_commands(view, reserved)
+            for issue in issues:
+                log.warning(issue)
+            for spec in specs:
+                node = PluginCommandNode(self, spec)
+                self.children.append(node)
+                self._plugin_command_nodes[spec.name] = node
 
     def run(self, argv: Sequence[str]) -> None:  # type: ignore[override]
         """解析 ``argv`` 并派发。
@@ -41,6 +67,16 @@ class Cli(SessionBound, CommandNodeBase):
         ``argv`` 是剥完保留参数（``-c`` / ``-D``）的 token 流；``--`` 之后按原样
         留在流里交给 argparse，尾段另外注入 Namespace 供 ``scripts run`` 使用。
         """
+        self._install_plugin_commands()
+        if argv:
+            plugin_node = self._plugin_command_nodes.get(argv[0])
+            if plugin_node is not None:
+                import argparse
+
+                _, tail = split_terminator(argv)
+                plugin_node.run(argparse.Namespace(
+                    plugin_argv=list(argv[1:]), reserved_tail=tail))
+                return
         _, tail = split_terminator(argv)
         parser = build_parser(
             self.session.get[ConfigComponent](), root=self)

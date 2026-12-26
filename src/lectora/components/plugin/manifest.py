@@ -70,6 +70,7 @@ class ProvidesSpec(TypedDict, total=False):
     modules: dict[str, str | FreeDict]
     bundles: dict[str, str | FreeDict]
     scripts: dict[str, str | FreeDict]
+    commands: dict[str, str | FreeDict]
     sources: list[str]
     formats: list[str]
 

@@ -32,7 +32,16 @@ class HelpCommandNode(CommandNodeBase):
         parser = self.root._parser
         if parser is None:
             fail(Exit.USAGE, "帮助上下文缺失：请经 cli.run() 调用")
-        print_help_topic(parser, getattr(args, "topic", None))
+        topic = getattr(args, "topic", None)
+        from ..plugin_commands import PluginCommandNode
+
+        if topic:
+            for node in self.root.children:
+                if (isinstance(node, PluginCommandNode)
+                        and node.name == topic):
+                    node.show_help()
+                    return
+        print_help_topic(parser, topic)
 
 
 __all__ = ["HelpCommandNode"]

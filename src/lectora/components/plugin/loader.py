@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Iterable, Optional
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
@@ -44,8 +45,13 @@ def _satisfies(version: str, spec: str) -> bool:
         return False
 
 
-def load_plugins(view: PluginView) -> PluginRegistry:
-    """加载 ``view`` 里可用的插件，返回贡献聚合注册表。"""
+def load_plugins(view: PluginView, *,
+                 targets: Optional[Iterable[str]] = None) -> PluginRegistry:
+    """加载 ``view`` 里可用的插件，返回贡献聚合注册表。
+
+    ``targets`` 给定时只激活这些插件及其依赖闭包（CLI 插件命令按需加载用）；
+    其他插件既不导入也不询问信任。
+    """
     registry = PluginRegistry(view=view)
     infos = view.infos()
 
@@ -71,6 +77,16 @@ def load_plugins(view: PluginView) -> PluginRegistry:
             continue
         candidates[manifest.id] = info
 
+    requested: Optional[set[str]] = None
+    if targets is not None:
+        requested = set(targets)
+        for pid in sorted(requested):
+            if pid not in candidates:
+                info = by_id.get(pid)
+                if info is not None and info.manifest is not None:
+                    raise RuntimeError(f"插件 {pid} 已禁用，无法加载")
+                raise RuntimeError(f"插件 {pid} 未找到或不可用")
+
     # 先判定静态依赖问题（缺失 / 版本 / 被依赖插件禁用），再传播给依赖方。
     blocked: dict[str, str] = {}
     for pid, info in candidates.items():
@@ -89,15 +105,21 @@ def load_plugins(view: PluginView) -> PluginRegistry:
                 blocked[pid] = f"依赖 {dep_id} 已禁用"
                 break
     _propagate_blocked(candidates, blocked)
-    if view.strict and blocked:
-        pid = sorted(blocked)[0]
-        raise RuntimeError(f"插件 {pid} 依赖不可用：{blocked[pid]}")
 
-    for pid, reason in blocked.items():
+    active_set = (_closure(candidates, requested) if requested is not None
+                  else set(candidates))
+    scoped_blocked = {pid: reason for pid, reason in blocked.items()
+                      if pid in active_set}
+    if view.strict and scoped_blocked:
+        pid = sorted(scoped_blocked)[0]
+        raise RuntimeError(f"插件 {pid} 依赖不可用：{scoped_blocked[pid]}")
+
+    for pid, reason in scoped_blocked.items():
         registry.status[pid] = f"error: {reason}"
         _warn(f"插件 {pid} 未加载：{reason}")
 
-    order, cyclic = _activation_order(candidates, blocked)
+    scoped = {pid: candidates[pid] for pid in active_set}
+    order, cyclic = _activation_order(scoped, scoped_blocked)
     if view.strict and cyclic:
         raise RuntimeError("插件依赖存在循环")
     for pid in cyclic:
@@ -160,6 +182,31 @@ def load_plugins(view: PluginView) -> PluginRegistry:
                 raise
 
     return registry
+
+
+def activate_plugin(view: PluginView, plugin_id: str) -> PluginRegistry:
+    """按需激活单个插件及其依赖闭包；未成功则抛出原因。"""
+    registry = load_plugins(view, targets={plugin_id})
+    state = registry.status.get(plugin_id, "")
+    if state != "ok":
+        raise RuntimeError(f"插件 {plugin_id} 未加载：{state or '未知原因'}")
+    return registry
+
+
+def _closure(candidates: dict[str, PluginInfo],
+             roots: set[str]) -> set[str]:
+    """目标插件及其 ``requires`` 依赖闭包。"""
+    out: set[str] = set()
+    stack = list(roots)
+    while stack:
+        pid = stack.pop()
+        if pid in out or pid not in candidates:
+            continue
+        out.add(pid)
+        manifest = candidates[pid].manifest
+        if manifest is not None:
+            stack.extend(manifest.requires)
+    return out
 
 
 def _propagate_blocked(candidates: dict[str, PluginInfo],
@@ -264,4 +311,4 @@ def _fmt(e: BaseException) -> str:
     return f"{type(e).__name__}: {e}"
 
 
-__all__ = ["load_plugins"]
+__all__ = ["load_plugins", "activate_plugin"]

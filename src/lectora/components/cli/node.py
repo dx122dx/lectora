@@ -80,6 +80,9 @@ class CommandNodeBase:
 
     sub_metavar: ClassVar[str] = "COMMAND"
 
+    #: 把 ``-h/--help`` 交给命令自身处理（占位节点先把原始参数收齐再激活插件）。
+    defer_help: ClassVar[bool] = False
+
     permissions: ClassVar[tuple[str, ...]] = ()
     """本节点要申请的身份权限；空 = 不使用身份（访问 ``_token`` 即报错）。"""
 
@@ -210,7 +213,8 @@ class CommandNodeBase:
             parser.set_defaults(**{self.sub_dest: self.default_child})
         for node in self.children:
             child = sub.add_parser(node.name, help=node.help,
-                                   description=node.description)
+                                   description=node.description,
+                                   add_help=not node.defer_help)
             node.build_parser(child, config)
 
     # ------------------------------------------------------------------ #

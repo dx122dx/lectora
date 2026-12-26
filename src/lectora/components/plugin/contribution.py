@@ -43,9 +43,10 @@ KIND_BUNDLE = "bundle"
 KIND_SOURCE = "source"
 KIND_FORMAT = "format"
 KIND_SCRIPT = "script"
+KIND_COMMAND = "command"
 
 KINDS: tuple[str, ...] = (KIND_MODULE, KIND_BUNDLE, KIND_SOURCE,
-                          KIND_FORMAT, KIND_SCRIPT)
+                          KIND_FORMAT, KIND_SCRIPT, KIND_COMMAND)
 
 # --------------------------------------------------------------------------- #
 # 来源标注（``Contribution.source`` 的取值约定）
@@ -219,6 +220,7 @@ class ContributionRegistry:
 
 __all__ = [
     "KIND_MODULE", "KIND_BUNDLE", "KIND_SOURCE", "KIND_FORMAT", "KIND_SCRIPT",
+    "KIND_COMMAND",
     "KINDS", "SOURCE_BUILTIN", "SOURCE_DYNAMIC_PREFIX",
     "source_plugin", "source_dynamic", "is_dynamic",
     "Contribution", "ContributionRegistry", "ContributionView",
