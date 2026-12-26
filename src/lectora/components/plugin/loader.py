@@ -15,13 +15,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Iterable, Optional
 
-from packaging.specifiers import InvalidSpecifier, SpecifierSet
-from packaging.version import InvalidVersion, Version
 
 from lectora.utils.console import get_logger
 from .contribution import KIND_ORIGIN, KIND_RUNNER, UNIQUE_KINDS
 from .kinds import KIND_SPECS
-from .manifest import PluginManifest
+from .manifest import PluginManifest, satisfies_version
 from .overlay import load_overlay
 from .registry import PluginRegistry
 from .root import PluginRoot
@@ -36,17 +34,6 @@ _log = get_logger("plugin.loader")
 
 class _Skip(Exception):
     """插件被跳过（非错误，例如未信任）。"""
-
-
-def satisfies_version(version: str, spec: str) -> bool:
-    """插件版本是否满足依赖约束；空串 / ``*`` 表示不限版本。"""
-    raw = str(spec or "").strip()
-    if not raw or raw == "*":
-        return True
-    try:
-        return SpecifierSet(raw).contains(Version(version))
-    except (InvalidSpecifier, InvalidVersion):
-        return False
 
 
 def load_plugins(view: PluginView, *,

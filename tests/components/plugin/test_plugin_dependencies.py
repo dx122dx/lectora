@@ -170,6 +170,26 @@ class TestBuiltinAndConflicts:
         assert reg.status["dup"] == "ok"
         assert any("已被" in issue for issue in reg.issues)
 
+    def test_diagnostics_report_requires_problems(self, tmp_path):
+        _write_plugin(tmp_path / "plugins" / "a",
+                      _plugin_manifest("a", requires={"ghost": "*"}))
+        _write_plugin(tmp_path / "plugins" / "b",
+                      _plugin_manifest("b", requires={"a": "*"}))
+        view = PluginView(_paths(tmp_path),
+                          builtin_dir=tmp_path / "no-builtin")
+        by_id = {i.id: i for i in view.infos()}
+        assert "缺少依赖 ghost" in by_id["a"].requires_missing
+        assert "依赖 a 不可用" in by_id["b"].requires_missing
+        _write_plugin(tmp_path / "plugins" / "c",
+                      _plugin_manifest("c", requires={"d": "*"}))
+        _write_plugin(tmp_path / "plugins" / "d",
+                      _plugin_manifest("d", requires={"c": "*"}))
+        view2 = PluginView(_paths(tmp_path),
+                           builtin_dir=tmp_path / "no-builtin")
+        cycles = {i.id: i for i in view2.infos()}
+        assert any("循环" in m for m in cycles["c"].requires_missing)
+        assert any("循环" in m for m in cycles["d"].requires_missing)
+
     def test_find_and_page_assets_use_winning_duplicate(self, tmp_path):
         for folder, marker in (("one", "ONE"), ("two", "TWO")):
             base = tmp_path / "plugins" / folder

@@ -81,8 +81,9 @@ def _display(info: PluginInfo, out: Optional[Console] = None) -> None:
     else:
         trust_s = "[yellow]未信任（首次使用将询问）[/yellow]"
 
-    deps = ("[green]OK[/green]" if not info.deps_missing
-            else "[red]缺失：" + "; ".join(info.deps_missing) + "[/red]")
+    missing = list(info.deps_missing) + list(info.requires_missing)
+    deps = ("[green]OK[/green]" if not missing
+            else "[red]缺失：" + "; ".join(missing) + "[/red]")
     c.print(f"  状态    : {trust_s}，依赖 {deps}")
 
     if info.digest:
@@ -145,14 +146,15 @@ def _check_targets(targets: list[PluginInfo]) -> int:
     """依赖 / 解析检查：0 = 全 OK，5 = 有缺失。"""
     bad = 0
     for info in targets:
+        missing = list(info.deps_missing) + list(info.requires_missing)
         if info.error:
             err_console.print(
                 f"[red]{info.id}  不可用：{info.error}[/red]")
             bad += 1
-        elif info.deps_missing:
+        elif missing:
             err_console.print(
-                f"[yellow]{info.id}  缺依赖："
-                f"{'; '.join(info.deps_missing)}[/yellow]")
+                f"[yellow]{info.id}  依赖不可用："
+                f"{'; '.join(missing)}[/yellow]")
             bad += 1
         else:
             console.print(f"[green]{info.id}  OK[/green]")

@@ -15,7 +15,8 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from lectora.components.config.component import ConfigComponent
 from lectora.components.plugin.contribution import KIND_COMMAND
-from lectora.components.plugin.loader import activate_plugin, satisfies_version
+from lectora.components.plugin.loader import activate_plugin
+from lectora.components.plugin.manifest import satisfies_version
 from lectora.components.plugin.component import PluginViewComponent
 from lectora.utils.console import get_logger
 

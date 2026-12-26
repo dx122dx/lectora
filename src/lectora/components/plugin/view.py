@@ -21,7 +21,7 @@ from lectora.components.paths.layout import Paths
 from lectora.utils.deps import check_requirements
 from lectora.typecheck import FreeDict
 
-from .manifest import PluginManifest, parse_manifest
+from .manifest import PluginManifest, parse_manifest, satisfies_version
 from .root import PluginModuleCache, PluginRoot
 from .settings import PluginSettingsStore
 from .trust import (compute_hash, is_trusted, load_trusted, make_trusted_entry,
@@ -46,6 +46,8 @@ class PluginInfo:
     manifest: Optional[PluginManifest]
     parse_error: str = ""
     deps_missing: list[str] = field(default_factory=list)
+    #: 插件间 ``requires`` 的静态问题（缺失 / 禁用 / 版本不符 / 循环）
+    requires_missing: list[str] = field(default_factory=list)
     digest: str = ""
     trusted: bool = False
     #: 随发行版打包的内置插件：来源可验证，加载时自动受信。
@@ -251,7 +253,71 @@ def discover(plugins_dir: Path, trusted: FreeDict,
                     seen[manifest.id] = info
             out.append(info)
     out.sort(key=lambda i: (i.priority, i.id))
+    by_id = {info.manifest.id: info for info in out
+             if info.manifest is not None and not info.conflict}
+    for info in out:
+        if info.manifest is None or info.conflict:
+            continue
+        info.requires_missing = _requires_issues(by_id, info.manifest.id)
+    changed = True
+    while changed:
+        changed = False
+        for info in out:
+            if info.manifest is None or info.conflict:
+                continue
+            for dep_id in info.manifest.requires:
+                dep = by_id.get(dep_id)
+                if dep is None or not dep.requires_missing:
+                    continue
+                reason = f"依赖 {dep_id} 不可用"
+                if reason not in info.requires_missing:
+                    info.requires_missing.append(reason)
+                    changed = True
     return out
+
+
+def _requires_issues(by_id: dict[str, PluginInfo],
+                     plugin_id: str) -> list[str]:
+    """``requires`` 静态诊断（与加载期同口径）。"""
+    info = by_id.get(plugin_id)
+    if info is None or info.manifest is None:
+        return []
+    issues: list[str] = []
+    for dep_id, spec in info.manifest.requires.items():
+        dep = by_id.get(dep_id)
+        if dep is None or dep.manifest is None:
+            issues.append(f"缺少依赖 {dep_id}")
+        elif not dep.enabled:
+            issues.append(f"依赖 {dep_id} 已禁用")
+        elif not satisfies_version(dep.manifest.version, spec):
+            issues.append(
+                f"依赖 {dep_id} 版本 {dep.manifest.version} 不满足 {spec}")
+    if _has_cycle(by_id, plugin_id):
+        issues.append("插件依赖存在循环")
+    return issues
+
+
+def _has_cycle(by_id: dict[str, PluginInfo], plugin_id: str) -> bool:
+    visiting: set[str] = set()
+    done: set[str] = set()
+
+    def visit(pid: str) -> bool:
+        if pid in visiting:
+            return True
+        if pid in done:
+            return False
+        info = by_id.get(pid)
+        if info is None or info.manifest is None:
+            return False
+        visiting.add(pid)
+        for dep in info.manifest.requires:
+            if dep in by_id and visit(dep):
+                return True
+        visiting.remove(pid)
+        done.add(pid)
+        return False
+
+    return visit(plugin_id)
 
 
 def _discover(plugins_dir: Path) -> list[Path]:

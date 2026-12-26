@@ -41,6 +41,7 @@ from dataclasses import dataclass, field
 from typing import Any, NotRequired, TypedDict
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.version import InvalidVersion, Version
 
 from lectora.typecheck import FreeDict
 
@@ -289,3 +290,14 @@ def _str_list(value: Any, field_name: str) -> list[str]:
         if s:
             out.append(s)
     return out
+
+
+def satisfies_version(version: str, spec: str) -> bool:
+    """插件版本是否满足依赖约束；空串 / ``*`` 表示不限版本。"""
+    raw = str(spec or "").strip()
+    if not raw or raw == "*":
+        return True
+    try:
+        return SpecifierSet(raw).contains(Version(version))
+    except (InvalidSpecifier, InvalidVersion):
+        return False
