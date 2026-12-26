@@ -175,6 +175,24 @@
 | `type.check.report-interval` | int | `60` | 节流跳过汇总间隔秒数 |
 | `type.strict` | bool | `false` | 边界校验失败是否抛错 |
 
+### webview 插件配置（data/plugins/lectora.webview/config.json）
+
+`browse`、HTTP 服务与浏览器授权由内置插件 `lectora.webview` 提供，配置不进入 core
+的 `config.json`，而写在插件自己的数据目录；可用 `-cplugin:lectora.webview:KEY=VALUE`
+临时覆盖。
+
+| KEY | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `host` | str | `127.0.0.1` | browse 监听地址 |
+| `port` | int | `8000` | browse 监听端口（1-65535） |
+| `output_dir` | str | `""` | 导出任务完成后额外复制的目录（默认空） |
+| `auth.token_ttl` | number | `86400` | browse token 单次有效期（秒）；`0` = 不过期 |
+| `auth.token_max_ttl` | number | `2592000` | token 续期绝对上限（秒）；`0` = 不限制 |
+| `auth.cookie_days` | int | `30` | cookie 有效天数（`0` = 会话级）；`token_max_ttl` 生效时改由它决定存活 |
+| `auth.groups` | object | 内置默认组 | 网页权限组（配置后整体覆盖默认） |
+| `auth.asking_code.length` | int | `6` | 人工核对码位数（0-64）；`0` = 退回 y/N 确认 |
+| `auth.asking_code.shown_in_console` | bool | `true` | 是否把核对码打印到服务端控制台 |
+
 ### 任务产物生命周期（tasks.*）
 
 - 任务元数据落盘 `tasks/index.json`，进程重启后已结束任务仍可查询、下载产物；
