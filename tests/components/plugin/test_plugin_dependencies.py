@@ -190,6 +190,19 @@ class TestBuiltinAndConflicts:
         assert any("循环" in m for m in cycles["c"].requires_missing)
         assert any("循环" in m for m in cycles["d"].requires_missing)
 
+    def test_bad_overlay_leaves_no_registration(self, tmp_path):
+        from lectora.components.plugin.overlay import overlay_path
+
+        _write_plugin(tmp_path / "plugins" / "p", _plugin_manifest("p"))
+        bad = overlay_path(tmp_path / "data", "p")
+        bad.parent.mkdir(parents=True, exist_ok=True)
+        bad.write_text("[]", encoding="utf-8")
+        reg = _load(tmp_path)
+        assert reg.status["p"].startswith("error")
+        assert "p" not in reg.manifests
+        assert "p" not in reg.roots
+        assert not reg.contributions.has("module", "p:m")
+
     def test_find_and_page_assets_use_winning_duplicate(self, tmp_path):
         for folder, marker in (("one", "ONE"), ("two", "TWO")):
             base = tmp_path / "plugins" / folder

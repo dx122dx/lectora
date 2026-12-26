@@ -146,9 +146,10 @@ def load_plugins(view: PluginView, *,
                     continue
                 view.mark_trusted(info)
 
-            _register(manifest, root, registry, session=session)
-            overlay_n = _merge_overlay(manifest.id, view.paths.data_dir,
-                                       registry)
+            overlay = load_overlay(view.paths.data_dir, manifest.id)
+            _register(manifest, root, registry, session=session,
+                      overlay=overlay)
+            overlay_n = len(overlay)
             registry.status[manifest.id] = "ok"
             _log.debug(
                 "插件 %s 已加载（声明 %d 条 + 本地覆盖 %d 件：%s）",
@@ -260,7 +261,8 @@ def _activation_order(candidates: dict[str, PluginInfo],
 
 def _register(manifest: PluginManifest, root: PluginRoot,
               registry: PluginRegistry, *,
-              session: Optional["Session"] = None) -> None:
+              session: Optional["Session"] = None,
+              overlay: Iterable = ()) -> None:
     """把声明列表登记进贡献表 —— 类别表驱动，**一条循环覆盖全部类别**。
 
     需要运行时注册表的贡献（origin / runner）先写入 Session，失败时回滚，
@@ -287,7 +289,8 @@ def _register(manifest: PluginManifest, root: PluginRoot,
     if session is not None:
         added = _register_resources(session, ns, expanded)
     try:
-        for contrib in expanded:
+        overlay_items = list(overlay)
+        for contrib in [*expanded, *overlay_items]:
             registry.contributions.contribute(
                 contrib.kind, contrib.ident, contrib.data, name=contrib.name,
                 description=contrib.description, source=contrib.source,
