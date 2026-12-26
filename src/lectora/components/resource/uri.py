@@ -28,8 +28,9 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from lectora.typecheck import FreeDict
 from lectora.core.session import SessionBound
-from .origins import (ORIGIN_RESOLVERS, AssetRef, parse_resource,
-                      register_origin)
+from lectora.utils.console import get_logger
+from .origin import Origin, OriginRegistry, OriginRequest
+from .origins import AssetRef, parse_resource
 
 if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
     from lectora.components.security import TokenLike
@@ -57,10 +58,14 @@ class ParsedURI:
     def key(self) -> tuple[str, str]:
         return (self.runner, self.origin_type)
 
-    def is_legal(self) -> bool:
-        """runner + origin_type 齐备且 origin 已注册即合法。"""
-        return (bool(self.runner)
-                and self.origin_type in ORIGIN_RESOLVERS)
+    def is_legal(self, origins: Optional[Any] = None) -> bool:
+        """runner + origin_type 齐备；给定注册表时还要求 origin 已注册。"""
+        if not (self.runner and self.origin_type):
+            return False
+        return origins is None or self.origin_type in origins
+
+
+_log = get_logger("resource.uri")
 
 
 @dataclass
@@ -150,19 +155,47 @@ class UriRegistry(SessionBound):
     鉴权点需要会话环境的安全域，由注册器在登记 value 时绑定。
     """
 
-    def __init__(self) -> None:
+    def __init__(self, origins: Optional[OriginRegistry] = None) -> None:
+        self.origins: OriginRegistry = origins or OriginRegistry()
         self._runners: dict[tuple[str, str], Any] = {}
+        self._owners: dict[tuple[str, str], str] = {}
         self._lock: threading.Lock = threading.Lock()
 
-    def register(self, runner: str, origin_type: str, impl: Any) -> None:
-        key = (runner.lower(), origin_type.lower())
-        with self._lock:
-            self._runners[key] = impl
+    def register(self, runner: str, origin_type: str, impl: Any, *,
+                 owner: str = "", replace: bool = True) -> bool:
+        """登记 runner × origin 组合；返回是否新增。
 
-    def unregister(self, runner: str, origin_type: str) -> bool:
+        ``replace=False`` 时禁止覆盖：同归属同对象算幂等，否则报错。
+        """
         key = (runner.lower(), origin_type.lower())
         with self._lock:
-            return self._runners.pop(key, None) is not None
+            existing = self._runners.get(key)
+            if existing is not None and not replace:
+                if owner and self._owners.get(key) == owner and existing is impl:
+                    return False
+                raise ValueError(f"runner 组合已注册：{key[0]}://{key[1]}")
+            self._runners[key] = impl
+            self._owners[key] = owner
+            return existing is None
+
+    def unregister(self, runner: str, origin_type: str, *,
+                   owner: str = "") -> bool:
+        key = (runner.lower(), origin_type.lower())
+        with self._lock:
+            if key not in self._runners:
+                return False
+            if owner and self._owners.get(key) != owner:
+                return False
+            self._runners.pop(key, None)
+            self._owners.pop(key, None)
+            return True
+
+    def register_origin(self, name: str, origin: Origin, *,
+                        owner: str = "", replace: bool = False) -> bool:
+        return self.origins.register(name, origin, owner=owner, replace=replace)
+
+    def unregister_origin(self, name: str, *, owner: str = "") -> bool:
+        return self.origins.unregister(name, owner=owner)
 
     def has(self, runner: str, origin_type: str) -> bool:
         key = (runner.lower(), origin_type.lower())
@@ -181,23 +214,19 @@ class UriRegistry(SessionBound):
     def clear(self) -> None:
         with self._lock:
             self._runners.clear()
+            self._owners.clear()
 
     # ---- 分派 ---- #
 
     def resolve(self, uri: str, *, token: "TokenLike | None" = None,
                 **params: Any) -> Response:
-        """语法解析 → 鉴权 → origin 产出内容 → runner 分派。
+        """语法解析 → origin 规范化 → 鉴权 → origin 产出内容 → runner 分派。
 
-        - ``token``：**本次调用的调用者凭证**（调用链级，谁调用就用谁的），
-          ``TokenLike | None``；裸文本必须在边界经 ``TokenStr.of()`` 转换
-          （cookie / pipeline JSON / URI path），这里不再接受 str。
-          ``None`` 由 ``SecurityManager.check`` 判为未认证。
-        - 环境（assets_dir / library / tasks_dir ...）不在这里传 —— 由 core 层
-          的 ``Session`` 资源提供，origin 解析器按需取。
-
-        未授权时**不解析 path**（连 origin 都不碰），避免给未授权请求
-        透露任何布局信息。失败一律经 ``Response.fail`` 构造（data 为
-        ``ErrorInfo``）。
+        - ``token``：本次调用的调用者凭证（调用链级）；``None`` 判为未认证。
+        - 默认权限检查在规范化 URI 上执行；通过后还要过 origin 的额外鉴权，
+          后者只能拒绝，抛异常或返回非法值均按拒绝处理。
+        - 未通过默认鉴权时不调用额外鉴权、不解析内容。失败一律经
+          ``Response.fail`` 构造。
         """
         try:
             parsed = Parser.parse(uri)
@@ -212,49 +241,103 @@ class UriRegistry(SessionBound):
                 ERROR_CODE_MALFORMED, f"URI 缺少 runner/origin：{uri!r}",
                 origin=ORIGIN_PARSER, uri=parsed)
 
-        # ---- 鉴权（显式 token）：唯一鉴权点 ----
+        # ---- 默认鉴权（唯一入口） ----
         from lectora.components.security.component import SecurityComponent
 
         caller = token                    # TokenLike | None（边界已归一，无裸 str）
-        denial = self.session.get[SecurityComponent]().check(caller, uri)
-        if denial is not None:
-            return Response.fail(
-                denial.code, denial.message,
-                origin=ORIGIN_SECURITY, uri=parsed)
-
-        # ---- runner 分派（非法组合在注册期就不存在） ----
-        runner = self._runners.get(parsed.key)
-        if runner is None:
-            return Response.fail(
-                ERROR_CODE_UNSUPPORTED,
-                f"不支持 {parsed.runner}:// on {parsed.origin_type}",
-                origin=ORIGIN_RUNNER, uri=parsed)
-
-        # ---- origin 产出内容（鉴权之后才解析 path） ----
-        resolver = ORIGIN_RESOLVERS.get(parsed.origin_type)
-        if resolver is None:
+        origin = self.origins.get(parsed.origin_type)
+        if origin is None:
+            # 未知 origin 也先过默认鉴权，避免向未授权调用透露 origin 是否存在
+            denial = self.session.get[SecurityComponent]().check(caller, uri)
+            if denial is not None:
+                return Response.fail(
+                    denial.code, denial.message,
+                    origin=ORIGIN_SECURITY, uri=parsed)
             return Response.fail(
                 ERROR_CODE_UNSUPPORTED, f"未知 origin_type：{parsed.origin_type}",
                 origin=ORIGIN_ORIGIN, uri=parsed)
-        merged = {**parsed.query, **params}
+
+        # ---- origin 路径规范化（纯函数，必须在鉴权之前） ----
         try:
-            content = resolver(parsed.path, merged, caller)
+            canonical_path = origin.canonicalize(parsed.path)
+        except ResourceError as e:
+            return Response.fail(
+                e.code, str(e), origin=ORIGIN_ORIGIN, extra=e.extra, uri=parsed)
+        except ValueError as e:
+            return Response.fail(
+                ERROR_CODE_MALFORMED, str(e), origin=ORIGIN_ORIGIN, uri=parsed)
+        except Exception as e:
+            return Response.fail(
+                ERROR_CODE_INTERNAL,
+                f"origin 规范化失败：{type(e).__name__}: {e}",
+                origin=ORIGIN_ORIGIN, uri=parsed)
+        if (not isinstance(canonical_path, str)
+                or any(ch in canonical_path for ch in "?#\r\n")
+                or (canonical_path and not canonical_path.startswith("/"))):
+            return Response.fail(
+                ERROR_CODE_MALFORMED,
+                f"origin 返回了非法规范路径：{canonical_path!r}",
+                origin=ORIGIN_ORIGIN, uri=parsed)
+        canonical_uri = urllib.parse.urlunsplit((
+            parsed.runner, parsed.origin_type, canonical_path,
+            parsed.query_str, ""))
+        canonical = replace(parsed, raw=canonical_uri, path=canonical_path)
+
+        denial = self.session.get[SecurityComponent]().check(caller, canonical_uri)
+        if denial is not None:
+            return Response.fail(
+                denial.code, denial.message,
+                origin=ORIGIN_SECURITY, uri=canonical)
+
+        merged = {**parsed.query, **params}
+
+        # ---- origin 额外鉴权（默认通过后才调用；只能拒绝） ----
+        request = OriginRequest(
+            uri=canonical_uri, runner=canonical.runner,
+            origin_type=canonical.origin_type, path=canonical_path,
+            query=merged, token=caller)
+        try:
+            reason = origin.authorize(request)
+        except Exception as e:
+            _log.warning("额外鉴权异常 %s：%s: %s",
+                         canonical_uri, type(e).__name__, e)
+            return Response.fail(
+                ERROR_CODE_UNAUTHORIZED, "额外鉴权失败",
+                origin=ORIGIN_SECURITY, uri=canonical)
+        if reason is not None:
+            msg = (reason.strip() if isinstance(reason, str)
+                   else "")
+            return Response.fail(
+                ERROR_CODE_UNAUTHORIZED, msg or "额外鉴权未通过",
+                origin=ORIGIN_SECURITY, uri=canonical)
+
+        # ---- runner 分派（非法组合在注册期就不存在） ----
+        runner = self._runners.get(canonical.key)
+        if runner is None:
+            return Response.fail(
+                ERROR_CODE_UNSUPPORTED,
+                f"不支持 {canonical.runner}:// on {canonical.origin_type}",
+                origin=ORIGIN_RUNNER, uri=canonical)
+
+        # ---- origin 产出内容（鉴权之后才解析 path） ----
+        try:
+            content = origin.resolve(canonical_path, merged, caller)
         except ResourceError as e:
             return Response.fail(
                 e.code, str(e), origin=ORIGIN_ORIGIN,
-                extra=e.extra, uri=parsed)
+                extra=e.extra, uri=canonical)
         except ValueError as e:
             # 裸 ValueError 没有语义码，按 not_found 归类
             return Response.fail(
                 ERROR_CODE_NOT_FOUND, str(e),
-                origin=ORIGIN_ORIGIN, uri=parsed)
+                origin=ORIGIN_ORIGIN, uri=canonical)
         except Exception as e:
             return Response.fail(
                 ERROR_CODE_INTERNAL,
                 f"资源解析失败：{type(e).__name__}: {e}",
-                origin=ORIGIN_ORIGIN, uri=parsed)
+                origin=ORIGIN_ORIGIN, uri=canonical)
 
-        parsed = replace(parsed, content=content)
+        parsed = replace(canonical, content=content)
         try:
             resp = runner.run(content, merged, caller)
         except Exception as e:
@@ -274,7 +357,6 @@ class UriRegistry(SessionBound):
 
 
 __all__ = [
-    "AssetRef", "ORIGIN_RESOLVERS", "register_origin", "parse_resource",
-    "ParsedURI", "Response", "Parser",
+    "AssetRef", "parse_resource", "ParsedURI", "Response", "Parser",
     "UriRegistry",
 ]

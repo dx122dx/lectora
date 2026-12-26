@@ -94,7 +94,8 @@ class PluginCommandNode(CommandNodeBase):
 
     def run(self, args: argparse.Namespace) -> None:
         registry = activate_plugin(
-            self.session.get[PluginViewComponent](), self.spec.plugin_id)
+            self.session.get[PluginViewComponent](), self.spec.plugin_id,
+            session=self.session)
         contribution = registry.contributions.resolve(
             KIND_COMMAND, f"{self.spec.plugin_id}:{self.spec.name}")
         handler_cls = contribution.data

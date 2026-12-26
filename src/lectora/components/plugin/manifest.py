@@ -71,6 +71,8 @@ class ProvidesSpec(TypedDict, total=False):
     bundles: dict[str, str | FreeDict]
     scripts: dict[str, str | FreeDict]
     commands: dict[str, str | FreeDict]
+    origins: dict[str, str | FreeDict]
+    runners: dict[str, str | FreeDict]
     sources: list[str]
     formats: list[str]
 

@@ -60,7 +60,7 @@ class PluginRegistryComponent(Component[PluginRegistry]):
 
         self.session: "Session" = session
         self.value: PluginRegistry = load_plugins(
-            session.get[PluginViewComponent]())
+            session.get[PluginViewComponent](), session=session)
 
 
 __all__ = ["PluginRegistryComponent", "PluginViewComponent"]

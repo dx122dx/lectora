@@ -85,13 +85,9 @@ def make_registry(*, builtin: bool = True) -> Any:
     需要显式绑定，鉴权点才拿得到安全域。``builtin=False`` 用于「没有任何
     runner」的用例。
     """
-    from lectora.components.resource.uri import UriRegistry
+    from lectora.components.resource.component import build_uri_registry
 
-    registry = UriRegistry()
-    if builtin:
-        from lectora.components.resource.runners import register_builtin_runners
-
-        register_builtin_runners(registry)
+    registry = build_uri_registry(builtin_runners=builtin)
     registry.bind(Session.current())
     return registry
 

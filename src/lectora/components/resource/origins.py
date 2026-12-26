@@ -65,8 +65,8 @@ if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环�
 _log = get_logger("resource.origins")
 
 __all__ = [
-    "AssetRef", "parse_resource", "ORIGIN_RESOLVERS", "register_origin",
-    "is_contained",
+    "AssetRef", "parse_resource", "BUILTIN_ORIGIN_RESOLVERS",
+    "register_builtin_origins", "is_contained",
 ]
 
 
@@ -1292,7 +1292,9 @@ def _resolve_contribution(path: str, params: FreeDict,
 OriginResolver = Callable[[str, FreeDict, Optional["TokenLike"]], object]
 """``(path, query, caller token) -> 内容``；具体产出形态由 origin 决定。"""
 
-ORIGIN_RESOLVERS: dict[str, OriginResolver] = {
+#: 内置 origin 的解析函数表；Session 的 ``OriginRegistry`` 在构造时把它们包成
+#: :class:`~lectora.components.resource.origin.FunctionOrigin` 并拷贝一份。
+BUILTIN_ORIGIN_RESOLVERS: dict[str, OriginResolver] = {
     "assets":   _resolve_assets,    # -> Path | value
     "content":  _resolve_content,   # -> Chapter (dict)
     "external": _resolve_external,  # -> str
@@ -1305,6 +1307,10 @@ ORIGIN_RESOLVERS: dict[str, OriginResolver] = {
 }
 
 
-def register_origin(name: str, fn: Any) -> None:
-    """注册 / 覆盖一个 origin-type 的解析器。"""
-    ORIGIN_RESOLVERS[str(name).lower()] = fn
+def register_builtin_origins(registry: Any) -> None:
+    """把内置 origin 登记进 Session 级注册表（归属 ``builtin``）。"""
+    from .origin import FunctionOrigin
+
+    for name, fn in BUILTIN_ORIGIN_RESOLVERS.items():
+        registry.register(name, FunctionOrigin(fn), owner="builtin",
+                          replace=True)

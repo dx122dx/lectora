@@ -36,9 +36,10 @@ from lectora.components.module import Module
 from lectora.components.module.bundle import BundleManifest
 from lectora.components.module.bundle import register as register_bundle
 from lectora.typecheck import FreeDict
+from lectora.components.resource.origin import Origin, validate_resource_name
 from .contribution import (KIND_BUNDLE, KIND_COMMAND, KIND_FORMAT, KIND_MODULE,
-                           KIND_SCRIPT, KIND_SOURCE, Contribution,
-                           source_plugin)
+                           KIND_ORIGIN, KIND_RUNNER, KIND_SCRIPT, KIND_SOURCE,
+                           Contribution, source_plugin)
 from .script import PluginScript
 
 if TYPE_CHECKING:  # 仅类型：避免与 root 的运行时耦合
@@ -278,6 +279,30 @@ def _expand_command(decl: ContributionDecl, root: "PluginRoot",
         source=source_plugin(ns))]
 
 
+def _expand_origin(decl: ContributionDecl, root: "PluginRoot",
+                   ns: str) -> list[Contribution]:
+    obj = _load_attr(root, decl.ref, decl.id, "origin")
+    if not isinstance(obj, Origin):
+        raise RuntimeError(
+            f"origin {decl.id}：{decl.ref} 不是 Origin 实例"
+            f"（实际 {type(obj).__name__}）")
+    return [Contribution(
+        kind=decl.kind, ident=Identifier(ns, decl.id), data=obj,
+        name=decl.name, description=decl.description, source=source_plugin(ns))]
+
+
+def _expand_runner(decl: ContributionDecl, root: "PluginRoot",
+                   ns: str) -> list[Contribution]:
+    obj = _load_attr(root, decl.ref, decl.id, "runner")
+    if not callable(getattr(obj, "run", None)):
+        raise RuntimeError(f"runner {decl.id}：{decl.ref} 缺少 run() 方法")
+    origins = [str(x).strip() for x in (decl.extra.get("origins") or [])]
+    return [Contribution(
+        kind=decl.kind, ident=Identifier(ns, decl.id), data=obj,
+        name=decl.name, description=decl.description,
+        source=source_plugin(ns), extra={"origins": origins})]
+
+
 #: 类别表：新增类别只需加一行（解析、展开、白名单、显示名一并就位）。
 _SPECS: tuple[KindSpec, ...] = (
     KindSpec(key="modules", kind=KIND_MODULE, provider="ref",
@@ -294,6 +319,10 @@ _SPECS: tuple[KindSpec, ...] = (
              singular="脚本", expand=_expand_script),
     KindSpec(key="commands", kind=KIND_COMMAND, provider="ref",
              singular="命令", expand=_expand_command),
+    KindSpec(key="origins", kind=KIND_ORIGIN, provider="ref",
+             singular="origin", expand=_expand_origin),
+    KindSpec(key="runners", kind=KIND_RUNNER, provider="ref",
+             singular="runner", expand=_expand_runner),
 )
 
 #: 贡献类别（单数）→ spec：登记 / 展开侧用。
@@ -347,6 +376,25 @@ def _parse_kind(spec: KindSpec, value: Any, *,
                         f"数字、_、-）")
                 if not str(d.extra.get("help") or "").strip():
                     raise ConfigError(f"{where}.{d.id} 缺少 help")
+        elif spec.kind in (KIND_ORIGIN, KIND_RUNNER):
+            for d in decls:
+                try:
+                    validate_resource_name(
+                        d.id, what="origin" if spec.kind == KIND_ORIGIN
+                        else "runner")
+                except ValueError as e:
+                    raise ConfigError(f"{where}.{d.id}：{e}") from e
+                if spec.kind == KIND_RUNNER:
+                    origins = d.extra.get("origins")
+                    if not isinstance(origins, list) or not origins:
+                        raise ConfigError(
+                            f"{where}.{d.id} 必须声明非空的 origins 数组")
+                    for origin in origins:
+                        try:
+                            validate_resource_name(str(origin), what="origin")
+                        except ValueError as e:
+                            raise ConfigError(
+                                f"{where}.{d.id} 的 origins 非法：{e}") from e
         return decls
     if not isinstance(value, list):
         raise ConfigError(f"{where} 必须是数组（文件相对路径）：{value!r}")

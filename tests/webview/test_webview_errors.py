@@ -161,12 +161,12 @@ class TestAuthProbe:
     """探针必须是真实、只读、**每次签发都必然包含**的权限能过的资源。"""
 
     def test_probe_is_real_resource(self):
-        from lectora.components.resource.origins import ORIGIN_RESOLVERS
+        from lectora.components.resource.origins import BUILTIN_ORIGIN_RESOLVERS
         from lectora.components.resource.uri import Parser
         parsed = Parser.parse(auth._AUTH_PROBE)
         assert parsed.runner == "get"
         assert parsed.origin_type == "security"
-        assert parsed.origin_type in ORIGIN_RESOLVERS
+        assert parsed.origin_type in BUILTIN_ORIGIN_RESOLVERS
         # 探针 path 不能为空（空 path 让 resolve 直接失败）
         assert parsed.path.strip("/") != ""
 

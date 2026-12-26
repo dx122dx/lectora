@@ -14,9 +14,11 @@ from types import SimpleNamespace
 import pytest
 
 from lectora.facade import Facade
-from lectora.components.resource.uri import (ORIGIN_RESOLVERS, AssetRef, ParsedURI, Parser,
-                              Response, UriRegistry, parse_resource,
-                              register_origin)
+from lectora.components.resource.component import build_uri_registry
+from lectora.components.resource.origin import FunctionOrigin
+from lectora.components.resource.origins import BUILTIN_ORIGIN_RESOLVERS
+from lectora.components.resource.uri import (AssetRef, ParsedURI, Parser,
+                              Response, UriRegistry, parse_resource)
 from lectora.components.security import TokenStr
 from lectora.core.session import Session
 from tests.support import make_registry
@@ -87,7 +89,7 @@ class TestParser:
     def test_unknown_origin(self):
         p = Parser.parse("get://bogus/foo")
         assert p.origin_type == "bogus"
-        assert not p.is_legal()
+        assert not p.is_legal(BUILTIN_ORIGIN_RESOLVERS)
 
     def test_empty(self):
         p = Parser.parse("")
@@ -104,16 +106,19 @@ class TestIsLegal:
 
     def test_ok(self):
         p = Parser.parse("get://assets/cache/x.png")
-        assert p.is_legal()
+        assert p.is_legal(BUILTIN_ORIGIN_RESOLVERS)
 
     def test_no_runner(self):
-        assert not ParsedURI(runner="", origin_type="assets").is_legal()
+        assert not ParsedURI(runner="", origin_type="assets").is_legal(
+            BUILTIN_ORIGIN_RESOLVERS)
 
     def test_no_origin(self):
-        assert not ParsedURI(runner="get", origin_type="").is_legal()
+        assert not ParsedURI(runner="get", origin_type="").is_legal(
+            BUILTIN_ORIGIN_RESOLVERS)
 
     def test_unknown_origin(self):
-        assert not Parser.parse("get://bogus/foo").is_legal()
+        assert not Parser.parse("get://bogus/foo").is_legal(
+            BUILTIN_ORIGIN_RESOLVERS)
 
 
 # =========================================================================== #
@@ -410,7 +415,7 @@ class TestDefaultRegistry:
 class TestOriginResolvers:
 
     def test_keys(self):
-        assert set(ORIGIN_RESOLVERS) == {
+        assert set(BUILTIN_ORIGIN_RESOLVERS) == {
             "assets", "content", "external", "config", "fonts",
             "task", "security", "contribution"}
 
@@ -418,7 +423,7 @@ class TestOriginResolvers:
         app_env(assets=tmp_path)
         (tmp_path / "cache").mkdir()
         (tmp_path / "cache" / "x.png").write_bytes(b"x")
-        got = ORIGIN_RESOLVERS["assets"]("/cache/x.png", {}, None)
+        got = BUILTIN_ORIGIN_RESOLVERS["assets"]("/cache/x.png", {}, None)
         assert isinstance(got, Path)
         assert got == tmp_path / "cache" / "x.png"
 
@@ -427,14 +432,14 @@ class TestOriginResolvers:
         app_env(assets=tmp_path)
         (tmp_path / "c.json").write_text(
             json.dumps({"a": {"b": 1}}), encoding="utf-8")
-        got = ORIGIN_RESOLVERS["assets"]("/c.json$a.b", {}, None)
+        got = BUILTIN_ORIGIN_RESOLVERS["assets"]("/c.json$a.b", {}, None)
         assert got == 1          # 字段值，不是 Path
 
     def test_content_chapter(self, patch_env, app_env):
         app_env()
         patch_env(lib=SimpleNamespace(
             get_md=lambda rel, token="": {"path": rel, "title": "T"}))
-        got = ORIGIN_RESOLVERS["content"]("/Halu/0001", {}, None)
+        got = BUILTIN_ORIGIN_RESOLVERS["content"]("/Halu/0001", {}, None)
         assert isinstance(got, dict)
         assert got["path"] == "Halu/0001"
 
@@ -443,7 +448,7 @@ class TestOriginResolvers:
         app_env()
         patch_env(lib=SimpleNamespace(
             get_md=lambda rel, token="": {"path": rel, "is_dir": True}))
-        got = ORIGIN_RESOLVERS["content"]("/", {}, None)
+        got = BUILTIN_ORIGIN_RESOLVERS["content"]("/", {}, None)
         assert isinstance(got, dict)
         assert got["path"] == ""
         assert got["is_dir"] is True
@@ -454,26 +459,26 @@ class TestOriginResolvers:
         from lectora.components.resource.types import ERROR_CODE_INTERNAL
         reset_session()
         try:
-            ORIGIN_RESOLVERS["content"]("/Halu/0001", {}, None)
+            BUILTIN_ORIGIN_RESOLVERS["content"]("/Halu/0001", {}, None)
         except Exception as e:          # noqa: BLE001
             assert getattr(e, "code", "") == ERROR_CODE_INTERNAL
         else:
             raise AssertionError("应当因缺少环境而失败")
 
     def test_external_url(self):
-        got = ORIGIN_RESOLVERS["external"]("/http%3A%2F%2Fx%2F", {}, None)
+        got = BUILTIN_ORIGIN_RESOLVERS["external"]("/http%3A%2F%2Fx%2F", {}, None)
         assert isinstance(got, str)
         assert got == "http://x/"
 
     def test_bad_path_raises_valueerror(self, tmp_path, app_env):
         app_env(assets=tmp_path)
         with pytest.raises(ValueError):
-            ORIGIN_RESOLVERS["assets"]("/sources/only_ident", {}, None)
+            BUILTIN_ORIGIN_RESOLVERS["assets"]("/sources/only_ident", {}, None)
 
     def test_register_origin(self):
-        register_origin("dummy", lambda path, params, token: "x")
-        try:
-            assert ORIGIN_RESOLVERS["dummy"]("/p", {}, None) == "x"
-            assert Parser.parse("get://dummy/p").is_legal()
-        finally:
-            ORIGIN_RESOLVERS.pop("dummy", None)
+        reg = build_uri_registry()
+        reg.register_origin(
+            "dummy", FunctionOrigin(lambda path, params, token: "x"),
+            owner="test")
+        assert reg.origins.get("dummy").resolve("/p", {}, None) == "x"
+        assert Parser.parse("get://dummy/p").is_legal(reg.origins)

@@ -23,7 +23,7 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Optional, TypedDict
 
 from lectora.typecheck import FreeDict
@@ -44,9 +44,12 @@ KIND_SOURCE = "source"
 KIND_FORMAT = "format"
 KIND_SCRIPT = "script"
 KIND_COMMAND = "command"
+KIND_ORIGIN = "origin"
+KIND_RUNNER = "runner"
 
 KINDS: tuple[str, ...] = (KIND_MODULE, KIND_BUNDLE, KIND_SOURCE,
-                          KIND_FORMAT, KIND_SCRIPT, KIND_COMMAND)
+                          KIND_FORMAT, KIND_SCRIPT, KIND_COMMAND,
+                          KIND_ORIGIN, KIND_RUNNER)
 
 # --------------------------------------------------------------------------- #
 # 来源标注（``Contribution.source`` 的取值约定）
@@ -90,6 +93,8 @@ class Contribution:
     name: str = ""
     description: str = ""
     source: str = ""
+    #: 声明里的附加注记（类别自解释，例如 runner 的 ``origins``）
+    extra: FreeDict = field(default_factory=dict)
 
     @property
     def qualified_name(self) -> str:
@@ -163,14 +168,16 @@ class ContributionRegistry:
     def contribute(self, kind: str, ident: Identifier, data: Any, *,
                    name: str = "",
                    description: str = "",
-                   source: str = "") -> Contribution:
+                   source: str = "",
+                   extra: Optional[FreeDict] = None) -> Contribution:
         """登记一件贡献；同 ``(kind, ns, bare)`` 后写**覆盖**先写。
 
         覆盖是有意的：插件按 ``priority`` 升序加载（后者覆盖前者），本地覆盖
         层又在全部插件之后合并（用户本地决定优先）。
         """
         item = Contribution(kind=kind, ident=ident, data=data, name=name,
-                            description=description, source=source)
+                            description=description, source=source,
+                            extra=dict(extra or {}))
         self.domain(kind).register(ident, item)
         _log.debug("contribute kind=%s ident=%s source=%s",
                    kind, ident.qualified, source or "-")
@@ -220,7 +227,7 @@ class ContributionRegistry:
 
 __all__ = [
     "KIND_MODULE", "KIND_BUNDLE", "KIND_SOURCE", "KIND_FORMAT", "KIND_SCRIPT",
-    "KIND_COMMAND",
+    "KIND_COMMAND", "KIND_ORIGIN", "KIND_RUNNER",
     "KINDS", "SOURCE_BUILTIN", "SOURCE_DYNAMIC_PREFIX",
     "source_plugin", "source_dynamic", "is_dynamic",
     "Contribution", "ContributionRegistry", "ContributionView",
