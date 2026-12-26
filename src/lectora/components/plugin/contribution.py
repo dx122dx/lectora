@@ -47,15 +47,14 @@ KIND_COMMAND = "command"
 KIND_ORIGIN = "origin"
 KIND_RUNNER = "runner"
 KIND_PAGE = "page"
-KIND_PANEL = "panel"
 
 KINDS: tuple[str, ...] = (KIND_MODULE, KIND_BUNDLE, KIND_SOURCE,
                           KIND_FORMAT, KIND_SCRIPT, KIND_COMMAND,
-                          KIND_ORIGIN, KIND_RUNNER, KIND_PAGE, KIND_PANEL)
+                          KIND_ORIGIN, KIND_RUNNER, KIND_PAGE)
 
 #: 新增的可执行 / 界面能力不允许后写覆盖；冲突即报错。
 UNIQUE_KINDS: frozenset[str] = frozenset({
-    KIND_COMMAND, KIND_ORIGIN, KIND_RUNNER, KIND_PAGE, KIND_PANEL,
+    KIND_COMMAND, KIND_ORIGIN, KIND_RUNNER, KIND_PAGE,
 })
 
 # --------------------------------------------------------------------------- #
@@ -236,7 +235,7 @@ class ContributionRegistry:
 
 __all__ = [
     "KIND_MODULE", "KIND_BUNDLE", "KIND_SOURCE", "KIND_FORMAT", "KIND_SCRIPT",
-    "KIND_COMMAND", "KIND_ORIGIN", "KIND_RUNNER", "KIND_PAGE", "KIND_PANEL",
+    "KIND_COMMAND", "KIND_ORIGIN", "KIND_RUNNER", "KIND_PAGE",
     "KINDS", "UNIQUE_KINDS", "SOURCE_BUILTIN", "SOURCE_DYNAMIC_PREFIX",
     "source_plugin", "source_dynamic", "is_dynamic",
     "Contribution", "ContributionRegistry", "ContributionView",

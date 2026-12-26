@@ -8,7 +8,8 @@
     "lectora.webview": ">=1.0.0"
   },
   "provides": {
-    "pages": ["ui/pages.json"],
-    "panels": ["ui/panels.json"]
+    "pages": [
+      "ui/pages.json"
+    ]
   }
 }

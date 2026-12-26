@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from lectora.components.plugin.contribution import KIND_PAGE
 from lectora.components.plugin.component import PluginRegistryComponent
-from lectora.components.plugin.ui import page_to_dict, panel_to_dict
+from lectora.components.plugin.ui import page_to_dict
 from lectora.components.resource.uri import Parser
 from lectora.components.security import RenewPolicy, TokenLike, TokenStr
 from lectora.core.session import Session
@@ -360,22 +360,9 @@ class ExportHandler(BaseHTTPRequestHandler):
             view["url"] = f"/app/{c.ident.namespace}/{c.ident.name}/"
             pages.append(view)
         pages.sort(key=lambda p: (int(p.get("order", 100)), str(p["id"])))
-        panels: list[FreeDict] = []
-        for c in registry.panels:
-            spec = c.data
-            perms = tuple(getattr(spec, "permissions", ()) or ())
-            if not self._token_covers(perms):
-                continue
-            view = panel_to_dict(spec)
-            view["id"] = c.ident.qualified
-            view["namespace"] = c.ident.namespace
-            view["name"] = c.ident.name
-            panels.append(view)
-        panels.sort(key=lambda p: (int(p.get("order", 100)), str(p["id"])))
         self._json({
             "shell": f"/app/{SHELL_PAGE.replace(':', '/')}/",
             "pages": pages,
-            "panels": panels,
         })
 
     # ------------------------------------------------------------------ #

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # SPDX-License-Identifier: AGPL-3.0-only
 # SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
-"""前端页面 / 声明式面板贡献与插件资产读取。"""
+"""前端整页应用贡献与插件资产读取。"""
 from __future__ import annotations
 
 import json
@@ -11,11 +11,11 @@ import pytest
 from lectora.components.paths.component import PathsComponent
 from lectora.components.plugin.component import (PluginRegistryComponent,
                                                  PluginViewComponent)
-from lectora.components.plugin.ui import PageSpec, PanelSpec
+from lectora.components.plugin.ui import PageSpec
 from lectora.utils.identifier import IdentifierError
 
 
-def _write_plugin(session, pages, panels, *, files: dict[str, str] | None = None
+def _write_plugin(session, pages, *, files: dict[str, str] | None = None
                   ) -> str:
     paths = session.get[PathsComponent]()
     pid = "demo"
@@ -23,16 +23,13 @@ def _write_plugin(session, pages, panels, *, files: dict[str, str] | None = None
     (folder / "ui").mkdir(parents=True, exist_ok=True)
     (folder / "ui" / "pages.json").write_text(
         json.dumps(pages, ensure_ascii=False), encoding="utf-8")
-    (folder / "ui" / "panels.json").write_text(
-        json.dumps(panels, ensure_ascii=False), encoding="utf-8")
     for rel, text in (files or {}).items():
         target = folder / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
     (folder / "plugin.json").write_text(json.dumps({
         "id": pid, "version": "1.0.0", "api_version": 2,
-        "provides": {"pages": ["ui/pages.json"],
-                     "panels": ["ui/panels.json"]},
+        "provides": {"pages": ["ui/pages.json"]},
     }, ensure_ascii=False), encoding="utf-8")
     view = session.get[PluginViewComponent]()
     info = next(i for i in view.infos() if i.id == pid)
@@ -50,24 +47,8 @@ def _page(**extra):
     return data
 
 
-def _panel(**extra):
-    data = {
-        "id": "info", "title": "信息", "slot": "host.sidebar",
-        "source": "get://demo/info",
-        "blocks": [
-            {"type": "text", "text": "说明"},
-            {"type": "fields", "fields": [{"label": "标题", "value": "$.title"}]},
-            {"type": "actions", "actions": [
-                {"label": "刷新", "uri": "get://demo/info"}]},
-        ],
-        "permissions": ["get://demo/**"],
-    }
-    data.update(extra)
-    return data
-
-
-def test_pages_and_panels_contributed_as_typed_specs(session):
-    pid = _write_plugin(session, [_page()], [_panel()],
+def test_pages_contributed_as_typed_specs(session):
+    pid = _write_plugin(session, [_page()],
                         files={"web/dist/index.html": "<h1>reader</h1>"})
     reg = session.get[PluginRegistryComponent]()
     assert reg.status[pid] == "ok"
@@ -79,16 +60,9 @@ def test_pages_and_panels_contributed_as_typed_specs(session):
         "web/dist", "index.html", 10)
     assert page.permissions == ("library://content/**",)
 
-    demo_panels = [c for c in reg.panels if c.ident.namespace == pid]
-    assert [c.ident.qualified for c in demo_panels] == ["demo:info"]
-    panel = demo_panels[0].data
-    assert isinstance(panel, PanelSpec)
-    assert panel.slot == "host.sidebar"
-    assert [b["type"] for b in panel.blocks] == ["text", "fields", "actions"]
-
 
 def test_read_page_asset_within_declared_assets(session):
-    _write_plugin(session, [_page()], [_panel()], files={
+    _write_plugin(session, [_page()], files={
         "web/dist/index.html": "<h1>reader</h1>",
         "web/dist/assets/app.js": "console.log(1)",
         "secret.txt": "not exposed",
@@ -107,7 +81,7 @@ def test_read_page_asset_within_declared_assets(session):
 
 
 def test_read_page_asset_rejects_symlink_escape(session, tmp_path):
-    _write_plugin(session, [_page()], [_panel()], files={
+    _write_plugin(session, [_page()], files={
         "web/dist/index.html": "<h1>reader</h1>",
     })
     secret = tmp_path / "outside-secret.txt"
@@ -124,7 +98,7 @@ def test_read_page_asset_rejects_symlink_escape(session, tmp_path):
 
 
 def test_duplicate_page_id_fails_activation(session):
-    pid = _write_plugin(session, [_page(), _page()], [_panel()])
+    pid = _write_plugin(session, [_page(), _page()])
     reg = session.get[PluginRegistryComponent]()
     assert "重复" in reg.status[pid]
     assert pid not in reg.manifests
@@ -138,27 +112,14 @@ def test_duplicate_page_id_fails_activation(session):
     (_page(assets=""), "相对路径"),
 ])
 def test_invalid_page_assets_rejected(session, page, bad):
-    pid = _write_plugin(session, [page], [])
-    reg = session.get[PluginRegistryComponent]()
-    assert bad in reg.status[pid]
-    assert pid not in reg.manifests
-
-
-@pytest.mark.parametrize("panel,bad", [
-    (_panel(slot=""), "slot"),
-    (_panel(blocks=[{"type": "html", "html": "<b>x</b>"}]), "未知面板块"),
-    (_panel(blocks=[{"type": "fields", "fields": [{"value": "x"}]}]), "label"),
-    (_panel(blocks=[{"type": "actions", "actions": [{"label": "x"}]}]), "uri"),
-])
-def test_invalid_panel_rejected(session, panel, bad):
-    pid = _write_plugin(session, [_page()], [panel])
+    pid = _write_plugin(session, [page])
     reg = session.get[PluginRegistryComponent]()
     assert bad in reg.status[pid]
     assert pid not in reg.manifests
 
 
 def test_permissions_must_be_list(session):
-    pid = _write_plugin(session, [_page(permissions="get://x/**")], [])
+    pid = _write_plugin(session, [_page(permissions="get://x/**")])
     reg = session.get[PluginRegistryComponent]()
     assert "必须是数组" in reg.status[pid]
     assert pid not in reg.manifests
@@ -167,7 +128,7 @@ def test_permissions_must_be_list(session):
 @pytest.mark.parametrize("perms", [[123], ["get://x/**", ""],
                                     ["!get://x/**"]])
 def test_permissions_items_validated(session, perms):
-    pid = _write_plugin(session, [_page(permissions=perms)], [])
+    pid = _write_plugin(session, [_page(permissions=perms)])
     reg = session.get[PluginRegistryComponent]()
     assert pid not in reg.manifests
     assert "permissions" in reg.status[pid]

@@ -101,8 +101,7 @@ class TestProvides:
         """类别表两个索引都齐：声明侧按复数键、登记侧按单数 kind。"""
         assert set(KIND_SPECS_BY_KEY) == {"modules", "bundles", "sources",
                                           "formats", "scripts", "commands",
-                                          "origins", "runners", "pages",
-                                          "panels"}
+                                          "origins", "runners", "pages"}
         assert set(KIND_SPECS) == {s.kind for s in KIND_SPECS.values()}
         for key, spec in KIND_SPECS_BY_KEY.items():
             assert KIND_SPECS[spec.kind] is spec

@@ -79,7 +79,7 @@ def test_page_asset_traversal_rejected(env):
         conn.close()
 
 
-def test_ui_metadata_lists_pages_and_panels(env, make_token):
+def test_ui_metadata_lists_pages(env, make_token):
     srv, _lib, _tmp = env
     tok = _full_token(make_token)
     code, data = _json_dict(srv, "/api/ui", token=tok)
@@ -92,24 +92,19 @@ def test_ui_metadata_lists_pages_and_panels(env, make_token):
                   if p["id"] == "lectora.webview.reader:reader")
     assert reader["url"] == "/app/lectora.webview.reader/reader/"
     assert reader["nav"] is True
-    panel_ids = [p["id"] for p in data["panels"]]
-    assert "lectora.webview.reader:reader-info" in panel_ids
-    assert any(b["type"] == "text" for p in data["panels"]
-               for b in p["blocks"])
+    assert "panels" not in data
 
 
 def test_ui_metadata_filters_by_token_coverage(env, make_token):
     srv, _lib, _tmp = env
     code, data = _json_dict(srv, "/api/ui")
     assert code == 200
-    assert data["pages"] == [] and data["panels"] == []
+    assert data["pages"] == []
     partial = make_token(["get://security/tokens/*/@self",
                           "get://content/**"], name="partial")
     code, data = _json_dict(srv, "/api/ui", token=partial)
     assert code == 200
     assert [p["id"] for p in data["pages"]] == ["lectora.webview:shell"]
-    assert "lectora.webview.reader:reader-info" in [
-        p["id"] for p in data["panels"]]
 
 
 def test_gateway_requires_auth(env):

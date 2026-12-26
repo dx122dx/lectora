@@ -25,8 +25,7 @@ from lectora.components.catalog import FormatItem, SourceInfo
 from lectora.components.module import Module
 from lectora.utils.identifier import Identifier
 from lectora.utils.paths import has_dotdot
-from .contribution import (KIND_FORMAT, KIND_MODULE, KIND_PAGE, KIND_PANEL,
-                           KIND_SOURCE, Contribution, ContributionRegistry)
+from .contribution import (KIND_FORMAT, KIND_MODULE, KIND_PAGE, KIND_SOURCE, Contribution, ContributionRegistry)
 from .manifest import PluginManifest
 from .ui import PageSpec
 
@@ -77,11 +76,6 @@ class PluginRegistry:
     def pages(self) -> list[Contribution]:
         """已激活插件贡献的整页应用（带限定标识）。"""
         return self.contributions.list(KIND_PAGE)
-
-    @property
-    def panels(self) -> list[Contribution]:
-        """已激活插件贡献的声明式面板（带限定标识）。"""
-        return self.contributions.list(KIND_PANEL)
 
     def read_page_asset(self, page: "Identifier | str",
                         relpath: str = "") -> bytes:

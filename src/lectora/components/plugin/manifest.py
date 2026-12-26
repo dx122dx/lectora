@@ -75,7 +75,6 @@ class ProvidesSpec(TypedDict, total=False):
     origins: dict[str, str | FreeDict]
     runners: dict[str, str | FreeDict]
     pages: list[str]
-    panels: list[str]
     sources: list[str]
     formats: list[str]
 

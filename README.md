@@ -167,8 +167,8 @@ src/lectora/        包（源码根 src/ 只上 sys.path，本身不是包）
   facade/           插件侧对外契约（Facade）
   builtin_plugins/  随包发行的内置插件（同一加载/贡献契约）
     lectora.webview/          browse 命令、HTTP 服务、浏览器授权、页面宿主与 URI 网关
-    lectora.webview.reader/   阅读整页应用与面板
-    lectora.webview.tasks/    任务整页应用与面板
+    lectora.webview.reader/   阅读整页应用
+    lectora.webview.tasks/    任务整页应用
   core/             生命周期机制：session/（组件表 / 惰性创建 / 收尾）、bootstrap/
   utils/            通用工具：console、http、identifier、json、paths、config/ 引擎等
   lib/              非组件库：markdown/
