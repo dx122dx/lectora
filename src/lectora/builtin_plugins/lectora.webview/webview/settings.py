@@ -178,6 +178,9 @@ def parse_settings(raw: Any) -> WebviewSettings:
                         "auth.token_ttl")
     max_ttl = _number(auth_raw.get("token_max_ttl", 2592000), 2592000.0,
                       "auth.token_max_ttl")
+    if total_ttl > 0 and max_ttl > 0 and max_ttl < total_ttl:
+        raise ConfigError(
+            "auth.token_max_ttl 不能小于 auth.token_ttl（会截短单次有效期）")
     cookie_days = _integer(auth_raw.get("cookie_days", 30), 30,
                            "auth.cookie_days")
     asking = _as_dict(auth_raw.get("asking_code"),

@@ -60,6 +60,11 @@ def test_invalid_groups_rejected(groups):
         parse_settings({"auth": {"groups": groups}})
 
 
+def test_max_ttl_cannot_be_less_than_ttl():
+    with pytest.raises(ConfigError, match="不能小于"):
+        parse_settings({"auth": {"token_ttl": 600, "token_max_ttl": 300}})
+
+
 def test_custom_groups_replace_defaults():
     s = parse_settings({"auth": {"groups": {
         "read": {"label": "只读", "permission": ["get://content/**"],

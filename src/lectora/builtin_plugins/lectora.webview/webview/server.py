@@ -674,11 +674,16 @@ def serve(session: Session, token: TokenLike | None,
     out = (Path(output_dir).expanduser().resolve()
            if output_dir else (Path(settings.output_dir).expanduser().resolve()
                                if settings.output_dir else None))
+    from lectora.components.task.component import TaskComponent
+    from lectora.utils.console import console
+
+    manager = session.get[TaskComponent]().value
+    manager.cleanup(force_sweep=True)
+    manager.start_sweeper()
     server = ExportServer((bind_host, bind_port), session=session,
                           settings=settings, parent_token=token,
                           output_dir=out)
     url = server.url
-    from lectora.utils.console import console
     console.print(f"\n  [green]本地阅读器已启动[/green]: {url}"
                   f"  [dim]（Ctrl+C 停止）[/dim]\n")
     if open_browser:

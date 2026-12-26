@@ -47,7 +47,12 @@ class BrowseCommand(CommandNodeBase):
         log.debug("browse host=%r port=%r output=%r open=%s",
                   args.host, args.port, args.output, args.open)
         # 在开始接受 HTTP 请求前完成插件激活与页面贡献装配
-        session.get[PluginRegistryComponent]()
+        from lectora.core.session import SessionError
+
+        try:
+            session.get[PluginRegistryComponent]()
+        except SessionError as e:
+            raise RuntimeError(f"插件系统不可用：{e}") from e
         output: Optional[Path] = (Path(args.output).expanduser().resolve()
                                   if args.output else None)
         serve(session, self._token, settings, host=args.host, port=args.port,
