@@ -19,7 +19,7 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
 from lectora.utils.console import get_logger
-from .contribution import KIND_ORIGIN, KIND_RUNNER
+from .contribution import KIND_ORIGIN, KIND_RUNNER, UNIQUE_KINDS
 from .kinds import KIND_SPECS
 from .manifest import PluginManifest
 from .overlay import load_overlay
@@ -286,22 +286,39 @@ def _register(manifest: PluginManifest, root: PluginRoot,
         if spec is None:               # parse_provides 已拦，防御性兜底
             raise RuntimeError(f"未知贡献类别：{decl.kind!r}")
         expanded.extend(spec.expand(decl, root, ns))
-    if session is not None:
-        _register_resources(session, ns, expanded)
+    seen: set[tuple[str, object]] = set()
     for contrib in expanded:
-        registry.contributions.contribute(
-            contrib.kind, contrib.ident, contrib.data, name=contrib.name,
-            description=contrib.description, source=contrib.source,
-            extra=contrib.extra)
+        if contrib.kind not in UNIQUE_KINDS:
+            continue
+        key = (contrib.kind, contrib.ident)
+        if key in seen or registry.contributions.domain(contrib.kind).has(
+                contrib.ident):
+            raise RuntimeError(
+                f"{contrib.kind} 贡献重复：{contrib.ident.qualified}")
+        seen.add(key)
+    added = None
+    if session is not None:
+        added = _register_resources(session, ns, expanded)
+    try:
+        for contrib in expanded:
+            registry.contributions.contribute(
+                contrib.kind, contrib.ident, contrib.data, name=contrib.name,
+                description=contrib.description, source=contrib.source,
+                extra=contrib.extra)
+    except Exception:
+        if added is not None:
+            _rollback_resources(session, ns, added)
+        raise
     registry.manifests[ns] = manifest
 
 
-def _register_resources(session: "Session", ns: str, contributions: list) -> None:
-    """把插件的 origin / runner 登记进 Session 的 URI 注册表。"""
+def _register_resources(session: "Session", ns: str,
+                        contributions: list) -> tuple:
+    """把插件的 origin / runner 登记进 Session 的 URI 注册表，返回回滚句柄。"""
     origins = [c for c in contributions if c.kind == KIND_ORIGIN]
     runners = [c for c in contributions if c.kind == KIND_RUNNER]
     if not origins and not runners:
-        return
+        return None
     from lectora.components.resource.component import UriRegistryComponent
 
     uri_registry = session.get[UriRegistryComponent]()
@@ -322,11 +339,18 @@ def _register_resources(session: "Session", ns: str, contributions: list) -> Non
                         owner=ns, replace=False):
                     added_runners.append((contrib.ident.name, origin_type))
     except Exception:
-        for runner_name, origin_type in added_runners:
-            uri_registry.unregister(runner_name, origin_type, owner=ns)
-        for origin_name in added_origins:
-            uri_registry.unregister_origin(origin_name, owner=ns)
+        _rollback_resources(session, ns,
+                            (uri_registry, added_origins, added_runners))
         raise
+    return (uri_registry, added_origins, added_runners)
+
+
+def _rollback_resources(session: "Session", ns: str, added: tuple) -> None:
+    uri_registry, added_origins, added_runners = added
+    for runner_name, origin_type in added_runners:
+        uri_registry.unregister(runner_name, origin_type, owner=ns)
+    for origin_name in added_origins:
+        uri_registry.unregister_origin(origin_name, owner=ns)
 
 
 def _merge_overlay(ns: str, data_dir: Path,

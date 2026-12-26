@@ -73,6 +73,8 @@ class ProvidesSpec(TypedDict, total=False):
     commands: dict[str, str | FreeDict]
     origins: dict[str, str | FreeDict]
     runners: dict[str, str | FreeDict]
+    pages: list[str]
+    panels: list[str]
     sources: list[str]
     formats: list[str]
 

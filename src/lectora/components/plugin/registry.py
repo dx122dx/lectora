@@ -23,9 +23,12 @@ from typing import TYPE_CHECKING, Optional
 
 from lectora.components.catalog import FormatItem, SourceInfo
 from lectora.components.module import Module
-from .contribution import (KIND_FORMAT, KIND_MODULE, KIND_SOURCE,
-                           ContributionRegistry)
+from lectora.utils.identifier import Identifier
+from lectora.utils.paths import has_dotdot, norm_rel
+from .contribution import (KIND_FORMAT, KIND_MODULE, KIND_PAGE, KIND_PANEL,
+                           KIND_SOURCE, Contribution, ContributionRegistry)
 from .manifest import PluginManifest
+from .ui import PageSpec
 
 if TYPE_CHECKING:  # 仅类型：view 与 registry 互相引用的是同一个装配方
     from .view import PluginView
@@ -66,6 +69,47 @@ class PluginRegistry:
     def formats(self) -> list[FormatItem]:
         """聚合后的导出格式（``name`` 已是 ``ns:bare``）。"""
         return [c.data for c in self.contributions.list(KIND_FORMAT)]
+
+    @property
+    def pages(self) -> list[Contribution]:
+        """已激活插件贡献的整页应用（带限定标识）。"""
+        return self.contributions.list(KIND_PAGE)
+
+    @property
+    def panels(self) -> list[Contribution]:
+        """已激活插件贡献的声明式面板（带限定标识）。"""
+        return self.contributions.list(KIND_PANEL)
+
+    def read_page_asset(self, page: "Identifier | str",
+                        relpath: str = "") -> bytes:
+        """读取页面声明资产目录内的文件。
+
+        只接受已激活且受信插件的页面贡献，路径不得逃出该页面声明的 assets
+        目录；``relpath`` 为空时读取入口文件。
+        """
+        contrib = self.contributions.resolve(KIND_PAGE, page)
+        spec = contrib.data
+        if not isinstance(spec, PageSpec):
+            raise ValueError(f"页面 {contrib.qualified_name} 载荷类型非法")
+        ns = contrib.ident.namespace
+        if ns not in self.manifests or self.view is None:
+            raise PermissionError(f"插件 {ns} 未激活")
+        infos, _missing = self.view.find([ns])
+        if not infos or not self.view.is_trusted(infos[0]):
+            raise PermissionError(f"插件 {ns} 未受信")
+        root = infos[0].root
+        if root is None:
+            raise FileNotFoundError(f"插件 {ns} 内容不可用")
+        sub = relpath if relpath else spec.entry
+        if (not isinstance(sub, str) or not sub
+                or sub.startswith(("/", "\\")) or has_dotdot(sub)):
+            raise ValueError(f"资产路径非法：{relpath!r}")
+        target = norm_rel(f"{spec.assets}/{sub}")
+        if target != spec.assets and not target.startswith(spec.assets + "/"):
+            raise ValueError(f"资产路径越界：{relpath!r}")
+        if not root.is_file(target):
+            raise FileNotFoundError(relpath or spec.entry)
+        return root.read_bytes(target)
 
 
 __all__ = ["PluginRegistry"]

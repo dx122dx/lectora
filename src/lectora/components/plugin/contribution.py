@@ -46,10 +46,17 @@ KIND_SCRIPT = "script"
 KIND_COMMAND = "command"
 KIND_ORIGIN = "origin"
 KIND_RUNNER = "runner"
+KIND_PAGE = "page"
+KIND_PANEL = "panel"
 
 KINDS: tuple[str, ...] = (KIND_MODULE, KIND_BUNDLE, KIND_SOURCE,
                           KIND_FORMAT, KIND_SCRIPT, KIND_COMMAND,
-                          KIND_ORIGIN, KIND_RUNNER)
+                          KIND_ORIGIN, KIND_RUNNER, KIND_PAGE, KIND_PANEL)
+
+#: 新增的可执行 / 界面能力不允许后写覆盖；冲突即报错。
+UNIQUE_KINDS: frozenset[str] = frozenset({
+    KIND_COMMAND, KIND_ORIGIN, KIND_RUNNER, KIND_PAGE, KIND_PANEL,
+})
 
 # --------------------------------------------------------------------------- #
 # 来源标注（``Contribution.source`` 的取值约定）
@@ -178,6 +185,8 @@ class ContributionRegistry:
         item = Contribution(kind=kind, ident=ident, data=data, name=name,
                             description=description, source=source,
                             extra=dict(extra or {}))
+        if kind in UNIQUE_KINDS and self.domain(kind).has(ident):
+            raise ValueError(f"{kind} 贡献重复：{ident.qualified}")
         self.domain(kind).register(ident, item)
         _log.debug("contribute kind=%s ident=%s source=%s",
                    kind, ident.qualified, source or "-")
@@ -227,8 +236,8 @@ class ContributionRegistry:
 
 __all__ = [
     "KIND_MODULE", "KIND_BUNDLE", "KIND_SOURCE", "KIND_FORMAT", "KIND_SCRIPT",
-    "KIND_COMMAND", "KIND_ORIGIN", "KIND_RUNNER",
-    "KINDS", "SOURCE_BUILTIN", "SOURCE_DYNAMIC_PREFIX",
+    "KIND_COMMAND", "KIND_ORIGIN", "KIND_RUNNER", "KIND_PAGE", "KIND_PANEL",
+    "KINDS", "UNIQUE_KINDS", "SOURCE_BUILTIN", "SOURCE_DYNAMIC_PREFIX",
     "source_plugin", "source_dynamic", "is_dynamic",
     "Contribution", "ContributionRegistry", "ContributionView",
     "ContributionWriteView", "ContributionRemovedView",
