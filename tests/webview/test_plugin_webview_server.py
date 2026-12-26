@@ -206,5 +206,5 @@ def test_gateway_copy_to_param_is_server_controlled(tmp_path):
         "get://task/create/export", params, None)
     assert clean == {"params": {"x": 1}}
     other = WS.sanitize_gateway_params(
-        "get://content/a", {"copy_to": "/evil"}, out)
+        "get://content/a", {"copy_to": "/evil", "token": "forged"}, out)
     assert other == {}

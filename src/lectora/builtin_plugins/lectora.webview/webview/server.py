@@ -43,7 +43,8 @@ GATEWAY_HEADER_VALUE = "LectoraWebview"
 def sanitize_gateway_params(uri: str, params: FreeDict,
                             output_dir: Optional[Path]) -> FreeDict:
     """浏览器不得指定 copy_to；导出任务只能复制到服务端配置的目录。"""
-    clean = {k: v for k, v in params.items() if k != "copy_to"}
+    clean = {k: v for k, v in params.items()
+             if k not in ("copy_to", "token")}
     if output_dir and uri.startswith("get://task/create/"):
         clean["copy_to"] = str(output_dir)
     return clean

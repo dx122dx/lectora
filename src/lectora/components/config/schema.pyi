@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: AGPL-3.0-only
-# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 # 由 tools/gen_schema_stub.py 生成，勿手改。
 from __future__ import annotations
 
@@ -18,7 +16,6 @@ class ConfigSnapshot:
     plugins: Path
     plugin: PluginNode
     log: LogNode
-    server: ServerNode
     export: ExportNode
     tasks: TasksNode
     type: TypeNode
@@ -34,25 +31,6 @@ class LogNode:
     level: str
     file: Optional[Path]
     stream: str
-
-
-class ServerNode:
-    host: str
-    port: int
-    auth: ServerAuthNode
-
-
-class ServerAuthNode:
-    cookie_days: int
-    token_ttl: int
-    token_max_ttl: int
-    groups: dict[str, Any]
-    asking_code: ServerAuthAskingCodeNode
-
-
-class ServerAuthAskingCodeNode:
-    length: int
-    shown_in_console: bool
 
 
 class ExportNode:

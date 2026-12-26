@@ -70,14 +70,16 @@ def premain(args: str) -> None:
 def _wait_backend(timeout: float) -> tuple[str, int]:
     """等 Session 就绪，读出后端 host/port 与 ``--port`` 覆盖后的真实端口。"""
     from lectora.core.session import Session
-    from lectora.components.config.component import ConfigComponent
+    from lectora.components.plugin.component import PluginViewComponent
 
     deadline = time.monotonic() + timeout
     while True:
         try:
-            config = Session.current().get[ConfigComponent]()
-            host = str(config.snapshot.server.host)
-            port = int(config.snapshot.server.port)
+            session = Session.current()
+            raw = session.get[PluginViewComponent]().settings.load(
+                "lectora.webview")
+            host = str(raw.get("host") or "127.0.0.1")
+            port = int(raw.get("port") or 8000)
             override = backend_port_from_argv()
             return host, (override if override is not None else port)
         except Exception:
