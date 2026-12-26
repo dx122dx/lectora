@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { TaskInfo } from '../../api/types';
 import {
   filteredTasks,
+  fmtBytes,
   fmtElapsed,
+  fmtEta,
+  fmtProgress,
   idOf,
   kindLabel,
   kindOptions,
@@ -29,6 +32,21 @@ describe('tasksModel', () => {
     expect(fmtElapsed(65)).toBe('1m05s');
     expect(fmtElapsed(3661)).toBe('1h01m');
     expect(idOf({ kind: 'a', key: 'b' })).toBe('a\0b');
+  });
+
+  it('按进度类型格式化字节、项目与 ETA', () => {
+    expect(fmtBytes(512)).toBe('512 B');
+    expect(fmtBytes(1536)).toBe('1.5 kB');
+    expect(fmtBytes(4194304)).toBe('4.0 MB');
+    expect(fmtBytes(2 * 1024 ** 3)).toBe('2.00 GB');
+    expect(fmtProgress(1536, 4194304, 'bytes')).toBe('1.5 kB / 4.0 MB');
+    expect(fmtProgress(1536, 0, 'bytes')).toBe('1.5 kB');
+    expect(fmtProgress(1, 4, 'count')).toBe('1 / 4 项');
+    expect(fmtProgress(3, 0)).toBe('3 项');
+    expect(fmtEta(null)).toBe('');
+    expect(fmtEta(undefined)).toBe('');
+    expect(fmtEta(0)).toBe('0:00:00');
+    expect(fmtEta(3661.9)).toBe('1:01:01');
   });
 
   it('按类型、状态与全文关键词筛选', () => {

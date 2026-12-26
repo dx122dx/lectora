@@ -495,9 +495,12 @@ body[data-page="tasks"] #tasks-page{display:block}
 .task-progress-row{display:flex;align-items:center;gap:8px;padding:0 12px 8px}
 .task-progress-label,.task-stage-title{flex:0 1 auto;max-width:84px;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--ink)}
-.task-bar{flex:1;height:5px;background:var(--line);border-radius:4px;overflow:hidden}
+.task-bar{flex:1;min-width:32px;height:5px;background:var(--line);border-radius:4px;
+  overflow:hidden}
 .task-bar i{display:block;height:100%;background:var(--accent);border-radius:4px;
   transition:width .3s ease}
+.task-bar.indeterminate i{width:35%;transition:none;
+  animation:taskBarSlide 1.2s ease-in-out infinite alternate}
 .task-progress-text{flex:0 1 auto;max-width:55%;overflow:hidden;text-overflow:ellipsis;
   white-space:nowrap;font-size:11px;color:var(--sub)}
 .task-stages{display:flex;flex-direction:column;gap:4px;padding:0 12px 8px}
@@ -506,6 +509,8 @@ body[data-page="tasks"] #tasks-page{display:block}
 .task-stage-bar{flex:1;height:4px}
 .task-stage-text{flex:0 1 auto;max-width:55%;overflow:hidden;text-overflow:ellipsis;
   white-space:nowrap;font-variant-numeric:tabular-nums}
+.task-eta{flex:none;font-size:11px;color:var(--sub);white-space:nowrap;
+  font-variant-numeric:tabular-nums}
 .task-detail{border-top:1px solid var(--line);padding:10px 12px 12px;
   background:var(--off-bg);display:flex;flex-direction:column;gap:8px}
 .task-detail-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
@@ -577,12 +582,16 @@ body[data-page="tasks"] #tasks-page{display:block}
 
 @keyframes tpIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 @keyframes tpPulse{from{opacity:.35}to{opacity:1}}
+@keyframes taskBarSlide{from{transform:translateX(0)}to{transform:translateX(185%)}}
+@media (prefers-reduced-motion:reduce){.task-bar.indeterminate i{animation:none}}
 
 @media (max-width:960px){
   .tp-shell{padding:60px 16px 48px}
   .tp-layout{grid-template-columns:1fr}
   .tp-main{min-height:220px}
   .task-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .task-progress-label,.task-stage-title{max-width:64px}
+  .task-progress-text,.task-stage-text{max-width:40%}
 }
 @media (max-width:640px){
   .tp-shell{padding:58px 12px 44px}

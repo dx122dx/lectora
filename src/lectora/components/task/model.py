@@ -11,6 +11,7 @@ from __future__ import annotations
 import shutil
 import threading
 import time
+from collections import deque
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, TypedDict
@@ -40,9 +41,43 @@ class TaskStage(TypedDict):
     depth: int
     phase: str
     title: str
+    mode: str
     done: int
     total: int
     current: str
+    eta: Optional[float]
+
+
+_ETA_WINDOW = 20.0
+
+
+class _LaneSpeed:
+    """单条轨道的滚动速度窗口；阶段 / 模式 / 总量变化时重置样本。"""
+
+    def __init__(self) -> None:
+        self.samples: deque[tuple[float, int]] = deque()
+        self.key: Optional[tuple[str, str, str, int]] = None
+        self.eta: Optional[float] = None
+
+    def record(self, now: float, done: int, total: int,
+               key: tuple[str, str, str, int], *, show_eta: bool) -> None:
+        if key != self.key or (self.samples and done < self.samples[-1][1]):
+            self.samples.clear()
+        self.key = key
+        self.samples.append((now, done))
+        cutoff = now - _ETA_WINDOW
+        while self.samples and self.samples[0][0] < cutoff:
+            self.samples.popleft()
+        self.eta = self._estimate(total, show_eta)
+
+    def _estimate(self, total: int, show_eta: bool) -> Optional[float]:
+        if not show_eta or total <= 0 or len(self.samples) < 2:
+            return None
+        t0, d0 = self.samples[0]
+        t1, d1 = self.samples[-1]
+        if t1 <= t0 or d1 <= d0:
+            return None
+        return max(0.0, (total - d1) / ((d1 - d0) / (t1 - t0)))
 
 
 class TaskSnapshot(TypedDict):
@@ -58,9 +93,11 @@ class TaskSnapshot(TypedDict):
     title: str
     state: str
     phase: str
+    mode: str
     done: int
     total: int
     current: str
+    eta: Optional[float]
     stages: list[TaskStage]
     message: str
     logs: list[str]
@@ -94,10 +131,12 @@ class Task:
         self._deleted: bool = False         # 已请求删除（列表/查询隐藏，收尾清理）
         self.state: TaskState = TaskState.PENDING
         self.phase: str = ""
+        self.mode: str = "count"
         self.done: int = 0
         self.total: int = 0
         self.current: str = ""
         self._lanes: dict[int, TaskStage] = {}
+        self._speed: dict[int, _LaneSpeed] = {}
         self.message: str = ""
         self.logs: list[str] = []
         self.error: str = ""

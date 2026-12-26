@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import pytest
 
-from lectora.utils.console import Progress, ScopedSink, Stage, stage
+from lectora.utils.console import (Progress, ScopedSink, Stage, resolve_mode,
+                                   stage)
 
 
 class _Rec:
@@ -25,6 +26,27 @@ class _Rec:
 
     def last(self) -> Progress:
         return self.events[-1]
+
+
+class TestResolveMode:
+    def test_explicit_mode_overrides_auto(self):
+        counted = Progress(phase="download", done=3, total=4,
+                           bytes_done=1024, bytes_total=4096, mode="count")
+        assert resolve_mode(counted) == "count"
+        assert (counted.percent(), counted.is_final()) == (0.75, False)
+        sized = Progress(phase="download", done=3, total=4,
+                         bytes_done=1024, bytes_total=4096, mode="bytes")
+        assert resolve_mode(sized) == "bytes"
+        assert (sized.percent(), sized.is_final()) == (0.25, False)
+        assert sized.percent() != counted.percent()
+
+    def test_auto_count_priority(self):
+        assert resolve_mode(Progress(phase="download", done=1, total=4,
+                                     bytes_done=1024)) == "count"
+        assert resolve_mode(Progress(phase="download",
+                                     bytes_done=1024,
+                                     bytes_total=4096)) == "bytes"
+        assert resolve_mode(Progress(phase="download")) == "count"
 
 
 class TestStageLifecycle:
@@ -75,6 +97,18 @@ class TestStageLifecycle:
             st.on_bytes(123)
         assert rec.events[-2].bytes_done == 123
         assert rec.events[-2].done == 0
+
+    def test_mode_and_show_eta_pass_through(self):
+        from lectora.utils.console import resolve_mode
+
+        rec = _Rec()
+        with stage(rec, "下载", bytes_total=4096, mode="bytes",
+                   show_eta=False, tick=0) as st:
+            st.on_bytes(1024)
+        p = rec.events[-2]
+        assert (p.mode, p.show_eta) == ("bytes", False)
+        assert resolve_mode(p) == "bytes"
+        assert (p.percent(), p.is_final()) == (0.25, False)
 
 
 class TestStageNesting:

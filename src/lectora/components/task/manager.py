@@ -18,11 +18,12 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from lectora.core.session import SessionBound
-from lectora.utils.console import Progress, ProgressSink, get_logger, get_rich_hub
+from lectora.utils.console import (Progress, ProgressSink, get_logger,
+                                   get_rich_hub, resolve_mode)
 from .index import (_INDEX_FILE, TaskMeta, meta_from_task, read_records,
                     should_persist, wall_to_mono, write_records)
 from .model import (Task, TaskCancelled, TaskSnapshot, TaskStage, TaskState,
-                    _has_product)
+                    _LaneSpeed, _has_product)
 from .paths import _ZONES, _dir_size, _rmtree, _safe_segment
 from .policy import TaskPolicy
 
@@ -80,19 +81,20 @@ def _ensure_task_log_handler() -> None:
 
 
 def _stage_entry(p: Progress, depth: int) -> TaskStage:
+    mode = resolve_mode(p)
     return TaskStage(
-        depth=depth, phase=p.phase or "", title=p.title or "",
-        done=int(p.done or p.bytes_done or 0),
-        total=int(p.total or p.bytes_total or 0),
-        current=p.current or "",
+        depth=depth, phase=p.phase or "", title=p.title or "", mode=mode,
+        done=int(p.done if mode == "count" else p.bytes_done),
+        total=int(p.total if mode == "count" else p.bytes_total),
+        current=p.current or "", eta=None,
     )
 
 
-def _copy_stage(stage: TaskStage) -> TaskStage:
+def _copy_stage(stage: TaskStage, eta: Optional[float] = None) -> TaskStage:
     return TaskStage(
         depth=stage["depth"], phase=stage["phase"], title=stage["title"],
-        done=stage["done"], total=stage["total"],
-        current=stage["current"],
+        mode=stage["mode"], done=stage["done"], total=stage["total"],
+        current=stage["current"], eta=eta,
     )
 
 
@@ -497,7 +499,9 @@ class TaskManager(SessionBound):
             if task.state is TaskState.CANCELLED and state is TaskState.DONE:
                 state = TaskState.CANCELLED   # 取消后正常返回 → 仍是取消
             task.state = state
+            task.current = ""
             task._lanes.clear()
+            task._speed.clear()
             task.finished_at = time.monotonic()
             task.finished_wall = time.time()
             task.error = error or task.error
@@ -767,13 +771,17 @@ class TaskManager(SessionBound):
             end = task.finished_at or time.monotonic()
             elapsed = max(0.0, end - task.started_at) if task.started_at else 0.0
             stages = [
-                _copy_stage(task._lanes[d])
+                _copy_stage(
+                    task._lanes[d],
+                    task._speed[d].eta if d in task._speed else None,
+                )
                 for d in sorted(task._lanes) if d > 0
             ]
             return TaskSnapshot(
                 id=task.id, kind=task.kind, key=task.key, title=task.title,
-                state=task.state.value, phase=task.phase,
+                state=task.state.value, phase=task.phase, mode=task.mode,
                 done=task.done, total=task.total, current=task.current,
+                eta=task._speed[0].eta if 0 in task._speed else None,
                 stages=stages, message=task.message, logs=list(task.logs),
                 error=task.error, files=dict(task.files),
                 started_at=task.started_at, finished_at=task.finished_at,
@@ -783,24 +791,37 @@ class TaskManager(SessionBound):
 
     def _record(self, task: Task, p: Progress) -> None:
         with self._lock:
-            task.last_progress_at = time.monotonic()
+            now = time.monotonic()
+            task.last_progress_at = now
             depth = int(getattr(p, "depth", 0) or 0)
             if p.phase == "info":
                 if p.message:
                     task.message = p.message
                     _append_log(task, p.message, self.policy.log_limit)
             elif p.phase == "done":
-                if depth > 0:
-                    for d in [k for k in task._lanes if k >= depth]:
-                        task._lanes.pop(d, None)
-                    _sync_phase(task)
+                # current 只表示进行中的阶段，完成帧即清除。
+                task.current = ""
+                for d in [k for k in task._lanes if k >= depth]:
+                    task._lanes.pop(d, None)
+                for d in [k for k in task._speed if k >= depth]:
+                    task._speed.pop(d, None)
+                _sync_phase(task)
             else:
-                task._lanes[depth] = _stage_entry(p, depth)
+                entry = _stage_entry(p, depth)
+                task._lanes[depth] = entry
+                show_eta = depth > 0 if p.show_eta is None else bool(p.show_eta)
+                speed = task._speed.setdefault(depth, _LaneSpeed())
+                speed.record(
+                    now, entry["done"], entry["total"],
+                    (p.phase, p.title, entry["mode"], entry["total"]),
+                    show_eta=show_eta,
+                )
                 if depth == 0:
+                    task.mode = entry["mode"]
+                    task.done = entry["done"]
+                    task.total = entry["total"]
                     if p.phase:
                         task.phase = p.title or p.phase
-                    task.done = int(p.done or p.bytes_done)
-                    task.total = int(p.total or p.bytes_total)
                     task.current = p.current or ""
                     if p.message:
                         task.message = p.message

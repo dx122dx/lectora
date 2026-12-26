@@ -44,6 +44,32 @@ export function taskTitle(t: TaskInfo): string {
   return t.title || `${t.kind ?? ''}:${t.key ?? ''}`;
 }
 
+export function fmtBytes(n: number): string {
+  const v = Math.max(0, Number(n) || 0);
+  if (v < 1024) return `${Math.floor(v)} B`;
+  if (v < 1048576) return `${(v / 1024).toFixed(1)} kB`;
+  if (v < 1073741824) return `${(v / 1048576).toFixed(1)} MB`;
+  return `${(v / 1073741824).toFixed(2)} GB`;
+}
+
+export function fmtProgress(done: number, total: number, mode?: string): string {
+  const d = Math.max(0, Number(done) || 0);
+  const t = Math.max(0, Number(total) || 0);
+  if (mode === 'bytes') {
+    return t > 0 ? `${fmtBytes(d)} / ${fmtBytes(t)}` : fmtBytes(d);
+  }
+  return t > 0 ? `${d} / ${t} 项` : `${d} 项`;
+}
+
+export function fmtEta(seconds?: number | null): string {
+  if (seconds == null || !Number.isFinite(seconds)) return '';
+  const s = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  return `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
 export function fmtElapsed(seconds?: number): string {
   const s = Math.max(0, Math.floor(Number(seconds) || 0));
   if (s < 60) return `${s}s`;

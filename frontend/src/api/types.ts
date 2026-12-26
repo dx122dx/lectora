@@ -115,9 +115,11 @@ export interface TaskStage {
   depth?: number;
   phase?: string;
   title?: string;
+  mode?: string;
   done?: number;
   total?: number;
   current?: string;
+  eta?: number | null;
 }
 
 export interface TaskInfo {
@@ -127,8 +129,10 @@ export interface TaskInfo {
   title?: string;
   state?: string;
   phase?: string;
+  mode?: string;
   done?: number;
   total?: number;
+  eta?: number | null;
   elapsed?: number;
   message?: string;
   current?: string;

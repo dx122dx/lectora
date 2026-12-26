@@ -588,23 +588,40 @@ class Progress:
     message: str = ""
     depth: int = 0            # 轨道层级：0 = 主轨（总体，最下）；越大越靠上
     title: str = ""           # 该轨标题（进度条描述）；空则退回 phase
+    mode: str = ""            # "bytes" / "count"；空则按 count 优先自动判定
+    show_eta: Optional[bool] = None  # 是否上报 ETA；None 按默认（仅子阶段）
 
     def percent(self) -> float:
-        if self.total > 0:
-            return min(1.0, self.done / self.total)
-        if self.bytes_total > 0:
-            return min(1.0, self.bytes_done / self.bytes_total)
-        return 0.0
+        if resolve_mode(self) == "bytes":
+            return min(1.0, self.bytes_done / self.bytes_total) \
+                if self.bytes_total > 0 else 0.0
+        return min(1.0, self.done / self.total) if self.total > 0 else 0.0
 
     def is_final(self) -> bool:
-        if self.total > 0 and self.done >= self.total:
-            return True
-        if self.bytes_total > 0:
-            if self.bytes_done >= self.bytes_total:
-                return True
-            slack = max(1024, self.bytes_total // 200)
-            return self.bytes_total - self.bytes_done <= slack
-        return False
+        if resolve_mode(self) == "bytes":
+            if self.bytes_total > 0:
+                if self.bytes_done >= self.bytes_total:
+                    return True
+                slack = max(1024, self.bytes_total // 200)
+                return self.bytes_total - self.bytes_done <= slack
+            return False
+        return self.total > 0 and self.done >= self.total
+
+
+def resolve_mode(p: Progress) -> str:
+    """进度类型唯一判定：显式 ``mode`` 优先，否则 count 优先。
+
+    既报分包数又顺带报已下字节的调用方（TXT 分包下载：端点无
+    Content-Length）若被判成 bytes，``bytes_total`` 缺失 → indeterminate、
+    永不标记完成。
+    """
+    if p.mode in ("bytes", "count"):
+        return p.mode
+    if p.total > 0 or p.done > 0:
+        return "count"
+    if p.bytes_total > 0 or p.bytes_done > 0:
+        return "bytes"
+    return "count"
 
 
 class ProgressSink(Protocol):
@@ -887,19 +904,11 @@ class RichHub:
     @staticmethod
     def _resolve_mode(p: Progress
                       ) -> tuple[str, Optional[int], Optional[int]]:
-        """选进度模式：有 count 计数就用 count，只给了 bytes 才用 bytes。
-
-        与 ``Progress.percent`` / ``is_final`` 同一优先级。既报分包数又
-        顺带报已下字节的调用方（TXT 分包下载：端点无 Content-Length）
-        若被判成 bytes 模式，``bytes_total`` 缺失 → 进度条 indeterminate、
-        永不标记完成。
-        """
-        if p.total > 0 or p.done > 0:
-            return "count", (p.total if p.total > 0 else None), p.done
-        if p.bytes_total > 0 or p.bytes_done > 0:
-            total = p.bytes_total if p.bytes_total > 0 else None
-            return "bytes", total, p.bytes_done
-        return "count", None, None
+        """按 :func:`resolve_mode` 取模式，再给出该模式的 total / completed。"""
+        mode = resolve_mode(p)
+        if mode == "bytes":
+            return "bytes", (p.bytes_total if p.bytes_total > 0 else None), p.bytes_done
+        return "count", (p.total if p.total > 0 else None), p.done
 
     def _lane_task_locked(self, name: str, phase: str, depth: int,
                           desc: str, mode: str,
@@ -1068,6 +1077,8 @@ class _StageKwargs(TypedDict, total=False):
     bytes_total: int
     current: str
     tick: float
+    mode: str
+    show_eta: Optional[bool]
 
 
 class ScopedSink:
@@ -1098,7 +1109,8 @@ class Stage:
     def __init__(self, sink: ProgressSink, title: str = "", total: int = 0, *,
                  phase: str = "progress", depth: Optional[int] = None,
                  bytes_total: int = 0, current: str = "",
-                 tick: float = _DEFAULT_STAGE_TICK) -> None:
+                 tick: float = _DEFAULT_STAGE_TICK, mode: str = "",
+                 show_eta: Optional[bool] = None) -> None:
         self._target: ProgressSink = getattr(sink, "target", sink)
         base = int(getattr(sink, "depth", 0) or 0)
         self._depth: int = base if depth is None else base + int(depth)
@@ -1110,6 +1122,8 @@ class Stage:
         self._done: int = 0
         self._bytes_done: int = 0
         self._current: str = current
+        self._mode: str = mode
+        self._show_eta: Optional[bool] = show_eta
         self._last: float = 0.0
         self._lock: threading.Lock = threading.Lock()
         self._closed: bool = False
@@ -1194,7 +1208,8 @@ class Stage:
                 phase=self._phase, done=self._done, total=self._total,
                 bytes_done=self._bytes_done,
                 bytes_total=self._bytes_total, current=self._current,
-                depth=self._depth, title=self._title)
+                depth=self._depth, title=self._title,
+                mode=self._mode, show_eta=self._show_eta)
 
         try:
             self._target(p)
@@ -1214,7 +1229,8 @@ class Stage:
                 phase="done", depth=self._depth, title=self._title,
                 done=self._done, total=self._total,
                 bytes_done=self._bytes_done, bytes_total=self._bytes_total,
-                current=self._current))
+                current=self._current, mode=self._mode,
+                show_eta=self._show_eta))
         except Exception:
             pass
 

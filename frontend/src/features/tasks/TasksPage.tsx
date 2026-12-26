@@ -11,6 +11,8 @@ import { TaskForm } from './TaskForm';
 import {
   filteredTasks,
   fmtElapsed,
+  fmtEta,
+  fmtProgress,
   idOf,
   kindLabel,
   kindOptions,
@@ -225,7 +227,8 @@ function TaskRow({
   const running = state === 'pending' || state === 'running';
   const done = Number(view.done) || 0;
   const total = Number(view.total) || 0;
-  const pct = total > 0 ? Math.min(100, Math.max(0, (done * 100) / total)) : 0;
+  const determinate = total > 0;
+  const pct = determinate ? Math.min(100, Math.max(0, (done * 100) / total)) : 0;
   const files = Object.keys(view.files ?? {});
   const logs = Array.isArray(view.logs) ? view.logs : [];
   const stages = Array.isArray(view.stages) ? view.stages : [];
@@ -290,18 +293,21 @@ function TaskRow({
           </button>
         </div>
       </div>
-      {total > 0 || running ? (
+      {determinate || running ? (
         <div className="task-progress-row">
           <span className="task-progress-label" title={view.phase || ''}>
             {view.phase || '—'}
           </span>
-          <div className="task-bar">
-            <i style={{ width: `${pct.toFixed(1)}%` }} />
+          <div className={`task-bar${determinate ? '' : ' indeterminate'}`}>
+            <i style={determinate ? { width: `${pct.toFixed(1)}%` } : undefined} />
           </div>
           <span className="task-progress-text">
-            {done}/{total}
+            {fmtProgress(done, total, view.mode)}
             {view.current ? ` · ${view.current}` : ''}
           </span>
+          {view.eta != null ? (
+            <span className="task-eta">剩余 {fmtEta(view.eta)}</span>
+          ) : null}
         </div>
       ) : null}
       {stages.length ? (
@@ -309,8 +315,10 @@ function TaskRow({
           {stages.map((stage, idx) => {
             const sDone = Number(stage.done) || 0;
             const sTotal = Number(stage.total) || 0;
-            const sPct =
-              sTotal > 0 ? Math.min(100, Math.max(0, (sDone * 100) / sTotal)) : 0;
+            const sDeterminate = sTotal > 0;
+            const sPct = sDeterminate
+              ? Math.min(100, Math.max(0, (sDone * 100) / sTotal))
+              : 0;
             const depth = Math.max(0, Number(stage.depth) || 0);
             return (
               <div
@@ -321,13 +329,16 @@ function TaskRow({
                 <span className="task-stage-title" title={stage.title || stage.phase || '阶段'}>
                   {stage.title || stage.phase || '阶段'}
                 </span>
-                <div className="task-bar task-stage-bar">
-                  <i style={{ width: `${sPct.toFixed(1)}%` }} />
+                <div className={`task-bar task-stage-bar${sDeterminate ? '' : ' indeterminate'}`}>
+                  <i style={sDeterminate ? { width: `${sPct.toFixed(1)}%` } : undefined} />
                 </div>
                 <span className="task-stage-text">
-                  {sDone}/{sTotal}
+                  {fmtProgress(sDone, sTotal, stage.mode)}
                   {stage.current ? ` · ${stage.current}` : ''}
                 </span>
+                {stage.eta != null ? (
+                  <span className="task-eta">剩余 {fmtEta(stage.eta)}</span>
+                ) : null}
               </div>
             );
           })}
@@ -352,9 +363,7 @@ function TaskRow({
             </div>
             <div>
               <span>进度</span>
-              <b>
-                {view.done || 0} / {view.total || 0}
-              </b>
+              <b>{fmtProgress(done, total, view.mode)}</b>
             </div>
             <div>
               <span>耗时</span>

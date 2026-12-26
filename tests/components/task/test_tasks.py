@@ -16,6 +16,7 @@ import pytest
 
 from lectora.utils.console import Progress
 from lectora.components.task import Task, TaskManager, TaskPolicy
+from lectora.components.task.model import _LaneSpeed
 from lectora.core.session import Session
 from tests.support import make_task_policy
 from lectora.components.security import TokenKind
@@ -37,6 +38,43 @@ def _run(mgr: TaskManager, key: str = "k", fn=None, **kw):
     task = mgr.create("demo", key, **kw)
     mgr.submit(task, fn or (lambda _t: None))
     return task
+
+
+class TestLaneSpeed:
+    def test_window_evicts_old_samples(self):
+        speed = _LaneSpeed()
+        key = ("download", "", "count", 100)
+        speed.record(0.0, 0, 100, key, show_eta=True)
+        speed.record(10.0, 10, 100, key, show_eta=True)
+        speed.record(21.0, 21, 100, key, show_eta=True)
+        assert speed.eta == pytest.approx(79.0)
+
+    def test_key_change_and_regression_reset_samples(self):
+        speed = _LaneSpeed()
+        key = ("download", "", "count", 100)
+        speed.record(0.0, 0, 100, key, show_eta=True)
+        speed.record(2.0, 20, 100, key, show_eta=True)
+        assert speed.eta == pytest.approx(8.0)
+        other = ("download", "下一步", "count", 100)
+        speed.record(3.0, 30, 100, other, show_eta=True)
+        assert speed.eta is None
+        speed.record(5.0, 50, 100, other, show_eta=True)
+        assert speed.eta == pytest.approx(5.0)
+        speed.record(6.0, 0, 100, other, show_eta=True)
+        assert speed.eta is None
+
+    def test_done_frame_clears_eta(self, mgr, monkeypatch):
+        clock = [1000.0]
+        monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+        t = mgr.create("demo", "k")
+        t.sink(Progress(phase="download", depth=1, title="下载",
+                        done=0, total=100))
+        clock[0] += 2.0
+        t.sink(Progress(phase="download", depth=1, title="下载",
+                        done=20, total=100))
+        assert t.snapshot["stages"][0]["eta"] == pytest.approx(8.0)
+        t.sink(Progress(phase="done", depth=1))
+        assert t.snapshot["stages"] == []
 
 
 class TestLifecycle:
@@ -118,10 +156,11 @@ class TestProgress:
                 assert snap["phase"] == "总进度"
                 assert snap["phase"] != snap["stages"][0]["title"]
                 assert (snap["done"], snap["total"]) == (0, 3)
-                assert snap["stages"] == [{
-                    "depth": 1, "phase": "progress", "title": "分包下载",
-                    "done": 1, "total": 4, "current": "part1.txt",
-                }]
+                st = snap["stages"][0]
+                assert (st["depth"], st["phase"], st["title"]) == \
+                    (1, "progress", "分包下载")
+                assert (st["mode"], st["done"], st["total"],
+                        st["current"]) == ("count", 1, 4, "part1.txt")
             assert t.snapshot["phase"] == "总进度"
             assert t.snapshot["stages"] == []
             master.update(done=1, force=True)
@@ -151,6 +190,89 @@ class TestProgress:
         s = t.snapshot
         assert s["state"] == "done"
         assert s["phase"] == "warm"
+
+    def test_progress_mode_auto_and_explicit(self, mgr):
+        t = mgr.create("demo", "k")
+        t.sink(Progress(phase="download", bytes_done=1024, bytes_total=4096))
+        s = t.snapshot
+        assert (s["mode"], s["done"], s["total"]) == ("bytes", 1024, 4096)
+        t.sink(Progress(phase="download", depth=1, title="字节",
+                        bytes_done=1024, bytes_total=4096, mode="bytes"))
+        assert t.snapshot["stages"][0]["mode"] == "bytes"
+
+        t.sink(Progress(phase="download", done=2, total=4, bytes_done=1024))
+        s = t.snapshot
+        assert (s["mode"], s["done"], s["total"]) == ("count", 2, 4)
+
+        t.sink(Progress(phase="download", mode="bytes", done=2, total=4,
+                        bytes_done=2048, bytes_total=4096))
+        s = t.snapshot
+        assert (s["mode"], s["done"], s["total"]) == ("bytes", 2048, 4096)
+        t.sink(Progress(phase="download", depth=1, title="字节", mode="bytes",
+                        done=2, total=4, bytes_done=2048, bytes_total=4096))
+        assert t.snapshot["stages"][0]["mode"] == "bytes"
+
+    def test_eta_default_only_substages_and_explicit_override(self, mgr,
+                                                              monkeypatch):
+        clock = [1000.0]
+        monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+        t = mgr.create("demo", "k")
+
+        t.sink(Progress(phase="download", done=0, total=100))
+        clock[0] += 2.0
+        t.sink(Progress(phase="download", done=20, total=100))
+        assert t.snapshot["eta"] is None
+
+        t.sink(Progress(phase="download", depth=1, title="下载", done=0,
+                        total=100))
+        clock[0] += 2.0
+        t.sink(Progress(phase="download", depth=1, title="下载", done=20,
+                        total=100))
+        assert t.snapshot["stages"][0]["eta"] == pytest.approx(8.0)
+
+        t.sink(Progress(phase="download", title="主下载", show_eta=True,
+                        done=0, total=100))
+        clock[0] += 2.0
+        t.sink(Progress(phase="download", title="主下载", show_eta=True,
+                        done=20, total=100))
+        assert t.snapshot["eta"] == pytest.approx(8.0)
+
+        t.sink(Progress(phase="download", depth=1, title="下载 B",
+                        show_eta=False, done=0, total=100))
+        clock[0] += 2.0
+        t.sink(Progress(phase="download", depth=1, title="下载 B",
+                        show_eta=False, done=20, total=100))
+        assert t.snapshot["stages"][0]["eta"] is None
+
+        t.sink(Progress(phase="download", title="主下载 B", show_eta=True,
+                        done=0, total=0))
+        clock[0] += 2.0
+        t.sink(Progress(phase="download", title="主下载 B", show_eta=True,
+                        done=20, total=0))
+        assert t.snapshot["eta"] is None
+
+    def test_done_frame_clears_current_stage(self, mgr):
+        t = mgr.create("demo", "k")
+        t.sink(Progress(phase="download", done=1, total=4, current="part1.txt"))
+        assert t.snapshot["current"] == "part1.txt"
+        t.sink(Progress(phase="download", depth=1, title="下载",
+                        done=1, total=2, current="chunk1"))
+        assert t.snapshot["stages"][0]["current"] == "chunk1"
+
+        t.sink(Progress(phase="done", depth=1))
+        assert t.snapshot["current"] == ""
+        assert t.snapshot["stages"] == []
+        assert t.snapshot["state"] == "pending"
+
+        t.sink(Progress(phase="download", done=2, total=4, current="part2.txt"))
+        assert t.snapshot["current"] == "part2.txt"
+        t.sink(Progress(phase="done", depth=0))
+        assert t.snapshot["current"] == ""
+        assert t.snapshot["state"] == "pending"
+
+        t.sink(Progress(phase="download", done=3, total=4, current="part3.txt"))
+        mgr.finish(t)
+        assert t.snapshot["current"] == ""
 
     def test_task_logs_capture_task_scoped_logger_records(self, mgr):
         logger = logging.getLogger("reader.pipeline.source")
