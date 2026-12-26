@@ -54,7 +54,7 @@ def passthrough_image(src: str, alt: str = "") -> Optional[str]:
 
 
 def stream_image(src: str, alt: str = "") -> Optional[str]:
-    """网页渲染：**内部** src（assets / content）包装为 ``/api/internal?uri=``。
+    """网页渲染：**内部** src（assets / content）包装为 ``/api/uri?uri=``。
 
     其余（``data:`` / ``http(s)`` / ``mailto:`` / ``#anchor`` / 无 scheme …）
     一律原样，交给浏览器 —— 后端不代理，防 SSRF。**不下载、不查缓存**。
@@ -63,7 +63,7 @@ def stream_image(src: str, alt: str = "") -> Optional[str]:
     if not s.strip():
         return ""
     if Parser.parse(s).origin_type in ("assets", "content"):
-        return "/api/internal?uri=" + urllib.parse.quote(s, safe="")
+        return "/api/uri?uri=" + urllib.parse.quote(s, safe="")
     return s
 
 

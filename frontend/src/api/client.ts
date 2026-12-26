@@ -123,6 +123,10 @@ export function createApi(transport: Transport): Api {
     return env.data;
   }
 
+  function fetchPlaceholder(path: string, opts?: RequestOptions): Promise<TaskInfo> {
+    return gatewayGet<TaskInfo>('get://task/item/placeholder/' + enc(path), undefined, opts);
+  }
+
   return {
     nodeFeedKey(path) {
       return path ? `node:${path}` : 'tree';
@@ -195,16 +199,63 @@ export function createApi(transport: Transport): Api {
     },
 
     async getChapter(path, opts) {
+      try {
+        const snap = await fetchPlaceholder(path, opts);
+        if (snap && snap.state === 'running') {
+          return { ok: true, status: 200, chapter: { state: 'loading', path } };
+        }
+      } catch {
+        // 无占位符任务 / 权限不足时继续按普通章节读取。
+      }
       const r = await transport.get(uriRequestPath('get://content/' + path), opts);
       if (!r.ok) {
         return { ok: false, status: r.status, error: await errorMessage(r) };
       }
       const env = (await r.json()) as Envelope<ChapterData>;
-      return { ok: true, status: r.status, chapter: env.data };
+      const raw = env.data ?? {};
+      const meta =
+        raw.meta && typeof raw.meta === 'object'
+          ? (raw.meta as Record<string, unknown>)
+          : {};
+      const chain = Array.isArray(raw.chain)
+        ? raw.chain
+            .filter((x): x is Record<string, unknown> => Boolean(x) && typeof x === 'object')
+            .map((x) => ({
+              name: typeof x.name === 'string' ? x.name : '',
+              title: typeof x.title === 'string' ? x.title : '',
+            }))
+        : [];
+      let nav:
+        | { index?: number; total?: number; prev?: string | null; next?: string | null }
+        | undefined;
+      try {
+        nav = await gatewayGet('library://content/' + path, { query: 'nav' }, opts);
+      } catch {
+        nav = undefined;
+      }
+      const chapter: ChapterData = {
+        path: raw.path ?? path,
+        title: String(raw.title ?? ''),
+        name: String(raw.name ?? ''),
+        author: String(meta.author ?? ''),
+        description: String(meta.description ?? ''),
+        chain,
+        html: typeof raw.html === 'string' ? raw.html : '',
+        is_dir: Boolean(raw.is_dir),
+        ...(nav
+          ? {
+              index: nav.index,
+              total: nav.total,
+              prev: nav.prev,
+              next: nav.next,
+            }
+          : {}),
+      };
+      return { ok: true, status: r.status, chapter };
     },
 
     getPlaceholder(path, opts) {
-      return gatewayGet<TaskInfo>('get://task/item/placeholder/' + enc(path), undefined, opts);
+      return fetchPlaceholder(path, opts);
     },
 
     checkAuth(opts) {

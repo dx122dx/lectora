@@ -357,7 +357,7 @@ class TestGetMdHtml:
 
     def test_image_wrapped_in_figure(self, link_lib):
         html = link_lib.get_md("Halu/0001/0003")["html"]
-        assert '<figure><img src="/api/internal?uri=' in html
+        assert '<figure><img src="/api/uri?uri=' in html
         assert "<figcaption>图</figcaption></figure>" in html
 
 

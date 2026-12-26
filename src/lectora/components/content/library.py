@@ -313,7 +313,7 @@ class Library:
     def _html_from(self, blocks: list[Block], rel: str, meta: FreeDict) -> str:
         """节点树 → 网页 HTML。
 
-        图片走 stream 策略（内部 src → ``/api/internal``，不下载、不阻塞首屏）；
+        图片走 stream 策略（内部 src → ``/api/uri``，不下载、不阻塞首屏）；
         链接走站内 / wiki 策略（渲染期直接产出属性，不再对 HTML 做正则后处理）。
         """
         links = LibraryLinks(

@@ -44,7 +44,7 @@ def _html(md: str, **kw) -> str:
 def test_image_stream_wraps_internal_only():
     out = _html("![a](get://assets/cache/x.png) ![b](https://x/i.png) ![c](data:image/png;base64,AA)",
                 images=stream_image)
-    assert "/api/internal?uri=get%3A%2F%2Fassets%2Fcache%2Fx.png" in out
+    assert "/api/uri?uri=get%3A%2F%2Fassets%2Fcache%2Fx.png" in out
     assert 'src="https://x/i.png"' in out
     assert 'src="data:image/png;base64,AA"' in out
 

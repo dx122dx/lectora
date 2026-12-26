@@ -701,7 +701,7 @@ class AssetStore(SessionBound):
         """Markdown → HTML5 片段；图片按本仓库的能力处置。
 
         - ``stream=True``：图片只把**内部** src（assets / content）包装成
-          ``/api/internal?uri=``，其余原样；不下载、不阻塞；
+          ``/api/uri?uri=``，其余原样；不下载、不阻塞；
         - ``stream=False``：同步解析 → ``file://``，未命中给 ``img-missing``
           占位，``data:`` 保留内联（``allow_download`` 控制是否允许下载补全）。
         """

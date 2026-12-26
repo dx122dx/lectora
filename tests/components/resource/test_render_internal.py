@@ -163,7 +163,7 @@ class TestRenderMarkdown:
     def test_stream_wraps_internal(self, env):
         out = env.store.render_markdown(f"![alt]({URL_BASES})", env.token,
                               stream=True)
-        assert "/api/internal?uri=" in out
+        assert "/api/uri?uri=" in out
         assert env.http.calls == []
 
     def test_stream_http_untouched(self, env):

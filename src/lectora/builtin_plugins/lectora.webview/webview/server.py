@@ -49,6 +49,19 @@ def sanitize_gateway_params(uri: str, params: FreeDict,
     return clean
 
 
+def _is_public_read_uri(uri: str) -> bool:
+    """可直接由 <img> 等导航发起的只读 URI（无法带自定义请求头）。"""
+    try:
+        parsed = Parser.parse(uri)
+    except Exception:
+        return False
+    if parsed.origin_type not in ("assets", "content"):
+        return False
+    if parsed.runner not in ("get", "read", "library", "json", "url-bases"):
+        return False
+    return not _is_mutating_uri(uri)
+
+
 def _is_mutating_uri(uri: str) -> bool:
     """GUI 网关的 GET 只读边界：写操作必须走 POST。"""
     try:
@@ -388,9 +401,9 @@ class ExportHandler(BaseHTTPRequestHandler):
         self._json({"kind": kind, "data": data})
 
     def _get_uri(self, qs: dict[str, list[str]]) -> None:
-        if not self._require_gateway_header():
-            return self._err("缺少请求来源标识", 403)
         uri = (qs.get("uri") or [""])[0]
+        if not self._require_gateway_header() and not _is_public_read_uri(uri):
+            return self._err("缺少请求来源标识", 403)
         if _is_mutating_uri(uri):
             return self._err("该 URI 需要 POST", 405)
         params = {k: v[0] for k, v in qs.items() if k != "uri" and v}

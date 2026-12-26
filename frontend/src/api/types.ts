@@ -46,6 +46,7 @@ export interface ChapterData {
   name?: string;
   author?: string;
   description?: string;
+  meta?: Record<string, unknown>;
   chain?: Crumb[];
   html?: string;
   index?: number;

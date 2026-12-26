@@ -121,8 +121,18 @@ def test_gateway_requires_auth(env):
     assert code == 401
     code, _ = _gateway_get(srv, "get://content/test", token="garbage")
     assert code == 401
-    code, _ = _get(srv, _uri_url("get://content/test"), gateway_header=False)
+    code, _ = _get(srv, _uri_url("get://task/types"), gateway_header=False)
     assert code == 403
+
+
+def test_gateway_public_read_allows_image_without_custom_header(
+        env, make_token):
+    srv, _lib, _tmp = env
+    tok = make_token(["get://assets/**"], name="reader")
+    code, body = _get(srv, _uri_url("get://assets/cache/x.png"),
+                      token=tok, gateway_header=False)
+    assert code == 200
+    assert body == PNG
 
 
 def test_gateway_content_json(env, make_token):
