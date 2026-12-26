@@ -106,6 +106,23 @@ def test_read_page_asset_within_declared_assets(session):
         reg.read_page_asset("demo:ghost")
 
 
+def test_read_page_asset_rejects_symlink_escape(session, tmp_path):
+    _write_plugin(session, [_page()], [_panel()], files={
+        "web/dist/index.html": "<h1>reader</h1>",
+    })
+    secret = tmp_path / "outside-secret.txt"
+    secret.write_text("not exposed", encoding="utf-8")
+    plugin_dir = session.get[PathsComponent]().plugin_code_dir / "demo"
+    link = plugin_dir / "web" / "dist" / "leak.txt"
+    try:
+        link.symlink_to(secret)
+    except OSError:
+        pytest.skip("当前环境无法创建符号链接")
+    reg = session.get[PluginRegistryComponent]()
+    with pytest.raises(PermissionError):
+        reg.read_page_asset("demo:reader", "leak.txt")
+
+
 def test_duplicate_page_id_fails_activation(session):
     pid = _write_plugin(session, [_page(), _page()], [_panel()])
     reg = session.get[PluginRegistryComponent]()

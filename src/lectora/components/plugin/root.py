@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import Any, Generator, Iterator, Optional
 
 from lectora.utils.json import read_text_smart
-from lectora.utils.paths import norm_rel
+from lectora.utils.paths import has_dotdot, is_contained, norm_rel
 
 _SKIP_DIRS = {".git", "__pycache__", ".pytest_cache", ".mypy_cache",
               ".ruff_cache", ".tox", ".eggs"}
@@ -201,6 +201,33 @@ class PluginRoot:
 
     def read_text(self, rel: str) -> str:
         return read_text_smart(rel, self.read_bytes(rel))
+
+    def read_file_within(self, rel: str, *, root_rel: str) -> bytes:
+        """读取 ``root_rel`` 目录内的 ``rel``；拒绝 ``..``、绝对路径与符号链接逃逸。"""
+        raw_rel = str(rel or "")
+        raw_root = str(root_rel or "")
+        if (not raw_rel or raw_rel.startswith(("/", "\\"))
+                or raw_root.startswith(("/", "\\"))
+                or has_dotdot(raw_rel) or has_dotdot(raw_root)):
+            raise ValueError(f"资产路径非法：{rel!r}")
+        rel_norm = norm_rel(raw_rel)
+        root_norm = norm_rel(raw_root)
+        if not rel_norm:
+            raise ValueError(f"资产路径非法：{rel!r}")
+        if self._folder is not None:
+            base = (self._folder / root_norm).resolve()
+            if not is_contained(base, self._folder):
+                raise PermissionError(f"资产目录越界：{root_rel!r}")
+            target = (base / rel_norm).resolve()
+            if not is_contained(target, base):
+                raise PermissionError(f"资产路径越界：{rel!r}")
+            if not target.is_file():
+                raise FileNotFoundError(rel)
+            return target.read_bytes()
+        combined = f"{root_norm}/{rel_norm}" if root_norm else rel_norm
+        if not self.is_file(combined):
+            raise FileNotFoundError(rel)
+        return self.read_bytes(combined)
 
     def is_file(self, rel: str) -> bool:
         rel = _norm_rel(rel)

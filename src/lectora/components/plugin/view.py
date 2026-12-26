@@ -137,7 +137,8 @@ class PluginView:
         infos = self.infos()
         if not names:
             return list(infos), []
-        by_id = {info.id: info for info in infos}
+        # 冲突败出条目仍出现在 infos() 供诊断，但按 id 查找必须命中实际可加载的赢家
+        by_id = {info.id: info for info in infos if not info.conflict}
         hits: list[PluginInfo] = []
         missing: list[str] = []
         for name in names:

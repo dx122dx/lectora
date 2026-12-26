@@ -24,13 +24,14 @@ from typing import TYPE_CHECKING, Optional
 from lectora.components.catalog import FormatItem, SourceInfo
 from lectora.components.module import Module
 from lectora.utils.identifier import Identifier
-from lectora.utils.paths import has_dotdot, norm_rel
+from lectora.utils.paths import has_dotdot
 from .contribution import (KIND_FORMAT, KIND_MODULE, KIND_PAGE, KIND_PANEL,
                            KIND_SOURCE, Contribution, ContributionRegistry)
 from .manifest import PluginManifest
 from .ui import PageSpec
 
 if TYPE_CHECKING:  # 仅类型：view 与 registry 互相引用的是同一个装配方
+    from .root import PluginRoot
     from .view import PluginView
 
 
@@ -41,6 +42,8 @@ class PluginRegistry:
     contributions: ContributionRegistry = field(
         default_factory=ContributionRegistry)
     manifests: dict[str, PluginManifest] = field(default_factory=dict)
+    #: 实际激活插件的根目录（加载时绑定，避免按 id 重查时命中冲突败出条目）
+    roots: dict[str, "PluginRoot"] = field(default_factory=dict)
     status: dict[str, str] = field(default_factory=dict)
     #: 发现期冲突等未能归到单个插件 id 的问题（用于诊断，不参与加载）。
     issues: list[str] = field(default_factory=list)
@@ -94,22 +97,18 @@ class PluginRegistry:
         ns = contrib.ident.namespace
         if ns not in self.manifests or self.view is None:
             raise PermissionError(f"插件 {ns} 未激活")
-        infos, _missing = self.view.find([ns])
-        if not infos or not self.view.is_trusted(infos[0]):
-            raise PermissionError(f"插件 {ns} 未受信")
-        root = infos[0].root
+        root = self.roots.get(ns)
         if root is None:
             raise FileNotFoundError(f"插件 {ns} 内容不可用")
+        info = next((i for i in self.view.infos() if i.root is root), None)
+        if info is None or not self.view.is_trusted(info):
+            raise PermissionError(f"插件 {ns} 未受信")
         sub = relpath if relpath else spec.entry
-        if (not isinstance(sub, str) or not sub
-                or sub.startswith(("/", "\\")) or has_dotdot(sub)):
+        if not isinstance(sub, str) or not sub:
             raise ValueError(f"资产路径非法：{relpath!r}")
-        target = norm_rel(f"{spec.assets}/{sub}")
-        if target != spec.assets and not target.startswith(spec.assets + "/"):
-            raise ValueError(f"资产路径越界：{relpath!r}")
-        if not root.is_file(target):
-            raise FileNotFoundError(relpath or spec.entry)
-        return root.read_bytes(target)
+        if sub.startswith(("/", "\\")) or has_dotdot(sub):
+            raise ValueError(f"资产路径非法：{relpath!r}")
+        return root.read_file_within(sub, root_rel=spec.assets)
 
 
 __all__ = ["PluginRegistry"]

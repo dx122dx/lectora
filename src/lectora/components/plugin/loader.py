@@ -310,6 +310,7 @@ def _register(manifest: PluginManifest, root: PluginRoot,
             _rollback_resources(session, ns, added)
         raise
     registry.manifests[ns] = manifest
+    registry.roots[ns] = root
 
 
 def _register_resources(session: "Session", ns: str,

@@ -169,3 +169,25 @@ class TestBuiltinAndConflicts:
         reg = _load(tmp_path)
         assert reg.status["dup"] == "ok"
         assert any("已被" in issue for issue in reg.issues)
+
+    def test_find_and_page_assets_use_winning_duplicate(self, tmp_path):
+        for folder, marker in (("one", "ONE"), ("two", "TWO")):
+            base = tmp_path / "plugins" / folder
+            manifest = _plugin_manifest("dup", provides={
+                "modules": {"m": "entry.mod:MOD"},
+                "pages": ["ui/pages.json"],
+            })
+            _write_plugin(base, manifest)
+            (base / "ui").mkdir()
+            (base / "ui" / "pages.json").write_text(json.dumps([{
+                "id": "reader", "assets": "static", "entry": "index.html",
+            }]), encoding="utf-8")
+            (base / "static").mkdir()
+            (base / "static" / "index.html").write_text(
+                marker, encoding="utf-8")
+        reg = _load(tmp_path)
+        assert reg.status["dup"] == "ok"
+        infos, missing = reg.view.find(["dup"])
+        assert not missing and len(infos) == 1
+        assert infos[0].name == "one"
+        assert reg.read_page_asset("dup:reader") == b"ONE"
