@@ -68,17 +68,20 @@ def _fake_session_module(config: object) -> SimpleNamespace:
     return SimpleNamespace(Session=FakeSession)
 
 
+def _fake_view(host: str, port: int) -> SimpleNamespace:
+    return SimpleNamespace(settings=SimpleNamespace(
+        load=lambda _ns: {"host": host, "port": port}))
+
+
 def test_wait_backend_prefers_cli_port(monkeypatch) -> None:
     proxy = _load_agent()
-    config = SimpleNamespace(
-        snapshot=SimpleNamespace(
-            server=SimpleNamespace(host="127.0.0.1", port=8000)))
+    view = _fake_view("127.0.0.1", 8000)
 
     monkeypatch.setattr(proxy, "backend_port_from_argv", lambda: 8765)
     monkeypatch.setitem(sys.modules, "lectora.core.session",
-                        _fake_session_module(config))
-    monkeypatch.setitem(sys.modules, "lectora.components.config.component",
-                        SimpleNamespace(ConfigComponent=object))
+                        _fake_session_module(view))
+    monkeypatch.setitem(sys.modules, "lectora.components.plugin.component",
+                        SimpleNamespace(PluginViewComponent=object))
 
     host, port = proxy._wait_backend(0.1)
     assert (host, port) == ("127.0.0.1", 8765)
@@ -86,15 +89,13 @@ def test_wait_backend_prefers_cli_port(monkeypatch) -> None:
 
 def test_wait_backend_uses_config_port(monkeypatch) -> None:
     proxy = _load_agent()
-    config = SimpleNamespace(
-        snapshot=SimpleNamespace(
-            server=SimpleNamespace(host="0.0.0.0", port=9002)))
+    view = _fake_view("0.0.0.0", 9002)
 
     monkeypatch.setattr(proxy, "backend_port_from_argv", lambda: None)
     monkeypatch.setitem(sys.modules, "lectora.core.session",
-                        _fake_session_module(config))
-    monkeypatch.setitem(sys.modules, "lectora.components.config.component",
-                        SimpleNamespace(ConfigComponent=object))
+                        _fake_session_module(view))
+    monkeypatch.setitem(sys.modules, "lectora.components.plugin.component",
+                        SimpleNamespace(PluginViewComponent=object))
 
     host, port = proxy._wait_backend(0.1)
     assert (host, port) == ("0.0.0.0", 9002)
@@ -111,8 +112,8 @@ def test_wait_backend_timeout(monkeypatch) -> None:
 
     monkeypatch.setitem(sys.modules, "lectora.core.session",
                         SimpleNamespace(Session=NeverReady))
-    monkeypatch.setitem(sys.modules, "lectora.components.config.component",
-                        SimpleNamespace(ConfigComponent=object))
+    monkeypatch.setitem(sys.modules, "lectora.components.plugin.component",
+                        SimpleNamespace(PluginViewComponent=object))
 
     with pytest.raises(RuntimeError, match="超时"):
         proxy._wait_backend(0.03)
