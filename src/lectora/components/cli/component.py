@@ -56,6 +56,7 @@ class CliComponent(marks.Component[Cli]):
 __all__ = ["CLI_PERMISSIONS", "CliComponent"]
 
 # 导入即注册命令节点（顺序 = 帮助里的命令顺序）。
+from .commands import read  # noqa: F401,E402
 from .commands import export  # noqa: F401,E402
 from .commands import sources  # noqa: F401,E402
 from .commands import contributions  # noqa: F401,E402
