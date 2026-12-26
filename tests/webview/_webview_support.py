@@ -38,11 +38,14 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
 
 def _request(srv, path: str, *, token: str = "", method: str = "GET",
-             body: bytes = b"") -> tuple[int, Any, bytes]:
+             body: bytes = b"", gateway_header: bool = True
+             ) -> tuple[int, Any, bytes]:
     host, port = srv.server_address[:2]
     headers = {"Cookie": f"lgqm_token={token}"} if token else {}
     if body:
         headers["Content-Type"] = "application/json"
+    if gateway_header and path.startswith("/api/uri"):
+        headers["X-Requested-With"] = "LectoraWebview"
     req = Request(f"http://{host}:{port}{path}", headers=headers,
                   method=method, data=body if body else None)
     try:
@@ -52,8 +55,10 @@ def _request(srv, path: str, *, token: str = "", method: str = "GET",
         return e.code, e.headers, e.read()
 
 
-def _get(srv, path: str, *, token: str = "") -> tuple[int, bytes]:
-    code, _headers, body = _request(srv, path, token=token)
+def _get(srv, path: str, *, token: str = "",
+         gateway_header: bool = True) -> tuple[int, bytes]:
+    code, _headers, body = _request(srv, path, token=token,
+                                    gateway_header=gateway_header)
     return code, body
 
 

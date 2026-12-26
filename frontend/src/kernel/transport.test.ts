@@ -77,7 +77,10 @@ describe('createTransport', () => {
     const [url, init] = fetchImpl.mock.calls[0]!;
     expect(url).toBe('/api/tasks');
     expect(init?.method).toBe('POST');
-    expect(init?.headers).toEqual({ 'Content-Type': 'application/json' });
+    expect(init?.headers).toEqual({
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'LectoraWebview',
+    });
     expect(init?.body).toBe(JSON.stringify({ type: 'export', params: { x: 1 } }));
   });
 

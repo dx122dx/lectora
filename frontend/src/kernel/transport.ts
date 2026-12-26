@@ -36,8 +36,11 @@ export function createTransport({ authorize, fetchImpl }: TransportDeps): Transp
     path: string,
     { method = 'GET', body, headers, signal, authRetry = true }: RequestOptions = {},
   ): Promise<Response> {
-    const init: RequestInit = { method, signal };
-    if (headers) init.headers = headers;
+    const finalHeaders: Record<string, string> = {
+      'X-Requested-With': 'LectoraWebview',
+      ...(headers ?? {}),
+    };
+    const init: RequestInit = { method, signal, headers: finalHeaders };
     if (body !== undefined) {
       init.body = typeof body === 'string' ? body : JSON.stringify(body);
     }

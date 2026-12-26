@@ -64,10 +64,15 @@ def _permissions(value: Any, *, where: str, field_name: str) -> tuple[str, ...]:
     if not isinstance(value, list):
         raise ConfigError(f"{where} 的 {field_name} 必须是数组")
     out: list[str] = []
-    for item in value:
-        text = str(item or "").strip()
-        if text:
-            out.append(text)
+    for i, item in enumerate(value, start=1):
+        if not isinstance(item, str) or not item.strip():
+            raise ConfigError(
+                f"{where} 的 {field_name} 第 {i} 项必须是非空字符串")
+        text = item.strip()
+        if text.startswith("!"):
+            raise ConfigError(
+                f"{where} 的 {field_name} 第 {i} 项不能是否定权限：{text!r}")
+        out.append(text)
     return tuple(out)
 
 

@@ -160,10 +160,7 @@ def test_custom_auth_groups_from_plugin_settings(env):
     try:
         code, data = _json_dict(srv, "/api/auth/permissions")
         assert code == 200
-        ids = [g["id"] for g in data["groups"]]
-        assert ids[0] == "read"
-        # 自定义组未覆盖页面声明的权限时，页面所需权限自动并入可选组
-        assert any(i.startswith("ui.page.") for i in ids)
+        assert [g["id"] for g in data["groups"]] == ["read"]
     finally:
         srv.shutdown()
         srv.server_close()

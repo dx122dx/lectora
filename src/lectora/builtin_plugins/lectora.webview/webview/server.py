@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 from lectora.components.plugin.contribution import KIND_PAGE
 from lectora.components.plugin.component import PluginRegistryComponent
 from lectora.components.plugin.ui import page_to_dict, panel_to_dict
+from lectora.components.resource.uri import Parser
 from lectora.components.security import RenewPolicy, TokenLike, TokenStr
 from lectora.core.session import Session
 from lectora.facade import (Facade, FacadeError, FacadeUnauthenticated,
@@ -35,6 +36,37 @@ from .settings import WebviewSettings
 _log = get_logger("webview.server")
 
 SHELL_PAGE = "lectora.webview:shell"
+GATEWAY_HEADER = "X-Requested-With"
+GATEWAY_HEADER_VALUE = "LectoraWebview"
+
+
+def sanitize_gateway_params(uri: str, params: FreeDict,
+                            output_dir: Optional[Path]) -> FreeDict:
+    """浏览器不得指定 copy_to；导出任务只能复制到服务端配置的目录。"""
+    clean = {k: v for k, v in params.items() if k != "copy_to"}
+    if output_dir and uri.startswith("get://task/create/"):
+        clean["copy_to"] = str(output_dir)
+    return clean
+
+
+def _is_mutating_uri(uri: str) -> bool:
+    """GUI 网关的 GET 只读边界：写操作必须走 POST。"""
+    try:
+        parsed = Parser.parse(uri)
+    except Exception:
+        return False
+    if parsed.runner == "open":
+        return True
+    segs = [s for s in parsed.path.strip("/").split("/") if s]
+    if parsed.origin_type == "task":
+        return bool(segs and segs[0] in ("create", "cancel", "delete"))
+    if parsed.origin_type == "security":
+        return bool(segs[:1] == ["tokens"] and len(segs) > 1
+                    and segs[1] in ("derive", "revoke", "renew", "prune"))
+    if parsed.origin_type == "contribution":
+        return bool(segs[:2] and segs[0] == "dynamic"
+                    and len(segs) > 1 and segs[1] in ("new", "remove"))
+    return False
 
 
 class ExportServer(ThreadingHTTPServer):
@@ -119,6 +151,20 @@ class ExportHandler(BaseHTTPRequestHandler):
 
     def _registry(self) -> Any:
         return self.server.session.get[PluginRegistryComponent]()
+
+    def _token_covers(self, permissions: tuple[str, ...]) -> bool:
+        tok = self._token()
+        if tok is None:
+            return False
+        try:
+            tokens = Facade(tok).tokens
+            tokens.query_self()
+            return not permissions or bool(tokens.covers_self(list(permissions)))
+        except FacadeError:
+            return False
+
+    def _require_gateway_header(self) -> bool:
+        return self.headers.get(GATEWAY_HEADER) == GATEWAY_HEADER_VALUE
 
     # ------------------------------------------------------------------ #
     # 流式响应
@@ -255,6 +301,9 @@ class ExportHandler(BaseHTTPRequestHandler):
         try:
             contribution = registry.contributions.resolve(KIND_PAGE, qualified)
             spec = contribution.data
+            if qualified != SHELL_PAGE and not self._token_covers(
+                    tuple(getattr(spec, "permissions", ()) or ())):
+                return self._err("未授权访问该页面", 403)
             if not rest:
                 data = registry.read_page_asset(qualified, "")
                 served = spec.entry
@@ -287,6 +336,9 @@ class ExportHandler(BaseHTTPRequestHandler):
         pages: list[FreeDict] = []
         for c in registry.pages:
             spec = c.data
+            perms = tuple(getattr(spec, "permissions", ()) or ())
+            if not self._token_covers(perms):
+                continue
             view = page_to_dict(spec)
             view["id"] = c.ident.qualified
             view["namespace"] = c.ident.namespace
@@ -297,6 +349,9 @@ class ExportHandler(BaseHTTPRequestHandler):
         panels: list[FreeDict] = []
         for c in registry.panels:
             spec = c.data
+            perms = tuple(getattr(spec, "permissions", ()) or ())
+            if not self._token_covers(perms):
+                continue
             view = panel_to_dict(spec)
             view["id"] = c.ident.qualified
             view["namespace"] = c.ident.namespace
@@ -307,9 +362,6 @@ class ExportHandler(BaseHTTPRequestHandler):
             "shell": f"/app/{SHELL_PAGE.replace(':', '/')}/",
             "pages": pages,
             "panels": panels,
-            "options": {
-                "output_dir": str(self.server.output_dir or ""),
-            },
         })
 
     # ------------------------------------------------------------------ #
@@ -319,6 +371,8 @@ class ExportHandler(BaseHTTPRequestHandler):
     def _send_uri_result(self, uri: str, params: FreeDict) -> None:
         if not uri:
             return self._err("缺少 uri", 400)
+        params = sanitize_gateway_params(
+            uri, params, self.server.output_dir)
         resp = Facade(self._token()).invoke(uri, **params)
         if not resp.ok:
             code, msg = _err_info(resp)
@@ -334,11 +388,17 @@ class ExportHandler(BaseHTTPRequestHandler):
         self._json({"kind": kind, "data": data})
 
     def _get_uri(self, qs: dict[str, list[str]]) -> None:
+        if not self._require_gateway_header():
+            return self._err("缺少请求来源标识", 403)
         uri = (qs.get("uri") or [""])[0]
+        if _is_mutating_uri(uri):
+            return self._err("该 URI 需要 POST", 405)
         params = {k: v[0] for k, v in qs.items() if k != "uri" and v}
         self._send_uri_result(uri, params)
 
     def _post_uri(self) -> None:
+        if not self._require_gateway_header():
+            return self._err("缺少请求来源标识", 403)
         payload = self._read_json_body()
         uri = str(payload.get("uri") or "").strip()
         raw_params = payload.get("params")
@@ -355,7 +415,7 @@ class ExportHandler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------------ #
 
     def _auth_groups(self) -> dict[str, dict[str, Any]]:
-        return auth_groups(self.server.settings, self._registry())
+        return auth_groups(self.server.settings)
 
     def _get_auth_check(self) -> None:
         try:

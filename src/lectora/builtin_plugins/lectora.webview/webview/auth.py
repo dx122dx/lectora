@@ -21,34 +21,14 @@ _log = get_logger("webview.auth")
 _AUTH_CLIENT_RE = re.compile(r"[0-9a-zA-Z_-]{4,64}")
 
 
-def auth_groups(settings: WebviewSettings,
-                registry: Any = None) -> dict[str, dict[str, Any]]:
-    """配置权限组 + 页面/面板声明的所需权限。"""
-    groups: dict[str, dict[str, Any]] = {
+def auth_groups(settings: WebviewSettings) -> dict[str, dict[str, Any]]:
+    """网页授权只使用插件配置里的权限组；页面声明不能生成或覆盖授权组。"""
+    return {
         gid: {"label": str(g["label"]),
               "permission": list(g["permission"]),
               "type": str(g["type"])}
         for gid, g in settings.auth.groups.items()
     }
-    if registry is None:
-        return groups
-    configured = {p for g in groups.values() for p in g["permission"]}
-    for kind, items in (("page", registry.pages), ("panel", registry.panels)):
-        for contrib in items:
-            perms = tuple(getattr(contrib.data, "permissions", ()) or ())
-            if not perms or all(p in configured for p in perms):
-                continue
-            ns = contrib.ident.namespace
-            bare = contrib.ident.name
-            gid = f"ui.{kind}.{ns}.{bare}"
-            label = str(getattr(contrib.data, "title", "") or bare)
-            groups[gid] = {
-                "label": f"插件{('页面' if kind == 'page' else '面板')}：{label}",
-                "permission": list(perms),
-                "type": "default",
-            }
-            configured.update(perms)
-    return groups
 
 
 def auth_menu(groups: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:

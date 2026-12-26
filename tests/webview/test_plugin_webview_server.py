@@ -8,8 +8,25 @@ import json
 import re
 
 from tests.webview._webview_support import (  # noqa: F401
-    PNG, _gateway_get, _gateway_json, _gateway_post, _get, _json_dict,
+    PNG, WS, _gateway_get, _gateway_json, _gateway_post, _get, _json_dict,
     _ndjson, _post, _uri_url, env)
+
+
+def _full_token(make_token):
+    return make_token(["*://**"], name="ui-admin")
+
+
+def test_reader_page_requires_declared_permissions(env, make_token):
+    srv, _lib, _tmp = env
+    code, _ = _get(srv, "/app/lectora.webview.reader/reader/")
+    assert code == 403
+    limited = make_token(["get://assets/**"], name="reader-limited")
+    code, _ = _get(srv, "/app/lectora.webview.reader/reader/",
+                   token=limited)
+    assert code == 403
+    code, _ = _get(srv, "/app/lectora.webview.reader/reader/",
+                   token=_full_token(make_token))
+    assert code == 200
 
 
 def test_root_redirects_to_shell_page(env):
@@ -62,9 +79,10 @@ def test_page_asset_traversal_rejected(env):
         conn.close()
 
 
-def test_ui_metadata_lists_pages_and_panels(env):
+def test_ui_metadata_lists_pages_and_panels(env, make_token):
     srv, _lib, _tmp = env
-    code, data = _json_dict(srv, "/api/ui")
+    tok = _full_token(make_token)
+    code, data = _json_dict(srv, "/api/ui", token=tok)
     assert code == 200
     page_ids = [p["id"] for p in data["pages"]]
     assert "lectora.webview:shell" in page_ids
@@ -80,6 +98,20 @@ def test_ui_metadata_lists_pages_and_panels(env):
                for b in p["blocks"])
 
 
+def test_ui_metadata_filters_by_token_coverage(env, make_token):
+    srv, _lib, _tmp = env
+    code, data = _json_dict(srv, "/api/ui")
+    assert code == 200
+    assert data["pages"] == [] and data["panels"] == []
+    partial = make_token(["get://security/tokens/*/@self",
+                          "get://content/**"], name="partial")
+    code, data = _json_dict(srv, "/api/ui", token=partial)
+    assert code == 200
+    assert [p["id"] for p in data["pages"]] == ["lectora.webview:shell"]
+    assert "lectora.webview.reader:reader-info" in [
+        p["id"] for p in data["panels"]]
+
+
 def test_gateway_requires_auth(env):
     srv, _lib, _tmp = env
     code, _ = _gateway_get(srv, "get://content/test")
@@ -89,6 +121,8 @@ def test_gateway_requires_auth(env):
     assert code == 401
     code, _ = _gateway_get(srv, "get://content/test", token="garbage")
     assert code == 401
+    code, _ = _get(srv, _uri_url("get://content/test"), gateway_header=False)
+    assert code == 403
 
 
 def test_gateway_content_json(env, make_token):
@@ -140,3 +174,27 @@ def test_gateway_post_passes_structured_params(env, make_token):
     data = json.loads(body.decode("utf-8"))
     assert data["kind"] == "value"
     assert isinstance(data["data"], list)
+
+
+def test_gateway_get_rejects_mutating_uri(env, make_token):
+    srv, _lib, _tmp = env
+    tok = _full_token(make_token)
+    code, _ = _gateway_get(srv, "get://task/delete/export/k1", token=tok)
+    assert code == 405
+    code, _ = _gateway_get(srv, "get://security/tokens/revoke/x", token=tok)
+    assert code == 405
+    code, _ = _gateway_get(srv, "open://assets/x?mode=w", token=tok)
+    assert code == 405
+
+
+def test_gateway_copy_to_param_is_server_controlled(tmp_path):
+    out = tmp_path / "out"
+    params = {"params": {"x": 1}, "copy_to": "/evil"}
+    clean = WS.sanitize_gateway_params("get://task/create/export", params, out)
+    assert clean == {"params": {"x": 1}, "copy_to": str(out)}
+    clean = WS.sanitize_gateway_params(
+        "get://task/create/export", params, None)
+    assert clean == {"params": {"x": 1}}
+    other = WS.sanitize_gateway_params(
+        "get://content/a", {"copy_to": "/evil"}, out)
+    assert other == {}

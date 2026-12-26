@@ -112,7 +112,6 @@ export interface Api {
 
 export function createApi(transport: Transport): Api {
   const noRetry: RequestOptions = { authRetry: false };
-  let uiCache: Promise<UiResponse> | null = null;
 
   async function gatewayGet<T>(uri: string, params?: Record<string, unknown>, opts?: RequestOptions): Promise<T> {
     const env = await transport.getJson<Envelope<T>>(uriRequestPath(uri, params), opts);
@@ -122,20 +121,6 @@ export function createApi(transport: Transport): Api {
   async function gatewayPost<T>(uri: string, params?: Record<string, unknown>, opts?: RequestOptions): Promise<T> {
     const env = await transport.postJson<Envelope<T>>('/api/uri', { uri, params: params ?? {} }, opts);
     return env.data;
-  }
-
-  async function uiOptions(): Promise<UiResponse | null> {
-    if (!uiCache) {
-      uiCache = transport.getJson<UiResponse>('/api/ui', { authRetry: false }).catch(() => ({
-        pages: [],
-        panels: [],
-      }));
-    }
-    try {
-      return await uiCache;
-    } catch {
-      return null;
-    }
   }
 
   return {
@@ -285,22 +270,20 @@ export function createApi(transport: Transport): Api {
       );
     },
 
-    async createTask(typeId, params, opts) {
-      const ui = await uiOptions();
-      const copyTo = String(ui?.options?.output_dir ?? '');
+    createTask(typeId, params, opts) {
       return gatewayPost<TaskCreateResult>(
         `get://task/create/${enc(typeId)}`,
-        copyTo ? { params, copy_to: copyTo } : { params },
+        { params },
         opts,
       );
     },
 
     cancelTask(kind, key, opts) {
-      return gatewayGet<unknown>(`get://task/cancel/${enc(kind)}/${enc(key)}`, undefined, opts);
+      return gatewayPost<unknown>(`get://task/cancel/${enc(kind)}/${enc(key)}`, {}, opts);
     },
 
     deleteTask(kind, key, opts) {
-      return gatewayGet<unknown>(`get://task/delete/${enc(kind)}/${enc(key)}`, undefined, opts);
+      return gatewayPost<unknown>(`get://task/delete/${enc(kind)}/${enc(key)}`, {}, opts);
     },
 
     getUi(opts) {

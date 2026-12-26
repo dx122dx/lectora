@@ -162,3 +162,12 @@ def test_permissions_must_be_list(session):
     reg = session.get[PluginRegistryComponent]()
     assert "必须是数组" in reg.status[pid]
     assert pid not in reg.manifests
+
+
+@pytest.mark.parametrize("perms", [[123], ["get://x/**", ""],
+                                    ["!get://x/**"]])
+def test_permissions_items_validated(session, perms):
+    pid = _write_plugin(session, [_page(permissions=perms)], [])
+    reg = session.get[PluginRegistryComponent]()
+    assert pid not in reg.manifests
+    assert "permissions" in reg.status[pid]

@@ -234,6 +234,7 @@ function ShellLayout({ api }: { api: Api }) {
               id="shell-frame"
               title={selected.title || selected.name}
               src={selected.url}
+              sandbox="allow-scripts allow-forms allow-downloads allow-popups allow-same-origin"
             />
           ) : null}
           {!error && authorized && !selected ? (
