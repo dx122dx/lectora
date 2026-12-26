@@ -1,1 +1,5 @@
+* text=auto eol=lf
+
 src/lectora/webview/static/** -diff linguist-generated=true
+uv.lock -diff linguist-generated=true
+frontend/pnpm-lock.yaml -diff linguist-generated=true
