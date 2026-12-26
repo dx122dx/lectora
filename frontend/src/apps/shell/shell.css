@@ -55,7 +55,8 @@ body {
   background: var(--hover);
   color: var(--accent);
 }
-#shell-nav button.on {
+#shell-nav button.on,
+.shell-actions button.on {
   background: var(--accent-soft);
   color: var(--accent);
   border-color: var(--accent);
@@ -83,88 +84,10 @@ body {
   border: 0;
   background: var(--bg);
 }
-#shell-panels {
-  width: 280px;
-  flex: none;
-  overflow: auto;
-  padding: 16px;
-  background: var(--panel);
-  border-left: 1px solid var(--line);
-}
-.shell-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  color: var(--sub);
-  padding: 24px;
-  text-align: center;
-}
-.ui-panel {
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--card);
-  margin-bottom: 14px;
-}
-.ui-panel-title {
-  font-size: 14px;
-  margin: 0 0 8px;
-}
-.ui-panel-desc {
-  color: var(--sub);
-  font-size: 12px;
-  margin: 0 0 8px;
-}
-.ui-panel-text {
-  font-size: 13px;
-  line-height: 1.7;
-  margin: 6px 0;
-}
-.ui-panel-fields {
-  margin: 8px 0;
-}
-.ui-panel-field {
-  margin: 8px 0;
-}
-.ui-panel-field dt {
-  font-size: 12px;
-  color: var(--sub);
-}
-.ui-panel-field dd {
-  margin: 2px 0 0;
-  font-size: 13px;
-  word-break: break-word;
-}
-.ui-panel-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
-}
-.ui-panel-actions button {
-  border: 1px solid var(--line);
-  background: var(--card);
-  color: var(--ink);
-  border-radius: 6px;
-  padding: 5px 10px;
-  cursor: pointer;
-  font: inherit;
-  font-size: 12px;
-}
-.ui-panel-actions button:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.ui-panel-actions button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.ui-panel-msg {
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--danger);
-  word-break: break-word;
+#appear-panel {
+  right: 16px;
+  top: 60px;
+  bottom: auto;
 }
 #auth-panel {
   right: 16px;

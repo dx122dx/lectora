@@ -24,11 +24,15 @@ export interface OverlayContextValue {
 
 const OverlayContext = createContext<OverlayContextValue | null>(null);
 
-function isInsidePanel(panel: PanelName, target: EventTarget | null): boolean {
+const PANEL_NAMES: PanelName[] = ['appear', 'auth'];
+
+function isInsidePanel(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
-  const panelEl = document.getElementById(`${panel}-panel`);
-  const triggerEl = document.getElementById(`btn-${panel}`);
-  return Boolean(panelEl?.contains(target) || triggerEl?.contains(target));
+  return PANEL_NAMES.some((name) => {
+    const panelEl = document.getElementById(`${name}-panel`);
+    const triggerEl = document.getElementById(`btn-${name}`);
+    return Boolean(panelEl?.contains(target) || triggerEl?.contains(target));
+  });
 }
 
 export function OverlayProvider({ children }: { children: ReactNode }) {
@@ -44,9 +48,8 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!panel) return;
-    const current = panel;
     const onClick = (e: MouseEvent) => {
-      if (isInsidePanel(current, e.target)) return;
+      if (isInsidePanel(e.target)) return;
       setPanel(null);
     };
     const onKey = (e: KeyboardEvent) => {

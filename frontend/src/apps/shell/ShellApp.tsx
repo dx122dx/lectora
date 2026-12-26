@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
-/* Web 阅读器外壳：宿主导航、整页应用挂载、声明式面板与浏览器授权。 */
+/* Web 阅读器外壳：宿主导航、整页应用挂载、全局外观与浏览器授权。 */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Box, KeyRound, ListTodo } from 'lucide-react';
+import { BookOpen, Box, KeyRound, ListTodo, Palette } from 'lucide-react';
 import { createApi, type Api } from '../../api/client';
-import type { UiPage, UiPanel, UiPanelAction } from '../../api/types';
+import type { UiPage } from '../../api/types';
 import { createTransport } from '../../kernel/transport';
+import { AppearanceProvider } from '../../features/appearance/AppearanceContext';
+import { AppearancePanel } from '../../features/appearance/AppearancePanel';
 import { AuthProvider, useAuth } from '../../features/auth/AuthContext';
 import { AuthPanel } from '../../features/auth/AuthPanel';
 import { createAuthStore } from '../../features/auth/authStore';
@@ -22,109 +24,6 @@ function PageIcon({ icon }: { icon?: string }) {
   return <Box size={17} />;
 }
 
-function panelValue(value: string, data: unknown): string {
-  if (!value.startsWith('$')) return value;
-  const path = value.slice(1).replace(/^\./, '');
-  if (!path) return data === undefined || data === null ? '' : String(data);
-  let cur: unknown = data;
-  for (const seg of path.split('.')) {
-    if (cur === null || cur === undefined || typeof cur !== 'object') return '';
-    cur = (cur as Record<string, unknown>)[seg];
-  }
-  if (cur === null || cur === undefined) return '';
-  return typeof cur === 'object' ? JSON.stringify(cur) : String(cur);
-}
-
-function PanelCard({ panel, api }: { panel: UiPanel; api: Api }) {
-  const [data, setData] = useState<unknown>(null);
-  const [msg, setMsg] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    if (!panel.source) return;
-    try {
-      setMsg('');
-      const got = await api.invokeUri<unknown>(panel.source);
-      setData(got);
-    } catch (e) {
-      setMsg(msgOf(e));
-    }
-  }, [api, panel.source]);
-
-  useEffect(() => {
-    if (!panel.source) return;
-    let alive = true;
-    api
-      .invokeUri<unknown>(panel.source)
-      .then((got) => {
-        if (alive) setData(got);
-      })
-      .catch((e) => {
-        if (alive) setMsg(msgOf(e));
-      });
-    return () => {
-      alive = false;
-    };
-  }, [api, panel.source]);
-
-  async function runAction(action: UiPanelAction) {
-    if (action.confirm && !window.confirm(action.confirm)) return;
-    setBusy(true);
-    setMsg('');
-    try {
-      await api.invokeUri(action.uri);
-      await load();
-    } catch (e) {
-      setMsg(msgOf(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section className="ui-panel" data-panel-id={panel.id}>
-      <h3 className="ui-panel-title">{panel.title || panel.name}</h3>
-      {panel.description ? <p className="ui-panel-desc">{panel.description}</p> : null}
-      {panel.blocks.map((block, i) => {
-        if (block.type === 'text') {
-          return (
-            <p key={i} className="ui-panel-text">
-              {block.text}
-            </p>
-          );
-        }
-        if (block.type === 'fields') {
-          return (
-            <dl key={i} className="ui-panel-fields">
-              {(block.fields ?? []).map((f, j) => (
-                <div key={j} className="ui-panel-field">
-                  <dt>{f.label}</dt>
-                  <dd>{panelValue(f.value, data)}</dd>
-                </div>
-              ))}
-            </dl>
-          );
-        }
-        return (
-          <div key={i} className="ui-panel-actions">
-            {(block.actions ?? []).map((a, j) => (
-              <button
-                key={j}
-                type="button"
-                disabled={busy}
-                onClick={() => void runAction(a)}
-              >
-                {a.label}
-              </button>
-            ))}
-          </div>
-        );
-      })}
-      {msg ? <div className="ui-panel-msg">{msg}</div> : null}
-    </section>
-  );
-}
-
 function readHashPage(): string | null {
   const m = window.location.hash.match(/^#\/page\/(.+)$/);
   if (!m) return null;
@@ -137,9 +36,8 @@ function readHashPage(): string | null {
 
 function ShellLayout({ api }: { api: Api }) {
   const { store } = useAuth();
-  const { togglePanel } = useOverlay();
+  const { togglePanel, isOpen } = useOverlay();
   const [pages, setPages] = useState<UiPage[]>([]);
-  const [panels, setPanels] = useState<UiPanel[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(() => readHashPage());
   const [error, setError] = useState('');
   const frameRef = useRef<HTMLIFrameElement | null>(null);
@@ -151,7 +49,6 @@ function ShellLayout({ api }: { api: Api }) {
       .then((ui) => {
         if (!alive) return;
         setPages(ui.pages ?? []);
-        setPanels(ui.panels ?? []);
       })
       .catch((e) => {
         if (alive) setError(msgOf(e));
@@ -211,6 +108,17 @@ function ShellLayout({ api }: { api: Api }) {
         </nav>
         <div className="shell-actions">
           <button
+            id="btn-appear"
+            type="button"
+            className={isOpen('appear') ? 'on' : undefined}
+            title="阅读设置"
+            onClick={() => togglePanel('appear')}
+          >
+            <Palette size={17} />
+            <span>外观</span>
+          </button>
+          <button
+            id="btn-auth"
             type="button"
             className={authorized ? undefined : 'need'}
             title="授权管理"
@@ -241,15 +149,9 @@ function ShellLayout({ api }: { api: Api }) {
             <div className="shell-empty">没有可用的页面插件</div>
           ) : null}
         </main>
-        {panels.length ? (
-          <aside id="shell-panels" aria-label="信息面板">
-            {panels.map((p) => (
-              <PanelCard key={p.id} panel={p} api={api} />
-            ))}
-          </aside>
-        ) : null}
       </div>
       <AuthPanel />
+      <AppearancePanel />
     </div>
   );
 }
@@ -271,9 +173,11 @@ export default function ShellApp() {
 
   return (
     <OverlayProvider>
-      <AuthProvider store={authStore}>
-        <ShellLayout api={api} />
-      </AuthProvider>
+      <AppearanceProvider>
+        <AuthProvider store={authStore}>
+          <ShellLayout api={api} />
+        </AuthProvider>
+      </AppearanceProvider>
     </OverlayProvider>
   );
 }

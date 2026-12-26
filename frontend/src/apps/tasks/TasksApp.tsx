@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { createApi } from '../../api/client';
 import { createTransport } from '../../kernel/transport';
 import { ServicesProvider } from '../../services/ServicesContext';
+import { AppearanceProvider } from '../../features/appearance/AppearanceContext';
 import { createCounts } from '../../features/reader/counts';
 import { createDataStream } from '../../features/reader/dataStream';
 import { TasksPage } from '../../features/tasks/TasksPage';
@@ -24,7 +25,9 @@ export default function TasksApp() {
 
   return (
     <ServicesProvider services={services}>
-      <TasksPage />
+      <AppearanceProvider>
+        <TasksPage />
+      </AppearanceProvider>
     </ServicesProvider>
   );
 }

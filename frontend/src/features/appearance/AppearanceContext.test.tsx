@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { OverlayProvider, useOverlay } from '../overlay/OverlayContext';
 import { AppearanceProvider, APPEARANCE_KEY, loadAppearance, useAppearance } from './AppearanceContext';
 import { AppearancePanel } from './AppearancePanel';
@@ -69,6 +69,23 @@ describe('appearance', () => {
 
     const saved = JSON.parse(localStorage.getItem(APPEARANCE_KEY) ?? '{}');
     expect(saved).toEqual({ theme: 'dark', fs: 17, lh: 2.2, wide: true });
+  });
+
+  it('接收另一文档广播的 storage 事件同步主题与字号', async () => {
+    setup();
+    const next = { theme: 'green', fs: 20, lh: 2, wide: false };
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: APPEARANCE_KEY,
+        newValue: JSON.stringify(next),
+      }),
+    );
+    await waitFor(() =>
+      expect(document.documentElement).toHaveAttribute('data-theme', 'green'),
+    );
+    expect(document.documentElement.style.getPropertyValue('--reader-fs')).toBe('20px');
+    expect(document.documentElement.style.getPropertyValue('--reader-lh')).toBe('2');
+    expect(document.body).not.toHaveClass('wide');
   });
 
   it('快捷键调整字号并重置默认值', () => {

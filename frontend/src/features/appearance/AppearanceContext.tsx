@@ -8,6 +8,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -41,24 +42,37 @@ export interface AppearanceState {
   wide: boolean;
 }
 
-export function loadAppearance(): AppearanceState {
+function normalizeAppearance(saved: unknown): AppearanceState {
   const base: AppearanceState = {
     theme: 'default',
     fs: FS_DEFAULT,
     lh: LH_DEFAULT,
     wide: false,
   };
-  const saved = readJson<Record<string, unknown> | null>(APPEARANCE_KEY, null);
   if (saved && typeof saved === 'object') {
-    const theme = typeof saved.theme === 'string' ? saved.theme : base.theme;
+    const raw = saved as Record<string, unknown>;
+    const theme = typeof raw.theme === 'string' ? raw.theme : base.theme;
     if (THEMES.some((t) => t.id === theme)) base.theme = theme;
-    const rawFs = Number.parseInt(String(saved.fs ?? ''), 10);
+    const rawFs = Number.parseInt(String(raw.fs ?? ''), 10);
     base.fs = Math.min(FS_MAX, Math.max(FS_MIN, Number.isFinite(rawFs) ? rawFs : FS_DEFAULT));
-    const rawLh = Number.parseFloat(String(saved.lh ?? ''));
+    const rawLh = Number.parseFloat(String(raw.lh ?? ''));
     base.lh = Math.min(2.6, Math.max(1.2, Number.isFinite(rawLh) ? rawLh : LH_DEFAULT));
-    base.wide = Boolean(saved.wide);
+    base.wide = Boolean(raw.wide);
   }
   return base;
+}
+
+export function loadAppearance(): AppearanceState {
+  return normalizeAppearance(readJson<unknown>(APPEARANCE_KEY, null));
+}
+
+function appearanceFromRaw(raw: string | null): AppearanceState {
+  if (!raw) return normalizeAppearance(null);
+  try {
+    return normalizeAppearance(JSON.parse(raw));
+  } catch {
+    return normalizeAppearance(null);
+  }
 }
 
 function isNarrow(): boolean {
@@ -79,17 +93,38 @@ export interface AppearanceContextValue {
 
 const AppearanceContext = createContext<AppearanceContextValue | null>(null);
 
+function applyAppearance(state: AppearanceState, doc: Document = document): void {
+  const root = doc.documentElement;
+  root.setAttribute('data-theme', state.theme);
+  root.style.setProperty('--reader-fs', `${state.fs}px`);
+  root.style.setProperty('--reader-lh', String(state.lh));
+  doc.body.classList.toggle('wide', state.wide);
+}
+
 export function AppearanceProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AppearanceState>(loadAppearance);
+  const rawRef = useRef<string | null>(null);
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.setAttribute('data-theme', state.theme);
-    root.style.setProperty('--reader-fs', `${state.fs}px`);
-    root.style.setProperty('--reader-lh', String(state.lh));
-    document.body.classList.toggle('wide', state.wide);
+    applyAppearance(state);
+    const raw = JSON.stringify(state);
+    if (rawRef.current === raw) return;
+    rawRef.current = raw;
     writeJson(APPEARANCE_KEY, state);
   }, [state]);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== APPEARANCE_KEY && e.key !== null) return;
+      const next = appearanceFromRaw(e.newValue);
+      const raw = JSON.stringify(next);
+      if (raw === rawRef.current) return;
+      rawRef.current = raw;
+      setState(next);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   const setTheme = useCallback((theme: string) => {
     if (!THEMES.some((t) => t.id === theme)) return;
