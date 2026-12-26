@@ -42,9 +42,6 @@
 
 ## origin_type 分类（白名单）
 
-    INTERNAL_ORIGINS  = frozenset({"assets", "content"})
-    EXTERNAL_ORIGINS  = frozenset({"external"})
-
 | 类别 | 判定 | 处理 |
 |---|---|---|
 | **内部** | 已注册的 origin（内置或插件提供） | 后端 `resolve`，再按 runner 返回 JSON / 文件字节 / 流 |
@@ -300,7 +297,7 @@ placeholder / scripts 从 `cli` 另行派生。运行期环境不含任何 token
   收敛（未钉死命名空间的模式直接丢弃，见 `derive_script_token`）；
 - `ctx.contribute(kind, ident, data)` 就是 `dynamic/new` 的薄包装 —— 写路径只有这一条。
 
-### web 端点（routes.py / server.py）
+### web 端点（builtin_plugins/lectora.webview/webview/server.py）
 
 handler **不做任何授权判定**：只构造 `uri + token` → `resolve` → 按
 `resp.data["code"]`（`ErrorInfo`）翻译状态码（`unauthorized` /
@@ -361,7 +358,7 @@ cookie 带 `Max-Age`（webview 插件配置的 `auth.cookie_days`，0 = 会话�
    确认），正数 = N 位数字（负数、超过 64 都在配置期报错；位数要人工手敲，
    且前端会按位数分配内存）；需要时码缺失 / 位数
    不符 → 400。终端要求**手敲**浏览器窗口显示的号码，错即拒绝；
-   `shown-in-console`（默认 true）控制是否把号码打印到控制台。码只用于
+   `shown_in_console`（默认 true）控制是否把号码打印到控制台。码只用于
    **人工比对**（防止误批准别的窗口 / 客户端），不是鉴权因子；
    `client_id` 只作询问分组键，同样不是授权因子（形态非法 → 视作独立客户端）；
 5. 询问走 `_AUTH_GATE`：**同一 `client_id` 的并发申请只弹一次**，其余挂起
@@ -422,7 +419,8 @@ cookie 带 `Max-Age`（webview 插件配置的 `auth.cookie_days`，0 = 会话�
 2. `Facade(token).invoke(uri)` → `resolve` 内做默认鉴权与 origin 额外鉴权
 3. 成功时 `open` 结果以原始字节返回，`json` / `value` / `content` 返回 JSON 信封，`stream` 返回 NDJSON
 
-章节加载时 server 会**整批 submit**（HTML 里所有内部 URI）——下载进度显示为 `image-cache · warm`。
+正文图片由浏览器按需拉取 `/api/uri?uri=...`（内部只读 URI 允许无自定义请求头，
+以便 `<img>` 直接加载）；不再做服务端整批预热。
 
 ### stream=False（导出）
 

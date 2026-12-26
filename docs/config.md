@@ -36,58 +36,6 @@
     "file": null
   },
 
-  "server": {
-    "host": "127.0.0.1",
-    "port": 8000,
-    "auth": {
-      "cookie-days": 30,
-      "groups": {
-        "reader": {
-          "label": "阅读正文与目录",
-          "permission": ["get://content/**", "library://content/**"],
-          "type": "required"
-        },
-        "assets": {
-          "label": "读取图片等资源",
-          "permission": ["get://assets/**", "url-bases://assets/**"],
-          "type": "default"
-        },
-        "task-view": {
-          "label": "查看任务列表、详情与产物",
-          "permission": ["get://task/list**", "get://task/types**",
-                         "get://task/item/**"],
-          "type": "default"
-        },
-        "task-manage": {
-          "label": "取消与删除任务",
-          "permission": ["get://task/cancel/**", "get://task/delete/**"],
-          "type": "default"
-        },
-        "task-new-export": {
-          "label": "创建导出任务",
-          "permission": ["get://task/type/export/schema**",
-                         "get://task/create/export**"],
-          "type": "default"
-        },
-        "task-new-update": {
-          "label": "创建数据源更新任务",
-          "permission": ["get://task/type/update/schema**",
-                         "get://task/create/update**",
-                         "get://assets/**",
-                         "get://content/**",
-                         "open://assets/cache/**",
-                         "json://assets/sources/**",
-                         "open://assets/sources/**",
-                         "json://assets/plugins/**",
-                         "open://assets/plugins/**",
-                         "json://assets/modules/**",
-                         "open://assets/modules/**"],
-          "type": "optional"
-        }
-      }
-    }
-  },
-
   "export": {
     "warm-images": true
   },
@@ -594,7 +542,7 @@ CLI 的贡献 / token / 任务管理见 [`cli.md`](cli.md)。
 
 ```json
 "auth": {
-  "cookie-days": 30,
+  "cookie_days": 30,
   "groups": {
       "reader": {
         "label": "阅读正文与目录",
@@ -665,34 +613,34 @@ CLI 的贡献 / token / 任务管理见 [`cli.md`](cli.md)。
 权限挡住）/ `—` 尚未授权（无 token）/ `?` 判定不可用（token 缺 `@self`
 权限）。判定是保守的：证明不了覆盖即按 `✗` 处理。
 
-### token 有效期与自动续期（auth.token-ttl / token-max-ttl）
+### token 有效期与自动续期（auth.token_ttl / token_max_ttl）
 
 签发的 browse token 是**短有效期 + 可续期**：页面打开期间自己延长授权，
 用户不必重新申请。两个键分别约束"单次活多久"与"最长能活多久"：
 
 ```json
 "auth": {
-  "cookie-days": 30,
-  "token-ttl": 3600,
-  "token-max-ttl": 2592000
+  "cookie_days": 30,
+  "token_ttl": 3600,
+  "token_max_ttl": 2592000
 }
 ```
 
-- `token-ttl`：**单次**有效期（秒）。每次续期是"从现在起再活这么久"的
+- `token_ttl`：**单次**有效期（秒）。每次续期是"从现在起再活这么久"的
   滑动窗口，且**永不缩短**原有的有效期；`0` = 不过期（此时不签发续期
   策略，页面也不需要续）。
-- `token-max-ttl`：续期的**绝对上限**（自签发起算的秒数）。到点后一律
+- `token_max_ttl`：续期的**绝对上限**（自签发起算的秒数）。到点后一律
   拒绝续期，只能重新申请；`0` = 不限制。
 - 续期策略随 token 一起下发（`renew` 元数据：是否可续 / 单次时长 /
   绝对上限），默认关闭——**只有显式授予的 token 能续**，ROOT 与未授予
   的一律拒绝。
-- **cookie 存活与绝对上限对齐**：`Max-Age` 取 `token-max-ttl`；它为 `0`
-  时退回 `cookie-days`；两者都为 `0` 则不带 `Max-Age`（会话级）。这样
+- **cookie 存活与绝对上限对齐**：`Max-Age` 取 `token_max_ttl`；它为 `0`
+  时退回 `cookie_days`；两者都为 `0` 则不带 `Max-Age`（会话级）。这样
   cookie 不会先于 token 失效而把自动续期链路掐断。
 - 控制台在申请授权时会打印有效期、会自动续期与最长期限；授权面板显示
   当前续期状态，并提供「立即续期」按钮。
 
-### 人工核对码（auth.asking-code）
+### 人工核对码（auth.asking_code）
 
 申请授权时浏览器窗口会显示一串数字（核对码），终端要求**手敲同一个号码**
 才放行（错即拒绝）——它只用于**人工比对**，防止误批准别的窗口 / 客户端的
@@ -700,16 +648,16 @@ CLI 的贡献 / token / 任务管理见 [`cli.md`](cli.md)。
 
 ```json
 "auth": {
-  "asking-code": {
+  "asking_code": {
     "length": 6,
-    "shown-in-console": true
+    "shown_in_console": true
   }
 }
 ```
 
 - `length`：核对码位数。`0` = 不使用核对码（退回 `y/N` 确认）；正数 = N 位
   数字；**负数非法**（配置解析期即报错）；
-- `shown-in-console`：是否把核对码打印到服务端控制台。浏览器窗口**始终**
+- `shown_in_console`：是否把核对码打印到服务端控制台。浏览器窗口**始终**
   显示核对码；关掉控制台打印意味着你必须看着浏览器窗口把号码敲进终端。
 
 
