@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from lectora.components.config.component import ConfigComponent
 from lectora.components.plugin.contribution import KIND_COMMAND
-from lectora.components.plugin.loader import activate_plugin
+from lectora.components.plugin.loader import activate_plugin, satisfies_version
 from lectora.components.plugin.component import PluginViewComponent
 from lectora.utils.console import get_logger
 
@@ -24,9 +24,34 @@ from .node import CommandNodeBase
 
 if TYPE_CHECKING:
     from lectora.components.config import AppConfig
-    from lectora.components.plugin.view import PluginView
+    from lectora.components.plugin.view import PluginInfo, PluginView
 
 _log = get_logger("cli.plugin_commands")
+
+
+def _requires_ready(info: "PluginInfo",
+                    by_id: dict[str, "PluginInfo"]) -> bool:
+    """插件依赖闭包是否静态可用（存在 / 启用 / 版本满足）。"""
+    manifest = info.manifest
+    if manifest is None:
+        return False
+    for dep_id, spec in manifest.requires.items():
+        dep = by_id.get(dep_id)
+        if dep is None or dep.manifest is None or not dep.enabled:
+            return False
+        if not satisfies_version(dep.manifest.version, spec):
+            return False
+    return True
+
+
+def _command_eligible(info: "PluginInfo", view: "PluginView",
+                      by_id: dict[str, "PluginInfo"]) -> bool:
+    """未受信 / 依赖不可用的插件不得挤掉健康插件的同名命令。"""
+    if info.error or info.manifest is None or not info.manifest.enabled:
+        return False
+    if not view.is_trusted(info) or info.deps_missing:
+        return False
+    return _requires_ready(info, by_id)
 
 
 @dataclass(frozen=True)
@@ -43,11 +68,15 @@ def discover_plugin_commands(view: "PluginView",
                              reserved: set[str]) -> tuple[
                                  list[PluginCommandSpec], list[str]]:
     """从 manifest 列出插件命令；冲突项整体剔除并返回原因。"""
-    grouped: dict[str, list[PluginCommandSpec]] = {}
-    for info in view.infos():
+    infos = view.infos()
+    by_id = {info.manifest.id: info for info in infos
+             if info.manifest is not None and not info.conflict}
+    grouped: dict[str, list[tuple[PluginCommandSpec, bool]]] = {}
+    for info in infos:
         manifest = info.manifest
         if info.error or manifest is None or not manifest.enabled:
             continue
+        eligible = _command_eligible(info, view, by_id)
         for decl in manifest.declarations_of(KIND_COMMAND):
             spec = PluginCommandSpec(
                 name=decl.id,
@@ -55,15 +84,25 @@ def discover_plugin_commands(view: "PluginView",
                 help=str(decl.extra.get("help") or "").strip(),
                 description=str(decl.extra.get("description") or "").strip(),
             )
-            grouped.setdefault(spec.name, []).append(spec)
+            grouped.setdefault(spec.name, []).append((spec, eligible))
 
     out: list[PluginCommandSpec] = []
     issues: list[str] = []
-    for name, specs in grouped.items():
+    for name, entries in grouped.items():
+        specs = [s for s, _ok in entries]
         if name in reserved:
             issues.append(
-                f"插件命令 {name!r} 与内置命令冲突，已忽略"
+                f"插件命令 {name!r} 与内置命令/帮助主题冲突，已忽略"
                 f"（来自 {', '.join(s.plugin_id for s in specs)}）")
+            continue
+        ready = [s for s, ok in entries if ok]
+        if len(ready) > 1:
+            issues.append(
+                f"插件命令 {name!r} 被多个插件声明，已忽略"
+                f"（{', '.join(s.plugin_id for s in ready)}）")
+            continue
+        if len(ready) == 1:
+            out.append(ready[0])
             continue
         if len(specs) > 1:
             issues.append(

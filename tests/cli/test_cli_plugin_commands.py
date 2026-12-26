@@ -144,3 +144,51 @@ def test_discover_rejects_core_and_duplicate_commands(tmp_path):
     assert specs == []
     assert any("list" in issue for issue in issues)
     assert any("dup" in issue for issue in issues)
+
+
+def _view(root: Path, *, assume_trusted: bool = False) -> PluginView:
+    paths = Paths(project_root=root, data_dir=root / "data",
+                  content_dir=root / "content", assets_dir=root / "assets",
+                  tasks_dir=root / "tasks", overrides_dir=root / "overrides",
+                  plugin_code_dir=root / "plugins")
+    return PluginView(paths, assume_trusted=assume_trusted,
+                      builtin_dir=root / "no-builtin")
+
+
+def test_untrusted_plugin_does_not_hide_trusted_command(tmp_path):
+    from lectora.components.cli.plugin_commands import discover_plugin_commands
+
+    root = _project(tmp_path)
+    _write_command_plugin(root, "good", name="hello")
+    _write_command_plugin(root, "bad", name="hello")
+    view = _view(root)
+    good = next(i for i in view.infos() if i.id == "good")
+    view.mark_trusted(good)
+    specs, issues = discover_plugin_commands(view, set())
+    assert [s.plugin_id for s in specs] == ["good"]
+    assert not issues
+
+
+def test_unavailable_dependency_does_not_hide_healthy_command(tmp_path):
+    from lectora.components.cli.plugin_commands import discover_plugin_commands
+
+    root = _project(tmp_path)
+    _write_command_plugin(root, "good", name="hello")
+    bad_folder = _write_command_plugin(root, "bad", name="hello")
+    manifest = json.loads((bad_folder / "plugin.json").read_text(encoding="utf-8"))
+    manifest["requires"] = {"ghost": "*"}
+    (bad_folder / "plugin.json").write_text(
+        json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    view = _view(root, assume_trusted=True)
+    specs, issues = discover_plugin_commands(view, set())
+    assert [s.plugin_id for s in specs] == ["good"]
+    assert not issues
+
+
+def test_plugin_command_cannot_hijack_help_topic(tmp_path, capsys):
+    root = _project(tmp_path)
+    _write_command_plugin(root, "cfg", name="config")
+    main(_main_argv(root, "help", "config"))
+    out = capsys.readouterr().out
+    assert "--suffix" not in out
+    assert "配置覆盖" in out

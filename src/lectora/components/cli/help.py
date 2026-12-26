@@ -266,6 +266,11 @@ def _sections(parser: argparse.ArgumentParser) -> dict[str, HelpSection]:
     return out
 
 
+def help_topic_names(parser: argparse.ArgumentParser) -> set[str]:
+    """``help <topic>`` 会消费的全部名称：子命令名 + 根/子命令帮助节 slug。"""
+    return set(_sub_choices(parser)) | set(_sections(parser))
+
+
 def print_help_topic(parser: argparse.ArgumentParser,
                      topic: Optional[str]) -> None:
     """``main.py help [topic]``：命令名 → 命令帮助；slug → 根帮助的一节。"""
@@ -294,4 +299,4 @@ def print_help_topic(parser: argparse.ArgumentParser,
     raise SystemExit(2)
 
 
-__all__ = ["RichArgumentParser", "print_help_topic"]
+__all__ = ["RichArgumentParser", "help_topic_names", "print_help_topic"]

@@ -38,7 +38,7 @@ class _Skip(Exception):
     """插件被跳过（非错误，例如未信任）。"""
 
 
-def _satisfies(version: str, spec: str) -> bool:
+def satisfies_version(version: str, spec: str) -> bool:
     """插件版本是否满足依赖约束；空串 / ``*`` 表示不限版本。"""
     raw = str(spec or "").strip()
     if not raw or raw == "*":
@@ -102,7 +102,7 @@ def load_plugins(view: PluginView, *,
             if dep is None or dep.manifest is None:
                 blocked[pid] = f"缺少依赖 {dep_id}"
                 break
-            if not _satisfies(dep.manifest.version, spec):
+            if not satisfies_version(dep.manifest.version, spec):
                 blocked[pid] = (
                     f"依赖 {dep_id} 版本 {dep.manifest.version} 不满足 {spec}")
                 break

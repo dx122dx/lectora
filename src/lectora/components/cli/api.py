@@ -52,7 +52,12 @@ class Cli(SessionBound, CommandNodeBase):
         config = self.session.get[ConfigComponent]()
         if config.snapshot.plugin.enabled:
             view = self.session.get[PluginViewComponent]()
-            reserved = {node.name for node in self.children}
+            from .help import help_topic_names
+            from .parser import build_parser
+
+            reserved = ({node.name for node in self.children}
+                        | help_topic_names(build_parser(config, root=self))
+                        | {"update"})
             specs, issues = discover_plugin_commands(view, reserved)
             for issue in issues:
                 log.warning(issue)
