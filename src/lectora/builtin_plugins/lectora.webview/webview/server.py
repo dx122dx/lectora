@@ -678,7 +678,7 @@ def serve(session: Session, token: TokenLike | None,
     from lectora.components.task.component import TaskComponent
     from lectora.utils.console import console
 
-    manager = session.get[TaskComponent]().value
+    manager = session.get[TaskComponent]()
     manager.cleanup(force_sweep=True)
     manager.start_sweeper()
     server = ExportServer((bind_host, bind_port), session=session,
