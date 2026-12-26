@@ -59,6 +59,18 @@ def test_test_covers_renew_roundtrip(session, reg, root_token):
     assert renewed["expires_at"] > before
 
 
+def test_derive_with_renew_policy_roundtrip(session, reg, root_token):
+    sec = session.get[SecurityComponent]()
+    admin = _admin(sec, root_token, "get://assets/**")
+    issued = Facade(admin, registry=reg).tokens.derive(
+        TokenKind.PERSISTENT, None, ["get://assets/**"], ttl=60,
+        renew=RenewPolicy(allowed=True, max_duration=60))
+    info = sec.lookup(issued)
+    assert info is not None
+    assert info.renew.allowed is True
+    assert info.renew.max_duration == 60
+
+
 def test_derive_and_revoke_by_name_roundtrip(session, reg, root_token):
     sec = session.get[SecurityComponent]()
     admin = _admin(sec, root_token, "get://assets/**")

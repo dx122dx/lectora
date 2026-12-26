@@ -691,9 +691,23 @@ def _sec_derive(rest: list[str], params: FreeDict,
         raise ResourceError("缺少或未识别的调用者 token",
                             code=ERROR_CODE_UNAUTHENTICATED)
     note = str(params.get("note") or "")
+    renew = None
+    if str(params.get("renew") or "").strip().lower() in (
+            "1", "true", "yes", "on"):
+        from lectora.components.security import RenewPolicy
+
+        try:
+            max_duration = float(params.get("renew_max_duration") or 0.0)
+            max_expires_at = float(params.get("renew_max_expires_at") or 0.0)
+            renew = RenewPolicy(allowed=True, max_duration=max_duration,
+                                max_expires_at=max_expires_at)
+        except (TypeError, ValueError) as e:
+            raise ResourceError(
+                f"续期策略参数非法：{e}",
+                code=ERROR_CODE_MALFORMED) from None
     try:
         tok = sec.derive(token, permissions, kind=kind, name=name, ttl=ttl,
-                         note=note)
+                         note=note, renew=renew)
     except ValueError as e:
         raise ResourceError(str(e),
                             code=ERROR_CODE_UNAUTHORIZED) from e

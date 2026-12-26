@@ -9,11 +9,11 @@
 from __future__ import annotations
 
 import urllib.parse
-from typing import TYPE_CHECKING, Any, Sequence, Union, cast
+from typing import TYPE_CHECKING, Any, Optional, Sequence, Union, cast
 
 from lectora.components.resource.origins import TokenInfoView
 from lectora.components.resource.types import ERROR_CODE_MALFORMED
-from lectora.components.security import TokenKind, TokenStr
+from lectora.components.security import RenewPolicy, TokenKind, TokenStr
 from .base import Domain, path_segment
 from .errors import FacadeError
 
@@ -77,10 +77,12 @@ class TokensDomain(Domain):
 
     def derive(self, kind: "Union[TokenKind, str]", name: "str | None",
                permissions: "Union[Sequence[str], str]", *,
-               ttl: "float | None" = None, note: str = "") -> TokenStr:
+               ttl: "float | None" = None, note: str = "",
+               renew: "Optional[RenewPolicy]" = None) -> TokenStr:
         """由当前身份派生新 token（``kind=root`` 不允许）。
 
         ``name`` 是相对调用者名字的一段；``None`` = 由 manager 生成随机段。
+        ``renew`` 给定时随 token 下发续期策略（仍受父 token 的上限约束）。
         """
         perms = _permission_list(permissions)
         if not perms:
@@ -91,6 +93,10 @@ class TokensDomain(Domain):
             params["ttl"] = ttl
         if note:
             params["note"] = note
+        if renew is not None:
+            params["renew"] = "1"
+            params["renew_max_duration"] = renew.max_duration
+            params["renew_max_expires_at"] = renew.max_expires_at
         path = path_segment(kind.value if isinstance(kind, TokenKind) else kind)
         if name is not None:
             path = f"{path}/{_name_path(name)}"
