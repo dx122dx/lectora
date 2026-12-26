@@ -67,12 +67,15 @@ def _display(info: PluginInfo, out: Optional[Console] = None) -> None:
     else:
         c.print(head)
 
-    if info.parse_error:
-        c.print(f"  状态    : [red]解析失败 — {info.parse_error}[/red]")
+    if info.error:
+        label = "id 冲突" if info.conflict else "解析失败"
+        c.print(f"  状态    : [red]{label} — {info.error}[/red]")
         return
 
     if not info.enabled:
         trust_s = "[yellow]已禁用[/yellow]"
+    elif info.builtin:
+        trust_s = "[green]内置插件[/green]"
     elif info.trusted:
         trust_s = "[green]已信任[/green]"
     else:
@@ -100,6 +103,10 @@ def _display(info: PluginInfo, out: Optional[Console] = None) -> None:
         c.print("  声明    : （无）")
     for label, items in decls:
         c.print(f"  声明{label}: {', '.join(items)}")
+    if manifest.requires:
+        req = "、".join(f"{pid} {spec}".strip()
+                        for pid, spec in manifest.requires.items())
+        c.print(f"  需要    : {req}")
 
 
 def _display_text(info: PluginInfo) -> str:
@@ -110,10 +117,12 @@ def _display_text(info: PluginInfo) -> str:
 
 
 def _status(info: PluginInfo) -> str:
-    if info.parse_error:
-        return "解析失败"
+    if info.error:
+        return "id 冲突" if info.conflict else "解析失败"
     if not info.enabled:
         return "已禁用"
+    if info.builtin:
+        return "内置"
     if info.deps_missing:
         return "缺依赖"
     return "已信任" if info.trusted else "未信任"
@@ -136,9 +145,9 @@ def _check_targets(targets: list[PluginInfo]) -> int:
     """依赖 / 解析检查：0 = 全 OK，5 = 有缺失。"""
     bad = 0
     for info in targets:
-        if info.parse_error:
+        if info.error:
             err_console.print(
-                f"[red]{info.id}  解析失败：{info.parse_error}[/red]")
+                f"[red]{info.id}  不可用：{info.error}[/red]")
             bad += 1
         elif info.deps_missing:
             err_console.print(
@@ -157,10 +166,10 @@ def _trust_targets(view: PluginView, targets: list[PluginInfo]) -> int:
     for info in targets:
         # 解析失败 / 加载不出 manifest 的插件**不写记录**：写进去也没法用，
         # 只会留下一条下次加载还得再解释一遍的脏记录。
-        if info.parse_error or info.root is None or info.manifest is None:
+        if info.error or info.root is None or info.manifest is None:
             err_console.print(
                 f"[red]无法信任 {info.id}："
-                f"{info.parse_error or '解析/加载失败'}[/red]")
+                f"{info.error or '解析/加载失败'}[/red]")
             bad += 1
             continue
         # 写记录前先把插件信息完整摆出来：

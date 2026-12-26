@@ -1,0 +1,171 @@
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
+"""插件间依赖：requires 解析、拓扑激活、失败传播、内置来源与冲突。"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from lectora.components.config import ConfigError
+from lectora.components.paths.layout import Paths
+from lectora.components.plugin.loader import load_plugins
+from lectora.components.plugin.manifest import parse_manifest
+from lectora.components.plugin.root import PluginRoot
+from lectora.components.plugin.view import PluginView
+
+
+def _paths(root: Path) -> Paths:
+    return Paths(
+        project_root=root,
+        data_dir=root / "data",
+        content_dir=root / "content",
+        assets_dir=root / "assets",
+        tasks_dir=root / "tasks",
+        overrides_dir=root / "overrides",
+        plugin_code_dir=root / "plugins",
+    )
+
+
+def _write_plugin(directory: Path, manifest: dict, *,
+                  log: Path | None = None, marker: str = "") -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "plugin.json").write_text(
+        json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    (directory / "entry").mkdir(exist_ok=True)
+    (directory / "entry" / "__init__.py").write_text("", encoding="utf-8")
+    append = (f"open({str(log)!r}, 'a', encoding='utf-8').write({marker!r} + '\\n')"
+              if log is not None and marker else "pass")
+    (directory / "entry" / "mod.py").write_text(
+        "from lectora.components.module import Module, ModuleManifest\n"
+        "from lectora.components.module.policy import ParallelPolicy\n"
+        f"{append}\n"
+        "MOD = Module(manifest=ModuleManifest(id='m', io={}, "
+        "parallel=ParallelPolicy(mode='raw')), run=lambda b, c: None)\n",
+        encoding="utf-8")
+    return directory
+
+
+def _plugin_manifest(pid: str, *, version: str = "1.0.0",
+                     requires: dict | None = None, **extra) -> dict:
+    data = {
+        "id": pid, "version": version, "api_version": 2,
+        "provides": {"modules": {"m": "entry.mod:MOD"}},
+    }
+    if requires is not None:
+        data["requires"] = requires
+    data.update(extra)
+    return data
+
+
+def _load(root: Path, *, builtin: Path | None = None, trusted: bool = True):
+    view = PluginView(_paths(root), assume_trusted=trusted,
+                      builtin_dir=builtin or root / "no-builtin")
+    return load_plugins(view)
+
+
+class TestManifestRequires:
+    def test_requires_default_empty(self, tmp_path):
+        folder = _write_plugin(tmp_path / "p", _plugin_manifest("p"))
+        assert parse_manifest(PluginRoot("p", folder=folder)).requires == {}
+
+    def test_requires_parsed(self, tmp_path):
+        folder = _write_plugin(
+            tmp_path / "p", _plugin_manifest("p", requires={"base": ">=1,<2",
+                                                            "other": "*"}))
+        assert parse_manifest(PluginRoot("p", folder=folder)).requires == {
+            "base": ">=1,<2", "other": "*"}
+
+    @pytest.mark.parametrize("value", [
+        ["base"], {"bad/id": ">=1"}, {"": ">=1"}, {"base": "not-a-spec"}])
+    def test_bad_requires_rejected(self, tmp_path, value):
+        folder = _write_plugin(tmp_path / "p",
+                               _plugin_manifest("p", requires=value))
+        with pytest.raises(ConfigError):
+            parse_manifest(PluginRoot("p", folder=folder))
+
+
+class TestDependencyActivation:
+    def test_missing_dependency_blocks(self, tmp_path):
+        _write_plugin(tmp_path / "plugins" / "a",
+                      _plugin_manifest("a", requires={"ghost": ">=1"}))
+        reg = _load(tmp_path)
+        assert "缺少依赖 ghost" in reg.status["a"]
+        assert reg.manifests == {}
+
+    def test_version_mismatch_blocks(self, tmp_path):
+        _write_plugin(tmp_path / "plugins" / "b", _plugin_manifest("b", version="1.5.0"))
+        _write_plugin(tmp_path / "plugins" / "a",
+                      _plugin_manifest("a", requires={"b": ">=2"}))
+        reg = _load(tmp_path)
+        assert "不满足" in reg.status["a"]
+        assert "b" in reg.manifests
+        assert "a" not in reg.manifests
+
+    def test_disabled_dependency_blocks_dependent(self, tmp_path):
+        _write_plugin(tmp_path / "plugins" / "b",
+                      _plugin_manifest("b", enabled=False))
+        _write_plugin(tmp_path / "plugins" / "a", _plugin_manifest("a", requires={"b": ""}))
+        reg = _load(tmp_path)
+        assert reg.status["b"] == "disabled"
+        assert "依赖 b 已禁用" in reg.status["a"]
+        assert reg.manifests == {}
+
+    def test_activation_follows_dependency_before_priority(self, tmp_path):
+        log = tmp_path / "order.log"
+        _write_plugin(tmp_path / "plugins" / "a",
+                      _plugin_manifest("a", requires={"b": ">=1"}, priority=1),
+                      log=log, marker="a")
+        _write_plugin(tmp_path / "plugins" / "b",
+                      _plugin_manifest("b", priority=100),
+                      log=log, marker="b")
+        reg = _load(tmp_path)
+        assert reg.status == {"a": "ok", "b": "ok"}
+        assert log.read_text(encoding="utf-8").splitlines() == ["b", "a"]
+
+    def test_untrusted_dependency_blocks_dependent(self, tmp_path, monkeypatch):
+        _write_plugin(tmp_path / "plugins" / "b", _plugin_manifest("b"))
+        _write_plugin(tmp_path / "plugins" / "a", _plugin_manifest("a", requires={"b": ""}))
+        monkeypatch.setattr("lectora.components.plugin.loader.ask_user",
+                            lambda *a, **k: False)
+        reg = _load(tmp_path, trusted=False)
+        assert reg.status["b"] == "untrusted"
+        assert "依赖 b 未加载" in reg.status["a"]
+        assert "a" not in reg.manifests
+
+    def test_cycle_blocks_all_members(self, tmp_path):
+        _write_plugin(tmp_path / "plugins" / "a", _plugin_manifest("a", requires={"b": ""}))
+        _write_plugin(tmp_path / "plugins" / "b", _plugin_manifest("b", requires={"a": ""}))
+        reg = _load(tmp_path)
+        assert "循环" in reg.status["a"]
+        assert "循环" in reg.status["b"]
+        assert reg.manifests == {}
+
+    def test_dependent_of_cycle_also_blocked(self, tmp_path):
+        _write_plugin(tmp_path / "plugins" / "a", _plugin_manifest("a", requires={"b": ""}))
+        _write_plugin(tmp_path / "plugins" / "b", _plugin_manifest("b", requires={"a": ""}))
+        _write_plugin(tmp_path / "plugins" / "c", _plugin_manifest("c", requires={"a": ""}))
+        reg = _load(tmp_path)
+        assert "循环" in reg.status["c"]
+        assert "c" not in reg.manifests
+
+
+class TestBuiltinAndConflicts:
+    def test_builtin_is_trusted_and_wins_duplicate(self, tmp_path):
+        builtin = tmp_path / "builtin"
+        _write_plugin(builtin / "x", _plugin_manifest("x"))
+        _write_plugin(tmp_path / "plugins" / "x", _plugin_manifest("x", version="9.0.0"))
+        reg = _load(tmp_path, builtin=builtin, trusted=False)
+        assert reg.status["x"] == "ok"
+        assert reg.manifests["x"].version == "1.0.0"
+        assert any("已被" in issue for issue in reg.issues)
+        assert reg.contributions.has("module", "x:m")
+
+    def test_user_duplicate_id_rejected(self, tmp_path):
+        _write_plugin(tmp_path / "plugins" / "one", _plugin_manifest("dup"))
+        _write_plugin(tmp_path / "plugins" / "two", _plugin_manifest("dup"))
+        reg = _load(tmp_path)
+        assert reg.status["dup"] == "ok"
+        assert any("已被" in issue for issue in reg.issues)

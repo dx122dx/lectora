@@ -115,6 +115,10 @@ def ask_user(name: str, manifest: PluginManifest,
         console.print("  声明    : （无）")
     for label, items in decls:
         console.print(f"  声明{label}: {', '.join(items)}")
+    if manifest.requires:
+        req = "、".join(f"{pid} {spec}".strip()
+                        for pid, spec in manifest.requires.items())
+        console.print(f"  需要    : {req}")
     console.print(f"  依赖状态: {deps}")
 
     return ask_confirm("信任并加载该插件？")

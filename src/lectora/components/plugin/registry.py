@@ -39,6 +39,8 @@ class PluginRegistry:
         default_factory=ContributionRegistry)
     manifests: dict[str, PluginManifest] = field(default_factory=dict)
     status: dict[str, str] = field(default_factory=dict)
+    #: 发现期冲突等未能归到单个插件 id 的问题（用于诊断，不参与加载）。
+    issues: list[str] = field(default_factory=list)
     #: 本次加载所用的视图（发现结果 / 信任表）：诊断命令据此复用同一份快照
     view: Optional["PluginView"] = None
 

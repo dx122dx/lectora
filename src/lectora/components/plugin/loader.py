@@ -1,16 +1,21 @@
 # -*- coding: utf-8 -*-
 # SPDX-License-Identifier: AGPL-3.0-only
 # SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
-"""插件加载：把视图里已信任的插件代码导入并登记贡献。
+"""插件加载：依赖解析 → 信任 → 导入代码并登记贡献。
 
-发现 / 指纹 / 信任判定都在 ``plugin.view`` —— 这里只做「代码加载 + 登记」，
-拿的是同一份 :class:`PluginView`，不重新扫盘、不重算指纹。
+发现 / 指纹 / 信任判定都在 ``plugin.view`` —— 这里只做「依赖图 + 代码加载 +
+登记」，拿的是同一份 :class:`PluginView`，不重新扫盘、不重算指纹。
 
-单插件失败不影响其他插件；``view.strict=True`` 时立即抛出。
+插件间依赖是硬依赖（``requires``）：被依赖插件缺失、版本不符、已禁用、未受信
+或加载失败时，依赖它的插件都不激活。激活顺序先看依赖拓扑，其次才按
+``(priority, id)``；单插件失败不影响无关插件，``view.strict=True`` 时立即抛出。
 """
 from __future__ import annotations
 
 from pathlib import Path
+
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.version import InvalidVersion, Version
 
 from lectora.utils.console import get_logger
 from .kinds import KIND_SPECS
@@ -19,7 +24,7 @@ from .overlay import load_overlay
 from .registry import PluginRegistry
 from .root import PluginRoot
 from .trust import ask_user
-from .view import PluginView
+from .view import PluginInfo, PluginView
 
 _log = get_logger("plugin.loader")
 
@@ -28,22 +33,90 @@ class _Skip(Exception):
     """插件被跳过（非错误，例如未信任）。"""
 
 
+def _satisfies(version: str, spec: str) -> bool:
+    """插件版本是否满足依赖约束；空串 / ``*`` 表示不限版本。"""
+    raw = str(spec or "").strip()
+    if not raw or raw == "*":
+        return True
+    try:
+        return SpecifierSet(raw).contains(Version(version))
+    except (InvalidSpecifier, InvalidVersion):
+        return False
+
+
 def load_plugins(view: PluginView) -> PluginRegistry:
     """加载 ``view`` 里可用的插件，返回贡献聚合注册表。"""
     registry = PluginRegistry(view=view)
+    infos = view.infos()
 
-    for info in view.infos():
-        entry = info.entry
+    by_id: dict[str, PluginInfo] = {}
+    candidates: dict[str, PluginInfo] = {}
+    for info in infos:
+        if info.conflict:
+            _warn(f"插件 {info.entry.name} 冲突：{info.conflict}")
+            registry.issues.append(f"{info.entry.name}: {info.conflict}")
+            continue
         manifest = info.manifest
         root = info.root
         if info.parse_error or manifest is None or root is None:
-            _warn(f"插件 {entry.name} 解析失败：{info.parse_error}")
+            _warn(f"插件 {info.entry.name} 解析失败：{info.parse_error}")
             registry.status[info.id] = f"error: {info.parse_error}"
             if view.strict:
                 raise RuntimeError(info.parse_error)
             continue
+        by_id[manifest.id] = info
         if not manifest.enabled:
             _log.debug("插件 %s 已禁用，跳过", manifest.id)
+            registry.status[manifest.id] = "disabled"
+            continue
+        candidates[manifest.id] = info
+
+    # 先判定静态依赖问题（缺失 / 版本 / 被依赖插件禁用），再传播给依赖方。
+    blocked: dict[str, str] = {}
+    for pid, info in candidates.items():
+        manifest = info.manifest
+        assert manifest is not None
+        for dep_id, spec in manifest.requires.items():
+            dep = by_id.get(dep_id)
+            if dep is None or dep.manifest is None:
+                blocked[pid] = f"缺少依赖 {dep_id}"
+                break
+            if not _satisfies(dep.manifest.version, spec):
+                blocked[pid] = (
+                    f"依赖 {dep_id} 版本 {dep.manifest.version} 不满足 {spec}")
+                break
+            if not dep.enabled:
+                blocked[pid] = f"依赖 {dep_id} 已禁用"
+                break
+    _propagate_blocked(candidates, blocked)
+    if view.strict and blocked:
+        pid = sorted(blocked)[0]
+        raise RuntimeError(f"插件 {pid} 依赖不可用：{blocked[pid]}")
+
+    for pid, reason in blocked.items():
+        registry.status[pid] = f"error: {reason}"
+        _warn(f"插件 {pid} 未加载：{reason}")
+
+    order, cyclic = _activation_order(candidates, blocked)
+    if view.strict and cyclic:
+        raise RuntimeError("插件依赖存在循环")
+    for pid in cyclic:
+        registry.status[pid] = "error: 插件依赖存在循环或依赖不可用"
+        _warn(f"插件 {pid} 未加载：依赖存在循环")
+
+    active = set(order)
+    for pid in order:
+        info = candidates[pid]
+        manifest = info.manifest
+        root = info.root
+        assert manifest is not None and root is not None
+
+        dep_failed = [d for d in manifest.requires if d not in active]
+        if dep_failed:
+            reason = f"依赖 {dep_failed[0]} 未加载"
+            registry.status[pid] = f"error: {reason}"
+            active.discard(pid)
+            _warn(f"插件 {pid} 跳过：{reason}")
             continue
 
         try:
@@ -55,12 +128,13 @@ def load_plugins(view: PluginView) -> PluginRegistry:
                                 not info.deps_missing, hash_=info.digest):
                     _warn(f"插件 {manifest.id} 未信任，跳过")
                     registry.status[manifest.id] = "untrusted"
+                    active.discard(pid)
                     continue
                 view.mark_trusted(info)
 
             _register(manifest, root, registry)
             overlay_n = _merge_overlay(manifest.id, view.paths.data_dir,
-                                      registry)
+                                       registry)
             registry.status[manifest.id] = "ok"
             _log.debug(
                 "插件 %s 已加载（声明 %d 条 + 本地覆盖 %d 件：%s）",
@@ -74,16 +148,70 @@ def load_plugins(view: PluginView) -> PluginRegistry:
                       + "; ".join(info.deps_missing))
 
         except _Skip as e:
-            _warn(f"插件 {entry.name} 跳过：{e}")
+            _warn(f"插件 {info.entry.name} 跳过：{e}")
             registry.status[manifest.id] = f"skip: {e}"
+            active.discard(pid)
         except Exception as e:
-            _warn(f"插件 {entry.name} 加载失败：{_fmt(e)}")
-            _log.debug("插件 %s 加载异常", entry.name, exc_info=True)
+            _warn(f"插件 {info.entry.name} 加载失败：{_fmt(e)}")
+            _log.debug("插件 %s 加载异常", info.entry.name, exc_info=True)
             registry.status[manifest.id] = f"error: {e}"
+            active.discard(pid)
             if view.strict:
                 raise
 
     return registry
+
+
+def _propagate_blocked(candidates: dict[str, PluginInfo],
+                       blocked: dict[str, str]) -> None:
+    """被依赖方不可用时，依赖它的插件一并阻塞（直到不再变化）。"""
+    changed = True
+    while changed:
+        changed = False
+        for pid, info in candidates.items():
+            if pid in blocked or info.manifest is None:
+                continue
+            for dep_id in info.manifest.requires:
+                if dep_id in blocked:
+                    blocked[pid] = f"依赖 {dep_id} 不可用"
+                    changed = True
+                    break
+
+
+def _activation_order(candidates: dict[str, PluginInfo],
+                      blocked: dict[str, str]
+                      ) -> tuple[list[str], list[str]]:
+    """依赖拓扑序与剩余节点；剩余节点在环上或依赖环，均不激活。
+
+    同层按 ``(priority, id)`` 决定先后。
+    """
+    nodes = {pid: info for pid, info in candidates.items()
+             if pid not in blocked}
+    indegree = {
+        pid: sum(1 for d in info.manifest.requires if d in nodes)
+        for pid, info in nodes.items()
+        if info.manifest is not None
+    }
+    dependents: dict[str, list[str]] = {pid: [] for pid in nodes}
+    for pid, info in nodes.items():
+        assert info.manifest is not None
+        for dep_id in info.manifest.requires:
+            if dep_id in nodes:
+                dependents[dep_id].append(pid)
+    ready = sorted(
+        (pid for pid, deg in indegree.items() if deg == 0),
+        key=lambda pid: (nodes[pid].priority, pid))
+    out: list[str] = []
+    while ready:
+        pid = ready.pop(0)
+        out.append(pid)
+        for child in dependents[pid]:
+            indegree[child] -= 1
+            if indegree[child] == 0:
+                ready.append(child)
+        ready.sort(key=lambda p: (nodes[p].priority, p))
+    dead = sorted(pid for pid in nodes if pid not in set(out))
+    return out, dead
 
 
 # --------------------------------------------------------------------------- #

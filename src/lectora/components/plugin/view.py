@@ -48,6 +48,15 @@ class PluginInfo:
     deps_missing: list[str] = field(default_factory=list)
     digest: str = ""
     trusted: bool = False
+    #: 随发行版打包的内置插件：来源可验证，加载时自动受信。
+    builtin: bool = False
+    #: 插件 id 与其他条目冲突时的原因（内置优先；后者不加载）。
+    conflict: str = ""
+
+    @property
+    def error(self) -> str:
+        """发现期不可加载的原因（解析失败优先，其次 id 冲突）。"""
+        return self.parse_error or self.conflict
 
     @property
     def id(self) -> str:
@@ -83,11 +92,14 @@ class PluginView:
 
     def __init__(self, paths: Paths, *, strict: bool = False,
                  assume_trusted: bool = False,
-                 overrides: Optional[Mapping[str, FreeDict]] = None
+                 overrides: Optional[Mapping[str, FreeDict]] = None,
+                 builtin_dir: Optional[Path] = None
                  ) -> None:
         self.paths: Paths = paths
         self.strict: bool = bool(strict)
         self.assume_trusted: bool = bool(assume_trusted)
+        self.builtin_dir: Path = (Path(builtin_dir) if builtin_dir is not None
+                                  else _default_builtin_dir())
         self._infos: Optional[list[PluginInfo]] = None
         self._trusted: Optional[FreeDict] = None
         #: 插件模块命名空间缓存：与发现结果同生命周期，reload 一并丢弃
@@ -112,7 +124,8 @@ class PluginView:
         """全部候选插件（按加载顺序）；解析失败的单条照常返回。"""
         if self._infos is None:
             self._infos = discover(self.paths.plugin_code_dir, self.trusted(),
-                                   self._module_cache)
+                                   self._module_cache,
+                                   builtin_dir=self.builtin_dir)
         return self._infos
 
     def find(self, names: list[str]) -> tuple[list[PluginInfo], list[str]]:
@@ -154,8 +167,8 @@ class PluginView:
         return self._trusted
 
     def is_trusted(self, info: PluginInfo) -> bool:
-        return self.assume_trusted or is_trusted(
-            info.id, info.digest, self.trusted())
+        return (info.builtin or self.assume_trusted or is_trusted(
+            info.id, info.digest, self.trusted()))
 
     def mark_trusted(self, info: PluginInfo) -> None:
         """写入一条信任记录（``info`` 必须已解析出 manifest）。"""
@@ -186,33 +199,56 @@ class PluginView:
 # 发现（纯文件读取）
 # --------------------------------------------------------------------------- #
 
+def _default_builtin_dir() -> Path:
+    """随包发行的内置插件目录（不存在时视为没有内置插件）。"""
+    return Path(__file__).resolve().parents[2] / "builtin_plugins"
+
+
 def discover(plugins_dir: Path, trusted: FreeDict,
-             module_cache: PluginModuleCache) -> list[PluginInfo]:
+             module_cache: PluginModuleCache, *,
+             builtin_dir: Optional[Path] = None) -> list[PluginInfo]:
     """只读发现插件：manifest 解析 + 依赖检查 + 信任状态。
 
-    不 import 插件模块、不询问信任、不写信任表；``module_cache`` 只是随
-    ``PluginRoot`` 一起交给后续加载阶段。
+    内置插件目录先扫，且自动受信；用户目录里与内置或其他条目重复的 id 标为
+    冲突，不进入加载。不 import 插件模块、不询问信任、不写信任表；
+    ``module_cache`` 只是随 ``PluginRoot`` 一起交给后续加载阶段。
     """
-    if not plugins_dir.is_dir():
-        return []
     out: list[PluginInfo] = []
-    for entry in _discover(plugins_dir):
-        root: Optional[PluginRoot] = None
-        manifest: Optional[PluginManifest] = None
-        parse_error = ""
-        try:
-            root = _make_root(entry, module_cache)
-            manifest = parse_manifest(root)
-        except Exception as e:
-            parse_error = f"{type(e).__name__}: {e}"
+    seen: dict[str, PluginInfo] = {}
+    sources: list[tuple[Path, bool]] = []
+    if builtin_dir is not None:
+        sources.append((Path(builtin_dir), True))
+    sources.append((Path(plugins_dir), False))
 
-        info = PluginInfo(name=entry.name, entry=entry, root=root,
-                          manifest=manifest, parse_error=parse_error)
-        if manifest is not None and root is not None:
-            info.deps_missing = check_requirements(root)
-            info.digest = compute_hash(root)
-            info.trusted = is_trusted(manifest.id, info.digest, trusted)
-        out.append(info)
+    for directory, is_builtin in sources:
+        if not directory.is_dir():
+            continue
+        for entry in _discover(directory):
+            root: Optional[PluginRoot] = None
+            manifest: Optional[PluginManifest] = None
+            parse_error = ""
+            try:
+                root = _make_root(entry, module_cache)
+                manifest = parse_manifest(root)
+            except Exception as e:
+                parse_error = f"{type(e).__name__}: {e}"
+
+            info = PluginInfo(name=entry.name, entry=entry, root=root,
+                              manifest=manifest, parse_error=parse_error,
+                              builtin=is_builtin)
+            if manifest is not None and root is not None:
+                info.deps_missing = check_requirements(root)
+                info.digest = compute_hash(root)
+                info.trusted = is_builtin or is_trusted(
+                    manifest.id, info.digest, trusted)
+                owner = seen.get(manifest.id)
+                if owner is not None:
+                    info.conflict = (
+                        f"插件 id {manifest.id!r} 已被 {owner.entry} 占用")
+                    info.trusted = False
+                else:
+                    seen[manifest.id] = info
+            out.append(info)
     out.sort(key=lambda i: (i.priority, i.id))
     return out
 

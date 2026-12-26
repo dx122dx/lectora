@@ -9,6 +9,7 @@
      "id": "sudugu", "name": "速读谷", "version": "2.0.0", "api_version": 2,
      "description": "...", "author": "...",
      "enabled": true, "priority": 100,
+     "requires": {"base": ">=1.0,<2"},
      "user_params": ["base_url"],
      "provides": {
        "modules":  {"get-book": "modules.book:GET_BOOK"},
@@ -87,6 +88,8 @@ class PluginManifestRaw(TypedDict):
     python: NotRequired[str]
     enabled: NotRequired[bool]
     priority: NotRequired[int]
+    #: 插件间硬依赖：被依赖插件 id → 版本约束（空串 / ``*`` 表示不限版本）。
+    requires: NotRequired[dict[str, str]]
     #: 类别 → 声明（类别表见 ``plugin/kinds.py``）。
     provides: NotRequired[ProvidesSpec]
     user_params: NotRequired[list[str]]
@@ -105,6 +108,8 @@ class PluginManifest:
     python: str = ""
     enabled: bool = True
     priority: int = 100
+    #: 插件间硬依赖：被依赖插件 id → 版本约束（空串 / ``*`` 表示不限版本）。
+    requires: dict[str, str] = field(default_factory=dict)
     #: 全部贡献声明（顺序即 ``provides`` 里的书写顺序）。
     declarations: list[ContributionDecl] = field(default_factory=list)
     #: 可配置键的建议值（可选声明；``plugins config set`` 用它做提示，不硬校验）。
@@ -207,7 +212,7 @@ def parse_manifest(root: PluginRoot) -> PluginManifest:
     # ---- user_params（插件配置提示，留在顶层） ---- #
     user_params = _str_list(raw.get("user_params"), "user_params")
 
-    # ---- enabled / priority ---- #
+    # ---- enabled / priority / requires ---- #
     _enabled_raw = raw.get("enabled", True)
     # 裸 bool("false") == True：与 lectora.components.config 的布尔解析同口径
     enabled = (_enabled_raw if isinstance(_enabled_raw, bool)
@@ -217,6 +222,7 @@ def parse_manifest(root: PluginRoot) -> PluginManifest:
         priority = int(raw.get("priority", 100))
     except (TypeError, ValueError) as e:
         raise ConfigError("plugin.json 的 priority 必须是整数") from e
+    requires = _parse_requires(raw.get("requires"))
 
     return PluginManifest(
         id=ident_raw,
@@ -228,6 +234,7 @@ def parse_manifest(root: PluginRoot) -> PluginManifest:
         python=python_spec,
         enabled=enabled,
         priority=priority,
+        requires=requires,
         declarations=declarations,
         user_params=user_params,
     )
@@ -236,6 +243,35 @@ def parse_manifest(root: PluginRoot) -> PluginManifest:
 # --------------------------------------------------------------------------- #
 # 工具
 # --------------------------------------------------------------------------- #
+
+def _parse_requires(value: Any) -> dict[str, str]:
+    """插件间依赖：``{"id": ">=1.0,<2"}``；约束先校验语法，匹配留到加载期。"""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ConfigError("plugin.json 的 requires 必须是对象（插件 id → 版本约束）")
+    out: dict[str, str] = {}
+    for raw_id, raw_spec in value.items():
+        pid = str(raw_id or "").strip()
+        if not pid:
+            raise ConfigError("plugin.json 的 requires 含空插件 id")
+        try:
+            Identifier.parse(f"{pid}:x")
+            if "/" in pid or has_dotdot(pid):
+                raise ValueError("不能包含路径分隔符或 ..")
+        except ValueError as e:
+            raise ConfigError(
+                f"plugin.json 的 requires 插件 id 非法：{pid!r}（{e}）") from e
+        spec = str(raw_spec or "").strip()
+        if spec and spec != "*":
+            try:
+                SpecifierSet(spec)
+            except InvalidSpecifier as e:
+                raise ConfigError(
+                    f"plugin.json 的 requires.{pid} 版本约束非法：{spec!r}") from e
+        out[pid] = spec
+    return out
+
 
 def _str_list(value: Any, field_name: str) -> list[str]:
     if value is None:
