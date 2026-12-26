@@ -108,7 +108,7 @@ shared           # 调试共享私有子空间：agentsShared._debugging_shared_
 
 ```python
 >>> session.get[LibraryComponent]()
->>> config.snapshot.server.port
+>>> config.snapshot.plugin.enabled
 >>> tasks.list()
 >>> help(lib)
 ```

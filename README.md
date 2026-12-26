@@ -32,7 +32,7 @@ python3 main.py plugins trust sudugu     # 信任插件（写入 data/lock/plugi
 
 | 命令 | 说明 |
 |---|---|
-| `browse` | 启动本地 Web 阅读器（`--host` / `--port` / `--open` / `-o` 导出目录） |
+| `browse` | 启动本地 Web 阅读器（由内置插件 `lectora.webview` 提供；`--host` / `--port` / `--open` / `-o` 导出目录） |
 | `list [路径]` | 列出目录，省略 = 根 |
 | `read 路径 [--raw]` | 终端阅读单章，`--raw` 只输出正文 |
 | `export [目标 …] -f 格式` | 导出；`-f` **必填**，`-o` 输出目录、`--name`、`--override` 等 |
@@ -68,37 +68,42 @@ python3 tools/debug_repl_client.py repl1                    # 终端二：调试
 
 ## Web 阅读器与授权
 
+`browse` 命令、HTTP 服务、浏览器授权与页面外壳都由内置插件 `lectora.webview` 提供；
+阅读与任务页面分别是 `lectora.webview.reader` / `lectora.webview.tasks` 整页应用插件。
+
 ```bash
 python3 main.py browse                     # → http://127.0.0.1:8000
 python3 main.py browse --open              # 启动后自动打开浏览器
-python3 main.py -cserver.host=0.0.0.0 -cserver.port=9000 browse   # 局域网访问
+python3 main.py -cplugin:lectora.webview:host=0.0.0.0 -cplugin:lectora.webview:port=9000 browse   # 局域网访问
 ```
 
 首次连接浏览器会显示一枚**核对码**，需在启动终端手敲同一个号码才放行（错即拒绝）。
 授权按**权限组**（阅读 / 资源 / 导出 / 授权管理等）发放，可在页面「授权」面板查询、
 撤销、手动续期。
 
-签发的凭证是**短有效期 + 自动续期**：默认单次 1 小时（`server.auth.token-ttl`），
-页面打开期间自己续期，最长不超过签发起 30 天（`server.auth.token-max-ttl`，到点
-只能重新申请）；cookie 的存活时间与这个绝对上限对齐，不会被浏览器先丢掉。
-想在长会话里保持授权，什么都不用做。
+签发的凭证是**短有效期 + 自动续期**：默认单次 24 小时（插件配置 `auth.token_ttl`），
+页面打开期间自己续期，最长不超过签发起 30 天（`auth.token_max_ttl`，到点只能重新
+申请）；cookie 的存活时间与这个绝对上限对齐，不会被浏览器先丢掉。想在长会话里保持
+授权，什么都不用做。
 
-权限组定义、核对码、两个时长键见 `docs/config.md` 的「网页权限组」与
-「token 有效期与自动续期」两节。
+插件配置在 `data/plugins/lectora.webview/config.json`（可用 `plugins config` 读写），
+字段包括 `host` / `port` / `output_dir` 与 `auth.*`；权限组、核对码与续期时长说明见
+`docs/config.md` 的「webview 插件配置」一节。
 
 ## 前端开发
 
-前端源码位于 `frontend/`（React + TypeScript + Vite），构建产物写入并提交到
-`src/lectora/webview/static/`（`index.html` 与 `assets/` 下带内容哈希的资源）。
-运行 `browse` 只需已入库的构建产物；改动前端或重新构建时需要 Node.js 与 pnpm。
+前端源码位于 `frontend/`（React + TypeScript + Vite），拆为 shell / reader / tasks
+三个应用；构建产物分别写入并提交到三个内置插件（`lectora.webview`、
+`lectora.webview.reader`、`lectora.webview.tasks`）的 `static/`。运行 `browse` 只需
+已入库的构建产物；改动前端或重新构建时需要 Node.js。
 
 ```bash
 pnpm --dir frontend install                 # 安装前端依赖
-pnpm --dir frontend dev                     # Vite 开发服务；另开终端运行 python3 main.py browse
+pnpm --dir frontend dev                     # shell 开发服务；另开终端运行 python3 main.py browse
 pnpm --dir frontend test                    # Vitest + React Testing Library
 pnpm --dir frontend typecheck               # tsc --noEmit
 pnpm --dir frontend lint                    # ESLint
-pnpm --dir frontend build                   # 写入 src/lectora/webview/static/，提交前必须运行
+pnpm --dir frontend build                   # 构建三个应用并写入各自内置插件 static/，提交前必须运行
 pytest tests/webview/test_frontend_build_sync.py   # 校验入库产物与源码构建结果一致
 ```
 
@@ -160,8 +165,10 @@ src/lectora/        包（源码根 src/ 只上 sys.path，本身不是包）
   typecheck.py      类型模式与边界校验（只能依赖标准库 + trycast）
   cli/              命令行引导（-c/-D 剥离、Boot、Session、异常兜底）
   facade/           插件侧对外契约（Facade）
-  webview/          Web 阅读器服务端（浏览器请求 → 内部 URI）
-    static/         前端构建产物（入库，由 frontend/ 生成）
+  builtin_plugins/  随包发行的内置插件（同一加载/贡献契约）
+    lectora.webview/          browse 命令、HTTP 服务、浏览器授权、页面宿主与 URI 网关
+    lectora.webview.reader/   阅读整页应用与面板
+    lectora.webview.tasks/    任务整页应用与面板
   core/             生命周期机制：session/（组件表 / 惰性创建 / 收尾）、bootstrap/
   utils/            通用工具：console、http、identifier、json、paths、config/ 引擎等
   lib/              非组件库：markdown/

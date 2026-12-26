@@ -113,8 +113,6 @@
 |---|---|
 | `plugin.enabled` | `-cplugin.enabled=…` |
 | `log.level` | `-clog.level=…` |
-| `server.auth.token-max-ttl` | `-cserver.auth.token-max-ttl=…` |
-| `server.auth.groups` | `-cserver.auth.groups=…`（值 = JSON 文本） |
 | `export.warm-images` | `-cexport.warm-images=…` |
 | `tasks.product-ttl` | `-ctasks.product-ttl=…` |
 
@@ -160,14 +158,6 @@
 | `log.level` | str | `INFO` | 日志级别（支持分模块） |
 | `log.file` | path_opt | `null` | 额外写入日志文件 |
 | `log.stream` | str | `stdout` | 日志/进度条输出流（`stdout` / `stderr`） |
-| `server.host` | str | `127.0.0.1` | browse 监听地址 |
-| `server.port` | int | `8000` | browse 监听端口 |
-| `server.auth.cookie-days` | int | `30` | 网页授权 cookie 有效天数（`0` = 会话级）；`token-max-ttl` 生效时改由它决定 cookie 存活 |
-| `server.auth.token-ttl` | int | `3600` | browse token **单次**有效期（秒）：页面会自动续期；`0` = 不过期 |
-| `server.auth.token-max-ttl` | int | `2592000` | token 续期的**绝对上限**（自签发起算的秒数）；`0` = 不限制 |
-| `server.auth.groups` | json | 内置 8 组 | 网页可申请的权限组（配置后**整体覆盖**内置默认） |
-| `server.auth.asking-code.length` | int | `6` | 授权人工核对码位数：`0` = 不使用（退回 y/N），正数 = N 位数字；**负数非法**，上限 `64`（超出即拒绝：位数要人工手敲，且前端会按位数分配内存） |
-| `server.auth.asking-code.shown-in-console` | bool | `true` | 是否把核对码打印到服务端控制台（浏览器窗口**始终**显示） |
 | `export.warm-images` | bool | `true` | 导出时预热图片 |
 | `tasks.dir` | path | `tasks` | 任务工作/产物根目录（`temp/` 与 `product/` 两区） |
 | `tasks.task-ttl` | float | `1800` | 无产物结束态任务在内存表保留秒数；`0` = 不自动回收 |
@@ -235,7 +225,6 @@
 `-` 换成 `_`：
 
 ```python
-config.snapshot.server.auth.token_ttl      # server.auth.token-ttl
 config.snapshot.tasks.product_ttl          # tasks.product-ttl
 config.snapshot.export_config              # export-config
 config.snapshot.export.warm_images         # export.warm-images
@@ -577,15 +566,18 @@ CLI 的贡献 / token / 任务管理见 [`cli.md`](cli.md)。
 **插件配置放插件自定设置**，由插件自己读。占位符流水线没有源身份，
 按源调整其行为请用 `category=pipeline` 的覆盖表。
 
-## 网页权限组（server.auth.groups）
+## webview 插件配置
 
-浏览器（`browse`）授权按**权限组**发放，组定义写在 `config.json`：
+`browse`、HTTP 服务与浏览器授权由内置插件 `lectora.webview` 提供，配置写在
+`data/plugins/lectora.webview/config.json`（可用 `-cplugin:lectora.webview:KEY=VALUE`
+临时覆盖）。顶层键为 `host` / `port` / `output_dir` / `auth`。
+
+浏览器授权按**权限组**发放，组定义写在插件配置：
 
 ```json
-"server": {
-  "auth": {
-    "cookie-days": 30,
-    "groups": {
+"auth": {
+  "cookie-days": 30,
+  "groups": {
       "reader": {
         "label": "阅读正文与目录",
         "permission": ["get://content/**", "library://content/**"],
@@ -625,7 +617,6 @@ CLI 的贡献 / token / 任务管理见 [`cli.md`](cli.md)。
       }
     }
   }
-}
 ```
 
 - `label`：控制台询问与前端勾选框显示的名字；
@@ -656,18 +647,16 @@ CLI 的贡献 / token / 任务管理见 [`cli.md`](cli.md)。
 权限挡住）/ `—` 尚未授权（无 token）/ `?` 判定不可用（token 缺 `@self`
 权限）。判定是保守的：证明不了覆盖即按 `✗` 处理。
 
-### token 有效期与自动续期（server.auth.token-ttl / token-max-ttl）
+### token 有效期与自动续期（auth.token-ttl / token-max-ttl）
 
 签发的 browse token 是**短有效期 + 可续期**：页面打开期间自己延长授权，
 用户不必重新申请。两个键分别约束"单次活多久"与"最长能活多久"：
 
 ```json
-"server": {
-  "auth": {
-    "cookie-days": 30,
-    "token-ttl": 3600,
-    "token-max-ttl": 2592000
-  }
+"auth": {
+  "cookie-days": 30,
+  "token-ttl": 3600,
+  "token-max-ttl": 2592000
 }
 ```
 
@@ -685,25 +674,23 @@ CLI 的贡献 / token / 任务管理见 [`cli.md`](cli.md)。
 - 控制台在申请授权时会打印有效期、会自动续期与最长期限；授权面板显示
   当前续期状态，并提供「立即续期」按钮。
 
-### 人工核对码（server.auth.asking-code）
+### 人工核对码（auth.asking-code）
 
 申请授权时浏览器窗口会显示一串数字（核对码），终端要求**手敲同一个号码**
 才放行（错即拒绝）——它只用于**人工比对**，防止误批准别的窗口 / 客户端的
 申请，不是密钥、不是鉴权因子：
 
 ```json
-"server": {
-  "auth": {
-    "asking-code": {
-      "length": 6,
-      "shown-in-console": true
-    }
+"auth": {
+  "asking-code": {
+    "length": 6,
+    "shown-in-console": true
   }
 }
 ```
 
 - `length`：核对码位数。`0` = 不使用核对码（退回 `y/N` 确认）；正数 = N 位
-  数字；**负数非法**（AppConfig 构造期即报错）；
+  数字；**负数非法**（配置解析期即报错）；
 - `shown-in-console`：是否把核对码打印到服务端控制台。浏览器窗口**始终**
   显示核对码；关掉控制台打印意味着你必须看着浏览器窗口把号码敲进终端。
 

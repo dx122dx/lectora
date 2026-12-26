@@ -29,8 +29,8 @@
 ## 分层
 
     归一化：              pick-content → 写 constants + 改写 md 无头链接 → url-bases://
-    渲染（stream=True）：  AssetStore.render_markdown → /api/internal?uri=<encoded>
-                          浏览器并发拉取 → server 解析 → 本地文件
+    渲染（stream=True）：  AssetStore.render_markdown → /api/uri?uri=<encoded>
+                          浏览器并发拉取 → webview 插件网关 → Facade/resolve → 本地文件
     渲染（stream=False）： AssetStore.render_markdown → store.local → file://（导出）
     基础设施：            Parser / UriRegistry / Runner / parse_resource
                           AssetStore / JsonFile / links / SecurityManager
@@ -47,10 +47,11 @@
 
 | 类别 | 判定 | 处理 |
 |---|---|---|
-| **内部** | `origin_type ∈ INTERNAL_ORIGINS` | 后端代理：`/api/internal` / registry / 下载 |
-| **外部** | `origin_type == "external"` | 浏览器处理，后端**不代理** |
+| **内部** | 已注册的 origin（内置或插件提供） | 后端 `resolve`，再按 runner 返回 JSON / 文件字节 / 流 |
+| **外部** | `origin_type == "external"` 或 `http(s)` | 浏览器处理，后端**不代理** |
 
-判定是**白名单**——只有 `assets` / `content` 会被后端解引用；其余（未知 origin / 无 scheme / `data:` / `mailto:` / `#`）一律不代理。
+`get://external/...` 只返回 URL 文本，不触发后端下载；未知 origin / 无 scheme /
+`data:` / `mailto:` / `#` 不经后端代理。
 
 `http` / `https` 不是 origin，也不是内部协议；用户 md 里的 `http://...` 由 `is_external` 判定（`src/lectora/utils/uri_classify.py`）→ 浏览器原样加载。
 
@@ -311,29 +312,23 @@ handler **不做任何授权判定**：只构造 `uri + token` → `resolve` →
 码，见下）后**从入口授予的 `cli` 身份派生**（persistent，名字取随机段）
 并 `Set-Cookie` 下发；非 TTY 场景 fail-closed，前端提示"授权失败"。
 persistent token 落盘在 `data/lock/tokens.json`（只存 digest + 元数据），
-cookie 带 `Max-Age`（`server.auth.cookie-days`，0 = 会话级）—— 服务端 /
+cookie 带 `Max-Age`（webview 插件配置的 `auth.cookie_days`，0 = 会话级）—— 服务端 /
 浏览器重启后授权依然有效。
 
-列表端点的 **NDJSON 流**（`/api/tree`、`/api/node`、`/api/search`）：**无条件
-流式**（没有 `?stream=1` 开关）。先 `resolve` 鉴权（未授权仍是普通 JSON
-401 / 403 / 404，**不进入流**），成功后才写第一字节；响应
-`Content-Type: application/x-ndjson`，**不写 `Content-Length`**（HTTP/1.0 靠
-`Connection: close` 界定消息体；若将来改用 HTTP/1.1 必须同时换成 chunked）。
-行协议：
+通用网关 `GET /api/uri?uri=...` 在 `Response.kind == "stream"` 时输出
+**NDJSON 流**：先 `resolve` 鉴权（未授权仍是普通 JSON 401/403/404，**不进入流**），
+成功后才写第一字节；响应 `Content-Type: application/x-ndjson`，**不写
+`Content-Length`**（HTTP/1.0 靠 `Connection: close` 界定消息体）。行协议：
 
-    {"total": 1818}                  # 首行（/api/tree 为 {"root": …, "total": …}）
+    {"total": 1818}                  # 首行（库根标题由前端另行读取）
     {"kind":"md","name":"0611", …}    # 每行一个条目（TreeNode / SearchHit 同构）
     {"total": 95}                     # 可选尾行：首行报不出总数时补发（紧邻 done 之前）
     {"done": true}                    # 末行
     {"error": "…"}                    # 中途异常（状态码已发出，前端按失败处理）
 
-`/api/search` 的首行 `total` 可能是 `null`：索引未建好时命中是**边扫边出**的
-（一条一条读、一条一条发，不等整库扫完），总数只能在扫完后作为尾行补发。
-首行已知总数（空查询）时不发尾行。
-
-`offset` / `limit` 只作**断线续传**兜底；`typecheck` 模式逐行校验条目类型。
-`/api/node`、`/api/chapter` 的 `path` 参数**必须存在**（空值 = 根目录）；
-参数缺失（例如误写成 `?children=…`）→ 400，不会被当成根目录。
+搜索流首行 `total` 可能是 `null`：索引未建好时命中是**边扫边出**的，总数只能在
+扫完后作为尾行补发。流由 `library://content/...` 的 `iter=1` 触发；普通 JSON 与
+文件响应分别返回 `{"kind": ..., "data": ...}` 与原始字节流。
 
 授权管理面（前端「授权」按钮的面板）：
 
@@ -349,7 +344,7 @@ cookie 带 `Max-Age`（`server.auth.cookie-days`，0 = 会话级）—— 服务
 
 申请流程：
 
-1. 权限组在 `config.json` 的 `server.auth.groups` 里定义：组名 →
+1. 权限组在 webview 插件配置（`data/plugins/lectora.webview/config.json`）的 `auth.groups` 里定义：组名 →
    `{label, permission[], type}`；`permission` 是 gitignore 风格**通配符**
    列表（整串 fullmatch；覆盖某目录要写 `/**`），`type` ∈ `required`
    （必选）/ `default`（默认勾选）/ `optional`（默认不勾）；
@@ -362,7 +357,7 @@ cookie 带 `Max-Age`（`server.auth.cookie-days`，0 = 会话级）—— 服务
    `required` 组始终授予、未知组名丢弃；全部组都不可用 → 400；
 4. 申请还必须带 `code`（**人工核对码**，浏览器窗口**始终**显示）与
    `client_id`（前端每次页面加载生成的随机串）：位数由
-   `server.auth.asking-code.length` 决定 —— `0` = 不使用核对码（退回 y/N
+   webview 插件配置的 `auth.asking_code.length` 决定 —— `0` = 不使用核对码（退回 y/N
    确认），正数 = N 位数字（负数、超过 64 都在配置期报错；位数要人工手敲，
    且前端会按位数分配内存）；需要时码缺失 / 位数
    不符 → 400。终端要求**手敲**浏览器窗口显示的号码，错即拒绝；
@@ -417,15 +412,15 @@ cookie 带 `Max-Age`（`server.auth.cookie-days`，0 = 会话级）—— 服务
 
 `store.render_markdown(md, ctx, stream=True)`（`store` 即 `AssetStore`）：
 
-- `origin_type ∈ {assets, content}` → `/api/internal?uri=<encoded>`
+- 内部 URI（`assets` / `content`）→ `/api/uri?uri=<encoded>`
 - 其余（`external` / `data:` / `http(s)` / `mailto:` / `#` / 无 scheme）→ 原样
 - **不下载、不查缓存**——纯字符串处理，HTML 立即返回
 
-浏览器并发拉 `/api/internal?uri=...`：
+浏览器并发拉 `/api/uri?uri=...`：
 
-1. server 解析 uri → `origin_type` 白名单：只允许 `assets` / `content`
-2. `AssetStore.local(uri, lib, allow_download=True)` → 命中 / 下载 / 404
-3. server 返回本地文件
+1. webview 插件网关读取浏览器 cookie token
+2. `Facade(token).invoke(uri)` → `resolve` 内做默认鉴权与 origin 额外鉴权
+3. 成功时 `open` 结果以原始字节返回，`json` / `value` / `content` 返回 JSON 信封，`stream` 返回 NDJSON
 
 章节加载时 server 会**整批 submit**（HTML 里所有内部 URI）——下载进度显示为 `image-cache · warm`。
 
@@ -439,20 +434,19 @@ cookie 带 `Max-Age`（`server.auth.cookie-days`，0 = 会话级）—— 服务
 
 ## SSRF 防护
 
-**唯一后端代理入口**：`/api/internal?uri=...`。
+**唯一后端代理入口**：通用网关 `/api/uri`（只调用 `Facade.invoke` → `resolve`）。
 
-- 参数只接受 `origin_type ∈ {assets, content}` **且 `runner ∉ {http, https}`**
-  （`routes.py` 白名单过滤）。只查 origin_type 不够：`http://assets/...` 的
-  origin_type 恰好是 `assets`，而 `AssetStore.resolve_as_asset` 对 `http(s)`
-  会短路到下载队列、绕过 registry/SecurityManager —— 未鉴权也能让后端发
-  外部请求并回读结果
-- 用户 md 里的 `get://external/http%3A%2F%2F169.254.169.254%2F` → registry 有 `(get, external)` runner，但 `/api/internal` 已在 origin_type 层拒掉 → **后端不接触**
-- 用户 md 里的 `http://169.254.169.254/` → 原样交给浏览器（沙箱、CORS、混合内容限制）→ **后端不接触**
-- 未来新增 runner / origin → 需显式注册 + 显式授权，不会自动进来
+- 网关不认识具体业务 origin，只按 `Response.kind` 输出：`open` 流文件字节、
+  `stream` 写 NDJSON、其余写 JSON 信封；
+- `get://external/...` 只返回 URL 文本，`http(s)` 不是已注册 runner，后端不会
+  替浏览器发起下载；
+- 用户 md 里的 `http://169.254.169.254/` 原样交给浏览器 → **后端不接触**；
+- 插件新增 origin / runner 需显式声明注册，并受 `resolve` 的默认权限与 origin
+  额外鉴权约束；它们属于受信插件能力，不由网关额外白名单。
 
 **`AssetStore.local` 的信任模型**：
 
-- **web**：已被 `/api/internal` origin 白名单挡在门外，只有内部 URI 会进来
+- **web**：只处理已放行的内部 URI；外部资源由浏览器加载
 - **导出**：读已落盘的 md；`http` 直链是内容作者的显式意图，非用户实时输入
 
 ## 目录结构
@@ -515,5 +509,5 @@ builtin`）执行时经 `run_steps` 收到 **`PluginContext` 收窄门面**，�
 | JsonFile | `src/lectora/utils/json_file.py` |
 | SecurityManager / TokenInfo | `src/lectora/components/security/manager.py` |
 | 归一化策略 | `plugins/lgqm.halu.lu/modules/pick_content.py` |
-| Web 代理端点 | `src/lectora/webview/routes.py::/api/internal` |
+| Web 网关端点 | `src/lectora/builtin_plugins/lectora.webview/webview/server.py`（鉴权、页面与 URI 代理全部经 `Facade` / `resolve`） |
 | CLI 身份（`CliComponent`） | `src/lectora/components/cli/component.py::CliComponent` |

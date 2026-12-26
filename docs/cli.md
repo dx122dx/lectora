@@ -119,7 +119,7 @@ python main.py tokens prune
 - `--name` 是**相对签发节点身份**的一段；省略 = 自动生成随机段。签发后的完整
   名字是 `<节点名>/<name>`（例如 `component/cli/tokens/issue/ext`），
   用 `tokens list --name component/cli` 查看；含内部身份的名字区不可撤销。
-- `issue` 默认 `persistent`；`--ttl` 省略 = 不过期；不读 `server.auth.*`。
+- `issue` 默认 `persistent`；`--ttl` 省略 = 不过期；不读 webview 插件授权配置。
 - `-p` 默认 `console`（明文写 stdout、元数据写 stderr）；`-p FILE` 写文件，
   文件已存在则拒绝。明文只显示一次。
 - `list/info` 不返回明文；ROOT 与内部 `component/*` 身份不出现在列表中。

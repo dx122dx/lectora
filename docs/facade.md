@@ -180,7 +180,7 @@ except FacadeNotFound as e:
 
 | 调用方 | 用法 |
 |---|---|
-| Web 阅读器（`src/lectora/webview/`） | 全部端点经 Facade；`/api/internal` 资源代理仍走 `AssetStore`（SSRF 白名单是它自己的边界） |
+| Web 阅读器（内置插件 `lectora.webview`） | HTTP 服务只做协议转换；业务读写与页面数据全部经通用 `/api/uri` 网关进入 `Facade` / `resolve` |
 | CLI（`src/lectora/components/cli/commands/`） | `browse` / `list` / `read` / `export` 目标枚举 / `tokens` / `contributions` / `scripts` |
 | 插件模块与脚本 | `ctx.reader`（模块） / `ctx.reader`（脚本）即 Facade，是插件**唯一**的资源通道 |
 | 内置模块（`src/lectora/components/module/builtins/`） | 内部实现，可直接用 `ctx.vfs` / `ctx.http`，不经 Facade |
