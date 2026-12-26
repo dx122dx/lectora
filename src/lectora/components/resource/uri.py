@@ -259,7 +259,9 @@ class UriRegistry(SessionBound):
 
         # ---- origin 路径规范化（纯函数，必须在鉴权之前） ----
         try:
-            canonical_path = origin.canonicalize(parsed.path)
+            canonical_input = (parsed.path if origin.raw_path
+                               else urllib.parse.unquote(parsed.path))
+            canonical_path = origin.canonicalize(canonical_input)
         except ResourceError as e:
             return Response.fail(
                 e.code, str(e), origin=ORIGIN_ORIGIN, extra=e.extra, uri=parsed)
@@ -272,11 +274,19 @@ class UriRegistry(SessionBound):
                 f"origin 规范化失败：{type(e).__name__}: {e}",
                 origin=ORIGIN_ORIGIN, uri=parsed)
         if (not isinstance(canonical_path, str)
-                or any(ch in canonical_path for ch in "?#\r\n")
+                or any(ch in canonical_path for ch in "?#")
+                or any(ord(ch) < 0x20 or ord(ch) == 0x7f
+                       for ch in canonical_path)
                 or (canonical_path and not canonical_path.startswith("/"))):
             return Response.fail(
                 ERROR_CODE_MALFORMED,
                 f"origin 返回了非法规范路径：{canonical_path!r}",
+                origin=ORIGIN_ORIGIN, uri=parsed)
+        if (not origin.raw_path
+                and urllib.parse.unquote(canonical_path) != canonical_path):
+            return Response.fail(
+                ERROR_CODE_MALFORMED,
+                f"origin 规范路径仍含百分号编码：{canonical_path!r}",
                 origin=ORIGIN_ORIGIN, uri=parsed)
         canonical_uri = urllib.parse.urlunsplit((
             parsed.runner, parsed.origin_type, canonical_path,

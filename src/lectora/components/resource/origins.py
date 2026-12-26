@@ -1326,5 +1326,5 @@ def register_builtin_origins(registry: Any) -> None:
     from .origin import FunctionOrigin
 
     for name, fn in BUILTIN_ORIGIN_RESOLVERS.items():
-        registry.register(name, FunctionOrigin(fn), owner="builtin",
+        registry.register(name, FunctionOrigin(fn, raw_path=True), owner="builtin",
                           replace=True)

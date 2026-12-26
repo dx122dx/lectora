@@ -36,6 +36,8 @@ class DemoOrigin(Origin):
     def canonicalize(self, path):
         if path == "/bad-canon":
             return "relative"
+        if path == "/reencode":
+            return "/%2e%2e"
         norm = posixpath.normpath(path)
         return "/" if norm in ("", ".") else norm
 
@@ -148,6 +150,61 @@ def test_canonicalization_happens_before_default_auth(session, tmp_path,
     assert not resp.ok
     assert resp.data["code"] == "unauthorized"
     assert not calls.exists()
+
+
+def test_percent_encoded_path_cannot_bypass_extra_authorizer(session,
+                                                             tmp_path, make_token):
+    calls = tmp_path / "calls.txt"
+    _write_plugin(session, calls)
+    session.get[PluginRegistryComponent]()
+    tok = make_token(["echo://demo/**"])
+    resp = _registry(session).resolve("echo://demo/%73ecret", token=tok)
+    assert not resp.ok
+    assert resp.data["code"] == "unauthorized"
+    assert "禁止访问" in resp.data["message"]
+    assert calls.read_text(encoding="utf-8").strip().endswith("/secret")
+
+
+def test_percent_encoded_dotdot_denied_by_canonical_permission(session,
+                                                              tmp_path,
+                                                              make_token):
+    calls = tmp_path / "calls.txt"
+    _write_plugin(session, calls)
+    session.get[PluginRegistryComponent]()
+    tok = make_token(["echo://demo/public/**"])
+    resp = _registry(session).resolve(
+        "echo://demo/public/%2e%2e/secret", token=tok)
+    assert not resp.ok
+    assert resp.data["code"] == "unauthorized"
+    assert not calls.exists()
+
+
+def test_percent_encoded_control_char_rejected(session, make_token):
+    _write_plugin(session)
+    session.get[PluginRegistryComponent]()
+    tok = make_token(["echo://demo/**"])
+    resp = _registry(session).resolve("echo://demo/a%09b", token=tok)
+    assert not resp.ok
+    assert resp.data["code"] == "malformed"
+
+
+def test_encoded_path_is_decoded_for_origin_and_authorizer(session, make_token):
+    _write_plugin(session)
+    session.get[PluginRegistryComponent]()
+    tok = make_token(["echo://demo/**"])
+    resp = _registry(session).resolve("echo://demo/ok%20x", token=tok)
+    assert resp.ok
+    assert resp.data == "value:/ok x"
+
+
+def test_origin_canonical_path_with_percent_encoding_rejected(
+        session, make_token):
+    _write_plugin(session)
+    session.get[PluginRegistryComponent]()
+    tok = make_token(["echo://demo/**"])
+    resp = _registry(session).resolve("echo://demo/reencode", token=tok)
+    assert not resp.ok
+    assert resp.data["code"] == "malformed"
 
 
 def test_illegal_canonical_path_rejected_before_auth(session, make_token):

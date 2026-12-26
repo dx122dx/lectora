@@ -45,7 +45,14 @@ class OriginRequest:
 
 
 class Origin:
-    """插件注册 origin 时继承的基类。"""
+    """插件注册 origin 时继承的基类。
+
+    ``raw_path`` 为 ``False``（默认）时，``canonicalize``、额外鉴权与 ``resolve``
+    看到的是**已解码**的路径，保证默认鉴权与 origin 语义同源；内置 origin 因
+    历史路径语义自行解码，通过 ``raw_path=True`` 保留原路径。
+    """
+
+    raw_path: bool = False
 
     def canonicalize(self, path: str) -> str:
         """规范路径；默认原样返回。实现必须是纯函数。"""
@@ -65,11 +72,12 @@ class FunctionOrigin(Origin):
 
     def __init__(self, resolver: Callable[[str, FreeDict, Optional["TokenLike"]], Any],
                  *, canonicalize: Optional[Callable[[str], str]] = None,
-                 authorize: Optional[Callable[[OriginRequest], Optional[str]]] = None
-                 ) -> None:
+                 authorize: Optional[Callable[[OriginRequest], Optional[str]]] = None,
+                 raw_path: bool = False) -> None:
         self._resolver = resolver
         self._canonicalize = canonicalize
         self._authorize = authorize
+        self.raw_path = raw_path
 
     def canonicalize(self, path: str) -> str:
         return self._canonicalize(path) if self._canonicalize else path
