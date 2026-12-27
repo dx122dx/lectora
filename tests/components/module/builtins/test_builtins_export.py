@@ -106,7 +106,7 @@ class TestTxtRenderEncoding:
         ctx: Any = SimpleNamespace(params={"encoding": "nope-8"}, out_name="x")
         with pytest.raises(ValueError, match="未知编码"):
             _run_txt_render(BundleGroup(items=[],
-                                        meta={"kind": "builtin:chapter"}), ctx)
+                                        meta={"kind": "lectora:chapter"}), ctx)
 
 
 class TestPdfFontResolution:

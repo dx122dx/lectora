@@ -394,7 +394,7 @@ class TestConfigOrigin:
         data = tmp_path / "data"
         data.mkdir(parents=True, exist_ok=True)
         (data / "exports.json").write_text(
-            json.dumps([{"id": "builtin:epub", "name": "epub"}]),
+            json.dumps([{"id": "lectora:epub", "name": "epub"}]),
             encoding="utf-8")
 
     def test_formats_value(self, reg, ctx, tmp_path):
@@ -458,42 +458,42 @@ class TestContributionAllLayer:
 
     def test_view(self, reg, ctx, patch_env, tok):
         r = reg.resolve(
-            "get://contribution/all/info/module/builtin/docx-render",
+            "get://contribution/all/info/pipeline.module/lectora/docx-render",
             token=tok)
         assert r.ok and r.kind == "content"      # 登记项视图（dict 型内容）
-        assert (r.data["id"], r.data["kind"]) == ("builtin:docx-render",
-                                                 "module")
+        assert (r.data["id"], r.data["kind"]) == ("lectora:docx-render",
+                                                 "lectora:pipeline.module")
         view = r.data["data"]                    # 载荷 = ModuleView
-        assert view["qualified_name"] == "builtin:docx-render"
+        assert view["qualified_name"] == "lectora:docx-render"
         assert "font" in view["user_params"]
 
     def test_field_path(self, reg, ctx, patch_env, tok):
         r = reg.resolve(
-            "get://contribution/all/info/module/builtin/txt-render"
+            "get://contribution/all/info/pipeline.module/lectora/txt-render"
             "/user_params", token=tok)
         assert r.ok and r.kind == "value"
         assert r.data == ["encoding"]
 
         enc = reg.resolve(
-            "get://contribution/all/info/module/builtin/txt-render"
+            "get://contribution/all/info/pipeline.module/lectora/txt-render"
             "/params_schema/properties/encoding", token=tok)
         assert enc.ok and enc.data["type"] == "string"   # 逐段下钻到属性
 
     def test_dollar_path_is_synonym(self, reg, ctx, patch_env, tok):
         r = reg.resolve(
-            "get://contribution/all/info/module/builtin/txt-render$user_params",
+            "get://contribution/all/info/pipeline.module/lectora/txt-render$user_params",
             token=tok)
         assert r.ok and r.data == ["encoding"]
 
     def test_unknown_module(self, reg, ctx, patch_env, tok):
-        r = reg.resolve("get://contribution/all/info/module/builtin/nope",
+        r = reg.resolve("get://contribution/all/info/pipeline.module/lectora/nope",
                         token=tok)
         assert not r.ok
         assert r.data["code"] == "not_found"
 
     def test_unknown_field(self, reg, ctx, patch_env, tok):
         r = reg.resolve(
-            "get://contribution/all/info/module/builtin/txt-render/nope",
+            "get://contribution/all/info/pipeline.module/lectora/txt-render/nope",
             token=tok)
         assert not r.ok
         assert r.data["code"] == "not_found"
@@ -502,7 +502,7 @@ class TestContributionAllLayer:
         """能力视图同样走唯一鉴权点：默认权限含 all 只读面，窄 token 读不到。"""
         narrow = make_token(["get://content/**"], note="narrow")
         r = reg.resolve(
-            "get://contribution/all/info/module/builtin/txt-render",
+            "get://contribution/all/info/pipeline.module/lectora/txt-render",
             token=narrow)
         assert not r.ok
         assert r.data["code"] == "unauthorized"
@@ -513,7 +513,7 @@ class TestContributionAllLayer:
         这也顺带钉住「鉴权先于 path 解析」的顺序：未授权时不碰 origin，
         不会泄露「这个 origin 还在不在」。
         """
-        r = reg.resolve("get://modules/builtin:docx-render", token=tok)
+        r = reg.resolve("get://modules/lectora:docx-render", token=tok)
         assert not r.ok and r.data["code"] == "unauthorized"
 
 

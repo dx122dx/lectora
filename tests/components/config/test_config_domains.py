@@ -79,7 +79,7 @@ class TestSourceFields:
         from lectora.components.catalog import source_from_item
         from lectora.utils.identifier import Identifier
         info = source_from_item({"id": "s", "tags": ["default",
-                                                     "builtin:other"]},
+                                                     "lectora:other"]},
                                 namespace="plug")
         assert info.tags == [Identifier("plug", "default"),
                              Identifier.builtin("other")]
@@ -136,7 +136,7 @@ class TestFormatNaming:
 
     def test_bare_name_normalized_to_builtin(self, tmp_path: Path):
         fmts = load_formats([_write_formats(tmp_path, [{"id": "txt"}])])
-        assert fmts[0]["id"] == "builtin:txt"
+        assert fmts[0]["id"] == "lectora:txt"
 
     def test_qualified_name_kept(self, tmp_path: Path):
         fmts = load_formats([_write_formats(
@@ -161,16 +161,16 @@ class TestFormatNaming:
 
     def test_find_format_spellings(self, tmp_path: Path):
         fmts = load_formats([_write_formats(
-            tmp_path, [{"id": "builtin:txt"}])])
+            tmp_path, [{"id": "lectora:txt"}])])
         assert find_format(fmts, "txt") is fmts[0]
-        assert find_format(fmts, "builtin:txt") is fmts[0]
+        assert find_format(fmts, "lectora:txt") is fmts[0]
         assert find_format(fmts, "TXT") is None        # 大小写敏感
         assert find_format(fmts, "nope") is None
 
     def test_find_format_plugin_namespace(self):
         fmts = normalize_formats([{"id": "book"}], namespace="sudugu")
         assert find_format(fmts, "sudugu:book") is fmts[0]
-        assert find_format(fmts, "builtin:book") is None
+        assert find_format(fmts, "lectora:book") is None
 
 
 class TestSourceNaming:
@@ -189,8 +189,8 @@ class TestSourceNaming:
 
     def test_name_may_carry_namespace(self):
         """名字里写了 ns:bare 就以它为准（与导出格式同一套命名）。"""
-        info = source_from_item({"id": "builtin:foo"}, namespace="plug")
-        assert info.namespace == "builtin"
+        info = source_from_item({"id": "lectora:foo"}, namespace="plug")
+        assert info.namespace == "lectora"
         assert info.id == "foo"
 
     def test_invalid_name(self):
@@ -212,28 +212,28 @@ class TestOverrideNaming:
         return cli_rules([_override_type(spec)], "export")
 
     def test_module_ref_bare_in_pipeline(self):
-        fmt: FormatItem = {"id": "builtin:docx", "pipeline": [
+        fmt: FormatItem = {"id": "lectora:docx", "pipeline": [
             {"module": "docx-render", "params": {}},
-            {"module": "builtin:export-files", "params": {}}]}
+            {"module": "lectora:export-files", "params": {}}]}
         out = apply_format_rules(
-            fmt, self._rules("builtin:docx@docx-render$size_pt=10"),
-            all_names=("builtin:docx",))
+            fmt, self._rules("lectora:docx@docx-render$size_pt=10"),
+            all_names=("lectora:docx",))
         assert _fmt_steps(out)[0]["params"]["size_pt"] == 10
         assert _fmt_steps(fmt)[0]["params"] == {}       # 不就地改
 
     def test_module_ref_qualified_in_pipeline(self):
-        fmt: FormatItem = {"id": "builtin:docx", "pipeline": [
-            {"module": "builtin:docx-render", "params": {}}]}
+        fmt: FormatItem = {"id": "lectora:docx", "pipeline": [
+            {"module": "lectora:docx-render", "params": {}}]}
         out = apply_format_rules(
-            fmt, self._rules("builtin:docx@builtin:docx-render$size_pt=10"),
-            all_names=("builtin:docx",))
+            fmt, self._rules("lectora:docx@lectora:docx-render$size_pt=10"),
+            all_names=("lectora:docx",))
         assert _fmt_steps(out)[0]["params"]["size_pt"] == 10
 
     def test_group_key_bare_hits_qualified_format(self):
-        fmt: FormatItem = {"id": "builtin:txt", "pipeline": [
-            {"module": "builtin:txt-render", "params": {"encoding": "utf-8"}}]}
+        fmt: FormatItem = {"id": "lectora:txt", "pipeline": [
+            {"module": "lectora:txt-render", "params": {"encoding": "utf-8"}}]}
         out = apply_format_rules(fmt, self._rules("txt$encoding=gbk"),
-                                 all_names=("builtin:txt",))
+                                 all_names=("lectora:txt",))
         assert _fmt_steps(out)[0]["params"]["encoding"] == "gbk"
 
 

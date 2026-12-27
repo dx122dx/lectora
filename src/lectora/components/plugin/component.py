@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, TypedDict
 
 from lectora.components.config.component import ConfigComponent
+from lectora.components.contribution.component import ContributionsComponent
 from lectora.core.session import Component, marks
 from lectora.typecheck import FreeDict
 
@@ -44,7 +45,8 @@ class PluginViewComponent(Component[PluginView]):
 
 
 @marks.component("plugin_registry")
-@marks.dependencies(ConfigComponent, PluginViewComponent)
+@marks.dependencies(ConfigComponent, PluginViewComponent,
+                    ContributionsComponent)
 @marks.enable_if(
     lambda s: s.get[ConfigComponent]().snapshot.plugin.enabled)
 class PluginRegistryComponent(Component[PluginRegistry]):

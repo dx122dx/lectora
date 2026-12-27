@@ -14,6 +14,7 @@ from lectora.components.catalog.component import (FormatsComponent,
                                                  SourcesComponent)
 from lectora.components.config.component import ConfigComponent
 from lectora.components.content.component import LibraryComponent
+from lectora.components.contribution.component import ContributionsComponent
 from lectora.components.module.component import ModulesComponent
 from lectora.components.paths.component import PathsComponent
 from lectora.components.pipeline.component import PipelineComponent
@@ -41,8 +42,9 @@ CLI_PERMISSIONS = ("*://**",)
 @acquire_token(CLI_PERMISSIONS)
 @marks.dependencies(
     ConfigComponent, PathsComponent, SecurityComponent, UriRegistryComponent,
-    ModulesComponent, PluginRegistryComponent, TaskComponent,
-    PipelineComponent, SourcesComponent, FormatsComponent, LibraryComponent)
+    ContributionsComponent, ModulesComponent, PluginRegistryComponent,
+    TaskComponent, PipelineComponent, SourcesComponent, FormatsComponent,
+    LibraryComponent)
 class CliComponent(marks.Component[Cli]):
     """``session.get[CliComponent]()``：命令树根的装配点。"""
 

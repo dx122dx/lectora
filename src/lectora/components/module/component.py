@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from lectora.components.contribution.component import ContributionsComponent
 from lectora.core.session import Component, marks
 from lectora.typecheck import FreeDict
 
@@ -16,21 +17,18 @@ if TYPE_CHECKING:
 
 
 @marks.component("modules")
+@marks.dependencies(ContributionsComponent)
 class ModulesComponent(Component[ModuleRegistry]):
-    """Session 的模块注册表（``session.get[ModulesComponent]()``）。
-
-    插件贡献为空时仍可解析内置模块：``plugin_registry`` 在插件关闭时
-    不存在，这里按「插件表可为空」处理而不是让它成为硬依赖。
-    """
+    """Session 的模块注册表（``session.get[ModulesComponent]()``）。"""
 
     def __init__(self, session: "Session", params: FreeDict,
                  *, token: object = None) -> None:
+        self.session: "Session" = session
         from lectora.components.plugin.component import PluginRegistryComponent
 
-        self.session: "Session" = session
-        # 插件未启用时只解析内置模块
-        self.value: ModuleRegistry = ModuleRegistry(
-            session.maybe[PluginRegistryComponent]())
+        session.maybe[PluginRegistryComponent]()
+        contributions = session.get[ContributionsComponent]()
+        self.value: ModuleRegistry = ModuleRegistry(contributions)
 
 
 __all__ = ["ModulesComponent"]

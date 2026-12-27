@@ -269,7 +269,7 @@ class TestTermination:
                       initial=B.Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST}))
 
     def test_other_kind_is_not_termination(self, tmp_path):
-        with pytest.raises(ValueError, match="builtin:done"):
+        with pytest.raises(ValueError, match="lectora:done"):
             run_steps([(_mod("chapters", lambda b, c: _chapter_bundle("a")), {})],
                       _ctx(tmp_path),
                       initial=B.Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST}))
@@ -347,7 +347,7 @@ class TestBuiltinSinks:
 
         ctx = _ctx(tmp_path)
         out = run_steps([(_mod("produce", lambda b, c: _group("a", "b")), {}),
-                         (ModuleRegistry().get("builtin:update-library"), {})],
+                         (ModuleRegistry().get("lectora:update-library"), {})],
                         ctx,
                         initial=B.Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST}))
 
@@ -370,7 +370,7 @@ class TestBuiltinSinks:
         ctx = _ctx(tmp_path)
         ctx.out_dir = tmp_path / "out"
         out = run_steps([(_mod("produce", produce), {}),
-                         (ModuleRegistry().get("builtin:export-files"), {})],
+                         (ModuleRegistry().get("lectora:export-files"), {})],
                         ctx,
                         initial=B.Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST}))
 
@@ -390,7 +390,7 @@ class TestBuiltinSinks:
         ctx.out_dir = tmp_path / "out"
         with pytest.raises(RuntimeError, match="重复文件名"):
             run_steps([(_mod("produce", produce), {}),
-                       (ModuleRegistry().get("builtin:export-files"), {})],
+                       (ModuleRegistry().get("lectora:export-files"), {})],
                       ctx,
                       initial=B.Bundle(meta={"kind": B.BUILTIN_UPDATE_REQUEST}))
 

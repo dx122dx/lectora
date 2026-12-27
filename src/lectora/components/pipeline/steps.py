@@ -157,7 +157,7 @@ def _dispose_prev(prev: Any, cur: Any) -> None:
 def _source_tag(ctx: ModuleContext) -> str:
     """执行域身份 → 日志标签；身份不全 → 空串（= 不加层）。
 
-    命名空间为空按 ``builtin`` 算，与 ``ModuleContext`` 解析 constants
+    命名空间为空按 ``lectora`` 算，与 ``ModuleContext`` 解析 constants
     路径的口径一致。
     """
     name = (ctx.source_name or "").strip()
@@ -312,7 +312,7 @@ def _run_step(module: Module, value: Bundle | BundleGroup | None,
 
 
 def _check_terminated(value: Any) -> Bundle:
-    """pipeline 必须以 ``builtin:done`` 显式终止：组 / None / 其它 kind 都不算。"""
+    """pipeline 必须以 ``lectora:done`` 显式终止：组 / None / 其它 kind 都不算。"""
     if isinstance(value, BundleGroup):
         raise ValueError(
             "pipeline 结束时仍是 BundleGroup：最后一步须自行汇总并返回 "

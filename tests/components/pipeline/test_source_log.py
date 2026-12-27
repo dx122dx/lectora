@@ -81,7 +81,7 @@ def fake_pipeline(monkeypatch):
 
 def _source(ns: str, name: str, path: str) -> SourceSpec:
     return {"id": name, "namespace": ns, "path": path,
-            "pipeline": [{"module": "builtin:noop", "params": {}}]}
+            "pipeline": [{"module": "lectora:noop", "params": {}}]}
 
 
 def test_download_source_logs_begin_and_end(app_env, logs, fake_pipeline,

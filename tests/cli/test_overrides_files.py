@@ -45,13 +45,13 @@ def _write_json(path: Path, payload) -> None:
 def project(tmp_path: Path) -> Path:
     """一个源 + 一个导出格式（与 AppConfig 的默认布局一致）。"""
     _write_json(tmp_path / "data" / "sources.json", [
-        {"id": "demo", "tags": ["builtin:default"], "path": "Demo",
+        {"id": "demo", "tags": ["lectora:default"], "path": "Demo",
          "pipeline": [
-             {"module": "builtin:get-repo", "params": {"strategy": "api"}}]},
+             {"module": "lectora:get-repo", "params": {"strategy": "api"}}]},
     ])
     _write_json(tmp_path / "data" / "exports.json", [
-        {"id": "builtin:docx", "pipeline": [
-            {"module": "builtin:docx-render", "params": {"size_pt": 12}}]},
+        {"id": "lectora:docx", "pipeline": [
+            {"module": "lectora:docx-render", "params": {"size_pt": 12}}]},
     ])
     return tmp_path
 
@@ -99,7 +99,7 @@ def _pipeline_strategy(config: AppConfig, monkeypatch) -> object:
 
 def test_file_override_visible_in_info(project: Path, capsys):
     _write_json(project / "data" / "overrides" / "tuning.json", [
-        "source/demo@builtin:get-repo$strategy=tarball"])
+        "source/demo@lectora:get-repo$strategy=tarball"])
     _run_sources(make_config(root=project), names=["demo"])
     out = capsys.readouterr().out
     assert "tarball" in out
@@ -108,19 +108,19 @@ def test_file_override_visible_in_info(project: Path, capsys):
 
 def test_file_override_applied_to_update(project: Path, monkeypatch):
     _write_json(project / "data" / "overrides" / "a.json", [
-        "source/demo@builtin:get-repo$strategy=tarball"])
+        "source/demo@lectora:get-repo$strategy=tarball"])
     assert _pipeline_strategy(make_config(root=project), monkeypatch) \
         == {"strategy": "tarball"}
 
 
 def test_cli_override_wins_over_file(project: Path, monkeypatch):
     _write_json(project / "data" / "overrides" / "a.json", [
-        "source/demo@builtin:get-repo$strategy=tarball"])
+        "source/demo@lectora:get-repo$strategy=tarball"])
     calls: dict = {}
     _patch_update(monkeypatch, calls)
     _run_sources(make_config(root=project), cmd="update",
                  override=[_override_type(
-                     "demo@builtin:get-repo$strategy=api2")])
+                     "demo@lectora:get-repo$strategy=api2")])
     (d,) = calls["src_dicts"]
     assert d["pipeline"][0]["params"]["strategy"] == "api2"
 
@@ -129,7 +129,7 @@ def test_unknown_target_warns_but_continues(project: Path, monkeypatch,
                                             caplog):
     caplog.set_level(logging.WARNING, logger="reader.pipeline.overrides")
     _write_json(project / "data" / "overrides" / "a.json", [
-        "source/nope@builtin:get-repo$strategy=tarball"])
+        "source/nope@lectora:get-repo$strategy=tarball"])
     assert _pipeline_strategy(make_config(root=project), monkeypatch) \
         == {"strategy": "api"}                       # 未生效但不中断
     assert any("未找到" in r.getMessage() for r in caplog.records)
@@ -168,7 +168,7 @@ def _patch_export(monkeypatch, calls: dict) -> None:
 
 
 def _export_args(**kw) -> argparse.Namespace:
-    base = dict(format="builtin:docx", spec=[""], output=None, name="",
+    base = dict(format="lectora:docx", spec=[""], output=None, name="",
                 override=[], font=None, size=None, line_height=None,
                 page_size=None, margin_top=None, margin_bottom=None,
                 margin_left=None, margin_right=None, encoding=None,
@@ -189,7 +189,7 @@ def test_export_file_override(project: Path, monkeypatch):
     calls: dict = {}
     _patch_export(monkeypatch, calls)
     _write_json(project / "data" / "overrides" / "e.json", [
-        "export/builtin:docx@builtin:docx-render$size_pt=10"])
+        "export/lectora:docx@lectora:docx-render$size_pt=10"])
     _run_export(make_config(root=project))
     fmt = calls["fmt_override"]
     assert fmt is not None
@@ -200,11 +200,11 @@ def test_export_cli_override_wins(project: Path, monkeypatch):
     calls: dict = {}
     _patch_export(monkeypatch, calls)
     _write_json(project / "data" / "overrides" / "e.json", [
-        "export/builtin:docx@builtin:docx-render$size_pt=10"])
+        "export/lectora:docx@lectora:docx-render$size_pt=10"])
     _run_export(
         make_config(root=project),
         override=[_override_type(
-            "builtin:docx@builtin:docx-render$size_pt=8")])
+            "lectora:docx@lectora:docx-render$size_pt=8")])
     assert calls["fmt_override"]["pipeline"][0]["params"]["size_pt"] == 8
 
 
@@ -237,10 +237,10 @@ def _step_params(pf, index: int = 0) -> dict:
 def test_pipeline_override_applied(tmp_path: Path):
     data_dir = tmp_path / "data"
     _write_pipeline(data_dir, "pipeline-abc.json",
-                    [{"module": "builtin:get-repo",
+                    [{"module": "lectora:get-repo",
                       "params": {"strategy": "api"}}])
     _write_json(data_dir / "overrides" / "p.json", [
-        "pipeline/abc@builtin:get-repo$strategy=tarball"])
+        "pipeline/abc@lectora:get-repo$strategy=tarball"])
 
     pf = load_pipeline_file(_chapter("pipeline-abc.json"), data_dir)
     assert _step_params(pf)["strategy"] == "tarball"
@@ -249,7 +249,7 @@ def test_pipeline_override_applied(tmp_path: Path):
 def test_pipeline_override_wildcard(tmp_path: Path):
     data_dir = tmp_path / "data"
     _write_pipeline(data_dir, "pipeline-abc.json",
-                    [{"module": "builtin:get-repo", "params": {}}])
+                    [{"module": "lectora:get-repo", "params": {}}])
     _write_json(data_dir / "overrides" / "p.json", ["pipeline/*$force=true"])
 
     pf = load_pipeline_file(_chapter("pipeline-abc.json"), data_dir)
@@ -259,9 +259,9 @@ def test_pipeline_override_wildcard(tmp_path: Path):
 def test_pipeline_override_other_target_skipped(tmp_path: Path):
     data_dir = tmp_path / "data"
     _write_pipeline(data_dir, "pipeline-abc.json",
-                    [{"module": "builtin:get-repo", "params": {}}])
+                    [{"module": "lectora:get-repo", "params": {}}])
     _write_pipeline(data_dir, "pipeline-zzz.json",
-                    [{"module": "builtin:get-repo", "params": {}}])
+                    [{"module": "lectora:get-repo", "params": {}}])
     _write_json(data_dir / "overrides" / "p.json", ["pipeline/zzz$force=true"])
 
     pf = load_pipeline_file(_chapter("pipeline-abc.json"), data_dir)
@@ -272,7 +272,7 @@ def test_pipeline_override_uses_appctx_dir(tmp_path: Path, app_env):
     """覆盖目录优先取 ``config.snapshot.overrides``。"""
     data_dir = tmp_path / "data"
     _write_pipeline(data_dir, "pipeline-abc.json",
-                    [{"module": "builtin:get-repo", "params": {}}])
+                    [{"module": "lectora:get-repo", "params": {}}])
     _write_json(data_dir / "overrides" / "p.json", ["pipeline/abc$force=false"])
     alt = tmp_path / "alt-overrides"
     _write_json(alt / "p.json", ["pipeline/abc$force=true"])
@@ -289,7 +289,7 @@ def test_pipeline_override_uses_appctx_dir(tmp_path: Path, app_env):
 def test_pipeline_override_broken_file_raises(tmp_path: Path):
     data_dir = tmp_path / "data"
     _write_pipeline(data_dir, "pipeline-abc.json",
-                    [{"module": "builtin:get-repo", "params": {}}])
+                    [{"module": "lectora:get-repo", "params": {}}])
     _write_json(data_dir / "overrides" / "p.json", {"bad": "shape"})
 
     with pytest.raises(Exception, match="顶层必须是数组"):

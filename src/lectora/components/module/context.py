@@ -22,6 +22,7 @@ from lectora.utils.console import NullSink, ProgressSink, get_logger
 from lectora.utils.http import HttpHelper
 from lectora.utils.json_file import JsonFile
 from lectora.utils.sentinels import UNSET
+from lectora.utils.identifier import BUILTIN_NAMESPACE
 from .policy import RetryPolicy
 
 if TYPE_CHECKING:
@@ -100,7 +101,8 @@ class ModuleContext(Generic[_ParamsT]):
 
         if not self.source_name:
             return None
-        ns = (self.source_ns or "builtin").strip() or "builtin"
+        ns = ((self.source_ns or BUILTIN_NAMESPACE).strip()
+              or BUILTIN_NAMESPACE)
         rel = f"sources/{ns}:{self.source_name}/constants.json"
         try:
             return self.reader.assets.json(rel)
@@ -123,7 +125,7 @@ class ModuleContext(Generic[_ParamsT]):
 class PluginContext(Generic[_ParamsT]):
     """插件视图：:class:`ModuleContext` 的**收窄门面**。
 
-    插件模块（``manifest.namespace != builtin``）执行时拿到的是本对象：
+    插件模块（``manifest.namespace != lectora``）执行时拿到的是本对象：
     ``vfs`` / ``http`` / ``lock_dir`` / ``out_dir`` 这类 core 层对象不下发，
     模块访问资源一律经 ``ctx.reader``（公开 API + 自己的 token）。这样
     "插件只经公开 API 访问资源"从约定变成执行层面的边界。
@@ -170,7 +172,7 @@ class PluginContext(Generic[_ParamsT]):
     def __repr__(self) -> str:
         # 不拼内层 repr：那里带着 token 等身份对象，进日志等于泄露。
         inner = object.__getattribute__(self, "_ctx")
-        ns = inner.source_ns or "builtin"
+        ns = inner.source_ns or BUILTIN_NAMESPACE
         return f"PluginContext({ns}:{inner.source_name or '?'})"
 
 

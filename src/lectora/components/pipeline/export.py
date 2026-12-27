@@ -35,7 +35,7 @@ from lectora.components.pipeline.component import PipelineComponent
 from lectora.components.resource.component import UriRegistryComponent
 from lectora.utils.console import (NullSink, Progress, ProgressSink, get_logger,
                             stage)
-from lectora.utils.identifier import same_identifier
+from lectora.utils.identifier import BUILTIN_NAMESPACE, same_identifier
 from lectora.utils.http import default_http
 from lectora.components.module.policy import RetryPolicy
 from lectora.components.content.model import Chapter
@@ -142,8 +142,8 @@ def ensure_export_files(pipeline_def: list[PipelineStepRaw]
                         ) -> list[PipelineStepRaw]:
     """保证管线最后一步是 ``export-files``（已存在则原样返回）。
 
-    模块引用是 ``ns:bare``（裸名按 builtin），比较走 :func:`same_identifier`
-    —— 末步已写 ``builtin:export-files`` 时不能再补一步（``link_modules``
+    模块引用是 ``ns:bare``（裸名按内置命名空间 lectora），比较走 :func:`same_identifier`
+    —— 末步已写 ``lectora:export-files`` 时不能再补一步（``link_modules``
     会因终点不再是 done 而报错）。
     """
     last = pipeline_def[-1] if pipeline_def else None
@@ -153,9 +153,9 @@ def ensure_export_files(pipeline_def: list[PipelineStepRaw]
         last_name = str(last.get("module") or "")
     else:
         last_name = ""
-    if same_identifier(last_name, "builtin:export-files"):
+    if same_identifier(last_name, "lectora:export-files"):
         return pipeline_def
-    return [*pipeline_def, "builtin:export-files"]
+    return [*pipeline_def, "lectora:export-files"]
 
 
 def export(lib: Library, targets: list[ExportTarget], fmt_name: str,
@@ -214,7 +214,7 @@ def export(lib: Library, targets: list[ExportTarget], fmt_name: str,
         params={}, work_dir="",
         lock_dir=env.get[PathsComponent]().lock_dir,
         out_dir=out_dir, out_name=fname,
-        source_ns="builtin",
+        source_ns=BUILTIN_NAMESPACE,
         source_name="export",
         access_token=token,
     )

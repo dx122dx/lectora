@@ -84,11 +84,11 @@ python main.py sources update [NAME …] [-t TAG]… [--out-of-date] [-f] [-j N]
 
 - 三个子命令共用同一套筛选，结果取**交集**：`NAME`、标签、到期、失败上限。
 - `-t=a,b` → 命中 a 或 b（组内 OR）；`-t=a -t=b` → 同时命中 a 与 b（组间 AND）；
-  `-t` 不带值 = `builtin:default`。给值请写 `-t=X`——`-t X` 会把 `X` 当成标签值。
-- `update` 不带 NAME 也不带 `-t` = `-t builtin:default --out-of-date`。
+  `-t` 不带值 = `lectora:default`。给值请写 `-t=X`——`-t X` 会把 `X` 当成标签值。
+- `update` 不带 NAME 也不带 `-t` = `-t lectora:default --out-of-date`。
 - `--out-of-date` 按 `update_policy` 与 `data/lock/sources-lock.json` 判定；
   `-f/--force` 只解除「连续失败达到上限」这一道限制，不改变到期判定。
-- 标签裸名按 `builtin` 补齐（源内的标签按源自身命名空间补齐），支持 `ns:*` 等通配。
+- 标签裸名按 `lectora` 补齐（源内的标签按源自身命名空间补齐），支持 `ns:*` 等通配。
 
 ## contributions
 

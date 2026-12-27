@@ -131,15 +131,18 @@ class TestScriptRegistration:
 
     @staticmethod
     def _expand(name: str):
-        from lectora.components.plugin.contribution import KIND_SCRIPT
-        from lectora.components.plugin.kinds import KIND_SPECS
+        from lectora.components.plugin.declarations import \
+            PluginContributionSource
         from lectora.components.plugin.manifest import parse_manifest
         from lectora.components.plugin.root import PluginRoot
+        from lectora.components.plugin.script_kind import SCRIPT_KIND
 
         root = PluginRoot("sudugu", folder=_PLUG_DIR)
-        decl = next(d for d in parse_manifest(root).declarations_of("script")
-                    if d.id == name)
-        (c,) = KIND_SPECS[KIND_SCRIPT].expand(decl, root, "sudugu")
+        raw = parse_manifest(root).provides[SCRIPT_KIND.id.qualified]
+        decls = SCRIPT_KIND.parse(raw, "provides.lectora:script")
+        decl = next(d for d in decls if d.id == name)
+        (c,) = SCRIPT_KIND.expand(
+            decl, PluginContributionSource(root), "sudugu")
         return decl, c
 
     def test_add_book_declared(self):
@@ -166,20 +169,25 @@ class TestScriptRegistration:
 
     def test_human_names_present(self):
         """模块与脚本都补了人读名（展示层缺省回落 id，但别再依赖回落）。"""
+        from lectora.components.module.kinds import MODULE_KIND
         from lectora.components.module.registry import ModuleRegistry
-        from lectora.components.plugin.kinds import KIND_SPECS
+        from lectora.components.plugin.declarations import \
+            PluginContributionSource
         from lectora.components.plugin.manifest import parse_manifest
         from lectora.components.plugin.root import PluginRoot
+        from lectora.components.plugin.script_kind import SCRIPT_KIND
 
         registry = ModuleRegistry()
         assert [n for n in registry.list_builtin()
                 if not registry.get(n).manifest.name] == []
         root = PluginRoot("sudugu", folder=_PLUG_DIR)
         m = parse_manifest(root)
-        for kind in ("module", "script"):
-            for decl in m.declarations_of(kind):
-                (c,) = KIND_SPECS[kind].expand(decl, root, "sudugu")
-                assert c.data.manifest.name, f"{kind} {decl.id} 缺人读名"
+        source = PluginContributionSource(root)
+        for kind in (MODULE_KIND, SCRIPT_KIND):
+            raw = m.provides[kind.id.qualified]
+            for decl in kind.parse(raw, f"provides.{kind.id.qualified}"):
+                (c,) = kind.expand(decl, source, "sudugu")
+                assert c.data.manifest.name, f"{kind.id} {decl.id} 缺人读名"
 
     def test_cross_top_package_shared(self):
         """``scripts.books`` 里的 ``modules.*`` 与 ref 直取是同一份。"""
@@ -224,7 +232,7 @@ class TestAddBook:
                 for s in entry["pipeline"]] == [
             "sudugu:get-book", "sudugu:get-txt",
             "sudugu:split-txt", "sudugu:fill-chapters",
-            "builtin:update-library"]
+            "lectora:update-library"]
         assert entry["pipeline"][0]["params"]["book_id"] == "51"
 
     def test_path_uses_book_id_not_title(self):
@@ -256,7 +264,7 @@ class TestAddBook:
                 for s in data["pipeline"]] == [
             "sudugu:get-book", "sudugu:get-txt",
             "sudugu:split-txt", "sudugu:fill-chapters",
-            "builtin:update-library"]
+            "lectora:update-library"]
 
     def test_run_positional_url(self):
         """位置参数收完整 URL（自动识别 book_id）。"""
@@ -493,7 +501,7 @@ class TestRunStepsWithPluginModule:
             checks["directory"] = isinstance(data, Path)
             checks["meta"] = (isinstance(data, Path)
                               and (data / "meta.json").is_file())
-            return Bundle(meta={"kind": "builtin:done"})
+            return Bundle(meta={"kind": "lectora:done"})
 
         finish = Module(
             manifest=ModuleManifest(id="finish", io={},

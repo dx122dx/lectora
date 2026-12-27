@@ -52,7 +52,7 @@ def _write_command_plugin(root: Path, pid: str, name: str = "hello",
     (pkg / "hello.py").write_text(source, encoding="utf-8")
     (folder / "plugin.json").write_text(json.dumps({
         "id": pid, "version": "1.0.0", "api_version": 2,
-        "provides": {"commands": {
+        "provides": {"lectora:cli.command": {
             name: {"ref": "cmds.hello:Hello", "help": "打个招呼",
                    "description": "向指定对象问好"},
         }},
@@ -118,14 +118,17 @@ def test_untrusted_plugin_command_not_executed(tmp_path, capsys):
 
 
 def test_manifest_command_requires_help(tmp_path):
-    folder = tmp_path / "plug"
-    folder.mkdir()
+    from lectora.components.plugin.loader import load_plugins
+
+    root = _project(tmp_path)
+    folder = root / "plugins" / "plug"
+    folder.mkdir(parents=True)
     (folder / "plugin.json").write_text(json.dumps({
         "id": "plug", "version": "1.0.0", "api_version": 2,
-        "provides": {"commands": {"hello": "cmds:Hello"}},
+        "provides": {"lectora:cli.command": {"hello": "cmds:Hello"}},
     }), encoding="utf-8")
-    with pytest.raises(ConfigError):
-        parse_manifest(PluginRoot("plug", folder=folder))
+    reg = load_plugins(_view(root, assume_trusted=True))
+    assert "缺少 help" in reg.status["plug"]
 
 
 def test_discover_rejects_core_and_duplicate_commands(tmp_path):

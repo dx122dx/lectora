@@ -211,7 +211,7 @@ config.snapshot.export.warm_images         # export.warm-images
 
 | 键 | 类型 | 缺省 | 说明 |
 |---|---|---|---|
-| `id` | str | 必填 | 唯一标识（`ns:bare`；裸名按 `builtin` 补齐） |
+| `id` | str | 必填 | 唯一标识（`ns:bare`；裸名按 `lectora` 补齐） |
 | `name` | str | 空 | 人读名（书名等）；展示层缺省回落 `id` |
 | `description` | str | 空 | 一句话说明（不放名称） |
 | `path` | str | `.` | 内容落点（相对 `content/`） |
@@ -223,7 +223,7 @@ config.snapshot.export.warm_images         # export.warm-images
 | `version` | int | 0 | 源定义版本；与锁记录不一致即视为过期 |
 
 不写 `tags` 的源不属于任何组，`sources update` 不会默认选中它；要参与默认组
-请写 `"tags": ["builtin:default"]`。旧的 `default` 键不再识别（未知键放行）。
+请写 `"tags": ["lectora:default"]`。旧的 `default` 键不再识别（未知键放行）。
 
 ### update_policy
 
@@ -243,7 +243,7 @@ config.snapshot.export.warm_images         # export.warm-images
 
 ```json
 {
-  "builtin:sc": {
+  "lectora:sc": {
     "last_success": {"version": 3, "time": "2026-11-01T08:00:00+00:00", "succeeded": true},
     "last_attempt": {"version": 3, "time": "2026-11-01T08:00:00+00:00", "succeeded": false},
     "failures": 2
@@ -264,14 +264,14 @@ config.snapshot.export.warm_images         # export.warm-images
 `data/sources.json` 与 `data/exports.json` 的 `name`、以及 pipeline 里的
 `module` 引用，用**同一套命名**（`src/lectora/utils/identifier.py` 的 `Identifier`）：
 
-- 本地配置默认命名空间 `builtin`：写 `{"name": "builtin:txt"}`、
-  `{"module": "builtin:txt-render"}`；**裸名等价**（`"txt"` / `"txt-render"`），
-  读入时统一补成 `builtin:`；
+- 本地配置默认命名空间 `lectora`：写 `{"name": "lectora:txt"}`、
+  `{"module": "lectora:txt-render"}`；**裸名等价**（`"txt"` / `"txt-render"`），
+  读入时统一补成 `lectora:`；
 - 插件配置默认命名空间是插件名：裸名补成 `<插件>:…`；
-- `-f FORMAT` 与 `--override NAME$…` 按标识比较，`txt` 与 `builtin:txt`
+- `-f FORMAT` 与 `--override NAME$…` 按标识比较，`txt` 与 `lectora:txt`
   指同一个格式；
 - 模块支持的选项以模块 manifest 为唯一权威：
-  `get://contribution/all/info/module/<ns>/<id>` 给出 `user_params` /
+  `get://contribution/all/info/pipeline.module/<ns>/<id>` 给出 `user_params` /
   `params_schema`（`enum` = 闭合取值，`examples` = 建议值），导出面板按它显示选项。
 
 ### 并行策略（复合 Bundle 怎么吃）
@@ -290,13 +290,13 @@ pipeline 按**本步模块声明的策略**分派。能力视图给出 `parallel
   `None` 丢弃该分支、返回 `BundleGroup` 原地展开；分派后组为空即报错。
 - 步骤参数 `params.parallel` 可整块覆盖 `mode` / `workers` / `exclusive`
   （与 `retry` 同一套覆盖语义）。
-- 管线必须以 `builtin:done` 结尾：结束时是组或 `None` 都算未终止，直接报错。
+- 管线必须以 `lectora:done` 结尾：结束时是组或 `None` 都算未终止，直接报错。
 
 内置 TXT 渲染只有一个模块：
 
 | 模块 | 输出 |
 |---|---|
-| `builtin:txt-render` | 结构化纯文本：列表保留标记、表格转单元格制表符、脚注在文末成「注：」区 |
+| `lectora:txt-render` | 结构化纯文本：列表保留标记、表格转单元格制表符、脚注在文末成「注：」区 |
 
 ## 覆盖表（高级用户）
 
@@ -309,31 +309,31 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 | category | 目标 | 名字（`NAME`） |
 |---|---|---|
 | `source` | `data/sources.json` + 插件源 | 源名（`ns:bare` / 裸名） |
-| `export` | 导出格式 | 格式名（如 `builtin:docx`） |
+| `export` | 导出格式 | 格式名（如 `lectora:docx`） |
 | `pipeline` | 占位符流水线（`data/lock/pipeline-<hash>.json`） | `<hash>`（支持 `pipeline/*`） |
 
 字符串与对象两种写法（等价），完整示例：
 
 ```json
 [
-  "source/lgqm.huijiwiki.com:huijiwiki@builtin:scan-html$retry.max_times=100",
-  "source/lgqm.halu.lu:lzjluzijie,lgqm.halu.lu:sc@builtin:get-repo$retry.delay=3.0",
+  "source/lgqm.huijiwiki.com:huijiwiki@lectora:scan-html$retry.max_times=100",
+  "source/lgqm.halu.lu:lzjluzijie,lgqm.halu.lu:sc@lectora:get-repo$retry.delay=3.0",
   "pipeline/f26e1f1d7726980e$retry.max_times=100",
-  {"selector": {"category": "source", "module": "builtin:get-repo"},
+  {"selector": {"category": "source", "module": "lectora:get-repo"},
    "path": "strategy", "value": "tarball"},
   {"selector": {"category": "source", "identifier": "sudugu:*",
                 "module": "sudugu:get-txt"},
    "path": "min_interval", "value": 2.5},
   {"selector": {"category": "source",
                 "identifier": ["lgqm.halu.lu:*", "sudugu:*"],
-                "module": ["builtin:get-repo", "builtin:scan-html"]},
+                "module": ["lectora:get-repo", "lectora:scan-html"]},
    "path": "retry.max_times", "value": 100},
   {"selector": {"category": "source", "identifier": "lgqm.huijiwiki.com:huijiwiki",
-                "module": "builtin:process-html"},
-   "replace": {"name": "builtin:process-html", "params": {"split_on": "h3"}}},
-  {"selector": {"category": "export", "identifier": "builtin:txt",
-                "module": "builtin:txt-render"},
-   "replace": {"name": "builtin:txt-render", "params": {"encoding": "gb18030"}}}
+                "module": "lectora:process-html"},
+   "replace": {"name": "lectora:process-html", "params": {"split_on": "h3"}}},
+  {"selector": {"category": "export", "identifier": "lectora:txt",
+                "module": "lectora:txt-render"},
+   "replace": {"name": "lectora:txt-render", "params": {"encoding": "gb18030"}}}
 ]
 ```
 
@@ -389,17 +389,27 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 
 ## 插件声明（plugin.json，api_version 2）
 
-插件的贡献项统一写在 `provides` 块里：**类别 → 声明**，由一张类别表驱动解析与
-登记（新增类别只加一行，见 `src/lectora/components/plugin/kinds.py`）。
+插件的贡献项写在 `provides` 块里：**Kind 标识 → 声明**。Kind 是 Session 级注册的
+命名空间标识（内置定义位于各领域模块）；当前内置 Kind：
 
-| 类别 | 形态 | 说明 |
+| Kind | 形态 | 说明 |
 |---|---|---|
-| `modules` | 对象：`标识 → "pkg.mod:ATTR"` | pipeline 模块 |
-| `bundles` | 对象：`kind → "pkg.mod:ATTR"` | bundle 类型 |
-| `sources` | 数组：文件相对路径 | 数据源（文件内一条 = 一个源） |
-| `formats` | 数组：文件相对路径 | 导出格式 |
+| `lectora:pipeline.module` | 对象：`标识 → "pkg.mod:ATTR"` | pipeline 模块 |
+| `lectora:pipeline.bundle` | 对象：`kind → "pkg.mod:ATTR"` | bundle 类型 |
+| `lectora:source` | 数组：文件相对路径 | 数据源（文件内一条 = 一个源） |
+| `lectora:format` | 数组：文件相对路径 | 导出格式 |
+| `lectora:script` | 对象：`标识 → "pkg.mod:ATTR"` | 插件脚本 |
+| `lectora:cli.command` | 对象：`命令名 → "pkg.mod:ATTR"`（必须带 `help`） | CLI 命令 |
+| `lectora:uri.origin` | 对象：`origin 名 → "pkg.mod:ATTR"` | URI origin |
+| `lectora:uri.runner` | 对象：`runner 名 → {ref, origins}` | URI runner |
+| `lectora.webview:page` | 数组：文件相对路径 | Web 整页应用（由 `lectora.webview` 注册） |
 
-每一项都接受**简写**与**展开式**（展开式可带 `description`，将来类别可加自定义键）：
+所有入口使用同一省略规则：显式 `ns:name` 精确匹配；省略命名空间时 `lectora`
+优先，其余命名空间要求唯一匹配（歧义报错）。每个 Kind 的展开、校验与视图口径
+由 Kind 自身契约提供；覆盖层只放行声明了 `overlay_safe` 的 Kind（当前为
+`lectora:source` / `lectora:format`）。
+
+引用型声明接受**简写**与**展开式**（可带 `description` 等附加键）：
 
 ```json
 {
@@ -409,24 +419,35 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
   "api_version": 2,
   "description": "……",
   "user_params": ["base_url"],
+  "hooks": {"init": "webview.pages:initialize"},
   "provides": {
-    "modules": {
+    "lectora:pipeline.module": {
       "get-book": "modules.book:GET_BOOK",
       "get-txt": {"ref": "modules.txt:GET_TXT", "description": "整本 TXT 分包抓取"}
     },
-    "sources": ["sources.json"]
+    "lectora:source": ["sources.json"]
   }
 }
 ```
 
 顶层**只放元数据**（`name` / `version` / `api_version` / `description` /
-`author` / `python` / `enabled` / `priority`）与 `user_params`。旧的顶层字段
-（`modules` / `bundles` / `sources` / `export_configs`）在 v2 下**直接报错**并给出
-迁移写法、不做静默兼容 —— 键校验走的是「已知键宽容」（未知键放行），静默忽略会
-让「声明了却完全没生效」极难排查。
+`author` / `python` / `enabled` / `priority`）与 `user_params` / `hooks`。
+旧的顶层字段（`modules` / `bundles` / `sources` / `export_configs`）与旧的复数
+`provides` 键（`modules` / `sources` / `formats` / `pages` 等）**直接报错**，
+不做静默兼容。
 
-解析**不加载插件代码**：`plugins list / info / check` 与后续的 `scripts list`
-都只看声明。
+`hooks` 是封闭的固定挂钩名单，当前只允许 `init`，值为单条
+`"pkg.mod:ATTR"` 引用字符串。加载顺序：信任检查 → 进入该插件的归属作用域事务 →
+执行 `hooks.init`（无参调用，返回值忽略）→ 按已注册 Kind 校验并展开
+`provides` → 合并本地覆盖层。任一环节失败都会回滚这次加载产生的 Kind、贡献记录
+与 URI origin/runner；`init` 内只能注册本插件命名空间下的 Kind 与贡献。
+`hooks.init` 可做普通 Session 初始化（例如注册插件自己的 Kind）。
+
+发现阶段只做元数据/粗形校验并保留**原始 `provides`**，不调用 Kind 校验、
+不 import 插件代码；`plugins list / info / check` 与顶层帮助展示原始声明。
+被依赖的插件先于依赖方初始化，使用别的插件提供的 Kind 时必须声明 `requires`
+或保证加载顺序。内置命名空间已由 `builtin` 全局改为 `lectora`，旧 `builtin:`
+标识不再识别。
 
 ## 本地贡献覆盖层（contributions.json）
 
@@ -439,16 +460,18 @@ pipeline 内容**（模块名与模块参数），源与格式的其它字段不
 - 插件目录是**代码**、参与信任指纹（`compute_hash`），写它会让每次操作都要求
   重新确认信任；覆盖层落在插件自己的数据目录里，插件自带声明因此保持只读；
 - 同一标识**覆盖**插件自带的同名贡献（用户本地决定优先）；
-- 只放行数据型类别（`sources` / `formats`）。出现 `modules` / `bundles` 或脚本
-  一律报错 —— 覆盖层是数据文件，绝不允许注入可执行引用；
+- 只放行数据型 Kind（当前 `lectora:source` / `lectora:format`）；引用型 Kind 与
+  脚本一律报错 —— 覆盖层是数据文件，绝不允许注入可执行引用；
+- 顶层键使用 Kind 标识（可省命名空间，落盘保留规范 `ns:name`）；旧 `sources` /
+  `formats` 等复数键不再接受；
 - 解析失败按插件加载失败处理，**不**静默忽略（否则表现为「我加的那本书不见了」）。
 
-取值是**内联条目数组**（不是 `provides` 那样的文件路径数组）；键与换算口径与
-`provides` 共用：
+取值是**内联条目数组**（不是 `provides` 那样的文件路径数组）；换算与校验口径由
+Kind 契约提供：
 
 ```json
 {
-  "sources": [
+  "lectora:source": [
     {
       "name": "sudugu-51",
       "description": "速读谷：某书",
@@ -473,16 +496,17 @@ get://contribution/<static|dynamic>/<verb>/<kind>/<ns>/<bare>
 | `static` | `list` / `info` | 内置 + 插件声明，**只读** |
 | `dynamic` | `list` / `info` / `new` / `remove` | 本文件（`data/plugins/<ns>/contributions.json`），可增删 |
 
-- 身份是 `ns` / `bare` **两段**，视图里给 `id = "ns:bare"`；`list` 可省 `<ns>`（按
-  命名空间过滤，动态层不带则枚举所有插件）；
+- 身份是 `ns` / `bare` **两段**，视图里给 `id = "ns:bare"`；`kind` 收 Kind 标识
+  （如 `lectora:source`，省略命名空间时按统一规则解析）；`list` 可省 `<ns>`
+  （按命名空间过滤，动态层不带则枚举所有插件）；
 - `new` 载荷在 query：`data=<条目 JSON 文本>`（`Facade.contributions.add` 收对象，
   由它序列化）与可选 `description=`（条目自己没有描述时补上）；
-- 例：`get://contribution/static/info/module/builtin/update-library`、
+- 例：`get://contribution/static/info/pipeline.module/lectora/update-library`、
   `get://contribution/dynamic/new/source/sudugu/sudugu-123?data=…`；
 - **鉴权在 `UriRegistry.resolve`**：`get://contribution/...` **不在任何默认权限集
-  里**，必须由调用方显式声明。脚本在 `provides.scripts.<名>.uri_permissions` 里写，
-  例如 `get://contribution/dynamic/new/source/{ns}/*`；
-- 第二道约束（纵深防御）：只放行数据型类别；脚本 token 的 contribution 写权限
+  里**，必须由调用方显式声明。脚本在 `provides.lectora:script.<名>.uri_permissions`
+  里写，例如 `get://contribution/dynamic/new/source/{ns}/*`；
+- 第二道约束（纵深防御）：只放行数据型 Kind；脚本 token 的 contribution 写权限
   在**签发期**按自身 ns 收敛（未钉死命名空间的模式直接丢弃）—— 数据会被当配置
   执行，写错命名空间后果不对称；
 - `ctx.contribute(kind, ident, data)` 是这条 URI 的**薄包装**（没有第二条写路径）：

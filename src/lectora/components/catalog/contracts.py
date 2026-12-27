@@ -63,8 +63,8 @@ class SourceItem(TypedDict):
 class FormatItem(TypedDict):
     """exports.json 的单条导出格式：**``id`` + ``name`` + ``description``**。
 
-    ``id`` 与数据源 / 模块引用同一套命名（``ns:bare``）：写 ``builtin:docx``；
-    裸名按 ``builtin`` 解析（读入后统一归一成 ``ns:bare``，见
+    ``id`` 与数据源 / 模块引用同一套命名（``ns:bare``）：写 ``lectora:docx``；
+    裸名按内置命名空间 ``lectora`` 解析（读入后统一归一成 ``ns:bare``，见
     :func:`normalize_formats`）。``name`` 是人读名（可省），``description`` 是说明。
     """
     id: str                                     # 必填；ns:bare

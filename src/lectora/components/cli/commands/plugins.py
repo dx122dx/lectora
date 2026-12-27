@@ -25,9 +25,11 @@ from typing import TYPE_CHECKING, Any, Optional, cast
 from rich.console import Console
 
 from lectora.components.config import ConfigError
+from lectora.components.contribution.component import ContributionsComponent
+from lectora.components.contribution.registry import Contributions
 from lectora.components.paths.component import PathsComponent
 from lectora.components.pipeline.overrides import parse_scalar
-from lectora.components.plugin.kinds import summarize
+from lectora.components.plugin.declarations import summarize
 from lectora.components.plugin.settings import PluginSettingsStore
 from lectora.components.plugin.component import PluginViewComponent
 from lectora.components.plugin.view import PluginInfo, PluginView
@@ -56,7 +58,8 @@ def _trust_key(info: PluginInfo) -> str:
     return info.manifest.id if info.manifest is not None else info.id
 
 
-def _display(info: PluginInfo, out: Optional[Console] = None) -> None:
+def _display(info: PluginInfo, out: Optional[Console] = None,
+             *, contributions: Optional[Contributions] = None) -> None:
     """打印单个插件的详情（info / trust 共用）：名称做标题、标识单独一行。"""
     c = out or console
     manifest = info.manifest
@@ -99,7 +102,7 @@ def _display(info: PluginInfo, out: Optional[Console] = None) -> None:
 
     if manifest.description:
         c.print(f"  描述    : {manifest.description}")
-    decls = summarize(manifest.declarations)
+    decls = summarize(manifest.provides, contributions=contributions)
     if not decls:
         c.print("  声明    : （无）")
     for label, items in decls:
@@ -110,10 +113,12 @@ def _display(info: PluginInfo, out: Optional[Console] = None) -> None:
         c.print(f"  需要    : {req}")
 
 
-def _display_text(info: PluginInfo) -> str:
+def _display_text(info: PluginInfo,
+                  *, contributions: Optional[Contributions] = None) -> str:
     buf = io.StringIO()
     _display(info, Console(file=buf, width=None, soft_wrap=False,
-                           force_terminal=False, color_system=None))
+                           force_terminal=False, color_system=None),
+             contributions=contributions)
     return buf.getvalue()
 
 
@@ -161,7 +166,8 @@ def _check_targets(targets: list[PluginInfo]) -> int:
     return int(Exit.DEPENDENCY) if bad else int(Exit.OK)
 
 
-def _trust_targets(view: PluginView, targets: list[PluginInfo]) -> int:
+def _trust_targets(view: PluginView, targets: list[PluginInfo],
+                   *, contributions: Optional[Contributions] = None) -> int:
     """信任指定插件：0 = 全部写入，6 = 部分，5 = 全部不可用。"""
     changed = False
     bad = 0
@@ -176,7 +182,7 @@ def _trust_targets(view: PluginView, targets: list[PluginInfo]) -> int:
             continue
         # 写记录前先把插件信息完整摆出来：
         # 这一步是用户的确认动作，不该只留一行"已信任"。
-        _display(info)
+        _display(info, contributions=contributions)
         view.mark_trusted(info)
         changed = True
         console.print(
@@ -326,10 +332,12 @@ class PluginsInfoCommandNode(CommandNodeBase):
         if not targets:
             console.print(f"[dim]插件目录：{code_dir}（空）[/dim]")
             return
+        contributions = session.get[ContributionsComponent]()
         if len(targets) == 1:
-            _display(targets[0])
+            _display(targets[0], contributions=contributions)
             return
-        sections = [(f"{info.id} — {info.display_name}", _display_text(info))
+        sections = [(f"{info.id} — {info.display_name}",
+                     _display_text(info, contributions=contributions))
                     for info in targets]
         emit_sections(
             "插件详情", sections,
@@ -361,7 +369,8 @@ class PluginsTrustCommandNode(CommandNodeBase):
         targets, missing = cast(PluginsCommandNode, self.parent).find(args)
         if missing:
             sys.exit(int(Exit.NOT_FOUND))
-        sys.exit(_trust_targets(view, targets))
+        contributions = self.session.get[ContributionsComponent]()
+        sys.exit(_trust_targets(view, targets, contributions=contributions))
 
 
 @PluginsCommandNode.register("untrust", help="取消对指定插件的信任")

@@ -238,12 +238,13 @@ class TestContributions:
         assert rec.last[0] == "get://contribution/all/list"
 
     def test_list_filtered(self, facade, rec):
-        facade.contributions.list(layer="static", kind="module", ns="builtin")
-        assert rec.last[0] == "get://contribution/static/list/module/builtin"
+        facade.contributions.list(layer="static", kind="pipeline.module", ns="lectora")
+        assert rec.last[0] == (
+            "get://contribution/static/list/pipeline.module/lectora")
 
     def test_list_ns_requires_kind(self, facade, rec):
         with pytest.raises(FacadeMalformed):
-            facade.contributions.list(ns="builtin")
+            facade.contributions.list(ns="lectora")
         assert rec.calls == []
 
     def test_list_unknown_layer(self, facade, rec):
@@ -252,14 +253,14 @@ class TestContributions:
         assert rec.calls == []
 
     def test_info(self, facade, rec):
-        facade.contributions.info("module", "builtin", "update-library")
+        facade.contributions.info("pipeline.module", "lectora", "update-library")
         assert rec.last[0] == (
-            "get://contribution/all/info/module/builtin/update-library")
+            "get://contribution/all/info/pipeline.module/lectora/update-library")
 
     def test_field(self, facade, rec):
-        facade.contributions.field("module", "builtin", "x", "io.input")
+        facade.contributions.field("pipeline.module", "lectora", "x", "io.input")
         assert rec.last[0] == (
-            "get://contribution/all/info/module/builtin/x$io.input")
+            "get://contribution/all/info/pipeline.module/lectora/x$io.input")
 
     def test_add(self, facade, rec):
         item = {"id": "plug:b", "path": "T/b/"}

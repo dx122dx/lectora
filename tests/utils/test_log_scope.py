@@ -218,7 +218,7 @@ def test_run_steps_empty_namespace_is_builtin(tmp_path: Path):
     ctx = ModuleContext(vfs=VFS(tmp_path), http=default_http(), registry=make_registry(),
                         source_ns="", source_name="name")
     _run_one_step(ctx, seen)
-    assert seen[0] == "builtin:name"
+    assert seen[0] == "lectora:name"
 
 
 def test_run_steps_without_source_has_no_tag(tmp_path: Path):

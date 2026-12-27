@@ -271,7 +271,7 @@ def test_download_source_injects_settings(tmp_path: Path, app_env, monkeypatch,
     monkeypatch.setattr(mod, "run_steps", fake_run)
     src: SourceSpec = {"id": "src", "name": "src", "namespace": "ns",
                        "path": "Demo",
-                       "pipeline": [{"module": "builtin:noop", "params": {}}]}
+                       "pipeline": [{"module": "lectora:noop", "params": {}}]}
 
     n_dir, n_md = download_source(src, Session.current().get[LibraryComponent]().vfs,
                                  parent_token=cli_token)
@@ -292,7 +292,7 @@ def test_download_source_without_settings_file(tmp_path: Path, app_env,
                         seen.setdefault("settings", ctx.settings))
     src: SourceSpec = {"id": "src", "name": "src", "namespace": "ns",
                        "path": "Demo",
-                       "pipeline": [{"module": "builtin:noop", "params": {}}]}
+                       "pipeline": [{"module": "lectora:noop", "params": {}}]}
 
     download_source(src, Session.current().get[LibraryComponent]().vfs, parent_token=cli_token)
     assert seen["settings"] == {}

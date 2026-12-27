@@ -30,7 +30,7 @@ def make_ctx_token(root_token, session):
     sec = session.get[SecurityComponent]()            # 夹具期取定：用例内可能已 reset_session
 
     def make(ns: str, name: str, *, permissions=None) -> "TokenLike":
-        ns = ns or "builtin"
+        ns = ns or "lectora"
         p = list(permissions if permissions is not None
                  else [f"json://assets/sources/{ns}:{name}/**"])
         return sec.derive(root_token, p, note="test-constants")
@@ -124,7 +124,7 @@ class TestConstants:
 
     def test_default_ns_is_builtin(self, tmp_path, app_env, make_ctx_token):
         assets = tmp_path / "assets"
-        d = assets / "local" / "sources" / "builtin" / "src1"
+        d = assets / "local" / "sources" / "lectora" / "src1"
         d.mkdir(parents=True)
         (d / "constants.json").write_text('{"x": 1}', encoding="utf-8")
         app_env(assets=assets)
@@ -132,9 +132,9 @@ class TestConstants:
         ctx = ModuleContext(
             vfs=VFS(tmp_path / "content"),
             http=default_http(), registry=make_registry(),
-            source_ns="",                  # 空 → "builtin"
+            source_ns="",                  # 空 → "lectora"
             source_name="src1",
-            access_token=make_ctx_token("builtin", "src1"),
+            access_token=make_ctx_token("lectora", "src1"),
         )
         assert ctx.constants is not None
         assert ctx.constants["x"] == 1

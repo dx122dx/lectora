@@ -11,7 +11,7 @@
 
 命名空间约定：
     - ``""``（空）         → 裸名，表示"用户输入未限定"；
-    - ``"builtin"``        → 内置；
+    - ``"lectora"``        → 内置；
     - 其它字符串（插件名） → 插件命名空间。
 
 字符表：
@@ -29,7 +29,7 @@ from lectora.utils.naming import check_name_segment
 
 T = TypeVar("T")
 
-BUILTIN_NAMESPACE = "builtin"
+BUILTIN_NAMESPACE = "lectora"
 
 
 # --------------------------------------------------------------------------- #
@@ -248,7 +248,7 @@ def same_identifier(a: str, b: str, *,
 
     专供"同一个名字在两处写"的比较（``-f FORMAT`` 与 ``--override NAME$…``、
     pipeline 里的模块引用与模块自身的 ``qualified_name``），避免
-    ``builtin:docx`` 与 ``docx`` 被当成两个东西。非法形态按字面比较。
+    ``lectora:docx`` 与 ``docx`` 被当成两个东西。非法形态按字面比较。
     """
     try:
         return (Identifier.parse(str(a), default_namespace=default_namespace)

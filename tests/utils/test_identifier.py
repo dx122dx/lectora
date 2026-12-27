@@ -29,7 +29,7 @@ def test_parse_qualified():
 
 
 def test_parse_builtin_prefix():
-    i = Identifier.parse("builtin:foo")
+    i = Identifier.parse("lectora:foo")
     assert i.is_builtin
     assert i.namespace == BUILTIN_NAMESPACE
 
@@ -101,12 +101,12 @@ def test_resolve_explicit():
 
 
 def test_resolve_bare_prefers_builtin():
-    tables = {"builtin": {"x": 1}, "other": {"x": 2}}
+    tables = {"lectora": {"x": 1}, "other": {"x": 2}}
     assert resolve("x", tables) == 1
 
 
 def test_resolve_bare_unique_in_other_ns():
-    tables = {"builtin": {}, "other": {"x": 2}}
+    tables = {"lectora": {}, "other": {"x": 2}}
     assert resolve("x", tables) == 2
 
 
@@ -118,7 +118,7 @@ def test_resolve_bare_ambiguous_raises():
 
 def test_resolve_missing_raises():
     with pytest.raises(IdentifierError):
-        resolve("nope", {"builtin": {}})
+        resolve("nope", {"lectora": {}})
     with pytest.raises(IdentifierError):
         resolve("ns:nope", {"ns": {}})
 
@@ -133,8 +133,8 @@ def test_resolve_accepts_identifier_object():
 # --------------------------------------------------------------------------- #
 
 def test_same_identifier_bare_equals_builtin():
-    assert same_identifier("txt", "builtin:txt")
-    assert same_identifier("builtin:txt", "txt")
+    assert same_identifier("txt", "lectora:txt")
+    assert same_identifier("lectora:txt", "txt")
 
 
 def test_same_identifier_other_namespace_differs():
@@ -147,7 +147,7 @@ def test_same_identifier_case_sensitive():
 
 def test_same_identifier_custom_default_namespace():
     assert same_identifier("x", "plug:x", default_namespace="plug")
-    assert not same_identifier("x", "builtin:x", default_namespace="plug")
+    assert not same_identifier("x", "lectora:x", default_namespace="plug")
 
 
 def test_same_identifier_illegal_falls_back_to_literal():

@@ -61,7 +61,7 @@ def test_load_skips_non_object_entries(tmp_path):
 
 def test_save_roundtrip(tmp_path):
     p = tmp_path / "lock" / "sources-lock.json"
-    table: dict[str, LockEntry] = {"builtin:a": {"failures": 1}}
+    table: dict[str, LockEntry] = {"lectora:a": {"failures": 1}}
     save(p, table)
     assert json.loads(p.read_text(encoding="utf-8")) == table
     assert load(p) == table
@@ -137,9 +137,9 @@ def test_broken_time_counts_as_due():
 
 def test_record_success_resets_failures():
     table: dict[str, LockEntry] = {
-        "builtin:a": _entry(failures=2, attempt_ago=10, succeeded=False)}
-    record(table, "builtin:a", 1, True, now=NOW)
-    entry = table["builtin:a"]
+        "lectora:a": _entry(failures=2, attempt_ago=10, succeeded=False)}
+    record(table, "lectora:a", 1, True, now=NOW)
+    entry = table["lectora:a"]
     success = entry.get("last_success")
     attempt = entry.get("last_attempt")
     assert entry.get("failures") == 0
@@ -150,24 +150,24 @@ def test_record_success_resets_failures():
 
 def test_record_failure_increments():
     table: dict[str, LockEntry] = {}
-    record(table, "builtin:a", 1, False, now=NOW)
-    record(table, "builtin:a", 1, False, now=NOW)
-    assert table["builtin:a"].get("failures") == 2
-    assert "last_success" not in table["builtin:a"]
+    record(table, "lectora:a", 1, False, now=NOW)
+    record(table, "lectora:a", 1, False, now=NOW)
+    assert table["lectora:a"].get("failures") == 2
+    assert "last_success" not in table["lectora:a"]
 
 
 def test_record_version_change_resets_failures():
     table: dict[str, LockEntry] = {
-        "builtin:a": _entry(version=1, failures=5, succeeded=False,
+        "lectora:a": _entry(version=1, failures=5, succeeded=False,
                             success_ago=9999, attempt_ago=9999)}
-    record(table, "builtin:a", 2, False, now=NOW)
-    assert table["builtin:a"].get("failures") == 1
+    record(table, "lectora:a", 2, False, now=NOW)
+    assert table["lectora:a"].get("failures") == 1
 
 
 def test_record_keeps_last_success_on_failure():
-    table: dict[str, LockEntry] = {"builtin:a": _entry(version=1, failures=0)}
-    record(table, "builtin:a", 1, False, now=NOW)
-    success = table["builtin:a"].get("last_success")
+    table: dict[str, LockEntry] = {"lectora:a": _entry(version=1, failures=0)}
+    record(table, "lectora:a", 1, False, now=NOW)
+    success = table["lectora:a"].get("last_success")
     assert success is not None and success["succeeded"] is True
 
 

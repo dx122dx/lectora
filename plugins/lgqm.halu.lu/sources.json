@@ -1,13 +1,13 @@
 [
   {
     "id": "lzjluzijie",
-    "tags": ["builtin:default"],
+    "tags": ["lectora:default"],
     "name": "临高启明公开图书馆",
     "description": "临高启明公开图书馆（正文 33 卷）",
     "path": "Halu/",
     "pipeline": [
       {
-        "module": "builtin:get-repo",
+        "module": "lectora:get-repo",
         "params": {
           "strategy": "tarball",
           "content_dir": "content",
@@ -24,18 +24,18 @@
           ]
         }
       },
-      "builtin:update-library"
+      "lectora:update-library"
     ]
   },
   {
     "id": "sc",
-    "tags": ["builtin:default"],
+    "tags": ["lectora:default"],
     "name": "北朝旧帖",
     "description": "北朝旧贴（SC 讨论区 5400+ 帖）",
     "path": "SC/",
     "pipeline": [
       {
-        "module": "builtin:get-repo",
+        "module": "lectora:get-repo",
         "params": {
           "strategy": "api",
           "repo": "lzjluzijie/beichao",
@@ -47,7 +47,7 @@
         }
       },
       "lgqm.halu.lu:pick-content",
-      "builtin:update-library"
+      "lectora:update-library"
     ]
   }
 ]

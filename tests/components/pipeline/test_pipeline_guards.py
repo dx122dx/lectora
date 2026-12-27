@@ -173,7 +173,7 @@ class TestAsGroup:
 
     def test_kind_checked_after_wrap(self):
         bad = Bundle(data=_chapter("a"), meta={"kind": B.BUILTIN_DONE})
-        with pytest.raises(RuntimeError, match="实际 kind=builtin:done"):
+        with pytest.raises(RuntimeError, match="实际 kind=lectora:done"):
             only_as_group(kind=B.BUILTIN_CHAPTER)(_body)(bad, _CTX)
 
     def test_group_item_checked_by_index(self):
@@ -239,7 +239,7 @@ class TestErrorText:
 class TestKindAndPayload:
     def test_kind_mismatch_shows_actual(self):
         bundle = Bundle(data={}, meta={"kind": B.BUILTIN_DONE})
-        with pytest.raises(RuntimeError, match="实际 kind=builtin:done"):
+        with pytest.raises(RuntimeError, match="实际 kind=lectora:done"):
             only_bundle(kind=B.BUILTIN_CHAPTER)(_body)(bundle, _CTX)
 
     def test_missing_kind_shows_placeholder(self):

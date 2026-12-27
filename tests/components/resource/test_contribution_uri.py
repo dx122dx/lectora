@@ -17,12 +17,14 @@ import urllib.parse
 import pytest
 
 from lectora.utils.identifier import Identifier
-from lectora.components.plugin.contribution import KIND_MODULE, KIND_SOURCE, source_plugin
-from lectora.components.plugin.registry import PluginRegistry
+from lectora.components.catalog.kinds import SOURCE_KIND
+from lectora.components.contribution import source_plugin
+from lectora.components.contribution.builtins import register_builtin_kinds
+from lectora.components.contribution.registry import Contributions
+from lectora.components.module.kinds import MODULE_KIND
 from lectora.components.security import (DEFAULT_PERMISSIONS, TokenKind)
 from lectora.core.session import Session
 from lectora.components.paths.component import PathsComponent
-from lectora.components.plugin.component import PluginRegistryComponent
 from lectora.components.security.component import SecurityComponent
 from lectora.components.resource.component import UriRegistryComponent
 
@@ -30,22 +32,24 @@ ITEM = {"description": "脚本加的书", "path": "T/b/",
         "pipeline": [{"module": "plug:noop", "params": {}}]}
 
 
-def _reg() -> PluginRegistry:
+def _reg() -> Contributions:
     """带两份静态贡献的登记表（模拟「插件已加载」）。"""
-    reg = PluginRegistry()
-    reg.contributions.contribute(
-        KIND_SOURCE, Identifier("plug", "book-1"), {"stub": True},
-        description="插件自带", source=source_plugin("plug"))
-    reg.contributions.contribute(
-        KIND_MODULE, Identifier("plug", "noop"), {"stub": True},
-        description="插件的模块", source=source_plugin("plug"))
+    reg = Contributions()
+    register_builtin_kinds(reg)
+    with reg.transaction("plug"):
+        reg.contribute(
+            SOURCE_KIND.id, Identifier("plug", "book-1"), {"stub": True},
+            description="插件自带", source=source_plugin("plug"))
+        reg.contribute(
+            MODULE_KIND.id, Identifier("plug", "noop"), {"stub": True},
+            description="插件的模块", source=source_plugin("plug"))
     return reg
 
 
 @pytest.fixture
 def env(app_env):
     """装好的环境；``session.get[PluginRegistryComponent]()`` 里放一份静态贡献。"""
-    return app_env(plugin_registry=_reg())
+    return app_env(contributions=_reg())
 
 
 def _resolve(uri: str, token=None, **params):
@@ -87,26 +91,26 @@ class TestRegistered:
 
 class TestStatic:
     def test_list_builtin_modules(self, env, root_token):
-        resp = _resolve("get://contribution/static/list/module/builtin",
+        resp = _resolve("get://contribution/static/list/pipeline.module/lectora",
                         root_token)
         assert resp.ok
         ids = [c["id"] for c in resp.data]
-        assert "builtin:update-library" in ids
-        assert all(c["source"] == "builtin" for c in resp.data)
+        assert "lectora:update-library" in ids
+        assert all(c["source"] == "lectora" for c in resp.data)
 
     def test_info_builtin_module(self, env, root_token):
-        """用户举的例子：``static/info/module/builtin/update-library``。"""
-        resp = _resolve("get://contribution/static/info/module/builtin/"
+        """用户举的例子：``static/info/pipeline.module/lectora/update-library``。"""
+        resp = _resolve("get://contribution/static/info/pipeline.module/lectora/"
                         "update-library", root_token)
         assert resp.ok
         c = resp.data
         # id = 唯一标识；name = 人读名（**不是** id 的那一截）；desc = 说明
         assert (c["id"], c["ns"], c["kind"]) == (
-            "builtin:update-library", "builtin", KIND_MODULE)
+            "lectora:update-library", "lectora", MODULE_KIND.id.qualified)
         assert c["name"]                 # 人读名（内置模块也已补）
         assert c["name"] != c["id"]      # 不许把 id 当 name
         assert c["desc"]                 # 来自 ModuleManifest.description
-        assert c["source"] == "builtin"
+        assert c["source"] == "lectora"
 
     def test_list_plugin_declarations(self, env, root_token):
         resp = _resolve("get://contribution/static/list/source/plug",
@@ -117,7 +121,7 @@ class TestStatic:
 
     def test_list_all_kinds(self, env, root_token):
         resp = _resolve("get://contribution/static/list", root_token)
-        assert {c["kind"] for c in resp.data} >= {KIND_MODULE, KIND_SOURCE}
+        assert {c["kind"] for c in resp.data} >= {MODULE_KIND.id.qualified, SOURCE_KIND.id.qualified}
 
     def test_info_plugin_source(self, env, root_token):
         resp = _resolve("get://contribution/static/info/source/plug/book-1",
@@ -142,7 +146,7 @@ class TestStatic:
     @pytest.mark.parametrize("uri", [
         "get://contribution/static",
         "get://contribution/nope/list",
-        "get://contribution/static/list/module/a/b/c",
+        "get://contribution/static/list/pipeline.module/a/b/c",
         "get://contribution/static/info/source/plug",
     ])
     def test_bad_shape(self, env, root_token, uri):
@@ -173,7 +177,7 @@ class TestDynamic:
         c = resp.data
         assert (c["id"], c["source"], c["replaced"]) == (
             "plug:book-2", "dynamic:plug", False)
-        assert _raw(env)["sources"][0]["id"] == "plug:book-2"
+        assert _raw(env)["lectora:source"][0]["id"] == "plug:book-2"
 
     def test_new_with_object_payload(self, env, root_token):
         """``ctx.uri.resolve`` 直接传对象也认（脚本上下文就这么调）。"""
@@ -187,20 +191,20 @@ class TestDynamic:
                + "&data=" + urllib.parse.quote(json.dumps(ITEM)))
         resp = _resolve(uri, _token(root_token))
         assert resp.ok and resp.data["id"] == "plug:book-9"
-        assert _raw(env)["sources"][0]["description"] == "脚本加的书"
+        assert _raw(env)["lectora:source"][0]["description"] == "脚本加的书"
 
     def test_new_replaces_same_ident(self, env, root_token):
         tok = _token(root_token)
         _new(env, tok, data=dict(ITEM))
         resp = _new(env, tok, data=dict(ITEM))
         assert resp.data["replaced"] is True
-        assert len(_raw(env)["sources"]) == 1
+        assert len(_raw(env)["lectora:source"]) == 1
 
     def test_description_fills_missing(self, env, root_token):
         item = {k: v for k, v in ITEM.items() if k != "description"}
         resp = _new(env, _token(root_token), data=item, description="补的描述")
         assert resp.ok
-        assert _raw(env)["sources"][0]["description"] == "补的描述"
+        assert _raw(env)["lectora:source"][0]["description"] == "补的描述"
 
     def test_info_and_list_see_it(self, env, root_token):
         _new(env, _token(root_token), data=dict(ITEM))
@@ -299,40 +303,40 @@ class TestAllLayer:
     def test_includes_builtins(self, env, root_token):
         resp = _resolve("get://contribution/all/list", root_token)
         ids = {c["id"] for c in resp.data}
-        assert ids >= {"builtin:update-library", "plug:book-1"}
+        assert ids >= {"lectora:update-library", "plug:book-1"}
 
     def test_list_can_filter_by_ns(self, env, root_token):
-        resp = _resolve("get://contribution/all/list/module/builtin",
+        resp = _resolve("get://contribution/all/list/pipeline.module/lectora",
                         root_token)
-        assert resp.data and all(c["ns"] == "builtin" for c in resp.data)
+        assert resp.data and all(c["ns"] == "lectora" for c in resp.data)
 
     def test_info_drills_payload(self, env, root_token):
         """字段下钻钻的是**载荷**（module → ModuleView），两种写法同义。
 
         ``/a/b`` 逐段下钻；``$a.b`` 是**点路径**（与 task / json 面的老口径一致）。
         """
-        r = _resolve("get://contribution/all/info/module/builtin/txt-render"
+        r = _resolve("get://contribution/all/info/pipeline.module/lectora/txt-render"
                      "/user_params", root_token)
         assert r.ok and r.data == ["encoding"]
-        d = _resolve("get://contribution/all/info/module/builtin/txt-render"
+        d = _resolve("get://contribution/all/info/pipeline.module/lectora/txt-render"
                      "$params_schema.properties.encoding", root_token)
         assert d.ok and d.data["type"] == "string"
 
     def test_drill_only_for_info(self, env, root_token):
-        r = _resolve("get://contribution/all/list/module/builtin/extra/more",
+        r = _resolve("get://contribution/all/list/pipeline.module/lectora/extra/more",
                      root_token)
         assert not r.ok and r.data["code"] == "malformed"
 
     def test_info_without_drill_is_the_view(self, env, root_token):
-        r = _resolve("get://contribution/all/info/module/builtin/txt-render",
+        r = _resolve("get://contribution/all/info/pipeline.module/lectora/txt-render",
                      root_token)
-        assert r.ok and r.data["kind"] == KIND_MODULE
-        assert r.data["data"]["qualified_name"] == "builtin:txt-render"
+        assert r.ok and r.data["kind"] == MODULE_KIND.id.qualified
+        assert r.data["data"]["qualified_name"] == "lectora:txt-render"
 
 
 class TestAuthorization:
     def test_no_token(self, env):
-        resp = _resolve("get://contribution/static/list/module")
+        resp = _resolve("get://contribution/static/list/pipeline.module")
         assert not resp.ok and resp.data["code"] == "unauthenticated"
 
     def test_default_permissions_do_not_cover_contribution(self, env,
@@ -341,7 +345,7 @@ class TestAuthorization:
         tok = Session.current().get[SecurityComponent]().derive(
             root_token, DEFAULT_PERMISSIONS, kind=TokenKind.RUNTIME,
             name="app", ttl=60)
-        resp = _resolve("get://contribution/static/list/module", tok)
+        resp = _resolve("get://contribution/static/list/pipeline.module", tok)
         assert not resp.ok and resp.data["code"] == "unauthorized"
 
     def test_read_permission_cannot_write(self, env, root_token):
@@ -368,16 +372,16 @@ class TestAuthorization:
 
     def test_root_covers_everything(self, env, root_token):
         """ROOT（``*://**``）天然覆盖：宿主自己随时可读可写。"""
-        assert _resolve("get://contribution/static/list/module",
+        assert _resolve("get://contribution/static/list/pipeline.module",
                         root_token).ok
         assert _new(env, root_token, data=dict(ITEM)).ok
 
     def test_registry_absent_falls_back_to_builtin(self, app_env, root_token):
         """没装 config / 没加载插件 → 静态层退化为「只有内置」，不报错。"""
         app_env()
-        resp = _resolve("get://contribution/static/list/module", root_token)
+        resp = _resolve("get://contribution/static/list/pipeline.module", root_token)
         assert resp.ok
-        assert all(c["source"] == "builtin" for c in resp.data)
+        assert all(c["source"] == "lectora" for c in resp.data)
         assert _resolve("get://contribution/static/list/source",
                         root_token).data == []
 

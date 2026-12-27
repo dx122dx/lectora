@@ -4,7 +4,7 @@
 """make-placeholders：把列表页条目渲染成占位符章节。
 
 表头文案、标签来源、文件名规则都是本插件的内容约定：换站点只改这里，
-``builtin:create-placeholder`` 不感知任何一项。
+``lectora:create-placeholder`` 不感知任何一项。
 """
 from __future__ import annotations
 

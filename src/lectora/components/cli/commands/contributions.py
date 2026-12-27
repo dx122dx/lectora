@@ -13,8 +13,8 @@ import argparse
 import json
 from typing import TYPE_CHECKING
 
+from lectora.components.contribution import ContributionView
 from lectora.components.paths.component import PathsComponent
-from lectora.components.plugin.contribution import ContributionView
 from lectora.components.plugin.overlay import FILENAME, overlay_path
 from lectora.components.plugin.settings import plugins_root
 from lectora.components.security import TokenLike

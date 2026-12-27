@@ -13,13 +13,13 @@
     "base_url"
   ],
   "provides": {
-    "modules": {
+    "lectora:pipeline.module": {
       "get-book": "modules.book:GET_BOOK",
       "get-txt": "modules.txt:GET_TXT",
       "split-txt": "modules.txt:SPLIT_TXT",
       "fill-chapters": "modules.chapters:FILL_CHAPTERS"
     },
-    "scripts": {
+    "lectora:script": {
       "add-book": {
         "ref": "scripts.add_book:SCRIPT",
         "description": "速读谷加书：写入一条数据源（可预览、可强制重下）",

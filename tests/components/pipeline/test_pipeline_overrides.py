@@ -227,8 +227,8 @@ def test_match_all_and_wildcards():
 
 def test_match_bare_unique_and_builtin_priority():
     assert match_names(("sc",), _NAMES)[0] == ["lgqm.halu.lu:sc"]
-    both = ["builtin:sc", "plug:sc"]
-    assert match_names(("sc",), both)[0] == ["builtin:sc"]
+    both = ["lectora:sc", "plug:sc"]
+    assert match_names(("sc",), both)[0] == ["lectora:sc"]
 
 
 def test_match_bare_ambiguous_is_miss():
@@ -248,8 +248,8 @@ def test_match_missing_reports_reason():
 # --------------------------------------------------------------------------- #
 
 def _pipeline_steps() -> list[PipelineStepRaw]:
-    return [{"module": "builtin:get-repo", "params": {"strategy": "api"}},
-            {"module": "builtin:update-library", "params": {}}]
+    return [{"module": "lectora:get-repo", "params": {"strategy": "api"}},
+            {"module": "lectora:update-library", "params": {}}]
 
 
 def _step_dicts(steps: list[PipelineStepRaw]) -> list[dict[str, Any]]:
@@ -260,7 +260,7 @@ def _step_dicts(steps: list[PipelineStepRaw]) -> list[dict[str, Any]]:
 
 def test_apply_pipeline_point_assign():
     steps = _pipeline_steps()
-    rules = [parse_rule("pipeline/abc@builtin:get-repo$strategy=tarball")]
+    rules = [parse_rule("pipeline/abc@lectora:get-repo$strategy=tarball")]
     out = apply_pipeline_rules(steps, rules, pipeline_name="abc",
                               all_names=("abc",))
     assert _step_dicts(out)[0]["params"]["strategy"] == "tarball"
@@ -285,10 +285,10 @@ def test_apply_pipeline_all_modules():
 
 def test_apply_pipeline_replace():
     steps: list[PipelineStepRaw] = [
-        {"module": "builtin:scan-html", "params": {"url": "u"}}]
+        {"module": "lectora:scan-html", "params": {"url": "u"}}]
     rules = [parse_rule({"selector": {"category": "pipeline",
                                       "identifier": "abc",
-                                      "module": "builtin:scan-html"},
+                                      "module": "lectora:scan-html"},
                          "replace": {"name": "some:new", "params": {"x": 1}}})]
     out = apply_pipeline_rules(steps, rules, pipeline_name="abc",
                               all_names=("abc",))
@@ -343,7 +343,7 @@ def test_warning_dedup(caplog, tmp_path: Path):
 # 应用：source / export
 # --------------------------------------------------------------------------- #
 
-def _source(name: str, pipeline: list, *, namespace: str = "builtin",
+def _source(name: str, pipeline: list, *, namespace: str = "lectora",
             path: str = "") -> SourceInfo:
     return SourceInfo(id=name, description="", path=path or name,
                       method={}, pipeline=pipeline, parallel=None,
@@ -363,7 +363,7 @@ def _fmt_steps(fmt: FormatItem) -> list[dict]:
 def test_apply_source_rules_point_assign():
     src = _source("sc", _pipeline_steps(), namespace="lgqm.halu.lu")
     rules = [parse_rule(
-        "source/lgqm.halu.lu:sc@builtin:get-repo$strategy=tarball")]
+        "source/lgqm.halu.lu:sc@lectora:get-repo$strategy=tarball")]
     out = apply_source_rules([src], rules, all_names=["lgqm.halu.lu:sc"])
     assert _steps(out[0])[0]["params"]["strategy"] == "tarball"
     assert _steps(src)[0]["params"]["strategy"] == "api"
@@ -381,7 +381,7 @@ def test_apply_source_rules_namespace_wildcard():
 def test_apply_source_rules_module_miss_is_silent(caplog):
     """单个源没有该模块是正常的：静默跳过（模块存在性按源集合判定）。"""
     caplog.set_level(logging.WARNING, logger="reader.pipeline.overrides")
-    a = _source("a", [{"module": "builtin:get-repo", "params": {}}],
+    a = _source("a", [{"module": "lectora:get-repo", "params": {}}],
                 namespace="ns")
     b = _source("b", [{"module": "sudugu:get-book", "params": {}}],
                 namespace="ns")
@@ -395,7 +395,7 @@ def test_apply_source_rules_module_miss_is_silent(caplog):
 def test_apply_source_rules_unknown_module_warns(caplog):
     """模块名在源集合里都不存在（写错了）→ WARNING。"""
     caplog.set_level(logging.WARNING, logger="reader.pipeline.overrides")
-    a = _source("a", [{"module": "builtin:get-repo", "params": {}}],
+    a = _source("a", [{"module": "lectora:get-repo", "params": {}}],
                 namespace="ns")
     apply_source_rules([a], [parse_rule("source/ns:a@nope$x=1")])
     assert any("module" in r.getMessage()
@@ -408,9 +408,9 @@ def test_apply_source_rules_keeps_other_fields():
     src.update_policy = UpdatePolicy(interval=3600.0, max_failures=2)
     src.version = 3
     rules = [parse_rule({"selector": {"category": "source", "identifier": "a",
-                                      "module": "builtin:get-repo"},
+                                      "module": "lectora:get-repo"},
                          "replace": {"params": {"only": 1}}})]
-    out = apply_source_rules([src], rules, all_names=["builtin:a"])
+    out = apply_source_rules([src], rules, all_names=["lectora:a"])
     assert _steps(out[0])[0]["params"] == {"only": 1}
     assert out[0].path == src.path
     # 规则只改 pipeline：标签 / 策略 / 版本原样带过
@@ -420,13 +420,13 @@ def test_apply_source_rules_keeps_other_fields():
 
 
 def test_apply_format_rules_only_current():
-    fmt: FormatItem = {"id": "builtin:docx",
-                       "pipeline": [{"module": "builtin:docx-render",
+    fmt: FormatItem = {"id": "lectora:docx",
+                       "pipeline": [{"module": "lectora:docx-render",
                                      "params": {}}]}
-    rules = [parse_rule("export/builtin:docx@builtin:docx-render$size_pt=10"),
-             parse_rule("export/builtin:epub@builtin:epub-render$x=1")]
+    rules = [parse_rule("export/lectora:docx@lectora:docx-render$size_pt=10"),
+             parse_rule("export/lectora:epub@lectora:epub-render$x=1")]
     out = apply_format_rules(fmt, rules,
-                             all_names=("builtin:docx", "builtin:epub"))
+                             all_names=("lectora:docx", "lectora:epub"))
     assert _fmt_steps(out)[0]["params"] == {"size_pt": 10}
     assert _fmt_steps(fmt)[0]["params"] == {}
 

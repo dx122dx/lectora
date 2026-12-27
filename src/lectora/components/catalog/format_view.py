@@ -11,9 +11,11 @@ from typing import Any, Optional, TypedDict, cast
 
 from lectora.utils.console import get_logger
 from lectora.facade import Facade, FacadeError
+from lectora.components.module.kinds import MODULE_KIND
 from lectora.components.module.module import ModuleView, ParamProperty
 from lectora.components.security import TokenLike
 from lectora.typecheck import FreeDict, check_meta
+from lectora.utils.identifier import BUILTIN_NAMESPACE, Identifier
 
 _log = get_logger("catalog.format_view")
 
@@ -56,11 +58,14 @@ def _module_view(name: str, tok: Optional[TokenLike]) -> Optional[ModuleView]:
     失败（无权限 / 未知模块）返回 ``None`` 并记 WARNING：调用方跳过该模块，
     不让整张格式表失败。
     """
-    ns, sep, bare = name.partition(":")
-    if not sep:
-        ns, bare = "builtin", name
     try:
-        view = Facade(tok).contributions.info("module", ns, bare)
+        ident = Identifier.parse(name, default_namespace=BUILTIN_NAMESPACE)
+    except ValueError:
+        _log.warning("模块名非法 name=%r", name)
+        return None
+    try:
+        view = Facade(tok).contributions.info(
+            MODULE_KIND.id.qualified, ident.namespace, ident.name)
     except FacadeError as e:
         _log.warning("模块能力不可用 name=%r code=%s: %s",
                      name, e.code, e.message)

@@ -36,8 +36,8 @@ from lectora.components.module.policy import ParallelPolicy
 from lectora.core.session import Session, session_scope
 from lectora.components.module.module import ModuleManifest
 from lectora.utils.permissions import resolve_placeholders
-from lectora.components.plugin.contribution import KIND_SCRIPT, KIND_SOURCE
-from lectora.components.plugin.kinds import KIND_SPECS, parse_provides
+from lectora.components.catalog.kinds import SOURCE_KIND
+from lectora.components.plugin.script_kind import SCRIPT_KIND
 from lectora.components.plugin.script import (PluginScript, ScriptContext, ScriptManifest,
                                derive_script_token)
 from lectora.components.plugin.settings import PluginSettingsStore
@@ -86,7 +86,7 @@ class TestResolvePlaceholders:
 
     def test_empty_ns_falls_back_to_builtin(self):
         assert resolve_placeholders(("get://assets/{ns}/**",), "", "") == (
-            "get://assets/builtin/**",)
+            "get://assets/lectora/**",)
 
     def test_name_placeholder_dropped_when_name_empty(self):
         assert resolve_placeholders(("get://assets/sources/{ns}:{name}/**",
@@ -153,20 +153,19 @@ def _plugin_root(tmp_path: Path, code: str = _SCRIPT_CODE) -> Path:
 
 
 def _expand(tmp_path: Path, decl_raw: dict, *, code: str = _SCRIPT_CODE):
-    decls = parse_provides({"scripts": decl_raw}, where="provides")
-    assert len(decls) == 1
+    from lectora.components.plugin.declarations import PluginContributionSource
     from lectora.components.plugin.root import PluginRoot
-    return KIND_SPECS[KIND_SCRIPT].expand(decls[0],
-                                        PluginRoot("plug",
-                                                   folder=_plugin_root(
-                                                       tmp_path, code)),
-                                        "plug")
+    decls = SCRIPT_KIND.parse(decl_raw, "provides.lectora:script")
+    assert len(decls) == 1
+    source = PluginContributionSource(PluginRoot(
+        "plug", folder=_plugin_root(tmp_path, code)))
+    return SCRIPT_KIND.expand(decls[0], source, "plug")
 
 
 class TestExpandScript:
     def test_shorthand(self, tmp_path):
         (c,) = _expand(tmp_path, {"add-book": "scripts.add:SCRIPT"})
-        assert c.kind == KIND_SCRIPT
+        assert c.kind == SCRIPT_KIND.id
         assert c.ident == Identifier("plug", "add-book")
         assert c.source == "plugin:plug"
         assert isinstance(c.data, PluginScript)
@@ -296,55 +295,55 @@ class TestScriptContextContribute:
     def test_writes_via_uri(self, app_env, root_token):
         env = app_env()
         view = self._ctx(self._token(root_token)).contribute(
-            KIND_SOURCE, "book-1", self.ITEM)
+            "source", "book-1", self.ITEM)
         assert (view["id"], view["kind"], view["source"]) == (
-            "plug:book-1", KIND_SOURCE, "dynamic:plug")
+            "plug:book-1", "lectora:source", "dynamic:plug")
         assert view["replaced"] is False
-        stored = self._raw(env)["sources"][0]
+        stored = self._raw(env)["lectora:source"][0]
         assert stored["id"] == "plug:book-1"        # 落盘写限定名
         assert stored["description"] == "测试源"
 
     def test_accepts_identifier_object(self, app_env, root_token):
         env = app_env()
         self._ctx(self._token(root_token)).contribute(
-            KIND_SOURCE, Identifier("plug", "b"), self.ITEM)
-        assert [x["id"] for x in self._raw(env)["sources"]] == ["plug:b"]
+            "source", Identifier("plug", "b"), self.ITEM)
+        assert [x["id"] for x in self._raw(env)["lectora:source"]] == ["plug:b"]
 
     def test_second_write_replaces(self, app_env, root_token):
         env = app_env()
         ctx = self._ctx(self._token(root_token))
-        ctx.contribute(KIND_SOURCE, "book-1", self.ITEM)
-        view = ctx.contribute(KIND_SOURCE, "plug:book-1", self.ITEM)
+        ctx.contribute("source", "book-1", self.ITEM)
+        view = ctx.contribute("source", "plug:book-1", self.ITEM)
         assert view["replaced"] is True
-        assert len(self._raw(env)["sources"]) == 1    # 同标识 → 替换
+        assert len(self._raw(env)["lectora:source"]) == 1    # 同标识 → 替换
 
     def test_description_fills_missing(self, app_env, root_token):
         """``description`` 只在条目自己没有描述时补上（写进文件，下次仍可见）。"""
         env = app_env()
         item = {k: v for k, v in self.ITEM.items() if k != "description"}
         self._ctx(self._token(root_token)).contribute(
-            KIND_SOURCE, "book-1", item, description="补的描述")
-        assert self._raw(env)["sources"][0]["description"] == "补的描述"
+            "source", "book-1", item, description="补的描述")
+        assert self._raw(env)["lectora:source"][0]["description"] == "补的描述"
 
     def test_name_mismatch_rejected(self, app_env, root_token):
         env = app_env()
         with pytest.raises(ConfigError, match="不一致"):
             self._ctx(self._token(root_token)).contribute(
-                KIND_SOURCE, "book-1",
+                "source", "book-1",
                 {**self.ITEM, "id": "other-book"})
         assert self._raw(env) == {}
 
     def test_non_dict_payload_rejected(self):
         with pytest.raises(ConfigError, match="必须是对象"):
             self._ctx(None).contribute(
-                KIND_SOURCE, "b", "nope")  # type: ignore
+                "source", "b", "nope")  # type: ignore
 
     def test_without_permission_rejected(self, app_env, root_token):
         """**越权被拒**：凭证没声明这条权限 → 写不进去，且一个字节都不落盘。"""
         env = app_env()
         tok = self._token(root_token, perms=["get://content/**"])
         with pytest.raises(ConfigError, match="uri_permissions"):
-            self._ctx(tok).contribute(KIND_SOURCE, "book-1", self.ITEM)
+            self._ctx(tok).contribute("source", "book-1", self.ITEM)
         assert self._raw(env) == {}
 
     def test_other_namespace_needs_its_own_grant(self, app_env, root_token):
@@ -354,7 +353,7 @@ class TestScriptContextContribute:
             root_token,
             perms=["get://contribution/dynamic/new/source/other/*"])
         with pytest.raises(ConfigError):
-            self._ctx(tok).contribute(KIND_SOURCE, "book-1", self.ITEM)
+            self._ctx(tok).contribute("source", "book-1", self.ITEM)
         assert self._raw(env) == {}
 
     def test_foreign_ns_write_grant_is_dropped(self, app_env, root_token):
@@ -366,7 +365,7 @@ class TestScriptContextContribute:
                 "get://contribution/dynamic/new/source/other/*",)))
         assert tok is not None
         with pytest.raises(ConfigError, match="uri_permissions"):
-            self._ctx(tok).contribute(KIND_SOURCE, "other:book-1", self.ITEM)
+            self._ctx(tok).contribute("source", "other:book-1", self.ITEM)
         assert self._raw(env) == {}
 
     def test_ref_kind_rejected(self, app_env, root_token):
@@ -375,16 +374,16 @@ class TestScriptContextContribute:
         tok = self._token(root_token,
                           perms=["get://contribution/dynamic/new/**"])
         with pytest.raises(ConfigError, match="不允许经动态层写入"):
-            self._ctx(tok).contribute("module", "m", {})
+            self._ctx(tok).contribute("pipeline.module", "m", {})
         assert self._raw(env) == {}
 
     def test_name_is_persisted(self, app_env, root_token):
         """``name``（人读名）原样落盘，且与 id 分开：标识由 URI 段定。"""
         env = app_env()
         view = self._ctx(self._token(root_token)).contribute(
-            KIND_SOURCE, "book-1", {**self.ITEM, "name": "测试书"})
+            "source", "book-1", {**self.ITEM, "name": "测试书"})
         assert view["name"] == "测试书"
-        stored = self._raw(env)["sources"][0]
+        stored = self._raw(env)["lectora:source"][0]
         assert stored["name"] == "测试书"
         assert stored["id"] == "plug:book-1"     # 载荷没写 id → 由 URI 身份补齐
 
@@ -392,11 +391,11 @@ class TestScriptContextContribute:
         """条目没写 ``name`` 时用 query 补；写了就**不覆盖**（不夺条目所好）。"""
         env = app_env()
         ctx = self._ctx(self._token(root_token))
-        ctx.contribute(KIND_SOURCE, "book-1", dict(self.ITEM), name="查询里的名")
-        assert self._raw(env)["sources"][0]["name"] == "查询里的名"
-        ctx.contribute(KIND_SOURCE, "book-2",
+        ctx.contribute("source", "book-1", dict(self.ITEM), name="查询里的名")
+        assert self._raw(env)["lectora:source"][0]["name"] == "查询里的名"
+        ctx.contribute("source", "book-2",
                        {**self.ITEM, "name": "条目里的名"}, name="查询里的名")
-        assert self._raw(env)["sources"][1]["name"] == "条目里的名"
+        assert self._raw(env)["lectora:source"][1]["name"] == "条目里的名"
 
 
 # --------------------------------------------------------------------------- #

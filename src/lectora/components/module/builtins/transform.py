@@ -3,7 +3,7 @@
 # SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
 """内置 source：transform 类（process-html / create-placeholder）。
 
-统一输出 ``builtin:chapter`` 组（每项一个 Chapter）。
+统一输出 ``lectora:chapter`` 组（每项一个 Chapter）。
 
 placeholder pipeline 文件位置：``data/lock/pipeline-{hash}.json``。
 """

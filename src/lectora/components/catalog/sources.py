@@ -18,8 +18,8 @@ from .contracts import FormatItem, MethodSpec, SourceItem
 from .errors import FormatConfigError, SourceConfigError
 from lectora.utils.json_list import as_path_list, load_json_list
 
-if TYPE_CHECKING:  # 仅类型：plugin 侧运行期依赖 lectora.components.plugin
-    from lectora.components.plugin.registry import PluginRegistry
+if TYPE_CHECKING:  # 仅类型：运行期不依赖贡献域实现
+    from lectora.components.contribution.registry import Contributions
 
 
 @dataclass(frozen=True)
@@ -53,7 +53,7 @@ class SourceInfo:
     update_policy: UpdatePolicy = field(default_factory=UpdatePolicy)
     #: 源定义版本；与 lock 记录不一致即视为过期。
     version: int = 0
-    namespace: str = "builtin"
+    namespace: str = BUILTIN_NAMESPACE
 
     @property
     def identifier(self) -> Identifier:
@@ -134,7 +134,7 @@ def source_from_item(item: FreeDict, *,
     """把 sources.json 里的一项转成 ``SourceInfo``。
 
     - ``id`` 可写 ``ns:bare``（与模块引用 / 导出格式同一套命名）：里面带 ``:``
-      时以它为准，否则用默认 ``namespace``（本地配置 = builtin，插件配置 =
+      时以它为准，否则用默认 ``namespace``（本地配置 = 内置命名空间，插件配置 =
       插件命名空间）；
     - ``name`` 是**人读名**（如书名），原样带过来、不参与解析；
     - pipeline 里的 str 项在此归一化为 ``{"module": ..., "params": {}}``，
@@ -207,7 +207,7 @@ def normalize_formats(items: list[FreeDict], *,
     """归一导出格式：``id`` → ``ns:bare``，``pipeline`` str 项 → dict。
 
     与数据源同一套命名（``Identifier``）：裸名按 ``namespace`` 补齐（本地
-    配置 = ``builtin``，插件配置 = 插件命名空间）；非法 id 早失败。返回**新**
+    配置 = 内置命名空间，插件配置 = 插件命名空间）；非法 id 早失败。返回**新**
     dict（不改调用方数据）。``name``（人读名）与 ``description`` 原样带过。
     """
     out: list[FormatItem] = []
@@ -250,34 +250,40 @@ def load_formats(config_files: str | Path | Iterable[str | Path], *,
 
 
 def collect_sources(files: str | Path | Iterable[str | Path],
-                    registry: Optional["PluginRegistry"] = None,
+                    contributions: Optional["Contributions"] = None,
                     ) -> list[SourceInfo]:
-    """文件里的数据源 + 插件贡献（本地在前、插件在后）。"""
+    """文件里的数据源 + 贡献记录（本地在前、插件在后）。"""
     base = load_sources(files)
-    if registry is not None:
-        base = base + list(registry.sources)
+    if contributions is not None:
+        from .kinds import SOURCE_KIND
+
+        base = base + [c.data for c in
+                       contributions.list(SOURCE_KIND.id)]
     return base
 
 
 def collect_formats(files: str | Path | Iterable[str | Path],
-                    registry: Optional["PluginRegistry"] = None,
+                    contributions: Optional["Contributions"] = None,
                     ) -> list[FormatItem]:
-    """文件里的导出格式 + 插件贡献（本地在前、插件在后）。"""
+    """文件里的导出格式 + 贡献记录（本地在前、插件在后）。"""
     base = load_formats(files)
-    if registry is not None:
-        base = base + list(registry.formats)
+    if contributions is not None:
+        from .kinds import FORMAT_KIND
+
+        base = base + [c.data for c in
+                       contributions.list(FORMAT_KIND.id)]
     return base
 
 
 def format_identifier(fmt: FormatItem) -> Identifier:
-    """格式的命名标识（``id`` 的 ``ns:bare``；裸名按 ``builtin``）。"""
+    """格式的命名标识（``id`` 的 ``ns:bare``；裸名按内置命名空间）。"""
     return Identifier.parse(str(fmt.get("id") or ""),
                             default_namespace=BUILTIN_NAMESPACE)
 
 
 def find_format(formats: list[FormatItem],
                 fmt_name: str) -> Optional[FormatItem]:
-    """按 ``ns:bare`` 查找（裸名按 ``builtin`` 补齐）；未找到 → ``None``。"""
+    """按 ``ns:bare`` 查找（裸名按内置命名空间补齐）；未找到 → ``None``。"""
     try:
         want = Identifier.parse(str(fmt_name or ""),
                                 default_namespace=BUILTIN_NAMESPACE)

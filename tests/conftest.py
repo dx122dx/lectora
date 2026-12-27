@@ -35,6 +35,7 @@ from lectora.components.catalog.component import (FormatsComponent,  # noqa: E40
                                               SourcesComponent)
 from lectora.components.config import AppConfig  # noqa: E402
 from lectora.components.config.component import ConfigComponent  # noqa: E402
+from lectora.components.contribution.component import ContributionsComponent  # noqa: E402
 from lectora.components.content.component import LibraryComponent  # noqa: E402
 from lectora.components.content.vfs import VFS  # noqa: E402
 from lectora.components.module.context import ModuleContext  # noqa: E402
@@ -115,6 +116,8 @@ def patch_env(session: Session):
                 session._components.pop(cls, None)
         if "registry" in fields:
             session._resources[PluginRegistryComponent] = fields.pop("registry")
+        if "contributions" in fields:
+            session._resources[ContributionsComponent] = fields.pop("contributions")
         if "lib" in fields:
             session._resources[LibraryComponent] = fields.pop("lib")
         if fields:
@@ -179,7 +182,7 @@ def app_env(tmp_path: Path, session: Session):
     """
     def build(*, assets=None, content=None, data=None, tasks=None,
               lib: Any = None, config: AppConfig | None = None,
-              plugin_registry=None) -> Session:
+              plugin_registry=None, contributions=None) -> Session:
         assets_dir = Path(assets or tmp_path / "assets")
         content_dir = Path(content or tmp_path / "content")
         data_dir = Path(data or tmp_path / "data")
@@ -206,6 +209,9 @@ def app_env(tmp_path: Path, session: Session):
             session._resources.pop(cls, None)
             session._components.pop(cls, None)
         session._resources[PluginRegistryComponent] = plugin_registry
+        if contributions is not None:
+            session._resources[ContributionsComponent] = contributions
+            session._components.pop(ContributionsComponent, None)
         session._resources[LibraryComponent] = lib or stub_lib
         return session
 

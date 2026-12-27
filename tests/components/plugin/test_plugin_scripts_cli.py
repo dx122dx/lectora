@@ -27,8 +27,6 @@ from lectora.components.module.policy import ParallelPolicy
 from lectora.core.session import Session, session_scope
 from lectora.components.module.module import ModuleManifest
 from lectora.utils.permissions import resolve_placeholders
-from lectora.components.plugin.contribution import KIND_SCRIPT, KIND_SOURCE
-from lectora.components.plugin.kinds import KIND_SPECS, parse_provides
 from lectora.components.plugin.script import (PluginScript, ScriptContext, ScriptManifest,
                                derive_script_token)
 from lectora.components.plugin.settings import PluginSettingsStore
@@ -112,7 +110,7 @@ def _project(tmp_path: Path, scripts: dict, *,
                        else {"ref": ref, "uri_permissions": declared})
     (plug / "plugin.json").write_text(json.dumps({
         "id": "plug", "version": "2.0.0", "api_version": 2,
-        "provides": {"scripts": decls},
+        "provides": {"lectora:script": decls},
     }, ensure_ascii=False), encoding="utf-8")
     overrides = {"plugin.trusted": "true"} if trusted else {}
     return make_config(root=tmp_path, overrides=overrides)
@@ -268,16 +266,21 @@ class TestCmdScriptsRun:
         raw = json.loads(
             (tmp_path / "data" / "plugins" / "plug"
              / "contributions.json").read_text(encoding="utf-8"))
-        assert raw["sources"][0]["id"] == "plug:book-1"
+        assert raw["lectora:source"][0]["id"] == "plug:book-1"
 
         trusted = _load(make_config(root=tmp_path,
                                   overrides={"plugin.trusted": "true"}))
         with _open(trusted) as (sess, _args):
+            from lectora.components.catalog.kinds import SOURCE_KIND
+            from lectora.components.contribution.component import \
+                ContributionsComponent
+
             reg = sess.get[PluginRegistryComponent]()
             assert reg is not None
-            names = [c.qualified_name for c in reg.sources]
+            items = sess.get[ContributionsComponent]().list(SOURCE_KIND.id)
+            names = [c.qualified_name for c in items]
             assert names == ["plug:book-1"]
-            assert reg.sources[0].description == "脚本加的书"
+            assert items[0].data.description == "脚本加的书"
 
     def test_contribute_needs_declared_permission(self, tmp_path, capsys):
         """没声明权限 → 脚本写不进去：CLI 退出码 1，且**不落盘**。"""

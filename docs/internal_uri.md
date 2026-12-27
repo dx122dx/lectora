@@ -272,7 +272,7 @@ placeholder / scripts 从 `cli` 另行派生。运行期环境不含任何 token
 
 ### contribution origin（URI 化登记项管理）
 
-`get://contribution/<layer>/<verb>/<kind>/<ns>/<id>`（runner=``get``）：
+`get://contribution/<layer>/<verb>/<kind>/<ns>/<id>`（runner=``get``；`<kind>` 是 Kind 标识，可直接写省略命名空间的本地名）：
 
     all/list[/<kind>[/<ns>]]          静态 + 动态**合并读**（动态层覆盖同 id）
     all/info/<kind>/<ns>/<id>         一条的视图（data = 类别载荷，模块即 ModuleView）
@@ -289,7 +289,8 @@ placeholder / scripts 从 `cli` 另行派生。运行期环境不含任何 token
 **name** 是供人读取的字符串（可空，空时由消费方在**展示层**回落 id 的裸名部分）；
 **desc** 是一句话说明（不放名称）。
 
-- `kind` 收**单数**类别名（`module` / `bundle` / `source` / `format` / `script`）；
+- `kind` 收 Kind 标识（`lectora:pipeline.module` / `lectora:source` / `lectora:webview:page` 等，省略命名空间按统一规则解析）；
+- 视图 `kind` 输出完整限定名（如 `lectora:pipeline.module`）；
 - 身份是 `ns` / `bare` **两段**，视图带 `id = "ns:bare"`：
   `{"id","kind","ns","bare","description","source","data"?}`；
 - **鉴权同其它 URI**：`get://contribution/...` 不在任何默认权限集里，必须显式声明。
@@ -476,9 +477,9 @@ cookie 带 `Max-Age`（webview 插件配置的 `auth.cookie_days`，0 = 会话�
 
 ## 模块执行上下文：core 视图 / 插件视图
 
-`ModuleContext` 是内置模块（`builtin:*`）的**完整视图**：含 `vfs` / `http` /
+`ModuleContext` 是内置模块（`lectora:*`）的**完整视图**：含 `vfs` / `http` /
 `lock_dir` / `out_dir` 等 core 层对象。插件模块（`manifest.namespace !=
-builtin`）执行时经 `run_steps` 收到 **`PluginContext` 收窄门面**，只暴露：
+lectora`）执行时经 `run_steps` 收到 **`PluginContext` 收窄门面**，只暴露：
 
     reader / constants / save_image
     progress / retry / log

@@ -9,11 +9,11 @@ import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import NotRequired, TypedDict, cast
+from typing import Any, NotRequired, TypedDict, cast
 
 from lectora.typecheck import FreeDict, check_meta
 
-from .kinds import summarize
+from .declarations import summarize
 from .manifest import PluginManifest
 from .root import PluginRoot
 
@@ -83,7 +83,7 @@ def make_trusted_entry(hash_: str, version: str) -> TrustEntry:
 
 def ask_user(name: str, manifest: PluginManifest,
              root: PluginRoot, deps_ok: bool,
-             hash_: str = "") -> bool:
+             hash_: str = "", *, contributions: Any = None) -> bool:
     """交互询问。非交互 stdin → 返回 False（fail-closed）。
 
     信任即放行：插件代码随后以宿主进程权限运行，因此把来源、指纹、
@@ -97,7 +97,7 @@ def ask_user(name: str, manifest: PluginManifest,
         )
         return False
 
-    decls = summarize(manifest.declarations)
+    decls = summarize(manifest.provides, contributions=contributions)
     deps = "[green]OK[/green]" if deps_ok else "[red]缺失（可能影响功能）[/red]"
 
     console.print()

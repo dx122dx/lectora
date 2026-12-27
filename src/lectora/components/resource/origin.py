@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional
 
 from lectora.typecheck import FreeDict
+from lectora.utils.identifier import BUILTIN_NAMESPACE
 
 if TYPE_CHECKING:
     from lectora.components.security import TokenLike
@@ -97,7 +98,7 @@ class OriginRegistry:
         self._origins: dict[str, Origin] = {}
         self._owners: dict[str, str] = {}
         for name, origin in (origins or {}).items():
-            self.register(name, origin, owner="builtin", replace=True)
+            self.register(name, origin, owner=BUILTIN_NAMESPACE, replace=True)
 
     def register(self, name: str, origin: Origin, *, owner: str = "",
                  replace: bool = False) -> bool:

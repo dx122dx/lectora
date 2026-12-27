@@ -166,7 +166,7 @@ class TestHelpRenderer:
 
         (tmp_path / "data").mkdir()
         (tmp_path / "data" / "exports.json").write_text(
-            '[{"id": "builtin:txt"}]', encoding="utf-8")
+            '[{"id": "lectora:txt"}]', encoding="utf-8")
 
         subs = [a for a in build_parser(make_config(root=tmp_path))._actions
                 if isinstance(a, argparse._SubParsersAction)]
@@ -174,7 +174,7 @@ class TestHelpRenderer:
         subs[0].choices["export"].print_help(file=buf)
         out = buf.getvalue()
         assert "export --list" in out
-        assert "builtin:txt" not in out
+        assert "lectora:txt" not in out
 
 
 # --------------------------------------------------------------------------- #
@@ -420,14 +420,14 @@ class TestLegacyUpdateName:
 
 class TestExportEncoding:
     def test_unknown_codec_rejected(self):
-        r = _run("export", "-f", "builtin:txt", "--encoding", "nope-8",
+        r = _run("export", "-f", "lectora:txt", "--encoding", "nope-8",
                  "-cplugin.enabled=false")
         assert r.returncode == 2                       # argparse 直接拒
         assert "未知编码" in r.stderr
 
     def test_any_codec_accepted(self):
         """不在旧白名单里的合法编码（如 gb18030）不再被 argparse 挡住。"""
-        r = _run("export", "-f", "builtin:txt", "--encoding", "gb18030",
+        r = _run("export", "-f", "lectora:txt", "--encoding", "gb18030",
                  "-cplugin.enabled=false")
         assert r.returncode != 2
         assert "未知编码" not in r.stderr

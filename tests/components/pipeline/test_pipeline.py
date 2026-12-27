@@ -227,8 +227,8 @@ class TestRunStepsCleanup:
 
 class TestEnsureExportFiles:
     def test_appends_when_missing(self):
-        out = ensure_export_files([{"module": "builtin:t", "params": {}}])
-        assert out[-1] == "builtin:export-files"
+        out = ensure_export_files([{"module": "lectora:t", "params": {}}])
+        assert out[-1] == "lectora:export-files"
 
     def test_bare_name_kept(self):
         """裸名（``export-files``）同样算终点，不重复补。"""
@@ -240,20 +240,20 @@ class TestEnsureExportFiles:
 
     def test_qualified_name_not_duplicated(self):
         """末步写全限定名时不能再补一步（否则 link_modules 判终点非法）。"""
-        pd = [{"module": "builtin:t", "params": {}},
-              "builtin:export-files"]
+        pd = [{"module": "lectora:t", "params": {}},
+              "lectora:export-files"]
         assert ensure_export_files(pd) == pd
 
     def test_other_terminal_still_appended(self):
         out = ensure_export_files(["sudugu:done"])
-        assert out == ["sudugu:done", "builtin:export-files"]
+        assert out == ["sudugu:done", "lectora:export-files"]
 
     def test_empty(self):
-        assert ensure_export_files([]) == ["builtin:export-files"]
+        assert ensure_export_files([]) == ["lectora:export-files"]
 
 
 def _done() -> B.Bundle:
-    """pipeline 必须以 builtin:done 终止：假模块的末步返回它。"""
+    """pipeline 必须以 lectora:done 终止：假模块的末步返回它。"""
     return B.Bundle(meta={"kind": B.BUILTIN_DONE})
 
 

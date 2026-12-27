@@ -249,7 +249,7 @@ def test_formats_error_cached_until_reload(tmp_path):
         sess.reload()
         assert sess.get[FormatsComponent]().error() is None
         fmt = sess.get[FormatsComponent]().find("txt")
-        assert fmt is not None and fmt["id"] == "builtin:txt"
+        assert fmt is not None and fmt["id"] == "lectora:txt"
 
 
 def test_tasks_close_waits_then_rejects(tmp_path):
@@ -285,8 +285,9 @@ def test_disabled_component_raises_and_maybe_is_none(tmp_path):
             sess.get[PluginRegistryComponent]()
         assert sess.maybe[PluginRegistryComponent]() is None
         assert sess.maybe(PluginRegistryComponent) == (None,)
-        # 依赖插件贡献的组件仍可构建：插件关闭 = 贡献为空，不是硬依赖
-        assert sess.get[ModulesComponent]().plugins is None
+        # 插件关闭时内核组件仍可用：内置模块可解析，数据源视图可构建
+        modules = sess.get[ModulesComponent]()
+        assert modules.get("update-library").manifest.id == "update-library"
         assert sess.get[SourcesComponent]().tags() is not None
     finally:
         sess.close()

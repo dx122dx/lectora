@@ -44,7 +44,8 @@ from typing import (TYPE_CHECKING, Any, Callable, NotRequired, Optional,
 
 from lectora.components.config.adapters import to_bool
 from lectora.utils.console import get_logger, warn_once
-from lectora.utils.identifier import BUILTIN_NAMESPACE, Identifier
+from lectora.utils.identifier import (BUILTIN_NAMESPACE, Identifier,
+                                      IdentifierError)
 from lectora.utils.paths import has_dotdot, is_contained
 from lectora.core.session import Session, SessionError
 from lectora.typecheck import FreeDict
@@ -54,10 +55,11 @@ from .types import (ERROR_CODE_BUSY, ERROR_CODE_INTERNAL, ERROR_CODE_MALFORMED,
                     ERROR_CODE_UNAUTHORIZED, ERROR_CODE_UNSUPPORTED, Chapter,
                     ResourceError, Url)
 
-if TYPE_CHECKING:  # 仅类型：security 在运行期懒 import（避免循环）
-    from lectora.components.plugin.contribution import (
-        Contribution, ContributionRemovedView, ContributionView,
-        ContributionWriteView)
+if TYPE_CHECKING:  # 仅类型：security / contribution 在运行期懒 import（避免循环）
+    from lectora.components.contribution import (
+        Contribution, ContributionKind, ContributionRemovedView,
+        ContributionView, ContributionWriteView)
+    from lectora.components.contribution.registry import Contributions
     from lectora.components.resource.fonts import FontFace
     from lectora.components.security import (SecurityManager, TokenDigest,
                                            TokenInfo, TokenLike, TokenStr)
@@ -246,7 +248,7 @@ def _parse_assets_path(path: str) -> AssetRef:
         if not ident_str or not rel_str:
             raise ResourceError(f"sources 缺少 identifier/rel：{raw!r}",
                                 code=ERROR_CODE_MALFORMED)
-        ident = Identifier.parse(ident_str, default_namespace="builtin")
+        ident = Identifier.parse(ident_str, default_namespace=BUILTIN_NAMESPACE)
         file_rel, dot_path = parse_resource(rel_str)
         _no_dotdot(file_rel)
         return AssetRef(category="sources", key=ident.qualified,
@@ -272,7 +274,7 @@ def _parse_assets_path(path: str) -> AssetRef:
         if not ident_str or not rel_str:
             raise ResourceError(f"modules 缺少 identifier/rel：{raw!r}",
                                 code=ERROR_CODE_MALFORMED)
-        ident = Identifier.parse(ident_str, default_namespace="builtin")
+        ident = Identifier.parse(ident_str, default_namespace=BUILTIN_NAMESPACE)
         file_rel, dot_path = parse_resource(rel_str)
         _no_dotdot(file_rel)
         return AssetRef(category="modules", key=ident.qualified,
@@ -932,49 +934,22 @@ _CONTRIB_VERBS: dict[str, tuple[str, ...]] = {
 }
 
 
-def _payload_view(kind: str, data: Any) -> Any:
-    """视图里的 ``data``：换成能 JSON 化的形态（钻字段也钻它）。
-
-    - 模块：``Module`` → :meth:`ModuleManifest.view`（``ModuleView``，dict）；
-    - 脚本：``PluginScript`` → 它的 ``ScriptManifest``（``run`` 是函数，不能进 JSON）；
-    - 其余 dataclass（``SourceInfo`` / ``BundleManifest``）→ ``asdict``；
-    - 本来就是 dict / 其它 → 原样（解析 JSON 的路径天然可序列化）。
-    """
-    import dataclasses
-
-    from lectora.components.plugin.contribution import KIND_MODULE, KIND_SCRIPT
-
-    # manifest 只取一次：is_dataclass 会把 data 收窄成 DataclassInstance，
-    # 再从它上面取属性静态检查器认不出（且 asdict 只吃实例、不吃类）。
-    manifest = getattr(data, "manifest", None)
-    if kind == KIND_MODULE and manifest is not None:
-        return manifest.view()
-    if dataclasses.is_dataclass(data) and not isinstance(data, type):
-        if kind == KIND_SCRIPT and manifest is not None:
-            return dataclasses.asdict(manifest)
-        return dataclasses.asdict(data)
-    return data
-
-
-def _contrib_view(c: Any) -> ContributionView:
-    """贡献 → 对外视图（``id`` / ``name`` / ``desc`` 三件套，见 ContributionView）。
-
-    ``name`` 是**人读名原样**（可空）—— 回落 id 是消费方的事、在展示层做，
-    视图不代劳；代劳了就再也看不出「这条到底有没有名字」。
-    """
+def _contrib_view(c: Contribution, table: Contributions) -> ContributionView:
+    """贡献 → 对外视图（载荷视图转换由 Kind 契约提供）。"""
     return {
         "id": c.ident.qualified,
         "name": c.name,
         "desc": c.description,
-        "kind": c.kind,
+        "kind": c.kind.qualified,
         "ns": c.ident.namespace,
         "source": c.source,
-        "data": _payload_view(c.kind, c.data),
+        "data": table.view_data(c.kind, c.data),
     }
 
 
-def _contrib_write_view(c: Any, *, replaced: bool) -> ContributionWriteView:
-    view = _contrib_view(c)
+def _contrib_write_view(c: Contribution, *, replaced: bool,
+                        table: Contributions) -> ContributionWriteView:
+    view = _contrib_view(c, table)
     return {
         "id": view["id"], "name": view["name"], "desc": view["desc"],
         "kind": view["kind"], "ns": view["ns"], "source": view["source"],
@@ -982,16 +957,25 @@ def _contrib_write_view(c: Any, *, replaced: bool) -> ContributionWriteView:
     }
 
 
-def _contrib_registry() -> Any:
-    """插件登记表；没环境 / 插件未启用 → ``None``（静态层退化为「只有内置」）。"""
-    from lectora.components.plugin.component import PluginRegistryComponent
+def _contrib_table() -> Contributions:
+    """当前 Session 的贡献登记表；无环境时用只含内置 Kind/记录的临时表。"""
+    from lectora.components.contribution.component import \
+        ContributionsComponent
 
     env = Session.maybe_current()
-    if env is None:
-        warn_once(_log, "origins.no-session",
-                  "环境缺失：贡献登记表退化为「只有内置贡献」")
-        return None
-    return env.maybe[PluginRegistryComponent]()
+    if env is not None:
+        from lectora.components.plugin.component import PluginRegistryComponent
+
+        env.maybe[PluginRegistryComponent]()
+        return env.get[ContributionsComponent]()
+    warn_once(_log, "origins.no-session",
+              "环境缺失：贡献登记表退化为「只有内置贡献」")
+    from lectora.components.contribution.builtins import register_builtin_kinds
+    from lectora.components.contribution.registry import Contributions
+
+    table = Contributions()
+    register_builtin_kinds(table)
+    return table
 
 
 def _contrib_data_dir() -> Path:
@@ -1005,44 +989,14 @@ def _contrib_data_dir() -> Path:
     return Path(env.get[PathsComponent]().data_dir)
 
 
-def _builtin_contribs(kind: str) -> list[Contribution]:
-    """内置模块的静态贡献（``static/.../module/builtin/*``）。
-
-    惰性 import 内置模块以取描述 —— 单条失败只记 warning 并跳过，不让一条坏
-    模块毁掉整张表。
-    """
-    from lectora.components.module.registry import ModuleRegistry
-    from lectora.components.plugin.contribution import KIND_MODULE, SOURCE_BUILTIN, Contribution
-
-    if kind != KIND_MODULE:
-        return []
-    registry = ModuleRegistry()
-    out: list[Contribution] = []
-    for name in registry.list_builtin():
-        try:
-            mod = registry.get(name)
-        except Exception as e:                  # noqa: BLE001（列表尽力而为）
-            _log.warning("内置模块 %s 加载失败，已跳过：%s", name, e)
-            continue
-        out.append(Contribution(
-            kind=KIND_MODULE, ident=Identifier(BUILTIN_NAMESPACE, name),
-            data=mod, name=mod.manifest.name,
-            description=mod.manifest.description,
-            source=SOURCE_BUILTIN))
-    return out
-
-
-def _static_contribs(kinds: list[str]) -> list[Contribution]:
+def _static_contribs(kinds: list[Identifier],
+                     table: Contributions) -> list[Contribution]:
     """静态层：内置 + 插件声明（登记表里 ``source`` 不是动态层的那些）。"""
-    from lectora.components.plugin.contribution import is_dynamic
+    from lectora.components.contribution import is_dynamic
 
-    reg = _contrib_registry()
     out: list[Contribution] = []
     for kind in kinds:
-        out.extend(_builtin_contribs(kind))
-        if reg is not None:
-            out.extend(c for c in reg.contributions.list(kind)
-                       if not is_dynamic(c))
+        out.extend(c for c in table.list(kind) if not is_dynamic(c))
     return out
 
 
@@ -1057,52 +1011,57 @@ def _dynamic_namespaces(data_dir: Path) -> list[str]:
     return sorted(p.name for p in root.iterdir() if (p / FILENAME).is_file())
 
 
-def _dynamic_contribs(ns: str, kinds: list[str]) -> list[Contribution]:
+def _dynamic_contribs(ns: str, kinds: list[Identifier],
+                      table: Contributions) -> list[Contribution]:
     """动态层：**现场读文件**（不读登记表快照 —— 写完要立刻看得到）。"""
     from lectora.components.plugin.overlay import load_overlay
 
     data_dir = _contrib_data_dir()
     names = [ns] if ns else _dynamic_namespaces(data_dir)
-    out: list[Any] = []
+    wanted = set(kinds)
+    out: list[Contribution] = []
     for one in names:
-        out.extend(c for c in load_overlay(data_dir, one) if c.kind in kinds)
+        out.extend(c for c in load_overlay(data_dir, one, contributions=table)
+                   if c.kind in wanted)
     return out
 
 
-def _all_contribs(ns: str, kinds: list[str]) -> list[Contribution]:
-    """合并读：静态 + 动态，按 ``(kind, ns, bare)`` 去重、**动态层覆盖静态层**。
-
-    与加载期 ``loader._merge_overlay`` 同一套覆盖语义（用户本地决定优先）；
-    差别是这里**现场读文件** —— 刚写进去的条目立刻看得到，不必重启。
-    """
-    merged: dict[tuple[str, str, str], Contribution] = {}
-    for c in _static_contribs(kinds):
+def _all_contribs(ns: str, kinds: list[Identifier],
+                  table: Contributions) -> list[Contribution]:
+    """合并读：静态 + 动态，按 ``(kind, ns, bare)`` 去重、**动态层覆盖静态层**。"""
+    merged: dict[tuple[tuple[str, str], str, str], Contribution] = {}
+    for c in _static_contribs(kinds, table):
         if ns and c.ident.namespace != ns:
             continue
-        merged[(c.kind, c.ident.namespace, c.ident.name)] = c
-    for c in _dynamic_contribs(ns, kinds):
-        merged[(c.kind, c.ident.namespace, c.ident.name)] = c
+        merged[((c.kind.namespace, c.kind.name),
+                c.ident.namespace, c.ident.name)] = c
+    for c in _dynamic_contribs(ns, kinds, table):
+        merged[((c.kind.namespace, c.kind.name),
+                c.ident.namespace, c.ident.name)] = c
     return sorted(merged.values(),
-                  key=lambda c: (c.kind, c.ident.namespace, c.ident.name))
+                  key=lambda c: (c.kind.namespace, c.kind.name,
+                                 c.ident.namespace, c.ident.name))
 
 
-def _contrib_find(layer: str, spec: Any, ns: str, bare: str) -> Any:
+def _contrib_find(layer: str, kind: Optional[ContributionKind],
+                  ns: str, bare: str, table: Contributions) -> Contribution:
     """按身份在某一层取一条（缺 ns/bare → malformed；没有 → not_found）。"""
-    if spec is None or not ns or not bare:
+    if kind is None or not ns or not bare:
         raise ResourceError(
             "需要完整形态：<layer>/<verb>/<kind>/<ns>/<bare>",
             code=ERROR_CODE_MALFORMED)
     if layer == "static":
-        items = _static_contribs([spec.kind])
+        items = _static_contribs([kind.id], table)
     elif layer == "dynamic":
-        items = _dynamic_contribs(ns, [spec.kind])
+        items = _dynamic_contribs(ns, [kind.id], table)
     else:
-        items = _all_contribs(ns, [spec.kind])
+        items = _all_contribs(ns, [kind.id], table)
     for c in items:
         if c.ident.namespace == ns and c.ident.name == bare:
             return c
-    raise ResourceError(f"{layer} 层没有这一条：{spec.kind} {ns}:{bare}",
-                        code=ERROR_CODE_NOT_FOUND)
+    raise ResourceError(
+        f"{layer} 层没有这一条：{kind.id.qualified} {ns}:{bare}",
+        code=ERROR_CODE_NOT_FOUND)
 
 
 def _token_name(token: "TokenLike | None") -> str:
@@ -1113,34 +1072,23 @@ def _token_name(token: "TokenLike | None") -> str:
     return str(info.name) if info is not None else ""
 
 
-def _contrib_guard(kind: str) -> None:
-    """写侧约束：**只放行数据型类别**（数据会被当配置执行，后果不对称）。
-
-    命名空间由**签发期**钉死：脚本 token 的 contribution 写权限在
-    ``derive_script_token`` 里按自身 ns 收敛，没钉死的模式在签发时就被丢弃，
-    因此这里不再按调用者身份重复判断。
-    """
-    from lectora.components.plugin.kinds import KIND_SPECS, overlay_keys
-
-    spec = KIND_SPECS.get(kind)
-    if spec is None:
-        raise ResourceError(f"未知贡献类别 {kind!r}",
-                            code=ERROR_CODE_MALFORMED)
-    if not spec.overlay_safe:
+def _contrib_guard(kind_def: ContributionKind, table: Contributions) -> None:
+    """写侧约束：**只放行数据型类别**（数据会被当配置执行，后果不对称）。"""
+    if not kind_def.overlay_safe:
+        allowed = "、".join(k.qualified for k in table.overlay_kind_ids())
         raise ResourceError(
-            f"类别 {spec.key!r} 不允许经动态层写入（只放行数据型类别："
-            f"{'、'.join(overlay_keys())}）—— 数据文件不得注入可执行引用",
+            f"类别 {kind_def.id.qualified} 不允许经动态层写入"
+            f"（只放行数据型类别：{allowed}）—— 数据文件不得注入可执行引用",
             code=ERROR_CODE_UNAUTHORIZED)
+    if kind_def.from_items is None:
+        raise ResourceError(
+            f"类别 {kind_def.id.qualified} 不支持内联条目",
+            code=ERROR_CODE_UNSUPPORTED)
 
 
 def _contrib_payload(params: FreeDict, ns: str, ident: Identifier,
-                     kind: str) -> FreeDict:
-    """``new`` 的载荷：``data``（JSON 文本或对象）+ 可选 ``description``。
-
-    条目自带 ``name`` 时**必须**与 URI 身份一致（URI 是权威，条目不许自说自话）；
-    落盘前把名字规范成限定名，条目因此自描述、读回来不会歧义。落盘形态按类别
-    契约（``KindSpec.item_schema``）过一遍校验，别等回读时才暴露坏键。
-    """
+                     kind_def: ContributionKind) -> FreeDict:
+    """``new`` 的载荷：``data``（JSON 文本或对象）+ 可选 ``description``。"""
     raw = params.get("data")
     if isinstance(raw, str):
         try:
@@ -1164,8 +1112,6 @@ def _contrib_payload(params: FreeDict, ns: str, ident: Identifier,
             raise ResourceError(
                 f"条目 id={raw_id!r} 与 URI 身份 {ident} 不一致",
                 code=ERROR_CODE_MALFORMED)
-    # name / description 只在条目自己没有时用 query 补齐（**不覆盖**条目自带值：
-    # 数据源的人读名是书名，条目里往往已经是对的）
     if not str(item.get("name") or "").strip():
         human = str(params.get("name") or "").strip()
         if human:
@@ -1174,13 +1120,9 @@ def _contrib_payload(params: FreeDict, ns: str, ident: Identifier,
         desc = str(params.get("description") or "").strip()
         if desc:
             item["description"] = desc
-    # 标识以 URI 段为权威（载荷里的 id 只允许一致），落盘写限定名
     item["id"] = ident.qualified
-    from lectora.components.plugin.kinds import KIND_SPECS
-    from lectora.typecheck import check_meta
-
-    check_meta(item, KIND_SPECS[kind].item_schema,
-               where=f"contribution:{ident}")
+    if kind_def.validate_item is not None:
+        kind_def.validate_item(item, f"contribution:{ident}")
     return item
 
 
@@ -1208,8 +1150,10 @@ def _resolve_contribution(path: str, params: FreeDict,
       ``get://contribution/...`` 不在任何默认权限集里（必须显式声明）。这里只做
       可写类别白名单（见 :func:`_contrib_guard`）；命名空间由签发期收敛。
     """
-    from lectora.components.plugin.kinds import KIND_SPECS
+    from lectora.components.contribution import (
+        ContributionRemovedView, ContributionWriteView)
 
+    table = _contrib_table()
     raw = (path or "").strip().lstrip("/")
     main, _, dot_str = raw.partition("$")
     dot_path = _split_dot(dot_str, what="'$' 后字段路径") if dot_str else ()
@@ -1229,45 +1173,50 @@ def _resolve_contribution(path: str, params: FreeDict,
             f"{layer} 层不支持 {verb!r}（可用：{'、'.join(allowed)}）",
             code=ERROR_CODE_MALFORMED)
 
-    kind = segs[2] if len(segs) > 2 else ""
+    kind_text = segs[2] if len(segs) > 2 else ""
     ns = segs[3] if len(segs) > 3 else ""
     bare = segs[4] if len(segs) > 4 else ""
     fields = tuple(segs[5:]) + dot_path          # info 的字段下钻（钻**载荷**）
     if fields and verb != "info":
         raise ResourceError("只有 info 支持字段下钻（/<字段>… 或 $点路径）",
                             code=ERROR_CODE_MALFORMED)
-    spec = None
-    if kind:
-        spec = KIND_SPECS.get(kind)
-        if spec is None:
+    kind_def: Any = None
+    if kind_text:
+        try:
+            kind_def = table.resolve_kind(kind_text)
+        except (IdentifierError, ValueError) as e:
+            available = "、".join(k.qualified for k in table.kind_ids())
             raise ResourceError(
-                f"未知贡献类别 {kind!r}"
-                f"（可用：{'、'.join(sorted(KIND_SPECS))}）",
-                code=ERROR_CODE_MALFORMED)
+                f"未知贡献类别 {kind_text!r}（可用：{available}）",
+                code=ERROR_CODE_MALFORMED) from e
 
     if verb == "list":
-        kinds = [spec.kind] if spec is not None else sorted(KIND_SPECS)
+        kinds = [kind_def.id] if kind_def is not None else list(table.kind_ids())
         if layer == "static":
-            items = _static_contribs(kinds)
+            items = _static_contribs(kinds, table)
         elif layer == "dynamic":
-            items = _dynamic_contribs(ns, kinds)
+            items = _dynamic_contribs(ns, kinds, table)
         else:                        # all：静态 + 动态合并（动态层覆盖静态层）
-            items = _all_contribs(ns, kinds)
-        return [_contrib_view(c) for c in items
+            items = _all_contribs(ns, kinds, table)
+        return [_contrib_view(c, table) for c in items
                 if not ns or c.ident.namespace == ns]
 
     if verb == "info":
-        c = _contrib_find(layer, spec, ns, bare)
+        c = _contrib_find(layer, kind_def, ns, bare, table)
         if fields:                   # 钻**载荷**字段
-            return _dig(_payload_view(c.kind, c.data), fields)
-        return _contrib_view(c)
+            return _dig(table.view_data(c.kind, c.data), fields)
+        return _contrib_view(c, table)
 
     # ---- new / remove（动词表已保证只在动态层）---- #
     if not ns or not bare:
         raise ResourceError(
             f"{verb} 需要完整形态：<layer>/<verb>/<kind>/<ns>/<bare>",
             code=ERROR_CODE_MALFORMED)
-    _contrib_guard(kind)
+    if kind_def is None:
+        raise ResourceError("需要指定贡献类别",
+                            code=ERROR_CODE_MALFORMED)
+    _contrib_guard(kind_def, table)
+    kind_name = kind_def.id.qualified
     try:
         ident = Identifier(ns, bare)
     except ValueError as e:
@@ -1278,27 +1227,30 @@ def _resolve_contribution(path: str, params: FreeDict,
     if verb == "remove":
         from lectora.components.plugin.overlay import remove_overlay
 
-        if not remove_overlay(data_dir, ns, kind, ident):
+        if not remove_overlay(data_dir, ns, kind_name, ident,
+                              contributions=table):
             raise ResourceError(f"动态层没有这一条：{ident}",
                                 code=ERROR_CODE_NOT_FOUND)
-        _log.info("动态贡献删除：%s %s（调用者 %s）", kind, ident,
+        _log.info("动态贡献删除：%s %s（调用者 %s）", kind_name, ident,
                   _token_name(token) or "-")
         removed: ContributionRemovedView = {
-            "id": ident.qualified, "kind": kind, "ns": ns, "bare": bare,
+            "id": ident.qualified, "kind": kind_name, "ns": ns, "bare": bare,
             "removed": True,
         }
         return removed
 
     from lectora.components.plugin.overlay import load_overlay, upsert_overlay
 
-    replaced = any(c.kind == kind and c.ident.name == bare
-                   for c in load_overlay(data_dir, ns))
-    upsert_overlay(data_dir, ns, kind,
-                   _contrib_payload(params, ns, ident, kind))
+    replaced = any(c.kind == kind_def.id and c.ident.name == bare
+                   for c in load_overlay(data_dir, ns, contributions=table))
+    upsert_overlay(data_dir, ns, kind_name,
+                   _contrib_payload(params, ns, ident, kind_def),
+                   contributions=table)
     # 写入后**回读**：视图反映文件里的真实内容，而不是「我们以为写了什么」
-    view = _contrib_write_view(_contrib_find("dynamic", spec, ns, bare),
-                               replaced=replaced)
-    _log.info("动态贡献写入：%s %s（%s，调用者 %s）", kind, ident,
+    view: ContributionWriteView = _contrib_write_view(
+        _contrib_find("dynamic", kind_def, ns, bare, table),
+        replaced=replaced, table=table)
+    _log.info("动态贡献写入：%s %s（%s，调用者 %s）", kind_name, ident,
               "覆盖" if replaced else "新增", _token_name(token) or "-")
     return view
 
@@ -1326,9 +1278,9 @@ BUILTIN_ORIGIN_RESOLVERS: dict[str, OriginResolver] = {
 
 
 def register_builtin_origins(registry: Any) -> None:
-    """把内置 origin 登记进 Session 级注册表（归属 ``builtin``）。"""
+    """把内置 origin 登记进 Session 级注册表（归属内置命名空间）。"""
     from .origin import FunctionOrigin
 
     for name, fn in BUILTIN_ORIGIN_RESOLVERS.items():
-        registry.register(name, FunctionOrigin(fn, raw_path=True), owner="builtin",
-                          replace=True)
+        registry.register(name, FunctionOrigin(fn, raw_path=True),
+                          owner=BUILTIN_NAMESPACE, replace=True)

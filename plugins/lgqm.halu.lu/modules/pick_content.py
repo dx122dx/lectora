@@ -207,7 +207,7 @@ def _write_image_bases(ctx: ModuleContext) -> None:
     if not bases:
         return
 
-    ns = (ctx.source_ns or "builtin").strip() or "builtin"
+    ns = (ctx.source_ns or "lectora").strip() or "lectora"
     name = (ctx.source_name or "").strip()
     if not name:
         return
@@ -226,7 +226,7 @@ def _qualified(ctx: ModuleContext) -> str:
     name = (ctx.source_name or "").strip()
     if not name:
         return ""
-    ns = (ctx.source_ns or "builtin").strip() or "builtin"
+    ns = (ctx.source_ns or "lectora").strip() or "lectora"
     return f"{ns}:{name}"
 
 

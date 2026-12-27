@@ -20,11 +20,11 @@ def _write(tmp_path: Path) -> Path:
     path = tmp_path / "data" / "plugins" / "plug" / "contributions.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({
-        "sources": [{
+        "lectora:source": [{
             "id": "plug:book",
             "description": "测试书",
             "path": "T/book/",
-            "pipeline": [{"module": "builtin:get-repo", "params": {}}],
+            "pipeline": [{"module": "lectora:get-repo", "params": {}}],
         }]
     }, ensure_ascii=False), encoding="utf-8")
     return path
@@ -54,7 +54,7 @@ def test_list_info_remove_path(tmp_path, capsys):
     _run(tmp_path, "remove", kind="source", ident="plug:book")
     capsys.readouterr()
     raw = json.loads(path.read_text(encoding="utf-8"))
-    assert not raw.get("sources")
+    assert not raw.get("lectora:source")
 
 
 def test_remove_missing_exits_4(tmp_path):

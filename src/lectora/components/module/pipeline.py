@@ -91,7 +91,7 @@ def link_modules(modules: list[Module]) -> None:
     """按 io 链校验模块顺序。
 
     - 起点：第一个模块的 input_kind()；
-    - 终点：最后一步输出必须是 builtin:done。
+    - 终点：最后一步输出必须是 lectora:done。
     """
     if not modules:
         raise PipelineError("pipeline 为空")

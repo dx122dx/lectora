@@ -14,7 +14,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Optional
 
 from lectora.components.config.component import ConfigComponent
-from lectora.components.plugin.contribution import KIND_COMMAND
+from lectora.components.cli.kinds import COMMAND_KIND
+from lectora.components.contribution.component import ContributionsComponent
+from lectora.components.contribution.registry import Contributions
+from lectora.components.plugin.declarations import raw_declarations_of
 from lectora.components.plugin.loader import activate_plugin
 from lectora.components.plugin.manifest import satisfies_version
 from lectora.components.plugin.component import PluginViewComponent
@@ -66,9 +69,16 @@ class PluginCommandSpec:
 
 
 def discover_plugin_commands(view: "PluginView",
-                             reserved: set[str]) -> tuple[
-                                 list[PluginCommandSpec], list[str]]:
+                             reserved: set[str], *,
+                             contributions: Optional[Contributions] = None
+                             ) -> tuple[list[PluginCommandSpec], list[str]]:
     """从 manifest 列出插件命令；冲突项整体剔除并返回原因。"""
+    if contributions is None:
+        from lectora.components.contribution.builtins import \
+            register_builtin_kinds
+
+        contributions = Contributions()
+        register_builtin_kinds(contributions)
     infos = view.infos()
     by_id = {info.manifest.id: info for info in infos
              if info.manifest is not None and not info.conflict}
@@ -78,7 +88,8 @@ def discover_plugin_commands(view: "PluginView",
         if info.error or manifest is None or not manifest.enabled:
             continue
         eligible = _command_eligible(info, view, by_id)
-        for decl in manifest.declarations_of(KIND_COMMAND):
+        for decl in raw_declarations_of(manifest.provides, contributions,
+                                        COMMAND_KIND.id):
             spec = PluginCommandSpec(
                 name=decl.id,
                 plugin_id=manifest.id,
@@ -133,11 +144,12 @@ class PluginCommandNode(CommandNodeBase):
                             help=argparse.SUPPRESS)
 
     def run(self, args: argparse.Namespace) -> None:
-        registry = activate_plugin(
+        activate_plugin(
             self.session.get[PluginViewComponent](), self.spec.plugin_id,
             session=self.session)
-        contribution = registry.contributions.resolve(
-            KIND_COMMAND, f"{self.spec.plugin_id}:{self.spec.name}")
+        contributions = self.session.get[ContributionsComponent]()
+        contribution = contributions.resolve(
+            COMMAND_KIND.id, f"{self.spec.plugin_id}:{self.spec.name}")
         handler_cls = contribution.data
         if not (isinstance(handler_cls, type)
                 and issubclass(handler_cls, CommandNodeBase)):

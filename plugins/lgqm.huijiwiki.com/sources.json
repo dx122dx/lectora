@@ -1,13 +1,13 @@
 [
   {
     "id": "huijiwiki",
-    "tags": ["builtin:default"],
+    "tags": ["lectora:default"],
     "name": "灰机 wiki",
     "description": "灰机 wiki（延迟加载）",
     "path": "Huiji/",
     "pipeline": [
       {
-        "module": "builtin:scan-html",
+        "module": "lectora:scan-html",
         "params": {
           "url": "https://lgqm.huijiwiki.com/wiki/同人作品列表",
           "wiki_base": "https://lgqm.huijiwiki.com",
@@ -57,8 +57,8 @@
           ]
         }
       },
-      "builtin:create-placeholder",
-      "builtin:update-library"
+      "lectora:create-placeholder",
+      "lectora:update-library"
     ]
   }
 ]

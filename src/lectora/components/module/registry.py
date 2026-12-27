@@ -1,23 +1,25 @@
 # -*- coding: utf-8 -*-
 # SPDX-License-Identifier: AGPL-3.0-only
 # SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
-"""模块注册表：内置模块 + 插件提供的模块（命名空间由 Identifier 处理）。
+"""模块注册表：内置模块 + 插件提供的模块（统一由贡献登记表解析）。
 
-实例化而非模块级全局：内置模块的绑定状态（``manifest.bind_namespace``）属于
-**进程内的一次性装配**，放在实例里才能随环境（Session 资源）一起被替换与收尾，
-也不会让测试之间共享隐式状态。
+内置模块作为 ``lectora`` 命名空间的静态贡献记录存在；登记表首次访问时惰性
+import 并填充，失败单条记 warning 跳过。
 """
 from __future__ import annotations
 
 import importlib
 from typing import TYPE_CHECKING, Optional
 
-from lectora.utils.identifier import (BUILTIN_NAMESPACE, Identifier, IdentifierError,
-                               resolve)
+from lectora.utils.console import get_logger
+from lectora.utils.identifier import (BUILTIN_NAMESPACE, Identifier,
+                                      IdentifierError)
 from .module import Module
 
-if TYPE_CHECKING:  # 仅类型：module 层不依赖 plugin 层的实现
-    from lectora.components.plugin.registry import PluginRegistry
+if TYPE_CHECKING:  # 仅类型：运行期不依赖贡献域实现细节
+    from lectora.components.contribution.registry import Contributions
+
+_log = get_logger("module.registry")
 
 _BUILTIN: dict[str, str] = {
     # fetch
@@ -40,67 +42,60 @@ _BUILTIN: dict[str, str] = {
 }
 
 
+def load_builtin_modules() -> list[tuple[str, Module]]:
+    """惰性 import 内置模块并绑定 ``lectora`` 命名空间；坏条目 warning 跳过。"""
+    out: list[tuple[str, Module]] = []
+    for name, entry in _BUILTIN.items():
+        mod_path, _, attr = entry.partition(":")
+        try:
+            mod = importlib.import_module(mod_path)
+            obj = getattr(mod, attr or "MODULE")
+            if not isinstance(obj, Module):
+                raise RuntimeError(f"{entry} 不是 Module")
+            if obj.manifest.id != name:
+                raise RuntimeError(
+                    f"注册名 {name!r} 与 manifest.id {obj.manifest.id!r} 不一致")
+            obj.manifest.bind_namespace(BUILTIN_NAMESPACE)
+        except Exception as e:  # noqa: BLE001 —— 单条失败不毁整表
+            _log.warning("内置模块 %s 加载失败，已跳过：%s", name, e)
+            continue
+        out.append((name, obj))
+    return out
+
+
 class ModuleRegistry:
-    """把模块名解析成 :class:`Module`（内置优先，插件按命名空间）。
+    """把模块名解析成 :class:`Module`（内置与插件都在贡献登记表中）。"""
 
-    ``plugins`` 是已加载插件的注册表；为 ``None`` 时只能解析内置模块。
-    """
+    def __init__(self, contributions: Optional["Contributions"] = None) -> None:
+        if contributions is None:
+            from lectora.components.contribution.builtins import \
+                register_builtin_kinds
+            from lectora.components.contribution.registry import Contributions
 
-    def __init__(self, plugins: Optional["PluginRegistry"] = None) -> None:
-        self.plugins: Optional["PluginRegistry"] = plugins
-        self._builtin: dict[str, Module] = {}
-
-    # ---- 解析 ---- #
+            contributions = Contributions()
+            register_builtin_kinds(contributions)
+        self.contributions: "Contributions" = contributions
 
     def get(self, name: str) -> Module:
         """解析模块名；不认识 → ``KeyError``。"""
+        from .kinds import MODULE_KIND
+
         try:
             ident = Identifier.parse(name)
         except ValueError as e:
             raise KeyError(str(e)) from e
-
-        if ident.is_bare or ident.is_builtin:
-            entry = _BUILTIN.get(ident.name)
-            if entry is not None:
-                return self._load_builtin(ident.name, entry)
-            if ident.is_builtin:
-                raise KeyError(f"未知内置模块: {ident.name!r}")
-
-        tables: dict[str, dict[str, Module]] = {}
-        if self.plugins is not None:
-            for ns, table in self.plugins.modules.items():
-                tables[ns] = dict(table)
-
         try:
-            return resolve(ident, tables)
-        except IdentifierError as e:
+            contribution = self.contributions.resolve(MODULE_KIND.id, ident)
+        except (IdentifierError, ValueError) as e:
             raise KeyError(str(e)) from e
+        data = contribution.data
+        if not isinstance(data, Module):
+            raise KeyError(f"模块 {name!r} 的载荷不是 Module")
+        return data
 
     def list_builtin(self) -> dict[str, str]:
         """内置模块表（``裸名 → import 路径``）。"""
         return dict(_BUILTIN)
 
-    def clear(self) -> None:
-        """丢弃内置缓存（下次访问重新 import）。"""
-        self._builtin.clear()
 
-    # ---- 内置模块 ---- #
-
-    def _load_builtin(self, name: str, entry: str) -> Module:
-        cached = self._builtin.get(name)
-        if cached is not None:
-            return cached
-        mod_path, _, attr = entry.partition(":")
-        mod = importlib.import_module(mod_path)
-        m = getattr(mod, attr or "MODULE")
-        if not isinstance(m, Module):
-            raise RuntimeError(f"{entry} 不是 Module")
-        if m.manifest.id != name:
-            raise RuntimeError(
-                f"注册名 {name!r} 与 manifest.id {m.manifest.id!r} 不一致")
-        m.manifest.bind_namespace(BUILTIN_NAMESPACE)
-        self._builtin[name] = m
-        return m
-
-
-__all__ = ["ModuleRegistry"]
+__all__ = ["ModuleRegistry", "load_builtin_modules"]

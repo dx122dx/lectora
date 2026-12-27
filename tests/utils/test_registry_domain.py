@@ -13,7 +13,7 @@ from lectora.utils.identifier import Identifier
 from lectora.utils.registry_domain import RegistryDomain
 
 #: 已按 (ns, bare) 排序，便于断言顺序稳定。
-NAMES = ["builtin:a", "lgqm.halu.lu:lzjluzijie",
+NAMES = ["lectora:a", "lgqm.halu.lu:lzjluzijie",
          "lgqm.halu.lu:sc", "sudugu:605"]
 
 
@@ -30,7 +30,7 @@ def test_unique_register_replace_by_default():
     d.register(Identifier.parse("kind"), 1)
     assert d.get("kind") == 1
     d.register(Identifier.parse("kind"), 2)
-    assert d.get("builtin:kind") == 2
+    assert d.get("lectora:kind") == 2
 
 
 def test_unique_conflict_can_raise():
@@ -86,7 +86,7 @@ def test_table_is_snapshot():
     d = _dom()
     d.register(Identifier.builtin("a"), 1)
     snap = d.table()
-    snap["builtin"]["a"] = 99
+    snap["lectora"]["a"] = 99
     assert d.get("a") == 1
 
 
@@ -106,7 +106,7 @@ def test_unregister_and_clear():
 
 def test_items_and_len_and_contains():
     d = _dom(multi=True)
-    d.register("builtin:t", Identifier.builtin("src"))
+    d.register("lectora:t", Identifier.builtin("src"))
     assert len(d) == 1
     assert "t" in d and Identifier.builtin("t") in d
     assert "nope" not in d
@@ -144,7 +144,7 @@ def test_match_exact_and_bare(tags):
 
 def test_match_bare_prefers_builtin(tags):
     tags.register("plug:a", Identifier.builtin("src"))
-    assert _qualified(tags.match(("a",))) == ["builtin:a"]
+    assert _qualified(tags.match(("a",))) == ["lectora:a"]
 
 
 def test_match_bare_ambiguous_is_miss():

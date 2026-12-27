@@ -67,9 +67,9 @@ RUNNER = EchoRunner()
     manifest = {
         "id": pid, "version": "1.0.0", "api_version": 2,
         "provides": {
-            "origins": origins if origins is not None
+            "lectora:uri.origin": origins if origins is not None
             else {"demo": "impl.impl:ORIGIN"},
-            "runners": runners if runners is not None
+            "lectora:uri.runner": runners if runners is not None
             else {"echo": {"ref": "impl.impl:RUNNER", "origins": ["demo"]}},
         },
     }
@@ -247,7 +247,7 @@ def test_origin_cannot_shadow_builtin(session):
     )
     registry = session.get[PluginRegistryComponent]()
     assert "已注册" in registry.status[pid]
-    assert _registry(session).origins.owner("content") == "builtin"
+    assert _registry(session).origins.owner("content") == "lectora"
     assert pid not in registry.manifests
 
 

@@ -121,7 +121,7 @@ def _build_epilog() -> str:
         "  [cyan]main.py sources info lzjluzijie[/cyan]"
         "       [dim]# 裸名（内置优先）看详情[/dim]",
         "  [cyan]main.py sources update[/cyan]"
-        "         [dim]# 更新 builtin:default 组里到期的源[/dim]",
+        "         [dim]# 更新 lectora:default 组里到期的源[/dim]",
         "  [cyan]main.py sources update -t=a,b[/cyan]"
         "        [dim]# 标签 a 或 b[/dim]",
         "  [cyan]main.py sources update -t=a -t=b[/cyan]"
@@ -133,21 +133,21 @@ def _build_epilog() -> str:
         "  [cyan]main.py sources update -j 4[/cyan]"
         "             [dim]# 并行度 4[/dim]",
         "  [cyan]main.py sources update sc --override 'sc$max_workers=16'[/cyan]",
-        "  [cyan]main.py sources update --override 'lzjluzijie@builtin:get-repo$max_workers=16'[/cyan]",
+        "  [cyan]main.py sources update --override 'lzjluzijie@lectora:get-repo$max_workers=16'[/cyan]",
         "  [dim]（旧名 main.py update 已改名：只提示，不执行）[/dim]",
         "",
         "[bold cyan]导出[/bold cyan]：",
-        "  [cyan]main.py export Halu/0004 -f builtin:docx[/cyan]"
+        "  [cyan]main.py export Halu/0004 -f lectora:docx[/cyan]"
         "   [dim]# 整卷[/dim]",
-        "  [cyan]main.py export Halu/0004/0001 -f builtin:txt[/cyan]"
+        "  [cyan]main.py export Halu/0004/0001 -f lectora:txt[/cyan]"
         "             [dim]# 单章[/dim]",
-        "  [cyan]main.py export Halu/0004/0001-0010 -f builtin:txt[/cyan]"
+        "  [cyan]main.py export Halu/0004/0001-0010 -f lectora:txt[/cyan]"
         "        [dim]# 章节范围[/dim]",
-        "  [cyan]main.py export Halu/0004,Halu/0005 -f builtin:epub[/cyan]",
-        "  [cyan]main.py export Halu/0004 -f builtin:docx --no-warm-images[/cyan]",
-        "  [cyan]main.py export Halu/0004 -f builtin:docx -o out/ --name 我的书[/cyan]",
-        "  [cyan]main.py export Halu/0004 -f builtin:docx"
-        " --override 'builtin:docx@builtin:docx-render$size_pt=10'[/cyan]",
+        "  [cyan]main.py export Halu/0004,Halu/0005 -f lectora:epub[/cyan]",
+        "  [cyan]main.py export Halu/0004 -f lectora:docx --no-warm-images[/cyan]",
+        "  [cyan]main.py export Halu/0004 -f lectora:docx -o out/ --name 我的书[/cyan]",
+        "  [cyan]main.py export Halu/0004 -f lectora:docx"
+        " --override 'lectora:docx@lectora:docx-render$size_pt=10'[/cyan]",
         "",
         "[bold cyan]服务[/bold cyan]（由 lectora.webview 插件提供）：",
         "  [cyan]main.py browse --open[/cyan]",

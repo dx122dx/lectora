@@ -1,14 +1,11 @@
 # -*- coding: utf-8 -*-
 # SPDX-License-Identifier: AGPL-3.0-only
 # SPDX-FileCopyrightText: 2026 dx122dx <dx122dx@foxmail.com>
-"""插件加载：依赖解析 → 信任 → 导入代码并登记贡献。
+"""插件加载：依赖解析 → 信任 → hooks.init → 按 Kind 展开并登记贡献。
 
-发现 / 指纹 / 信任判定都在 ``plugin.view`` —— 这里只做「依赖图 + 代码加载 +
-登记」，拿的是同一份 :class:`PluginView`，不重新扫盘、不重算指纹。
-
-插件间依赖是硬依赖（``requires``）：被依赖插件缺失、版本不符、已禁用、未受信
-或加载失败时，依赖它的插件都不激活。激活顺序先看依赖拓扑，其次才按
-``(priority, id)``；单插件失败不影响无关插件，``view.strict=True`` 时立即抛出。
+发现 / 指纹 / 信任判定都在 ``plugin.view``；声明校验与展开在信任之后、以
+Session 的 ``ContributionsComponent`` 为注册目标。每个插件在归属作用域事务内
+执行，任一环节失败回滚它新增/覆盖的 Kind、记录与 URI 资源。
 """
 from __future__ import annotations
 
@@ -17,8 +14,7 @@ from typing import TYPE_CHECKING, Iterable, Optional
 
 
 from lectora.utils.console import get_logger
-from .contribution import KIND_ORIGIN, KIND_RUNNER, UNIQUE_KINDS
-from .kinds import KIND_SPECS
+from .declarations import (PluginContributionSource, expand_provides)
 from .manifest import PluginManifest, satisfies_version
 from .overlay import load_overlay
 from .registry import PluginRegistry
@@ -27,6 +23,7 @@ from .trust import ask_user
 from .view import PluginInfo, PluginView
 
 if TYPE_CHECKING:
+    from lectora.components.contribution.registry import Contributions
     from lectora.core.session import Session
 
 _log = get_logger("plugin.loader")
@@ -36,14 +33,34 @@ class _Skip(Exception):
     """插件被跳过（非错误，例如未信任）。"""
 
 
+def _contributions_for(session: Optional["Session"],
+                       contributions: Optional["Contributions"]
+                       ) -> "Contributions":
+    if contributions is not None:
+        return contributions
+    if session is not None:
+        from lectora.components.contribution.component import \
+            ContributionsComponent
+
+        return session.get[ContributionsComponent]()
+    from lectora.components.contribution.builtins import register_builtin_kinds
+    from lectora.components.contribution.registry import Contributions
+
+    fallback = Contributions()
+    register_builtin_kinds(fallback)
+    return fallback
+
+
 def load_plugins(view: PluginView, *,
                  targets: Optional[Iterable[str]] = None,
-                 session: Optional["Session"] = None) -> PluginRegistry:
-    """加载 ``view`` 里可用的插件，返回贡献聚合注册表。
+                 session: Optional["Session"] = None,
+                 contributions: Optional["Contributions"] = None
+                 ) -> PluginRegistry:
+    """加载 ``view`` 里可用的插件，返回插件诊断注册表。
 
-    ``targets`` 给定时只激活这些插件及其依赖闭包（CLI 插件命令按需加载用）；
-    其他插件既不导入也不询问信任。
+    ``targets`` 给定时只激活这些插件及其依赖闭包；其他插件既不导入也不询问信任。
     """
+    reg = _contributions_for(session, contributions)
     registry = PluginRegistry(view=view)
     infos = view.infos()
 
@@ -133,29 +150,39 @@ def load_plugins(view: PluginView, *,
             _warn(f"插件 {pid} 跳过：{reason}")
             continue
 
+        if reg.is_committed(manifest.id):
+            registry.manifests[manifest.id] = manifest
+            registry.roots[manifest.id] = root
+            registry.status[manifest.id] = "ok"
+            continue
+
         try:
             if info.deps_missing and view.strict:
                 raise _Skip("依赖缺失：" + "; ".join(info.deps_missing))
 
             if not view.is_trusted(info):
                 if not ask_user(manifest.id, manifest, root,
-                                not info.deps_missing, hash_=info.digest):
+                                not info.deps_missing, hash_=info.digest,
+                                contributions=reg):
                     _warn(f"插件 {manifest.id} 未信任，跳过")
                     registry.status[manifest.id] = "untrusted"
                     active.discard(pid)
                     continue
                 view.mark_trusted(info)
 
-            overlay = load_overlay(view.paths.data_dir, manifest.id)
-            _register(manifest, root, registry, session=session,
-                      overlay=overlay)
+            overlay = load_overlay(view.paths.data_dir, manifest.id,
+                                   contributions=reg)
+            source = PluginContributionSource(root)
+            with reg.transaction(manifest.id):
+                expanded_n = _register(
+                    manifest, root, registry, contributions=reg,
+                    source=source, session=session, overlay=overlay)
             overlay_n = len(overlay)
             registry.status[manifest.id] = "ok"
             _log.debug(
-                "插件 %s 已加载（声明 %d 条 + 本地覆盖 %d 件：%s）",
-                manifest.id, len(manifest.declarations), overlay_n,
-                ", ".join(f"{d.kind}={d.label}"
-                          for d in manifest.declarations) or "-",
+                "插件 %s 已加载（贡献 %d 条 + 本地覆盖 %d 件：提供键 %s）",
+                manifest.id, expanded_n, overlay_n,
+                ", ".join(str(k) for k in manifest.provides) or "-",
             )
 
             if info.deps_missing:
@@ -178,9 +205,12 @@ def load_plugins(view: PluginView, *,
 
 
 def activate_plugin(view: PluginView, plugin_id: str,
-                    session: Optional["Session"] = None) -> PluginRegistry:
+                    session: Optional["Session"] = None,
+                    *, contributions: Optional["Contributions"] = None
+                    ) -> PluginRegistry:
     """按需激活单个插件及其依赖闭包；未成功则抛出原因。"""
-    registry = load_plugins(view, targets={plugin_id}, session=session)
+    registry = load_plugins(view, targets={plugin_id}, session=session,
+                            contributions=contributions)
     state = registry.status.get(plugin_id, "")
     if state != "ok":
         raise RuntimeError(f"插件 {plugin_id} 未加载：{state or '未知原因'}")
@@ -259,31 +289,38 @@ def _activation_order(candidates: dict[str, PluginInfo],
 # 注册
 # --------------------------------------------------------------------------- #
 
+def _run_hooks(manifest: PluginManifest,
+               source: PluginContributionSource) -> None:
+    """执行当前封闭名单里声明了的钩子（目前只有 ``init``）。"""
+    ref = manifest.hooks.get("init")
+    if not ref:
+        return
+    fn = source.import_ref(ref, "hooks.init", "初始化脚本")
+    if not callable(fn):
+        raise RuntimeError(f"初始化脚本 hooks.init（{ref}）不可调用")
+    fn()
+
+
 def _register(manifest: PluginManifest, root: PluginRoot,
               registry: PluginRegistry, *,
+              contributions: "Contributions",
+              source: PluginContributionSource,
               session: Optional["Session"] = None,
-              overlay: Iterable = ()) -> None:
-    """把声明列表登记进贡献表 —— 类别表驱动，**一条循环覆盖全部类别**。
-
-    需要运行时注册表的贡献（origin / runner）先写入 Session，失败时回滚，
-    再统一提交贡献表，避免半登记状态。
-    """
+              overlay: Iterable = ()) -> int:
+    """在插件作用域内执行 init、展开声明、合并覆盖层并登记。"""
     ns = manifest.id
-    expanded = []
-    for decl in manifest.declarations:
-        spec = KIND_SPECS.get(decl.kind)
-        if spec is None:               # parse_provides 已拦，防御性兜底
-            raise RuntimeError(f"未知贡献类别：{decl.kind!r}")
-        expanded.extend(spec.expand(decl, root, ns))
-    seen: set[tuple[str, object]] = set()
+    _run_hooks(manifest, source)
+    expanded = expand_provides(
+        manifest.provides, contributions=contributions, source=source,
+        ns=ns, where="provides")
+    seen: set[tuple[object, object]] = set()
     for contrib in expanded:
-        if contrib.kind not in UNIQUE_KINDS:
+        if not contributions.resolve_kind(contrib.kind).unique:
             continue
         key = (contrib.kind, contrib.ident)
-        if key in seen or registry.contributions.domain(contrib.kind).has(
-                contrib.ident):
+        if key in seen or contributions.has(contrib.kind, contrib.ident):
             raise RuntimeError(
-                f"{contrib.kind} 贡献重复：{contrib.ident.qualified}")
+                f"{contrib.kind.qualified} 贡献重复：{contrib.ident.qualified}")
         seen.add(key)
     added = None
     if session is not None:
@@ -291,7 +328,7 @@ def _register(manifest: PluginManifest, root: PluginRoot,
     try:
         overlay_items = list(overlay)
         for contrib in [*expanded, *overlay_items]:
-            registry.contributions.contribute(
+            contributions.contribute(
                 contrib.kind, contrib.ident, contrib.data, name=contrib.name,
                 description=contrib.description, source=contrib.source,
                 extra=contrib.extra)
@@ -301,13 +338,16 @@ def _register(manifest: PluginManifest, root: PluginRoot,
         raise
     registry.manifests[ns] = manifest
     registry.roots[ns] = root
+    return len(expanded)
 
 
 def _register_resources(session: "Session", ns: str,
                         contributions: list) -> tuple:
     """把插件的 origin / runner 登记进 Session 的 URI 注册表，返回回滚句柄。"""
-    origins = [c for c in contributions if c.kind == KIND_ORIGIN]
-    runners = [c for c in contributions if c.kind == KIND_RUNNER]
+    from lectora.components.resource.kinds import ORIGIN_KIND, RUNNER_KIND
+
+    origins = [c for c in contributions if c.kind == ORIGIN_KIND.id]
+    runners = [c for c in contributions if c.kind == RUNNER_KIND.id]
     if not origins and not runners:
         return None
     from lectora.components.resource.component import UriRegistryComponent
@@ -345,21 +385,14 @@ def _rollback_resources(session: "Session", ns: str, added: tuple) -> None:
 
 
 def _merge_overlay(ns: str, data_dir: Path,
-                   registry: PluginRegistry) -> int:
-    """把本地覆盖层合并进贡献表，返回合并件数。
-
-    必须在 ``_register`` **之后**：``contribute`` 是同名后写覆盖先写，顺序决定
-    覆盖层优先于插件自带声明（用户本地决定优先）。
-
-    覆盖层是用户 / 脚本追加的数据型贡献（落点 ``data/plugins/<ns>/``，与插件配置
-    同目录），插件目录因此保持只读、内容指纹稳定。解析失败按插件加载失败处理 ——
-    fail-loud：静默忽略的表现是「我加的那本书莫名不见了」。
-    """
-    contributors = load_overlay(data_dir, ns)
-    for c in contributors:
-        registry.contributions.contribute(
-            c.kind, c.ident, c.data, name=c.name,
-            description=c.description, source=c.source)
+                   contributions: "Contributions") -> int:
+    """把本地覆盖层合并进登记表，返回合并件数（在插件作用域事务内）。"""
+    contributors = load_overlay(data_dir, ns, contributions=contributions)
+    with contributions.transaction(ns):
+        for c in contributors:
+            contributions.contribute(
+                c.kind, c.ident, c.data, name=c.name,
+                description=c.description, source=c.source)
     return len(contributors)
 
 

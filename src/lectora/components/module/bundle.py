@@ -4,18 +4,18 @@
 """Pipeline 数据契约与 bundle kind 注册表。
 
 - ``Bundle`` / ``BundleGroup``：pipeline 数据载体（单个 / 成组）
-- ``ExportItem``：单个待写产物（``builtin:exportable`` 的载荷）
+- ``ExportItem``：单个待写产物（``lectora:exportable`` 的载荷）
 - ``BundleManifest`` / ``register`` / ``validate``：bundle kind 注册表
 
 **Bundle kind 注册表**：
 
-    builtin:update-request   source pipeline 起点哨兵
-    builtin:path             单条 URL / 路径记录（data: dict | str）
-    builtin:directory        受管临时目录（data: Path）
-    builtin:chapter          单章（data: Chapter）
-    builtin:placeholder-meta 单条占位符输入（data: {pipeline, param, chapter}）
-    builtin:exportable       单个待写产物（data: ExportItem）
-    builtin:done             pipeline 终点哨兵
+    lectora:update-request   source pipeline 起点哨兵
+    lectora:path             单条 URL / 路径记录（data: dict | str）
+    lectora:directory        受管临时目录（data: Path）
+    lectora:chapter          单章（data: Chapter）
+    lectora:placeholder-meta 单条占位符输入（data: {pipeline, param, chapter}）
+    lectora:exportable       单个待写产物（data: ExportItem）
+    lectora:done             pipeline 终点哨兵
 
 约定：
     - 所有 io 声明里的 kind 均为 qualified（``ns:kind``）
@@ -150,13 +150,13 @@ class ExportItem:
 # 七个系统哨兵 kind
 # =========================================================================== #
 
-BUILTIN_UPDATE_REQUEST = "builtin:update-request"
-BUILTIN_PATH           = "builtin:path"
-BUILTIN_DIRECTORY      = "builtin:directory"
-BUILTIN_CHAPTER        = "builtin:chapter"
-BUILTIN_PLACEHOLDER_META = "builtin:placeholder-meta"
-BUILTIN_EXPORTABLE     = "builtin:exportable"
-BUILTIN_DONE           = "builtin:done"
+BUILTIN_UPDATE_REQUEST = "lectora:update-request"
+BUILTIN_PATH           = "lectora:path"
+BUILTIN_DIRECTORY      = "lectora:directory"
+BUILTIN_CHAPTER        = "lectora:chapter"
+BUILTIN_PLACEHOLDER_META = "lectora:placeholder-meta"
+BUILTIN_EXPORTABLE     = "lectora:exportable"
+BUILTIN_DONE           = "lectora:done"
 
 SYSTEM_KINDS = (
     BUILTIN_UPDATE_REQUEST, BUILTIN_PATH, BUILTIN_DIRECTORY,

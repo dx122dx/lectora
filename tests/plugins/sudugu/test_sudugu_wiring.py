@@ -44,24 +44,31 @@ from tests.plugins.sudugu._sudugu_support import (  # noqa: F401
 
 class TestPluginWiring:
     def test_manifest_parseable(self):
+        from lectora.components.catalog.kinds import SOURCE_KIND
+        from lectora.components.module.kinds import MODULE_KIND
         from lectora.components.plugin.manifest import parse_manifest
         from lectora.components.plugin.root import PluginRoot
         m = parse_manifest(PluginRoot("sudugu", folder=_PLUG_DIR))
         assert m.id == "sudugu"
         assert m.api_version == 2
-        assert sorted(d.id for d in m.declarations_of("module")) == [
+        raw = m.provides[MODULE_KIND.id.qualified]
+        decls = MODULE_KIND.parse(raw, "provides")
+        assert sorted(d.id for d in decls) == [
             "fill-chapters", "get-book", "get-txt", "split-txt"]
         # 书目一律在本地动态层：插件目录不带静态数据源声明
-        assert m.declarations_of("source") == []
+        assert SOURCE_KIND.id.qualified not in m.provides
 
     @pytest.mark.parametrize("key", ["get-book", "get-txt", "split-txt",
                                      "fill-chapters"])
     def test_module_ref_resolves(self, key):
         """``plugin.json`` 里的 ref 必须真能取到同名 Module。"""
+        from lectora.components.module.kinds import MODULE_KIND
         from lectora.components.plugin.manifest import parse_manifest
         from lectora.components.plugin.root import PluginRoot
         m = parse_manifest(PluginRoot("sudugu", folder=_PLUG_DIR))
-        decl = next(d for d in m.declarations_of("module") if d.id == key)
+        raw = m.provides[MODULE_KIND.id.qualified]
+        decl = next(d for d in MODULE_KIND.parse(raw, "provides")
+                    if d.id == key)
         dotted, _, attr = decl.ref.partition(":")
         obj = getattr(PluginRoot("sudugu", folder=_PLUG_DIR)
                       .import_module(dotted), attr)

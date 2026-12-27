@@ -17,12 +17,13 @@ import argparse
 import sys
 from typing import TYPE_CHECKING, Optional
 
-from lectora.components.plugin.contribution import (KIND_SCRIPT, Contribution,
-                                                    ContributionRegistry)
+from lectora.components.contribution import Contribution, Contributions
+from lectora.components.contribution.component import ContributionsComponent
 from lectora.components.plugin.component import PluginRegistryComponent
 from lectora.components.plugin.registry import PluginRegistry
 from lectora.components.plugin.script import (PluginScript, ScriptContext,
                                               derive_script_token)
+from lectora.components.plugin.script_kind import SCRIPT_KIND
 from lectora.components.plugin.component import PluginViewComponent
 from lectora.components.resource.component import UriRegistryComponent
 from lectora.components.security import TokenLike
@@ -49,11 +50,9 @@ _log = get_logger("cli.scripts")
 # 取表 / 提示
 # --------------------------------------------------------------------------- #
 
-def _contributions(
-        registry: Optional[PluginRegistry],
-) -> Optional[ContributionRegistry]:
-    """当前贡献登记表；插件被禁用 → ``None``。"""
-    return registry.contributions if registry is not None else None
+def _table(session: Session) -> Contributions:
+    """当前 Session 的贡献登记表（与插件加载共享同一实例）。"""
+    return session.get[ContributionsComponent]()
 
 
 def _disabled_hint() -> None:
@@ -77,11 +76,11 @@ def _show_unloaded(registry: Optional[PluginRegistry]) -> None:
                 f"[dim]  先信任它：main.py plugins trust {ns}[/dim]")
 
 
-def _resolve_script(table: ContributionRegistry,
+def _resolve_script(table: Contributions,
                     name: str) -> Optional[Contribution]:
     """按 ``ns:bare`` / 裸名解析脚本（裸名走内置优先 + 插件唯一匹配）。"""
     try:
-        return table.resolve(KIND_SCRIPT, name)
+        return table.resolve(SCRIPT_KIND.id, name)
     except (IdentifierError, ValueError) as e:
         err_console.print(f"[red]未找到脚本：{name}[/red]")
         err_console.print(f"[dim]  {e}[/dim]")
@@ -118,12 +117,13 @@ def _script_argv(args: argparse.Namespace) -> list[str]:
 # list / info
 # --------------------------------------------------------------------------- #
 
-def _list_scripts(registry: Optional[PluginRegistry]) -> int:
-    table = _contributions(registry)
-    if table is None:
+def _list_scripts(session: Session,
+                  registry: Optional[PluginRegistry]) -> int:
+    if registry is None:
         _disabled_hint()
         return 0
-    items = table.list(KIND_SCRIPT)
+    table = _table(session)
+    items = table.list(SCRIPT_KIND.id)
     if not items:
         console.print("[dim]没有插件提供脚本。[/dim]")
         _show_unloaded(registry)
@@ -158,12 +158,12 @@ def _print_info(c: Contribution) -> None:
     console.print(_info_text(c))
 
 
-def _info_scripts(registry: Optional[PluginRegistry],
+def _info_scripts(session: Session, registry: Optional[PluginRegistry],
               names: list[str]) -> int:
-    table = _contributions(registry)
-    if table is None:
+    if registry is None:
         _disabled_hint()
         return int(Exit.DEPENDENCY)
+    table = _table(session)
 
     picked: list[Contribution] = []
     if names:
@@ -177,7 +177,7 @@ def _info_scripts(registry: Optional[PluginRegistry],
         if bad:
             return int(Exit.NOT_FOUND)
     else:
-        picked = table.list(KIND_SCRIPT)
+        picked = table.list(SCRIPT_KIND.id)
 
     if not picked:
         console.print("[dim]没有插件提供脚本。[/dim]")
@@ -200,10 +200,10 @@ def _info_scripts(registry: Optional[PluginRegistry],
 def _run_script(session: Session, token: TokenLike,
              args: argparse.Namespace) -> int:
     registry = session.maybe[PluginRegistryComponent]()
-    table = _contributions(registry)
-    if table is None:
+    if registry is None:
         _disabled_hint()
         return int(Exit.DEPENDENCY)
+    table = _table(session)
 
     target = str(getattr(args, "name", "") or "")
     contrib = _resolve_script(table, target)
@@ -282,7 +282,8 @@ class ScriptsCommandNode(CommandNodeBase):
 @ScriptsCommandNode.register("list", help="列出全部脚本（不接受 NAME）")
 class ScriptsListCommandNode(CommandNodeBase):
     def run(self, args: argparse.Namespace) -> None:
-        sys.exit(_list_scripts(self.session.maybe[PluginRegistryComponent]()))
+        sys.exit(_list_scripts(
+            self.session, self.session.maybe[PluginRegistryComponent]()))
 
 
 @ScriptsCommandNode.register("info", help="显示脚本详情")
@@ -294,8 +295,9 @@ class ScriptsInfoCommandNode(CommandNodeBase):
                             help="目标脚本名（可多个）；省略 = 全部")
 
     def run(self, args: argparse.Namespace) -> None:
-        sys.exit(_info_scripts(self.session.maybe[PluginRegistryComponent](),
-                          list(getattr(args, "names", None) or [])))
+        sys.exit(_info_scripts(
+            self.session, self.session.maybe[PluginRegistryComponent](),
+            list(getattr(args, "names", None) or [])))
 
 
 @ScriptsCommandNode.register("run", permissions=CLI_PERMISSIONS,

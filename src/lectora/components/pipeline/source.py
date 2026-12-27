@@ -15,6 +15,7 @@ from lectora.utils.console import (Progress, ProgressSink, default_sink,
                             get_logger)
 from lectora.utils.http import default_http
 from lectora.utils.log_scope import tag_scope
+from lectora.utils.identifier import BUILTIN_NAMESPACE
 from lectora.core.session import Session
 from lectora.components.module import bundle as B
 from lectora.components.module.bundle import Bundle
@@ -95,7 +96,7 @@ def _split_qualified(source: SourceSpec) -> tuple[str, str]:
 
     - 显式 ``namespace`` 字段优先；
     - 否则若 ``name`` 形如 ``"ns:name"``，拆分；
-    - 否则命名空间默认 ``"builtin"``。
+    - 否则命名空间默认 ``"lectora"``。
     """
     ns = str(source.get("namespace") or "").strip()
     # 这里的 name 是**标识**（人读名不参与路由）
@@ -107,7 +108,7 @@ def _split_qualified(source: SourceSpec) -> tuple[str, str]:
         left, right = left.strip(), right.strip()
         if left and right:
             return left, right
-    return "builtin", name
+    return BUILTIN_NAMESPACE, name
 
 
 # --------------------------------------------------------------------------- #

@@ -32,10 +32,10 @@ class TestParser:
 
     def test_assets_sources(self):
         p = Parser.parse(
-            "get://assets/sources/builtin:lzjluzijie/constants.json$halu.x")
+            "get://assets/sources/lectora:lzjluzijie/constants.json$halu.x")
         assert p.runner == "get"
         assert p.origin_type == "assets"
-        assert p.path == "/sources/builtin:lzjluzijie/constants.json$halu.x"
+        assert p.path == "/sources/lectora:lzjluzijie/constants.json$halu.x"
         # 语法层不产出内容：内容在 resolve 里由 origin 产出
         assert p.content is None
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from lectora.components.config.component import ConfigComponent
+from lectora.components.contribution.component import ContributionsComponent
 from lectora.core.session import Component, marks
 from lectora.typecheck import FreeDict
 
@@ -17,22 +18,19 @@ if TYPE_CHECKING:
 
 
 @marks.component("sources")
-@marks.dependencies(ConfigComponent)
+@marks.dependencies(ConfigComponent, ContributionsComponent)
 class SourcesComponent(Component[SourceCatalog]):
-    """数据源视图（``session.get[SourcesComponent]()``）：本地配置 + 插件贡献。
-
-    ``maybe_component[PluginRegistryComponent]()`` 不判 ``plugin.enabled``：
-    那是 ``plugin`` 域的知识，本层只关心「拿不拿得到」。
-    """
+    """数据源视图（``session.get[SourcesComponent]()``）：本地配置 + 贡献记录。"""
 
     def __init__(self, session: "Session", params: FreeDict,
                  *, token: object = None) -> None:
+        self.session: "Session" = session
         from lectora.components.plugin.component import PluginRegistryComponent
 
-        self.session: "Session" = session
+        session.maybe[PluginRegistryComponent]()
         self.value: SourceCatalog = SourceCatalog(
             session.get[ConfigComponent](),
-            session.maybe[PluginRegistryComponent]())
+            session.get[ContributionsComponent]())
 
     def reload(self) -> None:
         """丢弃缓存（下次访问重新读文件）。"""
@@ -40,18 +38,19 @@ class SourcesComponent(Component[SourceCatalog]):
 
 
 @marks.component("formats")
-@marks.dependencies(ConfigComponent)
+@marks.dependencies(ConfigComponent, ContributionsComponent)
 class FormatsComponent(Component[FormatCatalog]):
-    """导出格式视图（``session.get[FormatsComponent]()``）：文件 + 插件贡献。"""
+    """导出格式视图（``session.get[FormatsComponent]()``）：文件 + 贡献记录。"""
 
     def __init__(self, session: "Session", params: FreeDict,
                  *, token: object = None) -> None:
+        self.session: "Session" = session
         from lectora.components.plugin.component import PluginRegistryComponent
 
-        self.session: "Session" = session
+        session.maybe[PluginRegistryComponent]()
         self.value: FormatCatalog = FormatCatalog(
             session.get[ConfigComponent](),
-            session.maybe[PluginRegistryComponent]())
+            session.get[ContributionsComponent]())
 
     def reload(self) -> None:
         """丢弃缓存（下次访问重新读文件）。"""

@@ -51,14 +51,19 @@ class Cli(SessionBound, CommandNodeBase):
         log = get_logger("cli.plugin_commands")
         config = self.session.get[ConfigComponent]()
         if config.snapshot.plugin.enabled:
+            from lectora.components.contribution.component import \
+                ContributionsComponent
+
             view = self.session.get[PluginViewComponent]()
+            contributions = self.session.get[ContributionsComponent]()
             from .help import help_topic_names
             from .parser import build_parser
 
             reserved = ({node.name for node in self.children}
                         | help_topic_names(build_parser(config, root=self))
                         | {"update"})
-            specs, issues = discover_plugin_commands(view, reserved)
+            specs, issues = discover_plugin_commands(
+                view, reserved, contributions=contributions)
             for issue in issues:
                 log.warning(issue)
             for spec in specs:

@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from lectora.components.plugin.contribution import (
+from lectora.components.contribution import (
     ContributionRemovedView, ContributionView, ContributionWriteView)
 from lectora.components.resource.types import ERROR_CODE_MALFORMED
 from lectora.typecheck import FreeDict

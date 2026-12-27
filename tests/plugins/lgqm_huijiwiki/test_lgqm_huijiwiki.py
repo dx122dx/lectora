@@ -68,7 +68,7 @@ class TestShape:
     def test_item_keys(self, tmp_path):
         out = _run(tmp_path, [{"seq": "1", "title": "甲", "link": "/wiki/甲"}],
                    wiki_base="https://x.test")
-        assert out.meta["kind"] == "builtin:placeholder-meta"
+        assert out.meta["kind"] == "lectora:placeholder-meta"
         assert set(out.items[0].data) == {"pipeline", "param", "chapter"}
 
     def test_pipeline_passed_through(self, tmp_path):

@@ -14,9 +14,7 @@ from pathlib import Path
 from typing import IO, Any, Optional
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from lectora.components.plugin.contribution import KIND_PAGE
-from lectora.components.plugin.component import PluginRegistryComponent
-from lectora.components.plugin.ui import page_to_dict
+from lectora.components.contribution.component import ContributionsComponent
 from lectora.components.resource.uri import Parser
 from lectora.components.security import RenewPolicy, TokenLike, TokenStr
 from lectora.core.session import Session
@@ -31,6 +29,7 @@ from .auth import (AUTH_GATE, _AUTH_CLIENT_RE, auth_groups, auth_menu,
 from .http_util import (CLIENT_GONE, COOKIE_NAME, _as_dict, _err_info,
                         _http_status, _is_svg, _json_safe, _read_cookie,
                         _set_cookie_header)
+from .pages import (PAGE_KIND, PageSpec, page_to_dict, read_page_asset)
 from .settings import WebviewSettings
 
 _log = get_logger("webview.server")
@@ -162,9 +161,6 @@ class ExportHandler(BaseHTTPRequestHandler):
 
     def _token(self) -> Optional[TokenLike]:
         return TokenStr.of(_read_cookie(self, COOKIE_NAME))
-
-    def _registry(self) -> Any:
-        return self.server.session.get[PluginRegistryComponent]()
 
     def _token_covers(self, permissions: tuple[str, ...]) -> bool:
         tok = self._token()
@@ -311,24 +307,30 @@ class ExportHandler(BaseHTTPRequestHandler):
         ns, name = parts[0], parts[1]
         rest = parts[2] if len(parts) > 2 else ""
         qualified = f"{ns}:{name}"
-        registry = self._registry()
+        session = self.server.session
+        from lectora.components.plugin.component import PluginRegistryComponent
+
+        session.maybe[PluginRegistryComponent]()
+        contributions = session.get[ContributionsComponent]()
         try:
-            contribution = registry.contributions.resolve(KIND_PAGE, qualified)
+            contribution = contributions.resolve(PAGE_KIND.id, qualified)
             spec = contribution.data
+            if not isinstance(spec, PageSpec):
+                raise ValueError(f"页面 {qualified} 载荷类型非法")
             if qualified != SHELL_PAGE and not self._token_covers(
                     tuple(getattr(spec, "permissions", ()) or ())):
                 return self._err("未授权访问该页面", 403)
             if not rest:
-                data = registry.read_page_asset(qualified, "")
+                data = read_page_asset(session, qualified, "")
                 served = spec.entry
             else:
                 try:
-                    data = registry.read_page_asset(qualified, rest)
+                    data = read_page_asset(session, qualified, rest)
                     served = rest
                 except FileNotFoundError:
                     if "." in rest.rsplit("/", 1)[-1]:
                         return self._err("资源不存在", 404)
-                    data = registry.read_page_asset(qualified, "")
+                    data = read_page_asset(session, qualified, "")
                     served = spec.entry
         except (ValueError, PermissionError):
             return self._err("页面不可用", 403)
@@ -346,9 +348,13 @@ class ExportHandler(BaseHTTPRequestHandler):
                        download_name=download)
 
     def _get_ui(self) -> None:
-        registry = self._registry()
+        session = self.server.session
+        from lectora.components.plugin.component import PluginRegistryComponent
+
+        session.maybe[PluginRegistryComponent]()
+        contributions = session.get[ContributionsComponent]()
         pages: list[FreeDict] = []
-        for c in registry.pages:
+        for c in contributions.list(PAGE_KIND.id):
             spec = c.data
             perms = tuple(getattr(spec, "permissions", ()) or ())
             if not self._token_covers(perms):

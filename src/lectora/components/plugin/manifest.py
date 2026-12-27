@@ -11,11 +11,12 @@
      "enabled": true, "priority": 100,
      "requires": {"base": ">=1.0,<2"},
      "user_params": ["base_url"],
+     "hooks": {"init": "webview.pages:initialize"},
      "provides": {
-       "modules":  {"get-book": "modules.book:GET_BOOK"},
-       "sources":  ["sources.json"],
-       "scripts":  {"add-book": {"ref": "scripts.add_book:SCRIPT",
-                                 "description": "...", "usage": "..."}}
+       "lectora:pipeline.module": {"get-book": "modules.book:GET_BOOK"},
+       "lectora:source": ["sources.json"],
+       "lectora:script": {"add-book": {"ref": "scripts.add_book:SCRIPT",
+                                       "description": "...", "usage": "..."}}
      }
    }
 
@@ -25,12 +26,12 @@
 - **目录名只是文件夹名**：目录名与身份是两件事，不校验二者相等。
 - **顶层只留元数据**。``user_params`` 是插件配置（``data/plugins/<id>/config.json``）
   的可配置键提示，**不是**贡献项，因此留在顶层；
-- **贡献项一律进 ``provides``**（类别 → 声明），由 ``plugin/kinds.py`` 的类别表
-  驱动解析与展开 —— 新增类别只加一行，不再各写一条通道；
+- **贡献项一律进 ``provides``**（Kind 标识 → 声明）；发现阶段保留原始内容，
+  加载阶段按已注册 Kind 校验并展开；
+- **``hooks`` 是封闭的挂钩对象**：当前只允许 ``init``，值为无参调用引用；
 - 旧顶层字段（``modules`` / ``bundles`` / ``sources`` / ``export_configs``）
-  **明确报错**并给出迁移写法：``check_meta`` 是「已知键宽容」（未知键放行），
-  不显式拦就会静默失效、极难排查；
-- 本模块只做「读 JSON + 校验 + 产出声明列表」，**不 import 插件代码**
+  **明确报错**并给出迁移写法；
+- 本模块只做「读 JSON + 元数据/形状校验」，**不 import 插件代码**
   （``plugin.view`` 的「只读发现」性质由此保持）。
 """
 from __future__ import annotations
@@ -49,7 +50,6 @@ from lectora.components.config import ConfigError
 from lectora.utils.identifier import Identifier
 from lectora.utils.json import read_text_smart
 from lectora.utils.paths import has_dotdot
-from .kinds import ContributionDecl, parse_provides
 from .root import PluginRoot
 
 #: 支持的声明结构版本。不保留旧版兼容分支：旧字段会明确报错并给出迁移写法。
@@ -58,25 +58,14 @@ SUPPORTED_API_VERSIONS = (2,)
 #: 已移入 ``provides`` 的顶层字段（出现即报错，不做静默兼容）。
 _LEGACY_CONTRIB_FIELDS = ("modules", "bundles", "sources", "export_configs")
 
+#: 允许出现在 ``hooks`` 里的固定挂钩名（封闭名单）。
+_KNOWN_HOOKS: tuple[str, ...] = ("init",)
 
-class ProvidesSpec(TypedDict, total=False):
-    """``provides`` 块的已知键（类别 → 声明），结构由类别表决定。
 
-    引用型类别（``modules`` / ``bundles`` / ``scripts``）是「声明键 → 引用」：
-    值可简写成 ``"pkg.mod:ATTR"``，也可扩写成带 ``description`` 等注记的对象；
-    文件型类别（``sources`` / ``formats``）是相对插件根的文件清单。逐类别的
-    结构校验在 ``parse_provides`` 里做（那里能报出「哪个类别、哪个标识」）。
-    """
+class HooksRaw(TypedDict, total=False):
+    """``plugin.json`` 的 ``hooks`` 块：固定挂钩名 → 引用字符串。"""
 
-    modules: dict[str, str | FreeDict]
-    bundles: dict[str, str | FreeDict]
-    scripts: dict[str, str | FreeDict]
-    commands: dict[str, str | FreeDict]
-    origins: dict[str, str | FreeDict]
-    runners: dict[str, str | FreeDict]
-    pages: list[str]
-    sources: list[str]
-    formats: list[str]
+    init: str
 
 
 class PluginManifestRaw(TypedDict):
@@ -95,8 +84,10 @@ class PluginManifestRaw(TypedDict):
     priority: NotRequired[int]
     #: 插件间硬依赖：被依赖插件 id → 版本约束（空串 / ``*`` 表示不限版本）。
     requires: NotRequired[dict[str, str]]
-    #: 类别 → 声明（类别表见 ``plugin/kinds.py``）。
-    provides: NotRequired[ProvidesSpec]
+    #: Kind 标识 → 原始声明（加载阶段按已注册 Kind 解析）。
+    provides: NotRequired[FreeDict]
+    #: 固定生命周期挂钩。
+    hooks: NotRequired[HooksRaw]
     user_params: NotRequired[list[str]]
 
 
@@ -115,14 +106,12 @@ class PluginManifest:
     priority: int = 100
     #: 插件间硬依赖：被依赖插件 id → 版本约束（空串 / ``*`` 表示不限版本）。
     requires: dict[str, str] = field(default_factory=dict)
-    #: 全部贡献声明（顺序即 ``provides`` 里的书写顺序）。
-    declarations: list[ContributionDecl] = field(default_factory=list)
+    #: 原始 ``provides`` 块（发现阶段不按 Kind 解析）。
+    provides: FreeDict = field(default_factory=dict)
+    #: 固定生命周期挂钩名 → 引用。
+    hooks: dict[str, str] = field(default_factory=dict)
     #: 可配置键的建议值（可选声明；``plugins config set`` 用它做提示，不硬校验）。
     user_params: list[str] = field(default_factory=list)
-
-    def declarations_of(self, kind: str) -> list[ContributionDecl]:
-        """该 kind 的声明（保持声明顺序）。"""
-        return [d for d in self.declarations if d.kind == kind]
 
     @property
     def display_name(self) -> str:
@@ -211,8 +200,16 @@ def parse_manifest(root: PluginRoot) -> PluginManifest:
             raise ConfigError(
                 f"当前 Python {platform.python_version()} 不满足 {python_spec}")
 
-    # ---- 贡献声明（类别表驱动） ---- #
-    declarations = parse_provides(raw.get("provides"), where="provides")
+    # ---- provides / hooks（发现期只做原始形状校验） ---- #
+    provides_raw = raw.get("provides")
+    if provides_raw is None:
+        provides: FreeDict = {}
+    elif not isinstance(provides_raw, dict):
+        raise ConfigError(
+            f"plugin.json 的 provides 必须是对象（类别 → 声明）：{provides_raw!r}")
+    else:
+        provides = dict(provides_raw)
+    hooks = _parse_hooks(raw.get("hooks"))
 
     # ---- user_params（插件配置提示，留在顶层） ---- #
     user_params = _str_list(raw.get("user_params"), "user_params")
@@ -240,7 +237,8 @@ def parse_manifest(root: PluginRoot) -> PluginManifest:
         enabled=enabled,
         priority=priority,
         requires=requires,
-        declarations=declarations,
+        provides=provides,
+        hooks=hooks,
         user_params=user_params,
     )
 
@@ -248,6 +246,31 @@ def parse_manifest(root: PluginRoot) -> PluginManifest:
 # --------------------------------------------------------------------------- #
 # 工具
 # --------------------------------------------------------------------------- #
+
+def _parse_hooks(value: Any) -> dict[str, str]:
+    """``hooks`` 封闭对象：未知挂钩名/非法引用直接报错。"""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ConfigError("plugin.json 的 hooks 必须是对象（挂钩名 → 引用）")
+    out: dict[str, str] = {}
+    for key, raw in value.items():
+        name = str(key or "").strip()
+        if name not in _KNOWN_HOOKS:
+            raise ConfigError(
+                f"plugin.json 的 hooks 含未知挂钩 {name!r}"
+                f"（可用：{'、'.join(_KNOWN_HOOKS)}）")
+        if not isinstance(raw, str):
+            raise ConfigError(
+                f"plugin.json 的 hooks.{name} 必须是引用字符串：{raw!r}")
+        ref = raw.strip()
+        dotted, sep, attr = ref.partition(":")
+        if not sep or not dotted or not attr or ":" in attr:
+            raise ConfigError(
+                f"plugin.json 的 hooks.{name} 应为 'pkg.mod:ATTR' 格式：{ref!r}")
+        out[name] = ref
+    return out
+
 
 def _parse_requires(value: Any) -> dict[str, str]:
     """插件间依赖：``{"id": ">=1.0,<2"}``；约束先校验语法，匹配留到加载期。"""

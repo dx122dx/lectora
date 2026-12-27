@@ -144,9 +144,21 @@ def _ndjson(srv, path: str, *, token: str = "") -> tuple[int, list]:
     return code, lines
 
 
-def _patch_ask(monkeypatch, *, answer: bool, delay: float = 0.0) -> dict:
+def _auth_modules():
     import webview.auth as _auth
 
+    mods = [_auth]
+    session = Session.maybe_current()
+    if session is not None:
+        reg = session.maybe[PluginRegistryComponent]()
+        if reg is not None and "lectora.webview" in reg.roots:
+            mod = reg.roots["lectora.webview"].import_module("webview.auth")
+            if mod is not _auth:
+                mods.append(mod)
+    return mods
+
+
+def _patch_ask(monkeypatch, *, answer: bool, delay: float = 0.0) -> dict:
     calls: dict = {"n": 0, "codes": [], "shown": [], "lines": []}
 
     def fake(title, lines=None, code="", **kw):
@@ -158,20 +170,20 @@ def _patch_ask(monkeypatch, *, answer: bool, delay: float = 0.0) -> dict:
             time.sleep(delay)
         return answer
 
-    monkeypatch.setattr(_auth, "ask_code", fake)
+    for auth in _auth_modules():
+        monkeypatch.setattr(auth, "ask_code", fake)
     return calls
 
 
 def _patch_confirm(monkeypatch, *, answer: bool) -> dict:
-    import webview.auth as _auth
-
     calls = {"n": 0}
 
     def fake(title, lines=None):
         calls["n"] += 1
         return answer
 
-    monkeypatch.setattr(_auth, "ask_confirm", fake)
+    for auth in _auth_modules():
+        monkeypatch.setattr(auth, "ask_confirm", fake)
     return calls
 
 
@@ -183,13 +195,15 @@ def _auth_body(groups: list[str] | None = None, *, code: str = "123456",
     return json.dumps(body, ensure_ascii=False).encode("utf-8")
 
 
-def _make_server(settings: dict[str, Any] | None = None) -> ExportServer:
+def _make_server(settings: dict[str, Any] | None = None):
     from lectora.components.cli.component import CliComponent
 
     session = Session.current()
     session.get[ConfigComponent]()
+    reg = session.get[PluginRegistryComponent]()
+    server_mod = reg.roots["lectora.webview"].import_module("webview.server")
     parent = session.get[CliComponent]()._token
-    return ExportServer(
+    return server_mod.ExportServer(
         ("127.0.0.1", 0), session=session,
         settings=parse_settings(settings or {}), parent_token=parent)
 

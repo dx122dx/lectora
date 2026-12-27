@@ -82,7 +82,7 @@ python main.py sources update sudugu-51
   "sources": [
     {
       "id": "sudugu-book",
-      "tags": ["builtin:default"],
+      "tags": ["lectora:default"],
       "name": "某本书",
       "description": "速读谷：某本书",
       "path": "Sudugu/某本书/",
@@ -102,7 +102,7 @@ python main.py sources update sudugu-51
         },
         "sudugu:split-txt",
         "sudugu:fill-chapters",
-        "builtin:update-library"
+        "lectora:update-library"
       ]
     }
   ]
@@ -154,7 +154,7 @@ python main.py sources update sudugu-51
    会被切成 `-2.html` / `-3.html` 多页**，这一步自动跟随「下一页」直到跳到下一章，
    把多页合并成一章；首页就遇到 403 / 404 等致命状态码会中止，但**跟页过程中
    某一分页页失败时只保留已抓到的页、不会把整本 999 章全废掉**（宁可这一章少几段）。
-5. `builtin:update-library` — 写入 VFS。
+5. `lectora:update-library` — 写入 VFS。
 
 ## 为什么自带的 urllib 下载不放进 core
 

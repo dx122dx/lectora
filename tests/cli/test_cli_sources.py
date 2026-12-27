@@ -44,9 +44,9 @@ def project(tmp_path: Path) -> Path:
     """两个源：一个带默认标签、一个不带（带描述 / path / 并行 / pipeline）。"""
     _write_sources(tmp_path, [
         {"id": "demo-on", "description": "默认源",
-         "tags": ["builtin:default"]},
+         "tags": ["lectora:default"]},
         {"id": "demo-off", "description": "非默认源",
-         "path": "sub", "parallel": False, "pipeline": ["builtin:get-repo"]},
+         "path": "sub", "parallel": False, "pipeline": ["lectora:get-repo"]},
     ])
     return tmp_path
 
@@ -107,7 +107,7 @@ class TestInfo:
         out = capsys.readouterr().out
         # 三件套：标题用**名称**（缺省回落 id 的裸名），限定名单独一行
         assert "▸ demo-on" in out and "▸ demo-off" in out
-        assert "标识    : builtin:demo-on" in out
+        assert "标识    : lectora:demo-on" in out
         assert not (project / "content").exists()      # 没有顺手建目录
 
     def test_info_filters_by_name(self, project, capsys):
@@ -117,10 +117,10 @@ class TestInfo:
         assert "demo-on" not in out
 
     def test_info_accepts_qualified_name(self, project, capsys):
-        _run(make_config(root=project), names=["builtin:demo-on"])
+        _run(make_config(root=project), names=["lectora:demo-on"])
         out = capsys.readouterr().out
         assert "▸ demo-on" in out
-        assert "标识    : builtin:demo-on" in out
+        assert "标识    : lectora:demo-on" in out
 
     def test_list_shows_name_or_falls_back_to_id(self, project, capsys):
         """有人读名显示名称（+ 标识）；没有则回落 id —— 不拿描述顶替。"""
@@ -129,7 +129,7 @@ class TestInfo:
             {"id": "no-name", "description": "只有标识"}])
         _run(make_config(root=project), cmd="list")
         out = capsys.readouterr().out
-        assert "书名甲" in out and "builtin:with-name" in out
+        assert "书名甲" in out and "lectora:with-name" in out
         assert "no-name" in out            # 无 name → 回落 id
 
     def test_info_shows_pipeline_and_parallel(self, project, capsys):
@@ -171,8 +171,8 @@ class TestList:
         _run(make_config(root=project), cmd="list")
         out = capsys.readouterr().out
         assert "已配置数据源（2 个）" in out
-        assert "builtin:demo-on" in out and "builtin:demo-off" in out
-        assert "builtin:default" in out          # 有标签的源列出标签
+        assert "lectora:demo-on" in out and "lectora:demo-off" in out
+        assert "lectora:default" in out          # 有标签的源列出标签
         assert "—" in out                        # 无标签用破折号
         assert "path: ." in out and "path: sub" in out
 
@@ -199,13 +199,15 @@ class TestUpdate:
 
         config = make_config(root=project)
         _run(config, cmd="update")
-        assert [s["id"] for s in calls["src_dicts"]] == ["builtin:demo-on"]
+        assert [s["id"] for s in calls["src_dicts"]] == ["lectora:demo-on"]
         assert calls["jobs"] == 2                      # 未显式传 → 回落默认
         assert calls["lock_dir"] == (project / "data") / "lock"
         # 没有用户插件目录 → 只有随包内置插件被加载
         assert calls["modules"] is not None
-        assert calls["modules"].plugins is not None
-        assert "lectora.webview" in calls["modules"].plugins.manifests
+        assert calls["modules"].get("update-library").manifest.id \
+            == "update-library"
+        assert calls["modules"].contributions.has_kind(
+            "lectora.webview:page")
 
     def test_src_dict_keys_and_values(self, project, monkeypatch):
         calls: dict = {}
@@ -216,7 +218,7 @@ class TestUpdate:
         (d,) = calls["src_dicts"]
         assert set(d) == {"id", "_bare_name", "description", "path",
                           "pipeline", "parallel", "_timeout", "_version"}
-        assert d["id"] == "builtin:demo-off" and d["_bare_name"] == "demo-off"
+        assert d["id"] == "lectora:demo-off" and d["_bare_name"] == "demo-off"
         assert d["description"] == "非默认源" and d["path"] == "sub"
         assert d["parallel"] is False
         assert calls["jobs"] == 4
@@ -228,7 +230,7 @@ class TestUpdate:
 
         _run(make_config(root=project), names=["demo-off"], cmd="update",
              override=[_override_type(
-                 "demo-off@builtin:get-repo$strategy=tarball")])
+                 "demo-off@lectora:get-repo$strategy=tarball")])
         (d,) = calls["src_dicts"]
         assert d["pipeline"][0]["params"]["strategy"] == "tarball"
         assert d["path"] == "sub"                   # 源级字段保持不变
@@ -278,9 +280,9 @@ class TestFilters:
     @pytest.fixture
     def tagged(self, tmp_path: Path) -> Path:
         _write_sources(tmp_path, [
-            {"id": "a", "tags": ["builtin:default", "builtin:daily"]},
-            {"id": "b", "tags": ["builtin:daily"]},
-            {"id": "c", "tags": ["builtin:weekly"]},
+            {"id": "a", "tags": ["lectora:default", "lectora:daily"]},
+            {"id": "b", "tags": ["lectora:daily"]},
+            {"id": "c", "tags": ["lectora:weekly"]},
             {"id": "d"},
         ])
         return tmp_path
@@ -290,33 +292,33 @@ class TestFilters:
         _patch_update(monkeypatch, calls)
         _run(make_config(root=tagged), cmd="update", tag=["daily,weekly"])
         assert [s["id"] for s in calls["src_dicts"]] == [
-            "builtin:a", "builtin:b", "builtin:c"]
+            "lectora:a", "lectora:b", "lectora:c"]
 
     def test_multiple_tags_are_and(self, tagged, monkeypatch):
         calls: dict = {}
         _patch_update(monkeypatch, calls)
         _run(make_config(root=tagged), cmd="update", tag=["daily", "default"])
-        assert [s["id"] for s in calls["src_dicts"]] == ["builtin:a"]
+        assert [s["id"] for s in calls["src_dicts"]] == ["lectora:a"]
 
     def test_name_and_tag_intersect(self, tagged, monkeypatch):
         calls: dict = {}
         _patch_update(monkeypatch, calls)
         _run(make_config(root=tagged), cmd="update", names=["a", "c"],
              tag=["weekly"])
-        assert [s["id"] for s in calls["src_dicts"]] == ["builtin:c"]
+        assert [s["id"] for s in calls["src_dicts"]] == ["lectora:c"]
 
     def test_bare_update_uses_default_tag(self, tagged, monkeypatch):
         calls: dict = {}
         _patch_update(monkeypatch, calls)
         _run(make_config(root=tagged), cmd="update")
-        assert [s["id"] for s in calls["src_dicts"]] == ["builtin:a"]
+        assert [s["id"] for s in calls["src_dicts"]] == ["lectora:a"]
 
     def test_out_of_date_skips_fresh(self, tmp_path, monkeypatch):
         _write_sources(tmp_path, [
-            {"id": "fresh", "tags": ["builtin:default"],
+            {"id": "fresh", "tags": ["lectora:default"],
              "update_policy": {"interval": 3600}}])
         stamp = {"version": 0, "time": _now(), "succeeded": True}
-        _write_lock(tmp_path, {"builtin:fresh": {
+        _write_lock(tmp_path, {"lectora:fresh": {
             "last_success": stamp, "last_attempt": stamp, "failures": 0}})
         calls: dict = {}
         _patch_update(monkeypatch, calls)
@@ -324,41 +326,41 @@ class TestFilters:
         _run(make_config(root=tmp_path), cmd="update", out_of_date=True)
         assert "src_dicts" not in calls                 # 未到期 → 不更新
 
-        _run(make_config(root=tmp_path), cmd="update", tag=["builtin:default"])
-        assert [s["id"] for s in calls["src_dicts"]] == ["builtin:fresh"]
+        _run(make_config(root=tmp_path), cmd="update", tag=["lectora:default"])
+        assert [s["id"] for s in calls["src_dicts"]] == ["lectora:fresh"]
 
     def test_version_bump_is_due(self, tmp_path, monkeypatch):
         _write_sources(tmp_path, [
-            {"id": "bumped", "version": 2, "tags": ["builtin:default"],
+            {"id": "bumped", "version": 2, "tags": ["lectora:default"],
              "update_policy": {"interval": 86400}}])
         stamp = {"version": 1, "time": _now(), "succeeded": True}
-        _write_lock(tmp_path, {"builtin:bumped": {
+        _write_lock(tmp_path, {"lectora:bumped": {
             "last_success": stamp, "last_attempt": stamp, "failures": 0}})
         calls: dict = {}
         _patch_update(monkeypatch, calls)
         _run(make_config(root=tmp_path), cmd="update", out_of_date=True)
-        assert [s["id"] for s in calls["src_dicts"]] == ["builtin:bumped"]
+        assert [s["id"] for s in calls["src_dicts"]] == ["lectora:bumped"]
 
     def test_force_ignores_max_failures(self, tmp_path, monkeypatch):
         _write_sources(tmp_path, [
-            {"id": "bad", "tags": ["builtin:default"],
+            {"id": "bad", "tags": ["lectora:default"],
              "update_policy": {"max_failures": 2}}])
-        _write_lock(tmp_path, {"builtin:bad": {
+        _write_lock(tmp_path, {"lectora:bad": {
             "last_attempt": {"version": 0, "time": _now(),
                              "succeeded": False},
             "failures": 2}})
         calls: dict = {}
         _patch_update(monkeypatch, calls)
 
-        _run(make_config(root=tmp_path), cmd="update", tag=["builtin:default"])
+        _run(make_config(root=tmp_path), cmd="update", tag=["lectora:default"])
         assert "src_dicts" not in calls                 # 连续失败封顶
 
-        _run(make_config(root=tmp_path), cmd="update", tag=["builtin:default"],
+        _run(make_config(root=tmp_path), cmd="update", tag=["lectora:default"],
              force=True)
-        assert [s["id"] for s in calls["src_dicts"]] == ["builtin:bad"]
+        assert [s["id"] for s in calls["src_dicts"]] == ["lectora:bad"]
 
     def test_list_filters_by_tag(self, tagged, capsys):
         _run(make_config(root=tagged), cmd="list", tag=["daily"])
         out = capsys.readouterr().out
-        assert "  a  builtin:a" in out and "  b  builtin:b" in out
-        assert "  c  builtin:c" not in out and "  d  builtin:d" not in out
+        assert "  a  lectora:a" in out and "  b  lectora:b" in out
+        assert "  c  lectora:c" not in out and "  d  lectora:d" not in out

@@ -16,12 +16,12 @@ uv sync --extra pypager     # 可选：纯 Python 分页器（否则回退 less 
 python3 main.py browse                       # 启动 Web 阅读器 → http://127.0.0.1:8000
 python3 main.py sources list                  # 列出数据源
 python3 main.py sources info                  # 数据源详情（可加源名）
-python3 main.py sources update                # 更新 builtin:default 组里到期的源
+python3 main.py sources update                # 更新 lectora:default 组里到期的源
 python3 main.py sources update -t=daily       # 只更新带 daily 标签的源
 python3 main.py sources update huijiwiki      # 只更新指定源
 python3 main.py list Halu/0004                # 列出目录
 python3 main.py read Halu/0004/0001           # 终端阅读单章
-python3 main.py export Halu/0004 -f builtin:epub
+python3 main.py export Halu/0004 -f lectora:epub
 python3 main.py plugins check                 # 插件依赖检查
 python3 main.py plugins trust sudugu     # 信任插件（写入 data/lock/plugin-lock.json）
 ```
@@ -46,8 +46,8 @@ python3 main.py plugins trust sudugu     # 信任插件（写入 data/lock/plugi
 - 导出目标可为目录（整卷）、单章或范围（`Halu/0004/0001-0010`），逗号分隔多个；省略 = 全部。
 - `export` 常用选项：`--font` / `--size` / `--line-height` / `--page-size`（A4、A5、B5、16K）/ `--margin-top|bottom|left|right` / `--no-header` / `--no-page-numbers` / `--encoding`（TXT）/ `--warm-images` / `--no-warm-images`。
 - 正文按 Markdown 结构渲染：标题 / 列表 / 引用 / 代码块 / 表格 / 脚注（文末注区）/ 任务列表；原始 HTML 只放行基本行内标签，其余按字面文本显示。网页与导出（docx / pdf / epub / txt）读同一套解析结果。
-- TXT 渲染：`builtin:txt-render`（结构化：列表标记、表格转制表符、脚注注区），由 `data/exports.json` 的格式条目决定是否启用（示例见下）。
-- 数据源 / 格式 / 模块名统一 `命名空间:名字`；本地配置默认 `builtin:`，裸名等价（内置优先 + 插件唯一匹配）。
+- TXT 渲染：`lectora:txt-render`（结构化：列表标记、表格转制表符、脚注注区），由 `data/exports.json` 的格式条目决定是否启用（示例见下）。
+- 数据源 / 格式 / 模块名统一 `命名空间:名字`；本地配置默认 `lectora:`，裸名等价（内置优先 + 插件唯一匹配）。
 - 全局选项（子命令前后均可）：`-cKEY=VALUE` 配置覆盖、`-DKEY=VALUE` 引导键（含 `-Dconfig.file=FILE`）；停用插件用 `-cplugin.enabled=false`。
 - 引导键（`-D` 专用）：`-Droot=PATH`、`-Ddata=PATH`、`-Dconfig.file=FILE`、`-Dconfig.fail-fast=true`；`-c` 不接受引导键（会报未知选项）。边界校验用 `-ctype.check.max-rate=N` 或 `config.json` 的 `type.check.*`；内部运行时检查走 `python agent.py --agent:tools/typeguard_hook.py`。
 - `python main.py --help` 打印全部键位表与更多示例；完整命令 / 退出码 / 分页说明见 [`docs/cli.md`](docs/cli.md)。
@@ -118,7 +118,7 @@ pytest tests/webview/test_frontend_build_sync.py   # 校验入库产物与源码
 | `lgqm.halu.lu` | 临高启明公开图书馆（正文 33 卷）、北朝旧贴 | `lzjluzijie`、`sc` |
 | `sudugu` | 速读谷单本小说（一条源 = 一本书） | 空数组，加书见 `plugins/sudugu/README.md` |
 
-- `python3 main.py sources list` / `sources info [源名]` 只读查看；`sources update` 更新（不带名字也不带 `-t` = 更新 `builtin:default` 组里**到期**的源）；三者共用 `NAME` / `-t` / `--out-of-date` 筛选，结果取交集。插件自带的 `sources.json` 无需配置。裸命令 `update` 不再执行更新：跑它会给出提示并以退出码 2 结束。
+- `python3 main.py sources list` / `sources info [源名]` 只读查看；`sources update` 更新（不带名字也不带 `-t` = 更新 `lectora:default` 组里**到期**的源）；三者共用 `NAME` / `-t` / `--out-of-date` 筛选，结果取交集。插件自带的 `sources.json` 无需配置。裸命令 `update` 不再执行更新：跑它会给出提示并以退出码 2 结束。
 - 源的 `tags` 决定它属于哪些组，`update_policy`（`interval` / `minimal_interval` / `timeout` / `max_failures`）决定多久更新一次；上次更新时间记在 `data/lock/sources-lock.json`。字段表见 `docs/config.md`。
 - 本地新增源写 `data/sources.json`（`config.snapshot.sources` 支持多文件）。
 - 插件首次加载需确认信任（记入 `data/lock/plugin-lock.json`）；无人值守可用 `-cplugin.trusted=true` 跳过询问，也可先用 `python3 main.py plugins trust <插件>` 提前信任（显式命令即确认，不再询问）。
@@ -139,12 +139,12 @@ pytest tests/webview/test_frontend_build_sync.py   # 校验入库产物与源码
 ```json
 [
   {
-    "id": "builtin:txt",
+    "id": "lectora:txt",
     "name": "纯文本",
     "description": "导出为 .txt 纯文本",
     "pipeline": [
-      {"module": "builtin:txt-render", "params": {"encoding": "utf-8"}},
-      "builtin:export-files"
+      {"module": "lectora:txt-render", "params": {"encoding": "utf-8"}},
+      "lectora:export-files"
     ]
   }
 ]
@@ -179,7 +179,8 @@ src/lectora/        包（源码根 src/ 只上 sys.path，本身不是包）
     security/       权限与 token（manager.py 实现 / component.py 组件）
     content/        章节库（VFS / Library）
     module/         模块注册与 manifest（builtins/ 里是内置 pipeline 模块）
-    plugin/         插件加载与信任
+    contribution/   Kind 契约与 Session 级贡献登记表
+    plugin/         插件加载、hooks、声明适配与本地覆盖层
     resource/       内部 URI（origins / uri / runners）与资源缓存
     catalog/        数据源 / 导出格式：模型、加载与运行期视图
     task/           任务状态与淘汰

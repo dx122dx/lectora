@@ -52,7 +52,7 @@ def _plugin_manifest(pid: str, *, version: str = "1.0.0",
                      requires: dict | None = None, **extra) -> dict:
     data = {
         "id": pid, "version": version, "api_version": 2,
-        "provides": {"modules": {"m": "entry.mod:MOD"}},
+        "provides": {"lectora:pipeline.module": {"m": "entry.mod:MOD"}},
     }
     if requires is not None:
         data["requires"] = requires
@@ -60,10 +60,19 @@ def _plugin_manifest(pid: str, *, version: str = "1.0.0",
     return data
 
 
-def _load(root: Path, *, builtin: Path | None = None, trusted: bool = True):
+def _new_contributions():
+    from lectora.components.contribution.builtins import register_builtin_kinds
+    from lectora.components.contribution.registry import Contributions
+    c = Contributions()
+    register_builtin_kinds(c)
+    return c
+
+
+def _load(root: Path, *, builtin: Path | None = None, trusted: bool = True,
+          contributions=None):
     view = PluginView(_paths(root), assume_trusted=trusted,
                       builtin_dir=builtin or root / "no-builtin")
-    return load_plugins(view)
+    return load_plugins(view, contributions=contributions)
 
 
 class TestManifestRequires:
@@ -154,14 +163,16 @@ class TestDependencyActivation:
 
 class TestBuiltinAndConflicts:
     def test_builtin_is_trusted_and_wins_duplicate(self, tmp_path):
-        builtin = tmp_path / "builtin"
+        builtin = tmp_path / "lectora"
         _write_plugin(builtin / "x", _plugin_manifest("x"))
         _write_plugin(tmp_path / "plugins" / "x", _plugin_manifest("x", version="9.0.0"))
-        reg = _load(tmp_path, builtin=builtin, trusted=False)
+        contribs = _new_contributions()
+        reg = _load(tmp_path, builtin=builtin, trusted=False,
+                    contributions=contribs)
         assert reg.status["x"] == "ok"
         assert reg.manifests["x"].version == "1.0.0"
         assert any("已被" in issue for issue in reg.issues)
-        assert reg.contributions.has("module", "x:m")
+        assert contribs.has("pipeline.module", "x:m")
 
     def test_user_duplicate_id_rejected(self, tmp_path):
         _write_plugin(tmp_path / "plugins" / "one", _plugin_manifest("dup"))
@@ -197,30 +208,23 @@ class TestBuiltinAndConflicts:
         bad = overlay_path(tmp_path / "data", "p")
         bad.parent.mkdir(parents=True, exist_ok=True)
         bad.write_text("[]", encoding="utf-8")
-        reg = _load(tmp_path)
+        contribs = _new_contributions()
+        reg = _load(tmp_path, contributions=contribs)
         assert reg.status["p"].startswith("error")
         assert "p" not in reg.manifests
         assert "p" not in reg.roots
-        assert not reg.contributions.has("module", "p:m")
+        assert not contribs.has("pipeline.module", "p:m")
 
-    def test_find_and_page_assets_use_winning_duplicate(self, tmp_path):
+    def test_find_and_roots_use_winning_duplicate(self, tmp_path):
         for folder, marker in (("one", "ONE"), ("two", "TWO")):
             base = tmp_path / "plugins" / folder
             manifest = _plugin_manifest("dup", provides={
-                "modules": {"m": "entry.mod:MOD"},
-                "pages": ["ui/pages.json"],
+                "lectora:pipeline.module": {"m": "entry.mod:MOD"},
             })
-            _write_plugin(base, manifest)
-            (base / "ui").mkdir()
-            (base / "ui" / "pages.json").write_text(json.dumps([{
-                "id": "reader", "assets": "static", "entry": "index.html",
-            }]), encoding="utf-8")
-            (base / "static").mkdir()
-            (base / "static" / "index.html").write_text(
-                marker, encoding="utf-8")
+            _write_plugin(base, manifest, marker=marker)
         reg = _load(tmp_path)
         assert reg.status["dup"] == "ok"
         infos, missing = reg.view.find(["dup"])
         assert not missing and len(infos) == 1
         assert infos[0].name == "one"
-        assert reg.read_page_asset("dup:reader") == b"ONE"
+        assert reg.roots["dup"].folder == (tmp_path / "plugins" / "one")

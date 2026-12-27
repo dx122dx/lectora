@@ -39,15 +39,15 @@ def _run(root: Path, **kw) -> None:
 
 def test_list_shows_configured_formats(tmp_path: Path, capsys):
     _write_formats(tmp_path, [
-        {"id": "builtin:txt", "name": "纯文本", "description": "纯文本导出"},
-        {"id": "builtin:docx"},
+        {"id": "lectora:txt", "name": "纯文本", "description": "纯文本导出"},
+        {"id": "lectora:docx"},
     ])
 
     _run(tmp_path, list=True)
 
     out = capsys.readouterr().out
-    assert "builtin:txt" in out
-    assert "builtin:docx" in out
+    assert "lectora:txt" in out
+    assert "lectora:docx" in out
     assert "纯文本" in out
 
 
@@ -57,7 +57,7 @@ def test_list_without_formats_says_so(tmp_path: Path, capsys):
 
 
 def test_missing_format_is_usage_error(tmp_path: Path, capsys):
-    _write_formats(tmp_path, [{"id": "builtin:txt"}])
+    _write_formats(tmp_path, [{"id": "lectora:txt"}])
 
     with pytest.raises(SystemExit) as e:
         _run(tmp_path)

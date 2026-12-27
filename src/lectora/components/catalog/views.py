@@ -21,17 +21,17 @@ from .sources import (FormatItem, SourceInfo, collect_formats, collect_sources,
 from lectora.utils.identifier import Identifier
 from lectora.utils.registry_domain import RegistryDomain
 
-if TYPE_CHECKING:  # 仅类型：运行期不依赖 plugin
-    from lectora.components.plugin.registry import PluginRegistry
+if TYPE_CHECKING:  # 仅类型：运行期不依赖贡献域实现
+    from lectora.components.contribution.registry import Contributions
 
 
 class SourceCatalog:
-    """数据源的惰性加载与缓存（本地在前、插件在后）。"""
+    """数据源的惰性加载与缓存（本地在前、贡献记录在后）。"""
 
     def __init__(self, config: AppConfig,
-                 registry: Optional["PluginRegistry"] = None) -> None:
+                 contributions: Optional["Contributions"] = None) -> None:
         self.config: AppConfig = config
-        self.registry: Optional["PluginRegistry"] = registry
+        self.contributions: Optional["Contributions"] = contributions
         self._sources: list[SourceInfo] = []
         self._error: Optional[ConfigError] = None
         self._tags: Optional[RegistryDomain[Identifier]] = None
@@ -42,7 +42,7 @@ class SourceCatalog:
         if not self._loaded:
             try:
                 self._sources = collect_sources(
-                    self.config.snapshot.sources, self.registry)
+                    self.config.snapshot.sources, self.contributions)
                 self._error = None
             except ConfigError as e:
                 self._sources = []
@@ -85,9 +85,9 @@ class FormatCatalog:
     """导出格式的惰性加载与缓存（本地在前、插件在后）。"""
 
     def __init__(self, config: AppConfig,
-                 registry: Optional["PluginRegistry"] = None) -> None:
+                 contributions: Optional["Contributions"] = None) -> None:
         self.config: AppConfig = config
-        self.registry: Optional["PluginRegistry"] = registry
+        self.contributions: Optional["Contributions"] = contributions
         self._formats: Optional[list[FormatItem]] = None
         self._error: Optional[ConfigError] = None
 
@@ -96,7 +96,7 @@ class FormatCatalog:
         if self._formats is None:
             try:
                 base = collect_formats(
-                    self.config.snapshot.export_config, self.registry)
+                    self.config.snapshot.export_config, self.contributions)
                 self._error = None
             except ConfigError as e:
                 self._error = e
@@ -117,7 +117,7 @@ class FormatCatalog:
         return self.formats()
 
     def find(self, name: str) -> Optional[FormatItem]:
-        """按 ``ns:bare`` 查找（裸名按 ``builtin`` 补齐）。"""
+        """按 ``ns:bare`` 查找（裸名按内置命名空间补齐）。"""
         return find_format(self.require(), name)
 
     def reset(self) -> None:

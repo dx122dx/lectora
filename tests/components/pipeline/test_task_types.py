@@ -24,11 +24,11 @@ def _write_json(path: Path, data) -> None:
 @pytest.fixture
 def export_env(tmp_path, app_env):
     _write_json(tmp_path / "data" / "exports.json", [
-        {"id": "builtin:txt", "description": "纯文本",
+        {"id": "lectora:txt", "description": "纯文本",
          "pipeline": [
-             {"module": "builtin:txt-render",
+             {"module": "lectora:txt-render",
               "params": {"encoding": "utf-8"}},
-             "builtin:export-files"]},
+             "lectora:export-files"]},
     ])
     app_env(tasks=tmp_path / "tasks", data=tmp_path / "data")
     return tmp_path
@@ -40,9 +40,9 @@ class TestExportType:
         by_key = {f["key"]: f for f in schema["fields"]}
         assert by_key["targets"]["kind"] == "content_targets"
         assert by_key["format"]["kind"] == "select"
-        assert by_key["format"].get("default") == "builtin:txt"
+        assert by_key["format"].get("default") == "lectora:txt"
         assert by_key["format"].get("refresh") is True
-        assert (by_key["format"].get("options") or [])[0]["value"] == "builtin:txt"
+        assert (by_key["format"].get("options") or [])[0]["value"] == "lectora:txt"
         assert by_key["name"]["kind"] == "text"
         assert "encoding" in by_key
 
@@ -54,11 +54,11 @@ class TestExportType:
     def test_create_validation(self, export_env, cli_token):
         tt = TT.ExportTaskType()
         with pytest.raises(TaskTypeError) as e:
-            tt.create({"format": "builtin:txt", "targets": []},
+            tt.create({"format": "lectora:txt", "targets": []},
                       token=cli_token)
         assert "目标" in str(e.value) or "内容" in str(e.value)
         with pytest.raises(TaskTypeError):
-            tt.create({"format": "builtin:txt",
+            tt.create({"format": "lectora:txt",
                        "targets": [{"path": "../x", "kind": "md"}]},
                       token=cli_token)
         with pytest.raises(TaskTypeError) as e:
@@ -80,7 +80,7 @@ class TestExportType:
                             fake_export)
         out = TT.ExportTaskType().create(
             {"targets": [{"path": "a", "kind": "md"}],
-             "format": "builtin:txt", "encoding": "gb18030",
+             "format": "lectora:txt", "encoding": "gb18030",
              "name": "书"}, token=cli_token)
         assert out["type"] == "export" and len(out["tasks"]) == 1
         ref = out["tasks"][0]
@@ -89,7 +89,7 @@ class TestExportType:
                                                           ref["key"])
         assert task is not None
         assert task.wait(2)["state"] == "done"
-        assert seen["fmt"] == "builtin:txt"
+        assert seen["fmt"] == "lectora:txt"
         assert seen["options"]["encoding"] == "gb18030"
         assert seen["targets"] == [{"path": "a", "kind": "md"}]
         assert seen["name"] == "书"
@@ -99,7 +99,7 @@ class TestExportType:
 def source_env(tmp_path, app_env):
     _write_json(tmp_path / "data" / "sources.json", [
         {"id": "demo", "name": "演示源", "description": "说明",
-         "path": "demo", "tags": ["builtin:default"]},
+         "path": "demo", "tags": ["lectora:default"]},
     ])
     app_env(tasks=tmp_path / "tasks", data=tmp_path / "data")
     return tmp_path
@@ -113,10 +113,10 @@ class TestUpdateType:
         sel = by_key["selection"]
         assert sel["kind"] == "multiselect"
         assert sel.get("options") == [
-            {"value": "tag:builtin:default",
-             "label": "标签 · builtin:default", "group": "按标签"},
-            {"value": "source:builtin:demo",
-             "label": "演示源 (builtin:demo)", "group": "按数据源"},
+            {"value": "tag:lectora:default",
+             "label": "标签 · lectora:default", "group": "按标签"},
+            {"value": "source:lectora:demo",
+             "label": "演示源 (lectora:demo)", "group": "按数据源"},
         ]
         assert by_key["jobs"].get("default") == 2
         assert by_key["override"]["kind"] == "text_list"
@@ -135,7 +135,7 @@ class TestUpdateType:
     def test_create_no_candidates_is_noop(self, source_env, cli_token):
         # 这里选不存在的标签无命中；按标签筛选同样走 CLI 同一套规则
         out = TT.UpdateTaskType().create(
-            {"selection": ["tag:builtin:weekly"]}, token=cli_token)
+            {"selection": ["tag:lectora:weekly"]}, token=cli_token)
         assert out["tasks"] == [] and "没有需要更新" in out.get("message", "")
 
     def test_create_starts_source_tasks(self, source_env, cli_token,
@@ -151,7 +151,7 @@ class TestUpdateType:
             "lectora.components.pipeline.source_update.download_source",
             fake_download)
         out = TT.UpdateTaskType().create(
-            {"selection": ["source:builtin:demo"], "jobs": 1},
+            {"selection": ["source:lectora:demo"], "jobs": 1},
             token=cli_token)
         assert out["type"] == "update" and len(out["tasks"]) == 1
         ref = out["tasks"][0]
@@ -167,7 +167,7 @@ class TestUpdateType:
                 break
             time.sleep(0.02)
         assert state == "done", task.snapshot
-        assert seen["spec"]["id"] == "builtin:demo"
+        assert seen["spec"]["id"] == "lectora:demo"
         assert seen["jobs"] == 1
         lock = source_env / "data" / "lock" / "sources-lock.json"
         for _ in range(100):
@@ -191,9 +191,9 @@ class TestUpdateType:
         env = Session.current()
         vfs = env.get[LibraryComponent]().vfs
         results = update_sources(
-            [{"id": "builtin:demo", "_bare_name": "demo", "path": "demo",
+            [{"id": "lectora:demo", "_bare_name": "demo", "path": "demo",
               "_version": 1}],
             vfs, jobs=1, parent_token=cli_token)
-        assert results["builtin:demo"] == (2, 3, None)
+        assert results["lectora:demo"] == (2, 3, None)
         assert (source_env / "data" / "lock" / "sources-lock.json").is_file()
         assert vfs.exist("demo")

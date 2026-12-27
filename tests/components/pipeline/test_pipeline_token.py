@@ -166,7 +166,7 @@ def test_required_uri_permissions_templates_ns_name():
         "get://assets/**")
 
     # name 为空 → 依赖 {name} 的项被丢弃
-    assert required_uri_permissions([(m, {})], "builtin", "") == ("get://assets/**",)
+    assert required_uri_permissions([(m, {})], "lectora", "") == ("get://assets/**",)
 
 
 # --------------------------------------------------------------------------- #

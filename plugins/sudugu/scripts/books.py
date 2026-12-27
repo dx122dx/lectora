@@ -98,11 +98,11 @@ def build_source(book_id: str, *, title: Optional[str] = None,
                     **({"force": True} if force else {})}},
         "sudugu:split-txt",
         "sudugu:fill-chapters",
-        "builtin:update-library",
+        "lectora:update-library",
     ]
     return {
         "id": name,                             # 唯一标识（sources update 用它）
-        "tags": ["builtin:default"],            # 加书后默认参与 sources update
+        "tags": ["lectora:default"],            # 加书后默认参与 sources update
         "name": title or bid,                   # 人读名：抓到的书名，兜底 book_id
         "description": f"速读谷：{title or bid}",
         "path": path,

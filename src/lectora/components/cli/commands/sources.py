@@ -177,10 +177,10 @@ def _add_filters(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("names", nargs="*", metavar="[NS:]SOURCE",
                         help="目标源（裸名 / ns:name）；省略 = 不按名字筛")
     parser.add_argument(
-        "-t", "--tag", action="append", nargs="?", const="builtin:default",
+        "-t", "--tag", action="append", nargs="?", const="lectora:default",
         dest="tag", metavar="[TAG]",
         help="按标签选集：-t=a,b 命中 a 或 b；多个 -t 同时满足；"
-             "不带值 = builtin:default（给值请写 -t=X，避免吞掉 NAME）")
+             "不带值 = lectora:default（给值请写 -t=X，避免吞掉 NAME）")
     parser.add_argument("--out-of-date", action="store_true",
                         help="只保留到期的源（按 update_policy 与锁记录判定）")
     parser.add_argument("-f", "--force", action="store_true",
