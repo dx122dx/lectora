@@ -13,7 +13,7 @@ from lectora.components.config import ConfigError
 from lectora.components.contribution import (
     Contribution, ContributionDecl, ContributionSource)
 from lectora.components.contribution.registry import Contributions
-from lectora.utils.identifier import IdentifierError
+from lectora.utils.identifier import Identifier, IdentifierError
 
 if TYPE_CHECKING:
     from .root import PluginRoot

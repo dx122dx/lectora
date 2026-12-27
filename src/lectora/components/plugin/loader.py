@@ -334,6 +334,7 @@ def _register(manifest: PluginManifest, root: PluginRoot,
                 extra=contrib.extra)
     except Exception:
         if added is not None:
+            assert session is not None
             _rollback_resources(session, ns, added)
         raise
     registry.manifests[ns] = manifest
@@ -342,7 +343,7 @@ def _register(manifest: PluginManifest, root: PluginRoot,
 
 
 def _register_resources(session: "Session", ns: str,
-                        contributions: list) -> tuple:
+                        contributions: list) -> tuple | None:
     """把插件的 origin / runner 登记进 Session 的 URI 注册表，返回回滚句柄。"""
     from lectora.components.resource.kinds import ORIGIN_KIND, RUNNER_KIND
 

@@ -29,10 +29,10 @@ _PLUGIN_ROOT = ROOT / "src" / "lectora" / "builtin_plugins" / "lectora.webview"
 if str(_PLUGIN_ROOT) not in sys.path:
     sys.path.insert(0, str(_PLUGIN_ROOT))
 
-import webview.http_util as HU  # noqa: E402
-import webview.server as WS  # noqa: E402
-from webview.server import ExportServer  # noqa: E402
-from webview.settings import DEFAULT_AUTH_GROUPS, parse_settings  # noqa: E402
+import webview.http_util as HU  # noqa: E402  # pyright: ignore[reportMissingImports]
+import webview.server as WS  # noqa: E402  # pyright: ignore[reportMissingImports]
+from webview.server import ExportServer  # noqa: E402  # pyright: ignore[reportMissingImports]
+from webview.settings import DEFAULT_AUTH_GROUPS, parse_settings  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
@@ -145,7 +145,7 @@ def _ndjson(srv, path: str, *, token: str = "") -> tuple[int, list]:
 
 
 def _auth_modules():
-    import webview.auth as _auth
+    import webview.auth as _auth  # pyright: ignore[reportMissingImports]
 
     mods = [_auth]
     session = Session.maybe_current()

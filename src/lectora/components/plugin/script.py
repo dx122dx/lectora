@@ -35,7 +35,7 @@ from lectora.utils.permissions import (contribution_write_unsafe,
 
 if TYPE_CHECKING:  # 仅类型：运行期懒 import（避免与 resource / security 循环）
     from lectora.facade import Facade
-    from .contribution import ContributionWriteView
+    from lectora.components.contribution import ContributionWriteView
     from lectora.components.security import TokenLike
 
 _log = get_logger("plugin.script")

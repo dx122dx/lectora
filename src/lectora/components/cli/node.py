@@ -66,11 +66,11 @@ class CommandNodeBase:
             ...
     """
 
-    name: ClassVar[str] = ""
+    name: str = ""
     """argparse 子命令名；根节点为空。"""
 
-    help: ClassVar[str] = ""
-    description: ClassVar[str] = ""
+    help: str = ""
+    description: str = ""
 
     dest: ClassVar[str] = ""
     """``add_subparsers`` 的 dest；省略时用 ``f"{name}_cmd"``。"""

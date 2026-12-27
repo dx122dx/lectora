@@ -224,6 +224,7 @@ class TestBuiltinAndConflicts:
             _write_plugin(base, manifest, marker=marker)
         reg = _load(tmp_path)
         assert reg.status["dup"] == "ok"
+        assert reg.view is not None
         infos, missing = reg.view.find(["dup"])
         assert not missing and len(infos) == 1
         assert infos[0].name == "one"

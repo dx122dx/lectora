@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.webview._webview_support import parse_settings
+from tests.webview._webview_support import parse_settings  # pyright: ignore[reportAttributeAccessIssue]
 from lectora.components.config import ConfigError
 
 

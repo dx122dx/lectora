@@ -4,7 +4,7 @@
 """默认网页权限组：旧 load / export 合并进任务权限组。"""
 from __future__ import annotations
 
-from tests.webview._webview_support import DEFAULT_AUTH_GROUPS
+from tests.webview._webview_support import DEFAULT_AUTH_GROUPS  # pyright: ignore[reportAttributeAccessIssue]
 from lectora.components.pipeline.source import source_permissions
 from lectora.components.security import (DEFAULT_PERMISSIONS, SecurityManager,
                                          TokenKind)

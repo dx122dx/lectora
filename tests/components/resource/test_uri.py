@@ -480,5 +480,7 @@ class TestOriginResolvers:
         reg.register_origin(
             "dummy", FunctionOrigin(lambda path, params, token: "x"),
             owner="test")
-        assert reg.origins.get("dummy").resolve("/p", {}, None) == "x"
+        origin = reg.origins.get("dummy")
+        assert origin is not None
+        assert origin.resolve("/p", {}, None) == "x"
         assert Parser.parse("get://dummy/p").is_legal(reg.origins)

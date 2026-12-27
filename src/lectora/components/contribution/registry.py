@@ -140,7 +140,9 @@ class Contributions:
             raise ValueError(f"Kind 重复注册：{kid.qualified}")
         self._kinds[kid] = kind
         if journal:
-            self._record_undo(lambda key=kid: self._kinds.pop(key, None))
+            def undo(key: Identifier = kid) -> None:
+                self._kinds.pop(key, None)
+            self._record_undo(undo)
         _log.debug("register_kind id=%s", kid.qualified)
 
     def _kind_tables(self) -> dict[str, dict[str, ContributionKind]]:

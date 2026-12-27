@@ -64,7 +64,8 @@ def _resolve_in_file(contributions: Contributions, key: Any,
             f"（可用：{_available(contributions)}）") from e
 
 
-def _safe_kind(contributions: Contributions, kind: str) -> ContributionKind:
+def _safe_kind(contributions: Contributions,
+               kind: "Identifier | str") -> ContributionKind:
     """取类别并校验**可写**（动态层只放行数据型类别）。"""
     try:
         kind_def = contributions.resolve_kind(kind)
@@ -156,7 +157,7 @@ def _find_raw_key(raw: dict[str, Any], kind_id: Identifier,
     return None
 
 
-def upsert_overlay(data_dir: str | Path, ns: str, kind: str,
+def upsert_overlay(data_dir: str | Path, ns: str, kind: "Identifier | str",
                    item: FreeDict, *, contributions: Contributions) -> Path:
     """把一条内联条目写进动态层（贡献 URI 面的**唯一写入口**）。"""
     kind_def = _safe_kind(contributions, kind)
